@@ -3,7 +3,7 @@
   "name": "orphan-plugin-state",
   "title": "自动升级不再复活已卸载的宿主插件",
   "description": "项目从 project 迁到 global 后残留 .specrune/.state/plugins/\u003cadapter\u003e.json，hook-serve 的自动跟随链据此把 project 级插件装回来（凭空生成 .opencode/ 与 .agents/skills）。要求：状态文件登记的文件全不在项目里时视为孤儿，auto-update 与 npm 渠道 upgrade 都不 spawn，记 skipped 原因；spec 触发判据与测试锁定。不做：自动删除状态文件、doctor 新输出。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-12-14",
-  "completedAt": null,
+  "completedAt": "2026-12-14",
   "branch": "orphan-plugin-state",
   "base_branch": "master",
   "worktree_path": null,
@@ -25,6 +25,6 @@
   "notes": "",
   "meta": {
     "tracker": "github:SpecRune/SpecRune#174",
-    "tracker_remote_state": "open"
+    "tracker_remote_state": "closed"
   }
 }
