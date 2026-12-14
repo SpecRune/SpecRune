@@ -21,18 +21,46 @@ import (
 // 本文件锁住自动跟随升级的判定与副作用边界（req:upgrade-contract#auto-update-contract）：
 // 只比较版本、只写 .state/、只 spawn 现有命令，任何失败都不能影响 hook 响应。
 
-// writeAutoUpdatePluginState 造一份 project 安装状态，字段形状与安装器一致。
+// writeAutoUpdatePluginState 造一份 project 安装状态，字段形状与安装器一致：
+// files 里的路径相对宿主根，磁盘上真有这份文件（「已安装」形态）。
+// dsh 与名单外的 adapter 没有 project 宿主根，只写版本、不造文件——
+// 与真实安装器不会在 project 落这两种状态同形。
 func writeAutoUpdatePluginState(t *testing.T, root, adapter, version string) {
 	t.Helper()
 	dir := filepath.Join(specrune.SpecruneDir(root), "plugins")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(map[string]any{"protocol": 1, "version": version})
+	payload := map[string]any{"protocol": 1, "version": version}
+	if hostDir, known := pluginHostRoots[adapter]; known {
+		const rel = "plugins/specrune.ts"
+		abs := filepath.Join(root, filepath.FromSlash(hostDir), filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("host:"+adapter+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		payload["files"] = []map[string]string{{"path": rel}}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, adapter+".json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// removeHostInstall 抹掉 adapter 的宿主根、留下状态文件：project → global 迁移后
+// 手工删目录的典型现场（状态残留，宿主已不在）。
+func removeHostInstall(t *testing.T, root, adapter string) {
+	t.Helper()
+	hostDir, known := pluginHostRoots[adapter]
+	if !known {
+		t.Fatalf("%s 没有 project 宿主根，不能用来造孤儿现场", adapter)
+	}
+	if err := os.RemoveAll(filepath.Join(root, filepath.FromSlash(hostDir))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -686,6 +714,45 @@ func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 		if strings.Contains(logText, stale) {
 			t.Fatalf("日志不应再出现安装器分流的说法（%q）:\n%s", stale, logText)
 		}
+	}
+}
+
+// TestAutoUpdateSkipsOrphanPluginState 钉住「状态文件残留不等于安装请求」：
+// project → global 迁移后手工删掉宿主目录、只留下 .state/plugins/<adapter>.json 时，
+// 跟随链必须把它当已卸载处理，不能把 project 级插件装回来
+// （req:upgrade-contract#auto-update-trigger）。
+func TestAutoUpdateSkipsOrphanPluginState(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
+	removeHostInstall(t, root, "opencode")
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("孤儿状态不得 spawn 任何安装命令: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if len(state.Skipped) != 1 || state.Skipped[0].Adapter != "opencode" || state.Skipped[0].Reason != orphanPluginReason {
+		t.Fatalf("应点名孤儿 adapter 与原因: %+v", state.Skipped)
+	}
+	// 给的是清理残留状态的命令，不是把它装回来。
+	if want := "npx --yes specrune-opencode@0.9.4 uninstall --scope project --dir " + quoteDisplayArg(root); state.Skipped[0].Command != want {
+		t.Fatalf("孤儿的等价命令 %q, want %q", state.Skipped[0].Command, want)
+	}
+	if len(state.Plugins) != 1 || state.Plugins[0].Status != "skipped" || state.Plugins[0].Command != "" {
+		t.Fatalf("孤儿在插件清单里应是 skipped 且不带安装命令: %+v", state.Plugins)
+	}
+	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+	if err != nil {
+		t.Fatalf("自动升级日志未落盘: %v", err)
+	}
+	logText := string(logRaw)
+	if !strings.Contains(logText, "specrune-opencode@0.9.4 uninstall --scope project") || strings.Contains(logText, "specrune-opencode@0.9.4 install") {
+		t.Fatalf("日志应给卸载命令、不得出现安装命令:\n%s", logText)
 	}
 }
 

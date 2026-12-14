@@ -50,11 +50,11 @@ const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "opencode.json"];
 // hook-serve 写入的自动升级状态；插件只读，路径与 Go 侧 autoUpdateStatePath 一致。
 const AUTO_UPDATE_STATE_REL = [".specrune", ".state", "auto-update.json"];
 const AUTO_UPDATE_NOTICE_LIMIT = 16;
-// 状态文件在项目目录内，内容不可信：手工命令只接受 Go 侧生成的两条精确形状
-// （`specrune update --yes` / `npx --yes specrune-<包名>@<版本> install --scope project --dir <root>`），
-// 并限制长度与字符。任意追加文本、超长行都不会进入易变段。
+// 状态文件在项目目录内，内容不可信：手工命令只接受 Go 侧生成的精确形状
+// （`specrune update --yes` / `npx --yes specrune-<包名>@<版本> install|uninstall
+// --scope project --dir <root>`），并限制长度与字符。任意追加文本、超长行都不会进入易变段。
 const AUTO_UPDATE_COMMAND =
-  /^(?:specrune update --yes|npx --yes specrune-[a-z0-9-]+@[0-9A-Za-z][0-9A-Za-z.+-]* install --scope project --dir .+)$/;
+  /^(?:specrune update --yes|npx --yes specrune-[a-z0-9-]+@[0-9A-Za-z][0-9A-Za-z.+-]* (?:install|uninstall) --scope project --dir .+)$/;
 const AUTO_UPDATE_COMMAND_MAX = 300;
 const AUTO_UPDATE_COMMAND_LIMIT = 4;
 

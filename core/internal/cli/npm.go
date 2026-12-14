@@ -167,9 +167,10 @@ func (a *App) runNpmUpgrade(checkOnly bool, deps upgradeDeps) error {
 // upgradeNpmPlugins 把项目里已装的宿主插件钉到 target 版本。
 //
 // 只升不装：`.specrune/.state/plugins/<adapter>.json` 记着的版本更低才处理，且只认
-// 名单内的宿主。每个宿主前台同步跑 `npx --yes <包名>@<target> install --scope project
-// --dir <项目根>`：不要求机器上全局装过安装器，也不先 npm i -g。一个失败不拦其余的，
-// 末尾汇总。不在项目内时按项目升级无从谈起，只给指引。
+// 名单内的宿主。状态文件在、宿主文件已不在（project → global 迁移后手工删目录）的
+// 孤儿不升也不计失败，只给清理命令。每个宿主前台同步跑 `npx --yes <包名>@<target>
+// install --scope project --dir <项目根>`：不要求机器上全局装过安装器，也不先
+// npm i -g。一个失败不拦其余的，末尾汇总。不在项目内时按项目升级无从谈起，只给指引。
 func (a *App) upgradeNpmPlugins(deps upgradeDeps, target string, checkOnly bool) error {
 	root := a.repoRootFrom("")
 	if info, err := os.Stat(specrune.SpecruneDir(root)); err != nil || !info.IsDir() {
@@ -183,6 +184,12 @@ func (a *App) upgradeNpmPlugins(deps upgradeDeps, target string, checkOnly bool)
 	for _, plugin := range installedAutoUpdatePlugins(root) {
 		if plugin.pkg == "" {
 			a.ui().Printf("%s: %s", plugin.adapter, unknownPluginReason)
+			continue
+		}
+		if plugin.orphan {
+			// 宿主文件已不在：不装回来，只给清理残留状态的命令。--check 也报告，
+			// 它不是「可升级」项，而是一条待清理的记录。
+			a.ui().Printf("%s: %s；清理残留状态: %s", plugin.pkg, orphanPluginReason, manualNpxUninstall(plugin.pkg, target, root))
 			continue
 		}
 		if !needsUpgrade(plugin.from, target) {

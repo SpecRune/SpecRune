@@ -514,6 +514,19 @@ test("--dry-run 打印解析到的 CLI 路径但不写盘", () => {
   assert.ok(!existsSync(join(cfg, "specrune-install.json")), "dry-run 不应写状态文件");
 });
 
+test("AUTO_UPDATE_COMMAND 放行孤儿清理命令的 uninstall 形状", () => {
+  const source = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
+  const literal = source.match(/const AUTO_UPDATE_COMMAND =\s*\n\s*\/(.+)\/;/);
+  assert.ok(literal, "找不到 AUTO_UPDATE_COMMAND 字面量");
+  const pattern = new RegExp(literal[1]);
+  const root = "C:\\proj";
+  assert.ok(pattern.test(`npx --yes specrune-opencode@0.14.0 install --scope project --dir ${root}`));
+  // 孤儿状态的清理命令来自 Go 侧 skipped.command，必须能进易变段（req:upgrade-contract#auto-update-visibility）。
+  assert.ok(pattern.test(`npx --yes specrune-opencode@0.14.0 uninstall --scope project --dir ${root}`));
+  assert.ok(!pattern.test(`npx --yes other@1.0.0 uninstall --scope project --dir ${root}`));
+  assert.ok(!pattern.test(`rm -rf ${root}`));
+});
+
 test("plugin.ts 的定位链包含占位注入与 npm 平台包回退", () => {
   const source = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
   assert.match(source, /const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";/);

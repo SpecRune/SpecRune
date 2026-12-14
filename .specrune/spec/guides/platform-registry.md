@@ -34,7 +34,10 @@
 一个宿主文件都不写。裸跑默认 scope 为 project（dsh 仍 global）；`-g` 等价
 `--scope global`，与 `--scope` 同时出现是用法错误。同一宿主的 global / project
 互斥，重复安装默认拒绝并提示先卸载另一 scope；不带 scope 时优先沿用已安装的
-project，其次沿用已安装的 global。
+project，其次沿用已安装的 global。**切 scope 不要手工删宿主目录**：跑另一 scope 的
+`uninstall`（它会把 `.specrune/.state/plugins/<adapter>.json` 一并删掉）；手工删目录会
+留下孤儿状态，后台跟随链按 req:upgrade-contract#auto-update-trigger 把它当已卸载处理，
+只给清理命令、不装回来。
 
 五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
 `createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`

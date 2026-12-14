@@ -71,6 +71,69 @@ func TestPluginPackageNameOnlyAdmitsKnownAdapters(t *testing.T) {
 	}
 }
 
+// TestPluginHostRootsCoverEveryProjectCapableAdapter 是孤儿判定的防漂移闸：白名单里
+// 除 dsh（只支持 global）之外的宿主都必须有 project 宿主根，否则孤儿状态永远认不出来，
+// 自动跟随会把它装回项目（2026-12-14 事故：迁移到 global 后残留 opencode.json）。
+func TestPluginHostRootsCoverEveryProjectCapableAdapter(t *testing.T) {
+	for adapter, root := range pluginHostRoots {
+		if _, ok := pluginPackages[adapter]; !ok {
+			t.Fatalf("%s 不在白名单里，孤儿判定不会走到它", adapter)
+		}
+		if root == "" || filepath.IsAbs(root) || strings.HasPrefix(root, "/") || strings.Contains(root, "..") {
+			t.Fatalf("%s 的宿主根 %q 不是项目内相对目录", adapter, root)
+		}
+	}
+	var got []string
+	for adapter := range pluginHostRoots {
+		got = append(got, adapter)
+	}
+	slices.Sort(got)
+	if want := []string{"claude", "codex", "opencode", "pi"}; !slices.Equal(got, want) {
+		t.Fatalf("有 project 落点的宿主 = %v, want %v", got, want)
+	}
+	if _, ok := pluginHostRoots["dsh"]; ok {
+		t.Fatal("dsh 只支持 global scope，不应有 project 宿主根")
+	}
+}
+
+// TestPluginInstalledInProjectBoundaries 钉住孤儿判据：宿主根目录与登记文件同时决定
+// 一个 project 安装是否还存在，状态文件里的路径不可信。
+func TestPluginInstalledInProjectBoundaries(t *testing.T) {
+	root := t.TempDir()
+	if pluginInstalledInProject(root, "opencode", nil) {
+		t.Fatal("宿主根目录不存在时应判孤儿")
+	}
+	hostRoot := filepath.Join(root, ".opencode")
+	if err := os.MkdirAll(filepath.Join(hostRoot, "plugins"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !pluginInstalledInProject(root, "opencode", nil) {
+		t.Fatal("没有 files 的旧状态只认目录：目录在就不算孤儿")
+	}
+	missing := []pluginStateFile{{Path: "plugins/specrune.ts"}, {Path: "agents/specrune-check.md"}}
+	if pluginInstalledInProject(root, "opencode", missing) {
+		t.Fatal("登记文件全不存在时应判孤儿")
+	}
+	// 越界路径即使真指向一个存在的文件，也不算安装证据（状态文件内容不可信）。
+	outside := filepath.Join(root, "escape.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	escapes := []pluginStateFile{{Path: "../escape.txt"}, {Path: `..\escape.txt`}, {Path: "/etc/passwd"}, {Path: ""}}
+	if pluginInstalledInProject(root, "opencode", escapes) {
+		t.Fatal("越界或绝对路径不能当安装证据")
+	}
+	if err := os.WriteFile(filepath.Join(hostRoot, "plugins", "specrune.ts"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !pluginInstalledInProject(root, "opencode", missing) {
+		t.Fatal("至少一个登记文件还在就不算孤儿")
+	}
+	if !pluginInstalledInProject(root, "dsh", missing) {
+		t.Fatal("表外的 adapter 不做孤儿判定，沿用原行为")
+	}
+}
+
 // TestNpxInstallCommandShape 钉住拼给 npx 的命令：包名与版本钉成一个实参、scope 与项目根
 // 固定；手工命令是同一条命令的可读形态，路径带空格时加引号。
 func TestNpxInstallCommandShape(t *testing.T) {
