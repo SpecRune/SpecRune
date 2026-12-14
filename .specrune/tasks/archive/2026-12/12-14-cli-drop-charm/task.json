@@ -3,7 +3,7 @@
   "name": "cli-drop-charm",
   "title": "CLI 交互与样式层去 charm：编号逐行问答 + 固定 16 色 ANSI",
   "description": "删除 bubbletea/huh/lipgloss/x-term 四个模块：单选改编号逐行问答、样式改固定 16 色 ANSI；降级矩阵与 --json 契约不变，windows/amd64 产物 ≤14.6 MB（现状 16.35 MB）",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-12-14",
-  "completedAt": null,
+  "completedAt": "2026-12-14",
   "branch": "cli-drop-charm",
   "base_branch": "master",
   "worktree_path": null,
@@ -25,6 +25,6 @@
   "notes": "",
   "meta": {
     "tracker": "github:SpecRune/SpecRune#172",
-    "tracker_remote_state": "open"
+    "tracker_remote_state": "closed"
   }
 }
