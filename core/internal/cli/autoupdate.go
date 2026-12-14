@@ -47,6 +47,10 @@ const (
 	autoUpdateResultDisabled  = "disabled"
 	autoUpdateResultSkipped   = "skipped"
 	autoUpdateResultFailed    = "failed"
+
+	// orphanPluginReason 是「状态文件在、宿主文件已不在」的跳过原因。
+	// project → global 迁移后手工删目录会留下这种孤儿状态（见 pluginInstalledInProject）。
+	orphanPluginReason = "宿主文件已不存在（按已卸载处理）"
 )
 
 // adapterNamePattern 限定状态文件名里允许的 adapter。
@@ -112,6 +116,9 @@ type autoUpdatePluginCandidate struct {
 	from    string
 	// pkg 是 npm 包名；名单外的 adapter 为空，跟随链与 upgrade 都不替它跑命令。
 	pkg string
+	// orphan：状态文件还在，但宿主根目录或登记文件已不在——按已卸载处理，
+	// 不能凭残留状态把 project 级插件装回来。
+	orphan bool
 }
 
 // 两个接缝只用于测试：真实路径分别落到 detached spawn 与 PATH/exe 同级查找。
@@ -263,8 +270,10 @@ func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCa
 	return out
 }
 
-// installedAutoUpdatePlugins 读出 project 级安装状态里的全部 adapter 与版本，
+// installedAutoUpdatePlugins 读出 project 级安装状态里的全部 adapter、版本与登记文件，
 // 不按版本筛：`specrune upgrade` 要把每一个都钉到目标版本，不管它落后多少。
+// 状态里记着、宿主文件却已不在的标成 orphan（判据见 pluginInstalledInProject），
+// 调用方跳过它而不是把 project 级插件装回来。
 // 名单外的 adapter 也返回（pkg 为空），调用方据此跳过并在日志里点名，而不是静默丢弃。
 // 排序让状态文件在同样输入下逐字节稳定。
 func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
@@ -287,13 +296,19 @@ func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 			continue
 		}
 		var installed struct {
-			Version string `json:"version"`
+			Version string            `json:"version"`
+			Files   []pluginStateFile `json:"files"`
 		}
 		if err := json.Unmarshal(raw, &installed); err != nil {
 			continue
 		}
 		pkg, _ := pluginPackageName(adapter)
-		out = append(out, autoUpdatePluginCandidate{adapter: adapter, from: installed.Version, pkg: pkg})
+		out = append(out, autoUpdatePluginCandidate{
+			adapter: adapter,
+			from:    installed.Version,
+			pkg:     pkg,
+			orphan:  !pluginInstalledInProject(repoRoot, adapter, installed.Files),
+		})
 	}
 	slices.SortFunc(out, func(a, b autoUpdatePluginCandidate) int {
 		return strings.Compare(a.adapter, b.adapter)
@@ -352,6 +367,15 @@ func runAutoUpdate(
 			state.Skipped = append(state.Skipped, autoUpdateSkipState{
 				Adapter: plugin.adapter,
 				Reason:  unknownPluginReason,
+			})
+			continue
+		}
+		if plugin.orphan {
+			// 状态残留、宿主已删：只给清理命令，不装回来。
+			state.Skipped = append(state.Skipped, autoUpdateSkipState{
+				Adapter: plugin.adapter,
+				Command: manualNpxUninstall(plugin.pkg, target, repoRoot),
+				Reason:  orphanPluginReason,
 			})
 			continue
 		}
@@ -428,7 +452,7 @@ func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 }
 
 // pluginStatesFor 给每个落后宿主记一行状态与等价的手工命令；名单外的 adapter
-// 没有可给的命令，留空。
+// 没有可给的命令，孤儿状态也不给安装命令（它不该被装回来），留空。
 func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, target, repoRoot string) []autoUpdatePluginState {
 	out := make([]autoUpdatePluginState, 0, len(plugins))
 	for _, plugin := range plugins {
@@ -437,7 +461,7 @@ func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, target, repoRo
 			From:    plugin.from,
 			Status:  status,
 		}
-		if plugin.pkg != "" {
+		if plugin.pkg != "" && !plugin.orphan {
 			entry.Command = manualNpxInstall(plugin.pkg, target, repoRoot)
 		}
 		out = append(out, entry)

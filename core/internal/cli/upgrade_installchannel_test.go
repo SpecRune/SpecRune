@@ -294,6 +294,39 @@ func TestUpgradeNpmChannelSkipsUnknownPluginAdapter(t *testing.T) {
 	}
 }
 
+// 孤儿状态（宿主目录已删、状态文件还在）不是升级对象：不调 npx、不计失败，
+// 只给一行可抄的卸载命令清理残留（req:upgrade-contract#auto-update-trigger）。
+func TestUpgradeNpmChannelSkipsOrphanPluginState(t *testing.T) {
+	server, _ := zeroRequestServer(t)
+	repoRoot := npmProject(t, "0.12.1")
+	writeAutoUpdatePluginState(t, repoRoot, "opencode", "0.12.1")
+	removeHostInstall(t, repoRoot, "opencode")
+	npm := &fakeNpm{latest: "0.13.0"}
+	npx := writeFakeNpx(t, "0", "", 0)
+	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
+	deps := upgradeDeps{
+		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
+		locateNpx: func() (autoUpdateInstaller, error) { return npx, nil },
+	}
+
+	if err := app.runUpgrade(false, deps); err != nil {
+		t.Fatalf("孤儿状态不算失败: %v", err)
+	}
+	lines := readFakeNpxArgs(t, npx)
+	if len(lines) != 2 {
+		t.Fatalf("孤儿不得调 npx（只应有 claude 与 pi），got %q", lines)
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "specrune-opencode") {
+			t.Fatalf("opencode 的宿主已不存在，不得安装: %q", line)
+		}
+	}
+	want := "specrune-opencode: " + orphanPluginReason + "；清理残留状态: npx --yes specrune-opencode@0.13.0 uninstall --scope project --dir " + quoteDisplayArg(repoRoot)
+	if out := stdoutOf(app); !strings.Contains(out, want) {
+		t.Fatalf("应给出孤儿提示与卸载命令（缺 %q），got %q", want, out)
+	}
+}
+
 // 一个宿主的 npx 失败不拦其余宿主：失败的进汇总报错，成功的照常跑完。
 func TestUpgradeNpmChannelNpxFailureIsReportedNotSwallowed(t *testing.T) {
 	server, _ := zeroRequestServer(t)

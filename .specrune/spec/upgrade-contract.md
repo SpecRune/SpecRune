@@ -83,11 +83,13 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
   缺失」状态。
 - **CLI 的 npm 渠道**（`core/internal/cli/npm.go`）：`npm view specrune@latest version`
   → 不是最新则 `npm i -g specrune@<latest>`；随后对**当前项目**里有记录
-  （`.specrune/.state/plugins/<adapter>.json`）且名单内的每个宿主，前台同步跑上表第一行
-  的命令，把安装器钉到 CLI 的目标版本。`--check` 只报告 CLI 与项目内落后的安装器，不装
-  任何东西。不在项目里时只升 CLI，并提示在项目根重跑。超时：view 15s、install 300s、每个安装器 300s。
+  （`.specrune/.state/plugins/<adapter>.json`）、名单内、且安装仍有实物（孤儿判据见
+  req:upgrade-contract#auto-update-trigger）的每个宿主，前台同步跑上表第一行
+  的命令，把安装器钉到 CLI 的目标版本。`--check` 只报告 CLI、项目内落后的安装器与
+  孤儿记录，不装任何东西。不在项目里时只升 CLI，并提示在项目根重跑。超时：view 15s、install 300s、每个安装器 300s。
   找不到 `npx`（PATH → 当前 exe 同级 → 同级 `bin/`）时，每个落后的宿主记一行失败并给出
-  等价的手工 `install` 命令；安装器启动失败、超时或非 0 退出同样计入失败汇总。
+  等价的手工 `install` 命令；安装器启动失败、超时或非 0 退出同样计入失败汇总。孤儿不升、
+  不计失败，逐行给出清理命令 `npx --yes <包名>@<目标版本> uninstall --scope project --dir <项目根>`。
 - **安装器没有 `upgrade` 子命令**：`specrune-<host> upgrade` 落到未知命令分支（用法错，
   退出 2），也没有「升级后交接给新副本」的环境变量。曾经显式 `npm i -g specrune-<host>`
   的机器想更新那份全局副本，用 `npm i -g <包名>@latest`。
@@ -115,7 +117,15 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 ## 触发判据 {#auto-update-trigger}
 
 - 项目骨架落后：`CompareVersions(当前 CLI, .specrune/.version) > 0`。
-- 宿主插件落后：某 `.specrune/.state/plugins/<adapter>.json` 的 `version` 低于当前 CLI。
+- 宿主插件落后：某 `.specrune/.state/plugins/<adapter>.json` 的 `version` 低于当前 CLI，
+  **且该安装仍有实物**。实物判据：宿主根（`claude` `.claude` / `codex` `.codex` /
+  `opencode` `.opencode` / `pi` `.pi`）存在，且状态文件 `files[].path` 里至少一个文件
+  在项目里还在（`path` 相对宿主根，越界或绝对路径不算证据；没有 `files` 的旧状态只认
+  目录）。`dsh` 只支持 global scope、没有 project 宿主根，不做孤儿判定。
+- **孤儿不触发**：状态文件还在、宿主根目录或登记文件全不在（典型现场：project → global
+  迁移后手工删掉 `.opencode/` 却留下状态文件）时按已卸载处理，只记一条带 `uninstall`
+  命令的跳过项，不 spawn——跟随链不得把 project 级插件装回来。`specrune upgrade` 与
+  `--check` 同判据。
 - 以下一律不触发：开发占位符（`*-dev` / `unknown` / 空版本）、降级（CLI ≤ 项目或插件
   版本）、项目根存在 `.specrune-disabled`、环境变量 `SPECRUNE_AUTO_UPDATE=0`。
 - **去重记录单调**：`.state/auto-update.json` 的 `lastCheckedVersion` 在版本序上严格
@@ -135,7 +145,8 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 - 宿主插件：恒一条命令
   `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，包名取自内置白名单
   （信任边界见 req:upgrade-contract#installer-self-update），名单外的 adapter 跳过并
-  说明原因。`npx` 按 PATH → 当前 exe 同级 → 同级 `bin/` 定位（Windows 认 `npx.exe` /
+  说明原因。孤儿状态同样跳过，日志与状态里的等价命令是 `uninstall` 而不是 `install`，
+  删掉状态文件后跟随链自然不再看它。`npx` 按 PATH → 当前 exe 同级 → 同级 `bin/` 定位（Windows 认 `npx.exe` /
   `npx.cmd` / `npx.bat`），detached spawn、不设超时。不加 `--force`，覆盖仍由安装器的
   状态哈希判定。找不到 `npx` 或定位失败时只写状态与手工命令，不假装成功。
 - 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
