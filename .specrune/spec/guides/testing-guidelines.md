@@ -70,41 +70,46 @@ cd core && go test ./... -count=1
 
 ## 终端与渲染 {#terminal-and-render}
 
-### 断言渲染输出前必须钉死终端 profile
+### 断言渲染输出：先写死码表，再谈环境
 
-styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，而探测输入按平台分叉——Windows 看
-`WT_SESSION`（无 `TERM` 时回落 Win32 版本号）、Linux 看 `TERM`/`COLORTERM`、CI 什么都没有。同一
-条真彩断言在 Windows Terminal / 裸 Linux / GitHub Actions 三处分别落真彩 / ANSI256 / ANSI16，
-**本地绿而 CI 红**。
+2026-12-14 前，样式由 lipgloss 在**出口处读进程环境**推导 color profile，探测输入还按平台分叉——
+Windows 看 `WT_SESSION`、Linux 看 `TERM`/`COLORTERM`、CI 什么都没有。同一条真彩断言在 Windows
+Terminal / 裸 Linux / GitHub Actions 三处分别落真彩 / ANSI256 / ANSI16，**本地绿而 CI 红**；当时
+靠 `t.Setenv("COLORTERM", "truecolor")` 把前提钉死才算稳定。
 
-- 修法：测试内 `t.Setenv("COLORTERM", "truecolor")` 把断言前提钉死，是一行，**不是产品改动**。
-- **不能用 `NO_COLOR` 代替**：处理 `NO_COLOR` 的分支带 `isatty` 前置条件，非 TTY 出口根本不读它
-  ——加了是空操作，真生效时反而剥掉序列让断言变红。
-- 验证手段：Windows 上 `go test` 过**不构成**证据。跨平台差异用 WSL 复现：
-  `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`。
+现在样式是固定 16 色 SGR 常量（req:core/ui-guidelines#degradation-matrix），**断言直接写死字节**，
+不需要钉 profile，也不需要跨平台重跑才能确认结论。
+
+- **纪律仍在**：只要样式重新变成「按环境推导」，上面那条坑会原样回来。引入前先问：这条断言要不要
+  在不同机器上给出不同结论？要，就不该写成精确序列。
+- **`NO_COLOR` 不能当「关色」开关**：它影响的是 `resolve` 的 styled 判定，不是断言前提；
+  想测 styled 档就用 `CLICOLOR_FORCE=1`。
 
 ### 断言「输出里没有 ANSI」之前，先证明 ANSI 会来
 
 - 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:core/ui-guidelines#degradation-matrix 的降级矩阵），
-  再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境下文本路径必须吐
-  得出转义序列」的守护，证明断言的前提真的成立。范本：`cli/json_style_test.go` 的
-  `TestStyledPathIsObservable`。
+  **并另配一条**「同一环境下文本路径必须吐得出转义序列」的守护，证明断言的前提真的成立。范本：
+  `cli/json_style_test.go` 的 `TestStyledPathIsObservable`。
 - **判据**：负向断言要多问一句——**这条断言为真，是行为对，还是被测的机制压根没启动？** 变异验证
   在这里不够：它只会告诉你「它抓不住」，而不会告诉你「它根本什么都没锁」。
 
-### 组件交给 TUI 库后，行为测试不覆盖布局
+### 交互读行进不了单测，但它的边界能进
 
-**功能全绿但画面说谎**是 TUI 层唯一系统性存在的测试盲区。`internal/ui` 把交互组件交给
-`charm.land/huh/v2` 后，返回值、按键语义、选项装载全在 huh 内部，我们的测试只能观测它们；**渲染
-结果（谁可见、框多高、几行）不在任何既有断言里**——真机报「候选框太矮，第二个平台看不见」，
-而全套测试绿的。
+2026-09-27 到 12-14 之间，交互组件交给 `charm.land/huh/v2`，于是行为测试只能在库的模型层驱动
+（`drive()` 展开 `tea.BatchMsg` 再断言 `View()`）：返回值、按键语义、选项装载全在 huh 内部，
+**渲染结果（谁可见、框多高、几行）不在任何断言里**——真机报“候选框太矮，第二个平台看不见”，
+全套测试却绿的。
 
-- **断言**：`prompt_test.go` 的 `drive()` 展开 `tea.BatchMsg` 后，`View()` 里**选项文本确实可断言**
-  ——不需要引 pty，只有「真终端接管」才需要。凡是用户能用眼睛发现的属性（选项是否全露、框是否过高、
-  标题是否缺失），就要有一条 `View()` 断言。范本 `TestCheckboxShowsEveryOption`。
-- **交出去之前先读库源码，别读文档**：`huh v2.0.3` 的 `MultiSelect` 不显式设 `Height` 时走自动
-  分支，先按选项数取满高、再从 `yoffset` 里减一次标题行——**标题被算两遍**，2 个选项的视口只剩
-  1 行。修法是显式 `Height(len(items) + 1)`。`Select` 无此问题，**别拿单选正常去推断多选正常**。
+现在交互是 `internal/ui` 自己的「打印一屏 + 读一行」，盲区变了但没消失：
+
+- **能拆的纯逻辑一定要拆**：编号解析是 `parseChoice(line, n, defaultIdx)`，表驱动钉死
+  空行/越界/非数字（`prompt_test.go` 的 `TestParseChoice`）。不要因为“整体要真终端”就把里面
+  能纯函数化的部分也一起交给手测。
+- **判定与输出可以单测**：非终端 `*os.File`、零值 `Prompt`、空选项表都必须返回 `-1` **且零输出**
+  ——这三条正是 11-07 那类事故的回归钉。
+- **剩下的是手测，列出手测清单**：真终端里连续回车走默认、非法输入重问、Ctrl-D 取消；三条命令
+  （`init` / `workflow` / `update`）各跑一遍。WSL 里可以用 `script -qec "<cmd>" /dev/null` 造一个
+  真 pty 驱动，不必人工盯屏。
 - **别把「我以为测不了」写进注释当理由**。注释里的托辞会让下一个读者以为「这里测过了」，比不写
   更糟。
 
