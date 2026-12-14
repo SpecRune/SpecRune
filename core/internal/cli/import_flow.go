@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -931,7 +930,9 @@ func releaseRestoreLog(lg *importLog) {
 }
 
 func (a *App) pickBackupIndex(n int) (int, error) {
-	reader := bufio.NewReader(a.Stdin)
+	// 与 confirmPrompt / chooseOption 共用同一只行读取器：另开一只 bufio.Reader
+	// 会与它抢同一批缓冲字节（req:core/ui-guidelines#single-reader）。
+	reader := a.lineReader()
 	for {
 		fmt.Fprintf(a.Stdout, "选择备份 [1-%d]（回车=最新）: ", n)
 		line, err := reader.ReadString('\n')
