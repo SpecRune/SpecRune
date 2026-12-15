@@ -1,0 +1,30 @@
+{
+  "id": "gitlab-glab-credential-source",
+  "name": "gitlab-glab-credential-source",
+  "title": "GitLab 追踪凭据支持 glab 登录态与 OAuth Bearer",
+  "description": "为 GitLab 追踪平台增加 glab 凭据来源，并让 GitLab 客户端按凭据类型选择 PRIVATE-TOKEN 或 Authorization: Bearer 鉴权头",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-15",
+  "completedAt": "2026-12-15",
+  "branch": "feature/gitlab-glab-credential-source",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/179",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "凭据来源、oauth 鉴权分派与文档是一条链上的同一次可用性修复，拆开就无法独立验收「GitLab 登录态可用」",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#179",
+    "tracker_remote_state": "open"
+  }
+}
