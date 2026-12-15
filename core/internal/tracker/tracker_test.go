@@ -85,6 +85,14 @@ func TestConfigValidate(t *testing.T) {
 	if err := missing.Validate(); err == nil {
 		t.Error("missing owner accepted")
 	}
+	az := Config{Type: "azure", Owner: "o", Project: "p", TokenEnv: "T", WorkItemType: "User Story"}
+	if err := az.Validate(); err != nil {
+		t.Errorf("Azure 项目工单类型应可用: %v", err)
+	}
+	ghWithType := Config{Type: "github", Owner: "o", Project: "p", TokenEnv: "T", WorkItemType: "User Story"}
+	if err := ghWithType.Validate(); err == nil {
+		t.Error("非 Azure 平台接受 work_item_type")
+	}
 }
 
 func TestNewUnknownPlatform(t *testing.T) {
@@ -500,6 +508,27 @@ func TestAzureListCommentsPaginates(t *testing.T) {
 
 // TestAzureListCommentsRefusesPartialWithoutToken：totalCount 说还有，但又没有
 // continuation token——必须报错说明只拿到多少，不能假装全量。
+func TestAzureCreateUsesConfiguredWorkItemType(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /o/p/_apis/wit/workitems/{type}", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.PathValue("type"); got != "User Story" {
+			t.Errorf("work item type = %q, want User Story", got)
+		}
+		if !strings.Contains(r.URL.EscapedPath(), "User%20Story") {
+			t.Errorf("类型名未转义: %s", r.URL.EscapedPath())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":12,"fields":{"System.Title":"t","System.Description":"b"},"_links":{"html":{"href":"https://dev.azure.com/o/p/_workitems/edit/12"}}}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cfg := Config{Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: srv.URL, WorkItemType: "User Story"}
+	az := &Azure{cfg: cfg, token: "tok", client: srv.Client()}
+	if _, err := az.Create(context.Background(), CreateInput{Title: "t", Body: "b"}); err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+}
+
 func TestAzureListCommentsRefusesPartialWithoutToken(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /o/p/_apis/wit/workItems/9/comments", func(w http.ResponseWriter, r *http.Request) {

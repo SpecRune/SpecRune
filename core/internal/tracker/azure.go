@@ -181,7 +181,11 @@ func azurePatch(ops ...map[string]any) []map[string]any {
 }
 
 func (a *Azure) Create(ctx context.Context, in CreateInput) (*RemoteIssue, error) {
-	path := fmt.Sprintf("%s/_apis/wit/workitems/%s?api-version=%s", a.projectPath(), azureDefaultType, azureAPIVersion)
+	workItemType := a.cfg.WorkItemType
+	if workItemType == "" {
+		workItemType = azureDefaultType
+	}
+	path := fmt.Sprintf("%s/_apis/wit/workitems/%s?api-version=%s", a.projectPath(), url.PathEscape(workItemType), azureAPIVersion)
 	body := azurePatch(
 		map[string]any{"op": "add", "path": "/fields/System.Title", "value": in.Title},
 		map[string]any{"op": "add", "path": "/fields/System.Description", "value": in.Body},

@@ -78,6 +78,43 @@ func TestFillExternalTrackerFieldsOnlyFillsGaps(t *testing.T) {
 // TestFillExternalTrackerFieldsKeepsSectionIndent：段内是 4 空格缩进时，补键与改
 // mode 都得跟着用 4 空格。写死两个空格会造出「第 N 行缩进意外加深」，而解析器
 // 一报错整份 config.yaml 就读不出来——比不补还坏。
+// TestExternalTrackerWorkItemTypeRoundTrip：work_item_type 读取、写盘、补空位三处都要打通。
+func TestExternalTrackerWorkItemTypeRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	path := writeTrackerConfig(t, root, ""+
+		"external_tracker:\n"+
+		"  mode: online\n"+
+		"  type: azure-devops\n"+
+		"  owner: o\n"+
+		"  project: p\n"+
+		"  token_env: T\n"+
+		"  work_item_type:\n")
+	changed, err := FillExternalTrackerFields(root, tracker.Config{
+		Mode: "online", Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", WorkItemType: "User Story",
+	})
+	if err != nil || !changed {
+		t.Fatalf("fill failed: changed=%v err=%v", changed, err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "  work_item_type: 'User Story'\n") {
+		t.Errorf("work_item_type 未写入或未加引号:\n%s", raw)
+	}
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok || ext.WorkItemType != "User Story" {
+		t.Fatalf("work_item_type 读回不对: %+v ok=%v", ext, ok)
+	}
+	if err := ext.Validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+}
+
 func TestFillExternalTrackerFieldsKeepsSectionIndent(t *testing.T) {
 	root := t.TempDir()
 	path := writeTrackerConfig(t, root, ""+

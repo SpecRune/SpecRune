@@ -39,7 +39,7 @@
 
 | 形态 | 读点 | 语义 |
 |---|---|---|
-| `task tracker init [<任务>] [--type --owner --project --token-env --base-url] [--no-probe] [--token-source <来源>]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证；不带它时默认路径要拿到令牌（`env` → 本机已登录凭据的兜底链，见 [令牌来源与 host 闸](#tracker-credentials)）。`--json` 载荷的 `probed` 如实反映是否探测过，探测过时还带 `token_source` |
+| `task tracker init [<任务>] [--type --owner --project --token-env --base-url --work-item-type] [--no-probe] [--token-source <来源>]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证；不带它时默认路径要拿到令牌（`env` → 本机已登录凭据的兜底链，见 [令牌来源与 host 闸](#tracker-credentials)）。`--json` 载荷的 `probed` 如实反映是否探测过，探测过时还带 `token_source` |
 | `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue。Azure 的 work item URL 例外：owner/project 由 config 裁定（见 [ADO URL 形态](#ado-url-shapes)） |
 | `task tracker link-pr <任务> <PR/MR URL>` | `trackerLinkPR` | 记 `meta.pr_ref = 平台:owner/project#号码`，供 `comment` 选落点；URL 的平台或仓库与 config 不一致时硬错（评论会发到别处的号码上）。Azure 的 PR URL 与平台评论端点直接拒绝 |
 | `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list] [--token-source <来源>]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
@@ -49,7 +49,8 @@
 | `task doc <任务> [<prd\|design\|implement>] [--show\|--set --stdin\|--refresh] [--token-source <来源>]` | `taskDoc`（`internal/cli/taskdoc.go`） | 在线模式读 / 写 / 刷新分节；本地模式读 / 写 md。`--set` 空输入是 UsageError；`--refresh` 不接受文档名，`--show` 与 `--set` 互斥（都报 usage 错，不静默取一个） |
 
 `specrune init` 的追踪选项：`--tracker local\|online`、`--tracker-type`、`--tracker-owner` /
-`--tracker-project`（GitHub 的 owner/repo 同此）；无旗标且是终端时按同一顺序问，`--json` 视为
+`--tracker-project`（GitHub 的 owner/repo 同此）、`--tracker-work-item-type`（仅 Azure DevOps，
+对应 `external_tracker.work_item_type`，空值缺省 `Task`）；无旗标且是终端时按同一顺序问，`--json` 视为
 非交互（缺字段报 usage 错，不弹问、不写半截配置）。只给平台字段（`--tracker-type` /
 `-owner` / `-project`）而不给 `--tracker` 时同样视为 online，不弹问——非交互入口（安装器、
 agent）只有这些字段可给，静默忽略会让调用方拿着退出码 0 却什么都没配。推断的前提是
@@ -144,6 +145,10 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - `tracker.New` 拒绝路径至少两段、末段等于 `owner` 的 `base_url`；以两段为前提，`https://server/tfs` 配同名的 collection 不误判。
 - 自托管 remote 探测：`_git` 前至少两段 → owner 取前第二段、project 取前一段、base_url 取 `_git` 之前；scheme 与端口保留（内网 http:8080），scp 按 https。
 - work item URL 按 config 解：`{base_url 路径}/[{owner}/]{project}/_workitems/edit/{id}`，错位时报错并给出期望形态——`/tfs/{project}/…` 与 `/{collection}/{project}/…` 同形，猜最后两段会打到别处。
+- `external_tracker.work_item_type` 只决定 Create 的工单类型（路径段 URL 转义，含空格如 `User Story`），
+  空值缺省 `Task`；非 `azure-devops` 平台非空即硬错，空值不写盘。Probe / Get / Update / 评论不看该字段，
+  也不校验类型是否存在（由端点回答）。`tracker init --work-item-type` 首写，`specrune init --tracker-work-item-type`
+  对已有段只能补空位 / 校验一致，不能覆盖已有值。
 - 交互式 `init` 会追问空 `base_url`（回车 = 云）。
 ## 令牌来源与 host 闸 {#tracker-credentials}
 
