@@ -1,0 +1,30 @@
+{
+  "id": "ado-work-item-type-config",
+  "name": "ado-work-item-type-config",
+  "title": "Azure DevOps 工单类型可配置",
+  "description": "把 Azure DevOps 创建工单时硬编码的 Task 类型做成 external_tracker 配置项，并打通 init 旗标、落盘与文档",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-15",
+  "completedAt": "2026-12-15",
+  "branch": "feature/ado-work-item-type-config",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/178",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单个配置字段的纵向打通（结构体→校验→落盘→旗标→Create 使用），改动量小且不可再拆",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#178",
+    "tracker_remote_state": "open"
+  }
+}
