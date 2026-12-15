@@ -1,0 +1,7 @@
+{"file":".specrune/spec/plugins/dsh-plugin-conventions.md","reason":"可选集成零影响 + 逻辑优先放对方端 + 可再生数据不落盘"}
+{"file":".specrune/spec/architecture.md","reason":"上游零改动：core/ 与 upstream/master 逐字节一致"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件可选依赖纪律：inject 数组不新增服务"}
+{"file":".specrune/spec/guides/logging-guidelines.md","reason":"降级与失败走 debug()，不污染正常路径输出"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"新函数必须有单测；测试要能在变异后红在断言上"}
+{"file":".specrune/spec/plugins/dsh-panel-state.md","reason":"插件边界参照：各自的数据与展示归各自"}
+{"file":".specrune/spec/core/disk-format.md","reason":"归档是整目录搬移（archive/<YYYY-MM>/），派生图扫描与路径推导的依据"}

@@ -22,6 +22,7 @@
     "agents",
     "skills",
     "plugin.js",
+    "specrune_task.js",
     "locate.js",
     "panel_follow.js",
     "state-dir.mjs",

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/plugins/workflow-lite-bridge.md","reason":"派生图契约：task 事实、步骤来源、不落盘/只读约束"}
+{"file":".specrune/spec/architecture.md","reason":"注入链与桥的形状"}
+{"file":".specrune/spec/plugins/dsh-plugin-conventions.md","reason":"可选集成零影响/放对方端/不落盘"}

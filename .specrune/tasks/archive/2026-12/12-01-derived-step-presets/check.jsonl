@@ -1,0 +1,3 @@
+{"file":".specrune/spec/plugins/workflow-lite-bridge.md","reason":"派生图契约与步骤事实"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"新函数必须有单测"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件可选依赖纪律"}

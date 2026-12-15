@@ -10,7 +10,7 @@
 |------|------|
 | [cli-command-inventory.md](./cli-command-inventory.md) | 子命令分发、根命令表、help 短路路径与裸调默认值 |
 | [skill-docs-package.md](./skill-docs-package.md) | 技能 / 文档 / 包的写作禁令（K1–K11）与判据来源 |
-| [quality-guidelines.md](./quality-guidelines.md) | 构建与工具链、发布流水线、静态检查、依赖纪律、注释与分支纪律、规范文件篇幅预算 |
+| [quality-guidelines.md](./quality-guidelines.md) | 构建与工具链、发布流水线、静态检查、依赖纪律、注释与分支纪律、规范文件篇幅预算、改行为/改规则时的规范同步 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、静默边界、故障路径的可观测口径 |
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律、断言点选择、变异验证、跨平台跳过 |
 | [agent-plugin-contract.md](./agent-plugin-contract.md) | 插件依赖的后端命令面、`hook-serve` 帧格式、`--json` 稳定字段与协议演进 |

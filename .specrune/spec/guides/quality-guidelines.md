@@ -24,15 +24,9 @@
   而那一刻往往会选择删掉真正有用的判据。开工前先看 `spec check` 顶部的字节数，
   再决定新内容写在哪。
 
-超限时的处置顺序（从便宜到贵）：
-
-1. **把来历搬进附录**——零信息损失，最常用的第一步；
-2. **修重复**：同一判据在两个文件各写一份时，选一个权威文件，另一侧只留 `req:` 指针；
-3. **拆主题**：以上都不够才开新文件，且拆口要按**主题**切（例如「差集契约」与「剪枝机制」
-   是两个消费者视角），不按篇幅对半切。
-
-预算只靠 `spec check` 与 Go 测试两道荒门兑现，不靠人记——所以写好之后直接跑一次
-`go test ./internal/specrune -run TestSpecCheckGate` 比目测字节数可靠。
+超限时按便宜到贵处置：**搬来历进附录** → **修重复**（选一个权威文件，另一侧留 `req:` 指针）→
+**拆主题**（按主题切，不按篇幅对半切）。预算只靠 `go test ./internal/specrune -run TestSpecCheckGate`
+兑现，不靠人记。
 
 ---
 
@@ -84,15 +78,8 @@
 **fork PR 默认不跑。** 仓库 Settings → Actions → Fork pull request workflows 要求维护者 approve
 后才执行；没 approve 就没有 checks。这是 #76 的原始形状——**不能把「等 PR 上的 CI」当成检查手段**。
 
-**红叉不一定是代码问题。** 账户欠费或 spending limit 用完时，`.github/workflows/ci.yml` 的 job
-会在几秒内失败、steps 全空，annotation 原文是「The job was not started because recent account
-payments have failed or your spending limit needs to be increased」。判断方法：看耗时与 steps——
-3 秒内失败且一个 step 都没跑，就是没跑，不是没过。处置：去仓库 Billing & plans 处理额度，以本机
-`task pr` 的结果为准；**不要为了这个红叉去改代码**。反过来说，在额度恢复之前，PR 上的绿叉也证明不了
-任何事——它同样可能根本没执行。
+> CI 红叉的常见成因（账户额度）与判定方法见附录。
 
-**本地 lint 版本可能与发布流水线不同**：本地装到的未必是 v2.14.0。本地红而发布绿（或反之）时，
-**先比对 `golangci-lint version`**，不要先去调规则。
 
 ### 本地发布 {#local-release}
 
@@ -294,12 +281,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **建 PR 前先跑收尾（`finish-work`）**：本分支必须已经跑过 `task finish`、`session record`、
   `task archive <task>`，两笔自动提交（`chore: record session`、`chore(task): archive …`）落在**这个
   分支**上。没跑就先补跑，再建 PR。
-  - **为什么不能等 PR 合入后再收尾**：archive 与 session record 是本次会话的收尾产物。跑在
-    `master` 上就是直推，另开分支则只为装这两笔提交；落在功能分支上，它们才随 PR 一起进基线。
-  - **顺序**（`specrune-finish-work` 技能）：工作提交 →
-    `chore: record session` → `chore(task): archive …`。记录头的 `task:` 靠活跃任务指针解析，归档会
-    清掉指向该任务的会话指针，归档在前则 `task:` 恒为空且命令仍退出码 0；收尾命令自身又会在脏工作区
-    上停下，所以功能提交必须先于它。
+  - **顺序**：工作提交 → `chore: record session` → `chore(task): archive …`，落在功能分支上
+    （为什么不能先归档见 `specrune-finish-work`）。
   - **自查**：`git log --oneline master..HEAD | rg 'chore\(task\): archive|chore: record session'`。
 - **建 PR 前必须通过全部静态检查，任何一项红都不许建**。全集就是「提交前自查」里的静态检查部分：
 
@@ -325,13 +308,42 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 ---
 
+## 改行为的同一提交里改规范 {#spec-with-behavior}
+
+**规范比代码慢一拍，是这一类 bug 的温床**（复发经过见附录）。
+
+判据：提交里出现下面任一变化，同一次提交内必须改对应 spec，否则视为未完成：
+
+| 变化 | 要改的 spec |
+|---|---|
+| 换数据来源 / 会话 / 缓存键 | 描述该流程的那一节 |
+| 加改版本号、`stale` 判据；改合并语义、默认值 | 版本号那节 + 常量注释 + 那一步的语义描述 |
+| 新增输出给别的层消费 | 写清谁消费；**没消费就如实说** |
+| 删字段、删一条行为、改错误码 | 删掉对应描述（别留着让人以为还在）；错误码进该产品自己那一节 |
+
+**「接上了」不等于「有用」**：把自检结果塞进 RPC 响应、但客户端不读，等于没接。要么接上消费端，
+要么在 spec 里写明「目前无人消费，真正起作用的是测试」——不能只写「已接上」。
+
+### 改规则时扫它的所有陈述点 {#rule-restatement-sweep}
+
+上半条讲「改代码要同步规范」；这半条讲**改规则本身**。一条纪律很少只写在一个地方：
+定义处、终态枚举、每个步骤的复述、指南里的对应条、`index` 摘要——照字面执行时**任何一处漏改都会
+把规则读回旧意思**。
+
+实测案例见附录。
+
+判据（改完规则后跑一遍，命中处逐条处置）：
+
+用 `rg` 在 `.specrune/spec` 与各技能目录（含嵌入源与插件副本）搜这条规则的关键词。
+
+每个命中要么改成新语义，要么写明「本条以 `<权威处>` 为准」。**只留一句绝对的旧话不行**——
+读者按它执行，就等于这条规则没改。
+
 ## 提交前自查 {#pre-commit-checklist}
 
 ```bash
 # 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）
 [ "$(git branch --show-current)" != "master" ] || { echo "在 master 上：先 git switch -c <branch> 再动手"; exit 1; }
-# task pr 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml）：
-#   lint → Go 全量 → npm 单测 → 插件测试 → 本机构建
 task pr
 # 格式与 vet 的明细（task lint 只跑 go fix 与 golangci-lint，不单独列出这两项）
 cd core && gofmt -l . && go vet ./...
@@ -339,3 +351,18 @@ cd core && gofmt -l . && go vet ./...
 
 `task pr` 串起的五步都硬卡退出码，**没有豁免**；`task lint` 命中处置见上文两节。
 **这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。
+
+## 附录
+
+### 红叉不一定是代码问题
+
+**红叉不一定是代码问题。** 账户欠费或 spending limit 用完时 job 会在几秒内失败、steps 全空，
+annotation 写「recent account payments have failed or your spending limit needs to be increased」。
+3 秒内失败且一个 step 都没跑，就是没跑，不是没过：去 Billing 处理额度，以本机 `task pr` 为准，
+**不要为这个红叉改代码**。额度恢复前，PR 上的绿叉同样证明不了什么。
+
+### 规范比代码慢一拍（实测复发）
+
+**规范比代码慢一拍，是这一类 bug 的温床。** 实测复发：插件规范里「重启后按投影恢复」那一句
+在 `12-07-projection-version-3` 的核查里被指出并修过一次；两天后升 `PROJECTION_VERSION` 又只改了代码，
+同一句重新变成错的——**同一个 finding 被打开两次**。

@@ -1,0 +1,4 @@
+{"file":".specrune/spec/plugins/dsh-plugin-conventions.md","reason":"三条硬原则（零影响/放对方端/不落盘）——改 SpecRune 插件前必读"}
+{"file":".specrune/spec/architecture.md","reason":"注入链 per-call 与桥的形状；assemble 热路径的约束"}
+{"file":".specrune/spec/core/disk-format.md","reason":"归档是整目录搬移；派生图扫描与路径推导的依据"}
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"桥只有 session.context / workflow.state 两个方法，任务事实过不去"}

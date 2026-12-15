@@ -172,6 +172,30 @@ Terminal / 裸 Linux / GitHub Actions 三处分别落真彩 / ANSI256 / ANSI16�
 提交」这一段从未被执行。判据：夹具若关掉了某条路径的开关，而该路径正是被测行为的一部分，这个用例
 就不覆盖它。要么另加一条不关开关的，要么在用例名/注释里**写明它刻意不覆盖什么**。
 
+### 测试要能证明「改坏了会红」——变异验证 {#mutation-proof}
+
+**「测试绿了」不等于「测试抓住了」。** 判据只有一条：把被测行为改坏，测试必须变红。
+
+本仓实测过的四种「绿着但抓不住」：
+
+| 形态 | 症状 | 抓法 |
+|---|---|---|
+| **夹具避开出问题的形状** | 新用例都让某个节点存在，恰好走不到新增的那行 | 对**真实数据**跑不变量，不只用构造的 fixture |
+| **纯函数测试测不到接线** | 函数行为对，但 effect / 调用点被改回旧写法，测试仍绿 | 源码断言（`expect(source).not.toMatch(...)`）或 hook 级测试 |
+| **测不到「稳定性」这类属性** | `useRef(id)` 改成 `{ current: id }` 每渲染新建，`tsc` 和测试都不报 | 源码断言锁住声明形式 |
+| **变异根本没打上** | 多行文本替换没匹配，变异是空操作，「绿」是假的 | 变异后 `grep` 确认代码真被改了 |
+
+操作纪律：
+
+- 每个**代码**修复至少一个变异：改坏它 → 跑测试 → 必须红 → 还原（`shasum` 对比确认还原）。
+  只改文字（规范/技能/文档）的修复没有行为可改坏，由 fresh round 逐句复核代替（`verified (prose)`）。
+- 变异要用**独立副本**，不要在工作区改来改去。**副本必须是工作区**（含未提交的修复）：
+  `rsync -a --exclude .git --exclude node_modules --exclude dist --exclude bin ./ /tmp/mut/`，
+  或 `git worktree add /tmp/mut HEAD && git diff | (cd /tmp/mut && git apply)`——
+  只 `git worktree add` 拿到的是 HEAD，**不含修复**，变异测的是旧代码。
+- 变异后先确认「真改了」再跑测试：`grep` 或 `git diff` 看那几行。
+- 有数据依赖的断言（真实投影、用户目录）要配一条**不依赖数据的确定性用例**，否则 CI 里看不见。
+
 ### 同族形态要逐个成员立用例 {#same-family-members}
 
 改一个分支时，常有一组「同族形态」共用一条判定：`planning → in_progress` /
@@ -325,3 +349,16 @@ POSIX 追断言相对写法（可整体搬迁），Windows 追断言绝对路径
 | 新闸门测试未进 Taskfile 前置 | 闸门无声熄灭 | `TestSpecCheckGateNamesMatchRunnerRegex` |
 | 夹具 env 继承了机器的 `PATHEXT`，注入路径的大小写随之漂移 | Windows 默认 PATHEXT 下按精确路径的断言失败 | 本机 `task pr`（ubuntu CI 不受影响） |
 | 对绝对路径直接 `import()` | Windows 上 `ERR_UNSUPPORTED_ESM_URL_SCHEME`，被测代码没执行 | Windows 上的该用例 |
+
+## 验证动作本身要自检 {#verification-self-check}
+
+「跑绿了」不等于「验到了」。两次差点记成假绿：变异替换的锚点不匹配、文件根本没改（测试当然全绿）；
+异步断言漏了 `await`（Vitest 只往 stderr 打一行，测试仍报通过）。都不是产品 bug，是**验证判据本身
+没被验证**。两条硬动作：
+
+1. **变异必须落地**：改坏代码后先 `grep -c '<新片段>'` 拿到**非零**再跑；拿到 0 就是没改到，
+   不许下结论。跑完还原再 `git status` 确认干净。
+2. **断言必须 `await`**：`grep -rn "expect(.*)\.resolves\." tests/ | grep -v "await expect"`
+   必须为空——有输出说明写了浮空 promise，测试通过但断言没执行。
+
+落点：审查账本里每条 `fixed → verified` 都要带「变异 → 哪条用例红」的记录。

@@ -74,6 +74,7 @@ test("files 白名单覆盖运行时需要的全部目录与文件（不再有 s
     "agents",
     "skills",
     "plugin.js",
+    "specrune_task.js",
     "locate.js",
     "panel_follow.js",
     "state-dir.mjs",
@@ -130,6 +131,7 @@ test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组�
 test("宿主桥资产与 locale 都在包里", () => {
   for (const rel of [
     "plugin.js",
+    "specrune_task.js",
     "locate.js",
     "panel_follow.js",
     "state-dir.mjs",
@@ -141,6 +143,7 @@ test("宿主桥资产与 locale 都在包里", () => {
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
     "skills/specrune-goal/SKILL.md",
+    "skills/specrune-workflow-canvas/SKILL.md",
     "panel/icon.svg",
     "panel/lib/client.js",
     "panel/lib/index.js",
@@ -153,6 +156,7 @@ test("宿主桥资产与 locale 都在包里", () => {
   assert.match(plugin, /from "\.\/locate\.js"/);
   assert.match(plugin, /from "\.\/panel_follow\.js"/);
   assert.match(plugin, /from "\.\/quarantine\.mjs"/);
+  assert.match(plugin, /from "\.\/specrune_task\.js"/);
 
   const en = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "en.json"), "utf8"));
   const zh = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "zh.json"), "utf8"));
@@ -178,6 +182,18 @@ test("面板两个半侧：Host 经 ./panel 导出，Client 的模块 id 等于�
   assert.match(client, /id: "specrune-dsh-host"/);
   assert.match(client, /const PANEL_ID = "specrune-dsh-host"/);
   assert.ok(client.includes("specrune-panel-style"), "样式 id 不属于模块 id，必须保持不动");
+});
+
+test("plugin.js 的每个相对导入都在 files 白名单里", () => {
+  // files 白名单决定 npm tarball 的内容；根文件漏一个就是发布后
+  // ERR_MODULE_NOT_FOUND / 安装器 ENOENT。install.test.mjs 的 templateFiles
+  // 对照只覆盖中立目录落盘，盖不到 npm 包这一层。
+  const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
+  const imports = [...source.matchAll(/from\s+"\.\/([\w./-]+)"/g)].map((m) => m[1]);
+  assert.ok(imports.length >= 2, `没匹配到相对导入（${imports.length} 个），正则可能失效`);
+  for (const name of imports) {
+    assert.ok(pkg.files.includes(name), `plugin.js 引了 ${name}，但 files 白名单没收录`);
+  }
 });
 
 // 定位链：覆盖 → 自身依赖树 → PATH → 裸名。旧的三档（状态文件 / 中立目录 bin /

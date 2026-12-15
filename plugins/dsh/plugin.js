@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
 import { createActiveRepoRecorder } from "./panel_follow.js";
 import { quarantineLegacy } from "./quarantine.mjs";
+import { createSpecruneTaskService } from "./specrune_task.js";
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
 // 都在 Agent 的关键路径上。
@@ -556,6 +557,21 @@ export function apply(ctx, config) {
     if (fromEnv) return `dsh_${normalizeDshSessionId(fromEnv)}`;
     return `dsh_process_${process.pid}`;
   };
+
+  // 任务事实的出口（实现见 specrune_task.js）。**只 provide、不新增 inject**：
+  // 没有下游消费者时服务照样注册，assemble 里按 subscriberCount() 提前返回、零 IO
+  // （req:plugins/dsh-plugin-conventions#optional-integration-zero-impact）。
+  const specruneTask = createSpecruneTaskService({ contextKeyFor, debug });
+  // `ctx.provide` 是 cordis 的反射层方法；旧宿主没有时不抛，只是没有消费者能拿到。
+  if (typeof ctx.provide === "function") {
+    ctx.provide("specrune-task", specruneTask);
+    // 卸载时清掉订阅者与缓存（服务随 fiber 卸载，别把回调留在进程里）。
+    ctx.effect?.(() => () => specruneTask.dispose());
+    ctx.logger?.info?.("specrune: specrune-task 服务已注册（ctx.provide 可用）");
+    debug(`specrune-task 服务已注册（ctx.provide: ${typeof ctx.provide}）`);
+  } else {
+    debug("宿主没有 ctx.provide，specrune-task 服务未注册");
+  }
   let warnedDegraded = false;
 
   // prompt 暂存：workflow.state 的跳过关键字判定需要「本轮用户说了什么」
@@ -650,6 +666,15 @@ export function apply(ctx, config) {
       // 面板跟随信号（last-write-wins）；子代理不记，它跟父会话的 cwd。
       if (session?.header?.origin !== "subagent") {
         recordActiveRepo(root);
+      }
+
+      // 仓库根先记下：纯内存 Map，零成本，不该跟订阅者绑定——绑了的话消费者 inject 晚一步，
+      // 这个会话在下一轮之前一直拿不到任务。
+      specruneTask.remember(sessionId, root);
+      // specrune-task：有订阅者（workflow-lite 等）才读任务事实——没装对方时零文件读。
+      // 子代理不特殊处理：它的会话指针通常为空，currentTask 自然返回 null。
+      if (specruneTask.subscriberCount() > 0) {
+        await specruneTask.notify(sessionId, await specruneTask.currentTask(sessionId));
       }
 
       // 子代理判定（对齐 opencode 的 parentID 判定）：
