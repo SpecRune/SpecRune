@@ -157,11 +157,22 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 |---|---|---|---|
 | `env` | — | 全部 | `pat` |
 | `gh` | `gh auth token --hostname <host>` | GitHub | `pat` |
-| `git-credential` | `git credential fill`（stdin 给 `protocol=https` + `host`） | 全部（https 凭据） | `pat` |
+| `glab` | `glab config get token --host <host>`（再用 `is_oauth2` 判 scheme） | GitLab | `pat` / `oauth` |
+| `git-credential` | `git credential fill`（stdin 给 `protocol=https` + `host`） | 全部（https 凭据） | `pat` / `oauth`（GitLab 的 `username=oauth2`） |
 | `az` | `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798` | Azure DevOps | `aad` |
 
 - **顺序**：`env` 命中即用（旧行为，优先级不变）；`auto` 兜底依次试 `gh`（仅 GitHub）/
-  `git-credential`（全部）/ `az`（仅 Azure DevOps）。GitLab 没有命令行凭据助手，只剩 https 凭据。
+  `glab`（仅 GitLab）/ `git-credential`（全部）/ `az`（仅 Azure DevOps）。GitLab 链顺序是
+  `glab` → `git-credential`。
+- **GitLab 的鉴权头**：`oauth` scheme 发 `Authorization: Bearer`，PAT / 项目 / 组令牌继续发
+  `PRIVATE-TOKEN`；`oauth` scheme 只允许 GitLab（`tracker.New` 拒绝其它平台）。glab 浏览器
+  登录是 OAuth2（access token 默认 2 小时过期），`glab config get token` 只读持久化值、不触发
+  刷新；auto 链用 `glab config get is_oauth2 --host <host>` 判 scheme，OAuth 令牌再看
+  `glab config get oauth2_expiry_date --host <host>`，距过期不足 5 分钟或读不到过期时间时
+  跑一次 `glab api --hostname <host> user` 触发 glab 自己的刷新并持久化，然后重读令牌。
+  `glab` 的 stdout 就是令牌本身，失败诊断只允许 stderr 摘要，绝不把 stdout 拼进错误。
+  git-credential 在 GitLab 上返回 `username=oauth2`（glab 作为 git credential helper 的记录）
+  时同样按 `oauth` 处理。
 - **host 闸**：`base_url` 为空（SaaS 默认）→ 本机凭据直接可用；`base_url` 有值 → 只有它的 host
   与本仓库 git remote 的 host 相同才自动复用，否则报错并给两条出路（`export <token_env>`，或
   `--token-source` 显式越闸）。理由：`config.yaml` 是入库文件，一条 PR 就能把 base_url 改到任意
@@ -188,7 +199,7 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
   子进程不够，助手孙进程握着继承来的 stdout 管道时 `cmd.Run` 会一直挂在读管道上，5 秒预算
   形同虚设。因此每次调用都设 `WaitDelay`、按进程树收尾（Unix 新进程组 `-pid`，Windows
   `taskkill /F /T`），并把 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` /
-  `GCM_GUI_PROMPT=false` 强制写进子进程环境——git 缺凭据时直接读 `/dev/tty`（重定向 stdin
+  `GCM_GUI_PROMPT=false` / `GLAB_NO_PROMPT=1` 强制写进子进程环境——git 缺凭据时直接读 `/dev/tty`（重定向 stdin
   拦不住），GCM 还会弹 GUI，在 agent 里那等于永久挂起。stderr 摘要里形如 `password=` /
   `x-access-token=` / `username=` / `token=` / `Authorization:` 的行一律丢弃；保留行里 URL 的
   用户信息段（`user:pass@`，或令牌当用户名的 `<token>@`——CI 里常见）整体抹成 `***@`，因为

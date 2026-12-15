@@ -20,9 +20,13 @@ const (
 	tokenSourceAuto = "auto"
 	tokenSourceEnv  = "env"
 	tokenSourceGh   = "gh"
+	tokenSourceGlab = "glab"
 	tokenSourceGit  = "git-credential"
 	tokenSourceAz   = "az"
 )
+
+// glabOAuthGrace 与 glab 自己的 tokenGracePeriod 对齐：距过期不足这个窗口就当已过期。
+const glabOAuthGrace = 5 * time.Minute
 
 // azureDevOpsResource 是 Azure DevOps 的 Entra ID 资源 ID 固定值。
 const azureDevOpsResource = "499b84ac-1321-427f-aa17-267ca6975798"
@@ -37,7 +41,7 @@ var (
 
 // tokenSourceChoices 是 --token-source 除 auto 外的合法取值，也是 auto 的兜底顺序
 // （env 之外的先后）。报错文案、帮助、测试都读它，别让几处清单漂移。
-var tokenSourceChoices = []string{tokenSourceEnv, tokenSourceGh, tokenSourceGit, tokenSourceAz}
+var tokenSourceChoices = []string{tokenSourceEnv, tokenSourceGh, tokenSourceGlab, tokenSourceGit, tokenSourceAz}
 
 func tokenSourceList() string {
 	return strings.Join(append([]string{tokenSourceAuto}, tokenSourceChoices...), " | ")
@@ -88,12 +92,14 @@ const credentialWaitDelay = 2 * time.Second
 // credentialEnv 是凭据子进程强制带上的环境：一律不许交互。
 //
 // 变量名按各家助手的实际读法取：git 自己看 GIT_TERMINAL_PROMPT，Git Credential
-// Manager 看 GCM_INTERACTIVE / GCM_GUI_PROMPT。三个都设，任何一个助手都闭嘴。
+// Manager 看 GCM_INTERACTIVE / GCM_GUI_PROMPT，glab 看 GLAB_NO_PROMPT。全设上，
+// 任何一个助手都闭嘴。
 func credentialEnv() []string {
 	return []string{
 		"GIT_TERMINAL_PROMPT=0",
 		"GCM_INTERACTIVE=never",
 		"GCM_GUI_PROMPT=false",
+		"GLAB_NO_PROMPT=1",
 	}
 }
 
@@ -169,7 +175,7 @@ func normalizeTokenSource(raw string) (string, error) {
 	switch source {
 	case "":
 		return tokenSourceAuto, nil
-	case tokenSourceAuto, tokenSourceEnv, tokenSourceGh, tokenSourceGit, tokenSourceAz:
+	case tokenSourceAuto, tokenSourceEnv, tokenSourceGh, tokenSourceGlab, tokenSourceGit, tokenSourceAz:
 		return source, nil
 	}
 	return "", fmt.Errorf("--token-source 不支持 %q（可选：%s）", raw, tokenSourceList())
@@ -276,12 +282,56 @@ func tokenSourceSupported(source, platform string) error {
 		if platform != "github" {
 			return fmt.Errorf("--token-source gh 只覆盖 GitHub（当前平台 %s）", platform)
 		}
+	case tokenSourceGlab:
+		if platform != "gitlab" {
+			return fmt.Errorf("--token-source glab 只覆盖 GitLab（当前平台 %s）", platform)
+		}
 	case tokenSourceAz:
 		if platform != "azure-devops" {
 			return fmt.Errorf("--token-source az 只覆盖 Azure DevOps（当前平台 %s）", platform)
 		}
 	}
 	return nil
+}
+
+// glabToken 读取 glab 持久化的令牌。输出就是令牌本身，失败时绝不把它拼进错误。
+func glabToken(ctx context.Context, run credExec, host string, record func(string, error)) (string, bool) {
+	label := "glab config get token --host " + host
+	out, err := run(ctx, "", "glab", "config", "get", "token", "--host", host)
+	if err != nil {
+		record(label, err)
+		return "", false
+	}
+	token := strings.TrimSpace(out)
+	if token == "" {
+		record(label, errors.New("没有输出令牌"))
+		return "", false
+	}
+	return token, true
+}
+
+// glabOAuthFresh 确保 OAuth 访问令牌未过期：距过期不足宽限期或无法读到过期
+// 时间时，跑一条最小的 glab API 命令触发它自己的刷新与持久化。
+func glabOAuthFresh(ctx context.Context, run credExec, host string, record func(string, error)) bool {
+	if out, err := run(ctx, "", "glab", "config", "get", "oauth2_expiry_date", "--host", host); err == nil {
+		if exp, perr := parseGlabExpiry(strings.TrimSpace(out)); perr == nil && time.Until(exp) > glabOAuthGrace {
+			return true
+		}
+	}
+	if _, err := run(ctx, "", "glab", "api", "--hostname", host, "user"); err != nil {
+		record("glab api --hostname "+host+" user", err)
+		return false
+	}
+	return true
+}
+
+func parseGlabExpiry(raw string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339, time.RFC822, time.RFC822Z} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("无法解析 glab oauth2_expiry_date: %q", raw)
 }
 
 type credLink struct {
@@ -342,6 +392,24 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 		}
 		return tracker.Credential{Token: out, Scheme: tracker.SchemePAT, Source: "gh:" + host}, true
 	}
+	tryGlab := func() (tracker.Credential, bool) {
+		token, ok := glabToken(ctx, run, host, record)
+		if !ok {
+			return tracker.Credential{}, false
+		}
+		oauthOut, oauthErr := run(ctx, "", "glab", "config", "get", "is_oauth2", "--host", host)
+		if oauthErr != nil || strings.TrimSpace(oauthOut) != "true" {
+			return tracker.Credential{Token: token, Scheme: tracker.SchemePAT, Source: "glab:" + host}, true
+		}
+		if !glabOAuthFresh(ctx, run, host, record) {
+			return tracker.Credential{}, false
+		}
+		token, ok = glabToken(ctx, run, host, record)
+		if !ok {
+			return tracker.Credential{}, false
+		}
+		return tracker.Credential{Token: token, Scheme: tracker.SchemeOAuth, Source: "glab:" + host}, true
+	}
 	tryGit := func() (tracker.Credential, bool) {
 		// git credential fill 从 stdin 读请求、往 stdout 写 username/password。
 		out, err := run(ctx, "protocol=https\nhost="+host+"\n\n", "git", "credential", "fill")
@@ -349,10 +417,24 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 			record("git credential fill (host="+host+")", err)
 			return tracker.Credential{}, false
 		}
+		var token, username string
 		for line := range strings.SplitSeq(out, "\n") {
-			if token, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "password="); ok && token != "" {
-				return tracker.Credential{Token: token, Scheme: tracker.SchemePAT, Source: "git-credential:" + host}, true
+			line = strings.TrimRight(line, "\r")
+			if v, ok := strings.CutPrefix(line, "password="); ok {
+				token = v
 			}
+			if v, ok := strings.CutPrefix(line, "username="); ok {
+				username = v
+			}
+		}
+		if token != "" {
+			scheme := tracker.SchemePAT
+			// glab 作为 git credential helper 时把 OAuth 令牌记为 username=oauth2；
+			// GitLab 的 OAuth 令牌不认 PRIVATE-TOKEN，只能走 Bearer。
+			if typ == "gitlab" && username == "oauth2" {
+				scheme = tracker.SchemeOAuth
+			}
+			return tracker.Credential{Token: token, Scheme: scheme, Source: "git-credential:" + host}, true
 		}
 		record("git credential fill (host="+host+")", errors.New("没有 password= 字段（https 凭据未缓存）"))
 		return tracker.Credential{}, false
@@ -377,8 +459,7 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 	case "github":
 		chain = []credLink{{tokenSourceGh, tryGh}, {tokenSourceGit, tryGit}}
 	case "gitlab":
-		// GitLab 没有命令行凭据助手，只剩 https 凭据。
-		chain = []credLink{{tokenSourceGit, tryGit}}
+		chain = []credLink{{tokenSourceGlab, tryGlab}, {tokenSourceGit, tryGit}}
 	case "azure-devops":
 		// Azure 云支持 Entra 令牌，所以 git credential 之后还能兜到 az。
 		chain = []credLink{{tokenSourceGit, tryGit}}
@@ -415,7 +496,7 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 	case "github":
 		next += "，或先 gh auth login"
 	case "gitlab":
-		next += "，或让 git 记住 https://" + host + " 的用户名+令牌"
+		next += "，或先 glab auth login，或让 git 记住 https://" + host + " 的用户名+令牌"
 	case "azure-devops":
 		next += "，或 az login（Azure DevOps 云），或让 git 记住 https://" + host + " 的用户名+令牌"
 	}

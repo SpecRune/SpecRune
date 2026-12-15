@@ -72,12 +72,12 @@ flag:
   --base-url <URL>    API base URL（默认 api.github.com / gitlab.com / dev.azure.com）
                       自托管 Azure DevOps 写到 collection 之前（如 https://tfs.corp/tfs）
   --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
-  --token-source <S>  令牌来源：auto（默认）/ env / gh / git-credential / az
+  --token-source <S>  令牌来源：auto（默认）/ env / gh / glab / git-credential / az
                       缺省先读 env，落空后兜底本机已登录凭据；显式指定会跳过 host 闸
                       az 对非云 base_url（公司网关 / 内网 Server）只在显式指定时真的尝试
   --json              机器可读输出
 
-token 从 env 或本机已登录的凭据（gh / git credential / az）来，config 只存变量名、不落 token；
+token 从 env 或本机已登录的凭据（gh / glab / git credential / az）来，config 只存变量名、不落 token；
 base_url 一旦偏离默认，自动兜底的凭据只在它与 git remote 同 host 时复用，避免令牌外发。
 状态映射：completed→closed(completed)、canceled→closed(not_planned)、其余→open
 `)
@@ -113,7 +113,7 @@ func (c trackerConn) sourceSuffix() string {
 }
 
 // trackerPlatform 装配 Platform。env 是唯一的历史入口，且优先级不变；
-// env 落空时按 --token-source 兜底本机已登录的凭据（gh / git credential / az）。
+// env 落空时按 --token-source 兜底本机已登录的凭据（gh / glab / git credential / az）。
 // 令牌永远不读 config.yaml。
 func (a *App) trackerPlatform(root string, cfg *tracker.Config, explicitSource string) (trackerConn, error) {
 	source, err := normalizeTokenSource(explicitSource)
