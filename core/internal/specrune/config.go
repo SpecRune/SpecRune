@@ -379,6 +379,7 @@ func (c *Config) ExternalTracker() (*tracker.Config, bool) {
 //	  project: <github repo | gitlab project path | azure project>
 //	  token_env: <env var 名>
 //	  base_url: <可选，自托管 GitLab/Azure Server>
+//	  work_item_type: <可选，Azure DevOps 建单工单类型，缺省 Task>
 func (c *Config) ExternalTrackerSection() (*tracker.Config, bool) {
 	if c == nil {
 		return nil, false
@@ -392,12 +393,13 @@ func (c *Config) ExternalTrackerSection() (*tracker.Config, bool) {
 		return nil, false
 	}
 	return &tracker.Config{
-		Mode:     stringValue(m["mode"]),
-		Type:     stringValue(m["type"]),
-		Owner:    stringValue(m["owner"]),
-		Project:  stringValue(m["project"]),
-		TokenEnv: stringValue(m["token_env"]),
-		BaseURL:  stringValue(m["base_url"]),
+		Mode:         stringValue(m["mode"]),
+		Type:         stringValue(m["type"]),
+		Owner:        stringValue(m["owner"]),
+		Project:      stringValue(m["project"]),
+		TokenEnv:     stringValue(m["token_env"]),
+		BaseURL:      stringValue(m["base_url"]),
+		WorkItemType: stringValue(m["work_item_type"]),
 	}, true
 }
 
@@ -512,6 +514,7 @@ func FillExternalTrackerFields(repoRoot string, cfg tracker.Config) (changed boo
 		{"project", cfg.Project},
 		{"token_env", cfg.TokenEnv},
 		{"base_url", cfg.BaseURL},
+		{"work_item_type", cfg.WorkItemType},
 	}
 	var missing []string
 	for _, w := range want {
@@ -655,6 +658,9 @@ func formatExternalTrackerSection(cfg tracker.Config) string {
 	b.WriteString("  token_env: " + yamlScalar(cfg.TokenEnv) + "\n")
 	if cfg.BaseURL != "" {
 		b.WriteString("  base_url: " + yamlScalar(cfg.BaseURL) + "\n")
+	}
+	if cfg.WorkItemType != "" {
+		b.WriteString("  work_item_type: " + yamlScalar(cfg.WorkItemType) + "\n")
 	}
 	return b.String()
 }

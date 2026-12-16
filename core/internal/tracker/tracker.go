@@ -173,6 +173,8 @@ type Config struct {
 	Project  string // GitHub repo | GitLab project path | Azure project
 	TokenEnv string // env var 名；token 值绝不存配置
 	BaseURL  string // 可选；自托管 GitLab/Azure Server
+	// WorkItemType 是 Azure DevOps 建单工单类型（如 Task / User Story）；空则用缺省 Task。
+	WorkItemType string
 }
 
 // IsOnline 报告配置是否为在线模式。
@@ -202,6 +204,11 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.TokenEnv) == "" {
 		return fmt.Errorf("external_tracker.token_env 不能为空")
 	}
+	if strings.TrimSpace(c.WorkItemType) != "" {
+		if t := strings.ToLower(strings.TrimSpace(c.Type)); t != "azure-devops" && t != "azure" {
+			return fmt.Errorf("external_tracker.work_item_type 只用于 Azure DevOps（当前平台 %s）", c.Type)
+		}
+	}
 	return nil
 }
 
@@ -209,6 +216,7 @@ func (c Config) Validate() error {
 func (c Config) Normalize() Config {
 	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
 	c.Type = strings.ToLower(strings.TrimSpace(c.Type))
+	c.WorkItemType = strings.TrimSpace(c.WorkItemType)
 	if c.Type == "azure" {
 		c.Type = "azure-devops"
 	}

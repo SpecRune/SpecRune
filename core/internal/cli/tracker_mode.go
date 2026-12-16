@@ -31,6 +31,7 @@ func trackerInitFlagNames() []string {
 		"tracker-project",
 		"tracker-token-env",
 		"tracker-base-url",
+		"tracker-work-item-type",
 	}
 }
 
@@ -95,6 +96,7 @@ func (a *App) trackerModeHelp() {
   --tracker-token-env <V>  读 token 的 env 变量名（缺省按平台）
   --tracker-base-url <URL> 自托管实例的 API base（缺省按平台）
                            自托管 Azure DevOps 写到 collection 之前，如 https://tfs.corp/tfs
+  --tracker-work-item-type <T> Azure DevOps 建单工单类型（缺省 Task，如 'User Story'）
   --json                   给出时不弹交互询问，按旗标落盘
 
 不给 --tracker 但给了平台字段（--tracker-type / -owner / -project）时视为
@@ -226,11 +228,12 @@ func (a *App) resolveTrackerInit(root string, flags *argSet) (*trackerInitPlan, 
 	// TokenEnv 也算进来：段里 token_env 空着时 `--tracker-token-env` 必须能落盘，
 	// 否则补上的永远是平台缺省名，而用户明确指定的变量名被静默丢弃。
 	given := tracker.Config{
-		Type:     strings.TrimSpace(flags.flag("tracker-type")),
-		Owner:    strings.TrimSpace(flags.flag("tracker-owner")),
-		Project:  strings.TrimSpace(flags.flag("tracker-project")),
-		TokenEnv: strings.TrimSpace(flags.flag("tracker-token-env", "tracker-token_env")),
-		BaseURL:  strings.TrimSpace(flags.flag("tracker-base-url", "tracker-base_url")),
+		Type:         strings.TrimSpace(flags.flag("tracker-type")),
+		Owner:        strings.TrimSpace(flags.flag("tracker-owner")),
+		Project:      strings.TrimSpace(flags.flag("tracker-project")),
+		TokenEnv:     strings.TrimSpace(flags.flag("tracker-token-env", "tracker-token_env")),
+		BaseURL:      strings.TrimSpace(flags.flag("tracker-base-url", "tracker-base_url")),
+		WorkItemType: strings.TrimSpace(flags.flag("tracker-work-item-type", "tracker_work_item_type")),
 	}
 
 	// 无段 + 只给了平台字段（`init --tracker-type github …`）同样是 online 意图。
@@ -307,12 +310,13 @@ func (a *App) resolveTrackerInit(root string, flags *argSet) (*trackerInitPlan, 
 	interactive := a.stdinInteractive() && !flags.boolFlag("json")
 
 	cfg := tracker.Config{
-		Mode:     tracker.ModeOnline,
-		Type:     strings.ToLower(strings.TrimSpace(flags.flag("tracker-type"))),
-		Owner:    strings.TrimSpace(flags.flag("tracker-owner")),
-		Project:  strings.TrimSpace(flags.flag("tracker-project")),
-		TokenEnv: strings.TrimSpace(flags.flag("tracker-token-env", "tracker-token_env")),
-		BaseURL:  strings.TrimSpace(flags.flag("tracker-base-url", "tracker-base_url")),
+		Mode:         tracker.ModeOnline,
+		Type:         strings.ToLower(strings.TrimSpace(flags.flag("tracker-type"))),
+		Owner:        strings.TrimSpace(flags.flag("tracker-owner")),
+		Project:      strings.TrimSpace(flags.flag("tracker-project")),
+		TokenEnv:     strings.TrimSpace(flags.flag("tracker-token-env", "tracker-token_env")),
+		BaseURL:      strings.TrimSpace(flags.flag("tracker-base-url", "tracker-base_url")),
+		WorkItemType: strings.TrimSpace(flags.flag("tracker-work-item-type", "tracker_work_item_type")),
 	}
 	flagGaveAny := flagGavePosition(cfg)
 	// 坐标三项全由旗标给出：来源就是旗标，不论探测有没有跑。放探测块外是因为
@@ -465,9 +469,6 @@ func (a *App) askTrackerBaseURL() (string, error) {
 // 的话 `init --tracker online --tracker-owner MINE` 在段内 owner 空着时会被 remote
 // 里的 owner 盖掉——用户明确要求的值输给了猜测值。
 func trackerGapFill(root string, current, given tracker.Config) (*tracker.Config, string) {
-	if !trackerHasGap(current) {
-		return nil, ""
-	}
 	fill := current
 	fromFlags := false
 	pick := func(dst *string, flagValue string) {
@@ -481,6 +482,12 @@ func trackerGapFill(root string, current, given tracker.Config) (*tracker.Config
 	pick(&fill.Project, strings.TrimSpace(given.Project))
 	pick(&fill.BaseURL, strings.TrimSpace(given.BaseURL))
 	pick(&fill.TokenEnv, strings.TrimSpace(given.TokenEnv))
+	pick(&fill.WorkItemType, strings.TrimSpace(given.WorkItemType))
+	// 完整的段也要接住显式给出的可选字段（如 work_item_type）：没有空位可补
+	// 不等于旗标可以静默丢弃。
+	if fill == current && !trackerHasGap(current) {
+		return nil, ""
+	}
 	source := ""
 	if trackerHasGap(fill) {
 		if probed, src, ok := probeTrackerRemote(root); ok {
@@ -555,6 +562,7 @@ func trackerFlagsMatchSection(flags *argSet, current tracker.Config) error {
 		{"tracker-project", current.Project, "project"},
 		{"tracker-token-env", current.TokenEnv, "token_env"},
 		{"tracker-base-url", current.BaseURL, "base_url"},
+		{"tracker-work-item-type", current.WorkItemType, "work_item_type"},
 	}
 	for _, p := range pairs {
 		got := strings.TrimSpace(flags.flag(p.flagName, strings.ReplaceAll(p.flagName, "-", "_")))

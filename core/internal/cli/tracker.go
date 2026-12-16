@@ -54,7 +54,7 @@ func (a *App) trackerHelp() {
 	fmt.Fprint(a.Stdout, `tracker — 外部任务追踪平台集成
 用法: specrune task tracker <子命令> [参数]
 
-  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--no-probe] [--token-source S] [--json]
+  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--work-item-type T] [--no-probe] [--token-source S] [--json]
   link <任务> <issue URL> [--json]
   link-pr <任务> <PR URL> [--json]
   push <任务> [--token-source S] [--json]
@@ -71,6 +71,7 @@ flag:
   --token-env <VAR>   env 变量名（默认 GITHUB_TOKEN / GITLAB_TOKEN / AZURE_DEVOPS_TOKEN）
   --base-url <URL>    API base URL（默认 api.github.com / gitlab.com / dev.azure.com）
                       自托管 Azure DevOps 写到 collection 之前（如 https://tfs.corp/tfs）
+  --work-item-type <T> Azure DevOps 建单工单类型（缺省 Task，如 'User Story'）
   --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
   --token-source <S>  令牌来源：auto（默认）/ env / gh / glab / git-credential / az
                       缺省先读 env，落空后兜底本机已登录凭据；显式指定会跳过 host 闸
@@ -221,7 +222,8 @@ func (a *App) trackerInit(args []string) error {
 	projectFlag := flags.flag("project")
 	tokenEnvFlag := flags.flag("token-env", "token_env")
 	baseURLFlag := flags.flag("base-url", "base_url")
-	settingConfig := typeFlag != "" || ownerFlag != "" || projectFlag != ""
+	workItemTypeFlag := strings.TrimSpace(flags.flag("work-item-type", "work_item_type"))
+	settingConfig := typeFlag != "" || ownerFlag != "" || projectFlag != "" || workItemTypeFlag != ""
 	// 用法校验在 requireRepo 之前：非仓库目录 + 缺旗标应拿到退出码 2
 	// （spec/core/error-handling.md 顺序契约）。
 	if settingConfig && (typeFlag == "" || ownerFlag == "" || projectFlag == "") {
@@ -249,7 +251,7 @@ func (a *App) trackerInit(args []string) error {
 		// Mode 显式写 online：段里只有平台字段而没写 mode 时，TrackerMode 一律按 local 读
 		// （老仓库的既有约定）。首次配置的段不写 mode，用户选了在线平台却拿到本地语义，
 		// 落盘等于零效果。
-		normalized := (&tracker.Config{Mode: tracker.ModeOnline, Type: typeFlag, Owner: ownerFlag, Project: projectFlag, TokenEnv: tokenEnv, BaseURL: baseURLFlag}).Normalize()
+		normalized := (&tracker.Config{Mode: tracker.ModeOnline, Type: typeFlag, Owner: ownerFlag, Project: projectFlag, TokenEnv: tokenEnv, BaseURL: baseURLFlag, WorkItemType: workItemTypeFlag}).Normalize()
 		cfg = &normalized
 		if err := cfg.Validate(); err != nil {
 			return err

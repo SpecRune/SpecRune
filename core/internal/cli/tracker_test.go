@@ -231,6 +231,9 @@ func TestTrackerInitWithFlagsWritesConfigSection(t *testing.T) {
 	if strings.Contains(content, "s3cr3t-value-xyz") {
 		t.Error("token value leaked into config.yaml")
 	}
+	if strings.Contains(content, "work_item_type") {
+		t.Errorf("空 work_item_type 不应写盘:\n%s", content)
+	}
 }
 
 func TestTrackerLinkWritesMetaAndPRURL(t *testing.T) {
@@ -394,6 +397,80 @@ func TestTrackerPullRequiresLink(t *testing.T) {
 	err := app.cmdTask([]string{"tracker", "pull", ref})
 	if err == nil {
 		t.Fatal("pull without a linked issue should fail")
+	}
+}
+
+func TestTrackerInitWorkItemTypeFlag(t *testing.T) {
+	root, app := initProject(t)
+	t.Setenv("TRACKER_TEST_TOKEN", "")
+	if err := app.cmdTask([]string{"tracker", "init",
+		"--type", "azure-devops", "--owner", "o", "--project", "p", "--token-env", "T",
+		"--work-item-type", "User Story", "--no-probe"}); err != nil {
+		t.Fatalf("init azure work item type failed: %v", err)
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok || ext.WorkItemType != "User Story" {
+		t.Fatalf("work_item_type 未落盘: %+v", ext)
+	}
+
+	// 非 Azure 平台给了工单类型要报错，不能静默丢弃。
+	_, app2 := initProject(t)
+	err = app2.cmdTask([]string{"tracker", "init",
+		"--type", "github", "--owner", "o", "--project", "p", "--token-env", "T",
+		"--work-item-type", "User Story", "--no-probe"})
+	if err == nil || !strings.Contains(err.Error(), "只用于 Azure DevOps") {
+		t.Fatalf("非 Azure 平台应拒绝 work_item_type，实际: %v", err)
+	}
+}
+
+func TestInitTrackerWorkItemTypeWritesAndFillsGap(t *testing.T) {
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "azure-devops",
+		"--tracker-owner", "o", "--tracker-project", "p", "--tracker-token-env", "T",
+		"--tracker-work-item-type", "User Story", "--json"}); code != 0 {
+		t.Fatalf("退出码 = %d：\n%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok || ext.WorkItemType != "User Story" {
+		t.Fatalf("work_item_type 未落盘: %+v", ext)
+	}
+}
+
+func TestInitTrackerWorkItemTypeFillsGapAndRejectsMismatch(t *testing.T) {
+	app, root := newInitApp(t)
+	// 已有 Azure 段缺 work_item_type：旗标补上。
+	section := "external_tracker:\n  mode: online\n  type: azure-devops\n  owner: o\n  project: p\n  token_env: TRACKER_TEST_TOKEN\n"
+	if err := os.MkdirAll(specrune.WorkflowDir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"), []byte("# SpecRune Configuration\n\n"+section), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.Run([]string{"init", "--tracker-work-item-type", "Bug", "--json"}); code != 0 {
+		t.Fatalf("补空位失败，退出码 = %d：\n%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok || ext.WorkItemType != "Bug" {
+		t.Fatalf("work_item_type 未补齐: %+v", ext)
+	}
+	// 已有值与旗标不一致：硬错不覆盖。
+	if code := app.Run([]string{"init", "--tracker-work-item-type", "Task", "--json"}); code == 0 {
+		t.Fatal("不一致应报错，实际退出码 0")
+	}
+	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "不一致") {
+		t.Fatalf("不一致应报错: %s", app.Stderr.(*strings.Builder).String())
 	}
 }
 
