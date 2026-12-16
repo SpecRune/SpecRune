@@ -318,7 +318,7 @@ func TestUsableTokenSources(t *testing.T) {
 		want    []string
 	}{
 		{"github", "github", "", []string{"env", "gh", "git-credential"}},
-		{"gitlab", "gitlab", "", []string{"env", "git-credential"}},
+		{"gitlab", "gitlab", "", []string{"env", "glab", "git-credential"}},
 		{"azure-cloud", "azure-devops", "", []string{"env", "git-credential", "az"}},
 		{"azure-legacy-type", "azure", "", []string{"env", "git-credential", "az"}},
 		{"azure-on-prem", "azure-devops", "https://azure.example.com/tfs", []string{"env", "git-credential", "az"}},
@@ -376,7 +376,7 @@ func TestCredentialHelperProcess(t *testing.T) {
 		// 不用 os.Getenv：环境变量读取要在 cli-contract#env-contract-table 登记，
 		// 这里只是把子进程实际拿到的环境打出来（本表只登记 CLI 真正消费的变量）。
 		for _, kv := range os.Environ() {
-			if strings.HasPrefix(kv, "GIT_TERMINAL_PROMPT=") || strings.HasPrefix(kv, "GCM_INTERACTIVE=") {
+			if strings.HasPrefix(kv, "GIT_TERMINAL_PROMPT=") || strings.HasPrefix(kv, "GCM_INTERACTIVE=") || strings.HasPrefix(kv, "GLAB_NO_PROMPT=") {
 				fmt.Println(kv)
 			}
 		}
@@ -408,7 +408,7 @@ func TestExecCredentialCommandDisablesPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("env 子进程应成功: %v", err)
 	}
-	if !strings.Contains(out, "GIT_TERMINAL_PROMPT=0") || !strings.Contains(out, "GCM_INTERACTIVE=never") {
+	if !strings.Contains(out, "GIT_TERMINAL_PROMPT=0") || !strings.Contains(out, "GCM_INTERACTIVE=never") || !strings.Contains(out, "GLAB_NO_PROMPT=1") {
 		t.Fatalf("凭据子进程必须关掉交互提示，实际环境: %q", out)
 	}
 }

@@ -13,6 +13,8 @@ type Scheme string
 const (
 	SchemePAT Scheme = "pat"
 	SchemeAAD Scheme = "aad"
+	// SchemeOAuth 是 GitLab OAuth2 访问令牌的鉴权方式（Authorization: Bearer）。
+	SchemeOAuth Scheme = "oauth"
 )
 
 // Credential 是一次请求用的追踪令牌。
@@ -33,10 +35,10 @@ func (c Credential) normalize() (Credential, error) {
 		c.Scheme = SchemePAT
 	}
 	switch c.Scheme {
-	case SchemePAT, SchemeAAD:
+	case SchemePAT, SchemeAAD, SchemeOAuth:
 		return c, nil
 	default:
-		return c, fmt.Errorf("未知的追踪令牌鉴权方式 %q（支持 %s、%s）", c.Scheme, SchemePAT, SchemeAAD)
+		return c, fmt.Errorf("未知的追踪令牌鉴权方式 %q（支持 %s、%s、%s）", c.Scheme, SchemePAT, SchemeAAD, SchemeOAuth)
 	}
 }
 

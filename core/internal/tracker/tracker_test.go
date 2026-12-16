@@ -613,6 +613,38 @@ func TestAzureAADSendsBearer(t *testing.T) {
 	}
 }
 
+func TestGitLabOAuthSendsBearer(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v4/projects/g%2Fp/issues/3", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer oauth-tok" {
+			t.Errorf("oauth token must be sent as Bearer, got %q", got)
+		}
+		if got := r.Header.Get("PRIVATE-TOKEN"); got != "" {
+			t.Errorf("oauth request must not carry PRIVATE-TOKEN, got %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"iid":3,"title":"t","description":"b","state":"opened","web_url":"https://gitlab.com/g/p/-/issues/3"}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cfg := Config{Type: "gitlab", Owner: "g", Project: "p", TokenEnv: "T", BaseURL: srv.URL}
+	gl := &GitLab{cfg: cfg, token: "oauth-tok", scheme: SchemeOAuth, client: srv.Client()}
+	if _, err := gl.Get(context.Background(), 3); err != nil {
+		t.Fatalf("get failed: %v", err)
+	}
+}
+
+func TestNewRejectsOAuthForNonGitLab(t *testing.T) {
+	gl := Config{Type: "gitlab", Owner: "g", Project: "p", TokenEnv: "T"}
+	if _, err := New(gl, Credential{Token: "tok", Scheme: SchemeOAuth}, nil); err != nil {
+		t.Errorf("oauth 对 GitLab 应可用: %v", err)
+	}
+	gh := Config{Type: "github", Owner: "o", Project: "r", TokenEnv: "T"}
+	if _, err := New(gh, Credential{Token: "tok", Scheme: SchemeOAuth}, nil); err == nil {
+		t.Error("oauth token accepted for GitHub")
+	}
+}
+
 func TestGitHubErrorResponse(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /repos/o/r", func(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,7 @@ const gitlabDefaultBase = "https://gitlab.com"
 type GitLab struct {
 	cfg    Config
 	token  string
+	scheme Scheme
 	client *http.Client
 }
 
@@ -44,7 +45,11 @@ func (g *GitLab) newRequest(ctx context.Context, method, path string, body any) 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("PRIVATE-TOKEN", g.token)
+	if g.scheme == SchemeOAuth {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	} else {
+		req.Header.Set("PRIVATE-TOKEN", g.token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 		var buf strings.Builder

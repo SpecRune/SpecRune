@@ -24,7 +24,7 @@ func (a *App) trackerPRHelp() {
 
 comment 把一段文本追加到任务关联的 PR（默认，有 PR 时）或 issue 上：正文来自
 文件或 --stdin，空正文拒绝；--list 列出已有评论。只留言，不提交 review 状态。
---token-source 取值 auto（缺省）/ env / gh / git-credential / az。
+--token-source 取值 auto（缺省）/ env / gh / glab / git-credential / az。
 `)
 }
 
