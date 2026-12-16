@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/workflow-templates.md","reason":"workflow 模板计数/占位符断言与安装副本契约"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能正文契约与三处副本逐字节一致、字节棘轮"}
+{"file":".specrune/spec/sessions-memory.md","reason":"会话记录 Testing 段格式与读侧解析"}
