@@ -12,6 +12,9 @@ is unclear.
 | What did we decide, and **why**? | `mem` |
 | What rule does the team follow? | `.specrune/spec/` — neither source is normative |
 
+Project files outrank memory: on conflict follow the project file and say the
+memory is stale. A project's facts stay in that project's files.
+
 Start with `session log` (committed markdown, cheap, deterministic); escalate
 to `mem` only for reasoning — it ranks across every session on this machine
 from every host, so a keyword like `config` matches a hundred sessions and none

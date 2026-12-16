@@ -85,6 +85,14 @@ parses the [workflow-state:*] blocks below.
    that fails for the right reason, you do not yet understand the requirement.
 4. Green is the gate. Nothing is "done" until the relevant test passes and
    stays passing.
+5. User instructions win; conflicts get surfaced. An explicit user instruction
+   outranks a task's acceptance criteria, which outrank project conventions.
+   When an instruction conflicts with a spec, say so and update the spec - never
+   violate one silently.
+6. Destructive actions are confirmed. Deleting or bulk-renaming files,
+   overwriting work you did not create, rewriting git history, force-pushing, or
+   changing production configuration: state the impact and get the user's
+   agreement first. Automatic commits the workflow itself requires are exempt.
 
 ## SpecRune System
 

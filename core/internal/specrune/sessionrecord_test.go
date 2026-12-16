@@ -54,6 +54,22 @@ func TestSessionRecordRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSessionRecordTestingEntriesAreVerbatim：Testing 段不再自动加 [OK] 前缀——
+// 跑过的检查与写明的未验证项都由记录者原样写，自动前缀会造出自相矛盾的行。
+func TestSessionRecordTestingEntriesAreVerbatim(t *testing.T) {
+	rec := sampleRecord()
+	rec.Tests = []string{"go test ./...", "未验证：无 WSL 环境"}
+	raw := renderSessionRecord(rec)
+	for _, want := range []string{"- go test ./...\n", "- 未验证：无 WSL 环境\n"} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("Testing 段应原样渲染 %q：\n%s", want, raw)
+		}
+	}
+	if strings.Contains(raw, "- [OK]") {
+		t.Errorf("Testing 段不应自动加 [OK] 前缀：\n%s", raw)
+	}
+}
+
 // TestSessionRecordTitleNewlineCannotInjectFields：标题含换行时，
 // 渲染结果仍必须能被 parseSessionRecord 往返解析，且**不多出字段**。
 //

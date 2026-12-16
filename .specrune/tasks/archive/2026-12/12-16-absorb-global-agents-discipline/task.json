@@ -1,0 +1,30 @@
+{
+  "id": "absorb-global-agents-discipline",
+  "name": "absorb-global-agents-discipline",
+  "title": "把全局 AGENTS.md 的通用纪律吸收进模板",
+  "description": "把 4 条通用纪律写进 SpecRune 分发的 workflow/技能模板，并取消 session record --test 的自动 [OK] 前缀",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-16",
+  "completedAt": "2026-12-16",
+  "branch": "feature/absorb-global-agents-discipline",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/185",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "4 条文案改动加一个前缀渲染改动，2 个交付物、5 条验收，单会话可完成",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#185",
+    "tracker_remote_state": "open"
+  }
+}

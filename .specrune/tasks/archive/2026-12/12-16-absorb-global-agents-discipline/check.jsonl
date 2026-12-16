@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/workflow-templates.md","reason":"检查两份模板与安装副本、计数断言"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"检查技能三处副本一致与 K 契约"}
+{"file":".specrune/spec/sessions-memory.md","reason":"检查会话记录格式与旧记录兼容"}

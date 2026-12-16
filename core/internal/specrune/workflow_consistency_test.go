@@ -834,6 +834,36 @@ func TestOverclaimedBehaviorIsNowStatedAccurately(t *testing.T) {
 	}
 }
 
+// TestTemplatesCarryUserPriorityAndDestructiveGate：用户指令优先与破坏性操作确认
+// 必须落在两份模板的真值层，安装副本同步；未验证报告与记忆优先级各在其技能正文里。
+func TestTemplatesCarryUserPriorityAndDestructiveGate(t *testing.T) {
+	want := []string{
+		"User instructions win; conflicts get surfaced.",
+		"Destructive actions are confirmed.",
+	}
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			for _, phrase := range want {
+				if !strings.Contains(tpl.Content, phrase) {
+					t.Errorf("模板 %s 缺原则 %q", tpl.ID, phrase)
+				}
+			}
+		})
+	}
+	for _, phrase := range want {
+		if !strings.Contains(installedWorkflowMD(t), phrase) {
+			t.Errorf("安装副本 .specrune/workflow.md 缺原则 %q", phrase)
+		}
+	}
+	if !strings.Contains(skillAsset(t, "specrune-finish-work"), "unverified criterion is recorded as") {
+		t.Error("specrune-finish-work 缺「未验证要写明原因」的规则")
+	}
+	recall := requireSample(t, "core", "internal", "specrune", "assets", "skills", "specrune-update-spec", "references", "recall.md")
+	if !strings.Contains(recall, "Project files outrank memory") {
+		t.Error("recall.md 缺「项目文件优先于记忆」的规则")
+	}
+}
+
 func installedWorkflowMD(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".specrune", "workflow.md"))
