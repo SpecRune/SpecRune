@@ -185,9 +185,10 @@ defer func() { _ = key.Close() }()
 
 ## 依赖纪律：stdlib 优先 {#dependency-discipline}
 
-判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 4 个：
+判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 3 个：
 `golang.org/x/sys`（平台差异与终端判定）、`golang.org/x/text`（jscompat 底座）、
-`modernc.org/sqlite`（纯 Go SQLite）、`github.com/klauspost/compress`（mem 读 zstd 会话）。
+`github.com/klauspost/compress`（mem 读 zstd 会话）。SQLite 引擎已移出 Go 依赖树，
+改由内嵌 Node 脚本（`node:sqlite`）承担，属于运行时可选前提（req:engineering#dependency-selection）。
 加新依赖必须先回答：stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
 
 已被否的选型（防重犯）：

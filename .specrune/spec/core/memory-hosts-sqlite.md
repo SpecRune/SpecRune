@@ -3,7 +3,7 @@
 > 范围：Devin CLI / OpenCode v2 / ZCode（智谱）三个 SQLite 宿主的详表——路径解析、schema、
 > 过滤与特例。
 > 跨宿主总览、三条不对称性、加宿主流程见 req:core/memory-guidelines#adapter-matrix；
-> 读取器的打开方式（三条策略、DSN 转义、指纹与三轮流程）与写禁令见 req:core/sqlite-reader#signatures。
+> 读取器的打开方式（三条策略、Node 桥接前提、指纹与三轮流程）与写禁令见 req:core/sqlite-reader#signatures。
 
 ---
 

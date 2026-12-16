@@ -2,8 +2,8 @@
 
 > 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
 > JSONL 五宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在
-> req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、校验矩阵、反例与必测项**在
-> req:core/sqlite-reader#signatures，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
+> req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、桥接协议、校验矩阵、反例与必测项**在
+> req:core/sqlite-reader#signatures，实现侧判据（三条策略、Node 前提、写禁令）留在本文 `#sqlite-reader`。
 > 不覆盖：JS 语义原语本身（见 req:core/jscompat-primitives#scope-and-triggers）、注入链与会话上下文编译
 > （见 req:core/injection-chain-impl#modes-and-blocks）。
 
@@ -28,7 +28,7 @@
 |---|---|
 | 加一个新宿主 | 改 4 个必需文件，见 req:core/memory-guidelines#adding-a-host |
 | 改 JSONL 读取 | 改分块、解码、提前停止，见 req:core/memory-hosts-jsonl#jsonl-parsing |
-| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:core/sqlite-reader#signatures |
+| 改 SQLite 打开 | 改桥接协议、Node 探测、重试次数、指纹，见 req:core/sqlite-reader#signatures |
 | 排查「`mem list` 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
 | 排查「`mem` 报 schema 不匹配」 | 对照 req:core/memory-hosts-jsonl#jsonl-hosts / req:core/memory-hosts-sqlite#sqlite-hosts 的宿主详表必需列 |
 
@@ -141,7 +141,7 @@ req:core/memory-hosts-jsonl#jsonl-parsing。
 
 ### 三条策略（`core/internal/mem/sqlite.go`）
 
-**前提事实**：四个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
+**前提事实**：三个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
 
 1. **必须能看到未 checkpoint 的数据。** `immutable=1` 会**静默忽略 WAL** 返回陈旧快照。
    实测：同一时刻 `mode=ro` 读到 2 行，`immutable=1` 报「表不存在」。
@@ -149,32 +149,24 @@ req:core/memory-hosts-jsonl#jsonl-parsing。
 3. **快照必须自洽**：读前后各取指纹，不一致整轮重来（最多 **3** 次，`sqliteSnapshotAttempts`），
    再不行报「快照不稳定」。**这与「文件损坏」是两种失败**，调用方要给不同提示。
 
-**实现取舍**：上游是手写 SQLite 解析器（含 WAL 重放，1149 行），本仓换现代驱动——真引擎天然满足
-前两点，第三点用文件指纹补上。
+**实现取舍**：上游是手写 SQLite 解析器（含 WAL 重放，1149 行）；本仓曾换纯 Go 驱动，现把引擎放进
+内嵌 Node 脚本（`sqlite_bridge.mjs` + `node:sqlite` 行级桥接）——真引擎天然满足前两点，核心 Go
+二进制不再链接 `modernc.org/sqlite`；第三条用文件指纹补上。Go 侧保留全部适配器、schema 校验、
+行解析与对拍夹具，JS 只做打开/表清单/流式扫描。
+
+**Node 前提与降级**：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `node:sqlite`）。探测经
+`sync.OnceValue` 缓存并做特性检查（加载模块 + 语句具备 `iterate`），缺失/不可用时
+`WithSQLiteDB` 记一条去重的 `sqlite-node-unavailable` 告警并跳过这三家；五家 JSONL 宿主不依赖 Node。
 
 **唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
-进程内重放没这个限制）→ `openViaTempCopy`（`core/internal/mem/sqlite.go`）兜底，**只复制、绝不回写**。
+进程内重放没这个限制）→ `openViaTempCopy`（`core/internal/mem/sqlite.go`）兜底，**只复制、绝不回写**；
+副本以读写模式交给 `DatabaseSync`，源库路径始终只读打开。
 
-### DSN 与转义（`sqliteReadOnlyDSN`，签名见 req:core/sqlite-reader#signatures）
+### 路径与标识符（签名见 req:core/sqlite-reader#signatures）
 
-```go
-var sqliteDSNEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
-
-func sqliteReadOnlyDSN(mainPath string) string {
-    slashed := strings.ReplaceAll(mainPath, "\\", "/")
-    return "file:" + sqliteDSNEscaper.Replace(slashed) + "?mode=ro"
-}
-```
-
-`file:` 开头的 DSN 被**原样交给 SQLite 自己的 URI 解析器**（驱动只是透传），而 SQLite 会对路径做
-百分号解码、把 `?` 当查询分隔符、`#` 当路径终止符。
-
-| 字符 | 不转义的后果 |
-|---|---|
-| `#` | **实测 `hash#tag.db` 会静默打开一个叫 `hash` 的空库并报「表不存在」** |
-| `%` | 百分号解码吃掉路径里合法的 `%` 序列 |
-| `?` | 被当查询分隔符，后半截变成查询参数 |
-| 空格 / `&` | **实测无需转义** |
+不再构造 `file:` DSN：原始路径字符串直接交给 `DatabaseSync`，避免 SQLite URI 把 `#` 当片段终止、
+`%` 做百分号解码、`?` 当查询分隔符。表名由 JS 桥接按双引号规则转义；路径含 `#` / `%` / `?`
+（平台允许时）由 `sqlite_test.go` 的路径用例兜住。
 
 ### 指纹与三轮流程
 
@@ -187,8 +179,9 @@ func sqliteReadOnlyDSN(mainPath string) string {
 1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
 2. 验头（`validateSQLiteHeader`：魔数 `SQLite format 3` + 页大小）
 3. 取 `-wal` 指纹（**可选**）
-4. 开句柄；CANTOPEN 且 `-wal` 存在 → 临时副本兜底
-5. 探测读 —— **真正碰到库页，把结构性损坏暴露出来**
+4. 启动桥接（`startSQLiteBridge`，每库一个 node 子进程）并以只读模式打开；
+   CANTOPEN 且 `-wal` 存在 → 临时副本兜底；Node 不可用直接返回 `sqliteNodeUnavailableError`
+5. 探测读（`probe`：`SELECT count(*) FROM sqlite_master`）—— **真正碰到库页，把结构性损坏暴露出来**
 6. 重取指纹比对 → 不一致则重来，**最多 3 次**
 
 失败两类消息**固定**，会原样出现在用户告警里：
@@ -207,10 +200,10 @@ func sqliteReadOnlyDSN(mainPath string) string {
 
 | 机制 | 位置 |
 |---|---|
-| DSN 恒带 `mode=ro` | `sqliteReadOnlyDSN` |
-| 不加锁、不 checkpoint、不覆写 | 全包 |
-| 临时副本**只复制不回写** | `openViaTempCopy` |
-| Devin 用 `ScanTableWhere` 逐行解析 | **原始 JSON 从不留在堆上**——在跑的库光 `chat_message` 一列就有几百 MB TEXT |
+| 源库以 `DatabaseSync(path, {readOnly: true})` 打开 | `sqlite_bridge.mjs` |
+| 不加锁、不 checkpoint、不覆写（桥接只执行 `SELECT`） | `sqlite_bridge.mjs` / `sqlite_bridge.go` |
+| 临时副本**只复制不回写**（副本用读写模式打开，源库不动） | `openViaTempCopy` |
+| Devin 用 `ScanTableWhere` 逐行解析；桥接逐行流式输出 | **原始 JSON 从不留在堆上**——在跑的库光 `chat_message` 一列就有几百 MB TEXT |
 
 ---
 
@@ -274,14 +267,14 @@ var Platforms = map[SourceKind]PlatformAdapter{
 }
 ```
 
-**反例**（SQLite DSN 两条：`immutable=1`、不转义 `#`）在 req:core/sqlite-reader#examples；
+**反例**（SQLite 三条：`immutable=1`、拼 `file:` URI、把适配器翻译进 JS）在 req:core/sqlite-reader#examples；
 **基例**（时间戳坏了放行，`inRange`）随 JSONL 解析契约在 req:core/memory-hosts-jsonl#jsonl-examples。
 
 ---
 
 ## 必测项与断言点 {#test-assertions}
 
-> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:core/sqlite-reader#test-assertions；
+> SQLite 必测（三轮重试、路径原样传递、写禁令、值类型、Node 缺失告警、工具链缺失 skip）见 req:core/sqlite-reader#test-assertions；
 > JSONL 侧五行（jsonl_test.go / jsonwire_test.go / TestInRange）见
 > req:core/memory-hosts-jsonl#jsonl-test-assertions。
 

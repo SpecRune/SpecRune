@@ -749,6 +749,11 @@ func (a *App) memPrintHelp() {
   --json                   以 JSON 输出
   --help, -h               显示本帮助
 
+说明:
+  OpenCode / ZCode / Devin 的会话库是 SQLite，读取它们需要 PATH 上有
+  Node.js 22.13+（含 node:sqlite）；缺失或版本不足时会告警并跳过这三家。
+  其余五家宿主（Claude / Codex / DSH / Grok / Pi）不依赖 Node。
+
 示例:
   specrune mem
   specrune mem list --global --platform claude --since 2026-04-01

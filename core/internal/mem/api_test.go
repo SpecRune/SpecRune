@@ -1,7 +1,6 @@
 package mem
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -200,14 +199,6 @@ func seedZcodeCorrupt(t *testing.T) {
 func seedOpencodeParentChild(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(opencodeDataDir(), "opencode.db")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 
 	stmts := []string{
 		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, slug TEXT, directory TEXT, title TEXT, version TEXT, time_created INTEGER, time_updated INTEGER)`,
@@ -219,11 +210,7 @@ func seedOpencodeParentChild(t *testing.T) {
 		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
 			` ('m_child', 'ses_child', 'user', 4, 1100, 1100, '{"time":{"created":1100},"text":"child found the marmalade recipe"}')`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("执行 %q 失败: %v", stmt, err)
-		}
-	}
+	createSQLiteDB(t, path, stmts...)
 }
 
 func TestAPIListMemSessions(t *testing.T) {
@@ -289,6 +276,31 @@ func TestAPIListMemSessions(t *testing.T) {
 			t.Fatalf("limit=1 应返回 1 条，得到 %d 条", len(rows))
 		}
 	})
+}
+
+func TestAPIListMemSessionsNodeUnavailableSkipsSQLiteOnly(t *testing.T) {
+	isolateHome(t)
+	seedOpencodeParentChild(t)
+	seedPi(t, "pi-node-less")
+
+	old := sqliteNodeProbe
+	t.Cleanup(func() { sqliteNodeProbe = old })
+	sqliteNodeProbe = func() sqliteNodeStatus {
+		return sqliteNodeStatus{err: &sqliteNodeUnavailableError{reason: "test node missing"}}
+	}
+
+	var warnings []Warning
+	rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(50)},
+		func(w Warning) { warnings = append(warnings, w) })
+	if !hasSession(rows, "pi-node-less") {
+		t.Fatalf("JSONL 宿主应在无 Node 时照常列出，得到 %v", sessionIDs(rows))
+	}
+	if hasSession(rows, "ses_parent") {
+		t.Fatalf("SQLite 宿主应在无 Node 时跳过，得到 %v", sessionIDs(rows))
+	}
+	if len(warnings) != 1 || warnings[0].Code != sqliteNodeUnavailableWarningCode {
+		t.Fatalf("告警 = %#v, want [%s]", warnings, sqliteNodeUnavailableWarningCode)
+	}
 }
 
 func TestAPISearchMemSessions(t *testing.T) {
@@ -893,14 +905,6 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 func seedOpencodeV2Dialogue(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(opencodeDataDir(), "opencode.db")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 
 	const sid = "ses_v2"
 	stmts := []string{
@@ -927,11 +931,7 @@ func seedOpencodeV2Dialogue(t *testing.T) {
 		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
 			` ('v9', '` + sid + `', 'model-switched', 12, 8000, 8000, '{"time":{"created":8000},"model":{"id":"other"}}')`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("执行 %q 失败: %v", stmt, err)
-		}
-	}
+	createSQLiteDB(t, path, stmts...)
 }
 
 func TestAPIOpencodeV2Dialogue(t *testing.T) {

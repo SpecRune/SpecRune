@@ -91,14 +91,18 @@
 
 ## SQLite：只读读取器 {#sqlite-reader}
 
-**策略细节以 req:core/memory-guidelines#sqlite-reader 为准**（三条策略、DSN 转义、指纹与
+**策略细节以 req:core/memory-guidelines#sqlite-reader 为准**（三条策略、Node 前提、指纹与
 三轮流程、写禁令）——`mem` 是它的归属包，这里只留跨包的判断：
 
-- **一律 `mode=ro`，禁止 `immutable=1`**：immutable 会静默忽略 WAL 返回陈旧快照。
+- **源库只读打开，禁止 `immutable=1`**：immutable 会静默忽略 WAL 返回陈旧快照；桥接用
+  `node:sqlite` 的 `DatabaseSync({readOnly: true})` 打开源库。
 - **永不写源库**：不加锁、不 checkpoint、不覆写；临时副本兜底（`openViaTempCopy`）只复制、
   绝不回写。
-- **驱动是 `modernc.org/sqlite`（纯 Go，无 CGO）**，保住 `CGO_ENABLED=0` 静态交叉编译矩阵。
-  上游手写的 1149 行解析器含 WAL 重放，真引擎天然满足前两条，第三条（快照自洽）用文件指纹补上。
+- **SQLite 引擎不编进 Go 二进制**：经内嵌 Node 脚本（`go:embed sqlite_bridge.mjs`，
+  `node:sqlite` 行级桥接）执行，保住 `CGO_ENABLED=0` 静态交叉编译矩阵；SQLite 三宿主
+  需要 PATH 上的 Node 22.13+，不可用时记 `sqlite-node-unavailable` 告警并跳过，五家 JSONL
+  宿主不依赖 Node。上游手写的 1149 行解析器含 WAL 重放，真引擎天然满足前两条，
+  第三条（快照自洽）用文件指纹补上。
 
 ## 清单剪枝与迁移 {#manifest-prune-migration}
 
