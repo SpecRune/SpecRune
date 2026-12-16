@@ -162,8 +162,7 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 | `az` | `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798` | Azure DevOps | `aad` |
 
 - **顺序**：`env` 命中即用（旧行为，优先级不变）；`auto` 兜底依次试 `gh`（仅 GitHub）/
-  `glab`（仅 GitLab）/ `git-credential`（全部）/ `az`（仅 Azure DevOps）。GitLab 链顺序是
-  `glab` → `git-credential`。
+  `glab`（仅 GitLab）/ `git-credential`（全部）/ `az`（仅 Azure DevOps）。
 - **GitLab 的鉴权头**：`oauth` scheme 发 `Authorization: Bearer`，PAT / 项目 / 组令牌继续发
   `PRIVATE-TOKEN`；`oauth` scheme 只允许 GitLab（`tracker.New` 拒绝其它平台）。glab 浏览器
   登录是 OAuth2（access token 默认 2 小时过期），`glab config get token` 只读持久化值、不触发
@@ -175,41 +174,23 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
   时同样按 `oauth` 处理。
 - **host 闸**：`base_url` 为空（SaaS 默认）→ 本机凭据直接可用；`base_url` 有值 → 只有它的 host
   与本仓库 git remote 的 host 相同才自动复用，否则报错并给两条出路（`export <token_env>`，或
-  `--token-source` 显式越闸）。理由：`config.yaml` 是入库文件，一条 PR 就能把 base_url 改到任意
-  主机，本机已登录的令牌不该跟着走。取令牌用的 host 是**站点** host（`github.com`），
+  `--token-source` 显式越闸）。取令牌用的 host 是**站点** host（`github.com`），
   `base_url` 的 `api.` 前缀只在 `github` 上剥掉——`api.gitlab.corp` 这类自托管站点里 `api.`
   是主机名的一部分，剥了就去错主机要凭据、闸也会误判不同源。
 - **`--token-source`**：`auto|env|gh|git-credential|az`。显式值跳过 host 闸、**不写** config；
   来源与平台不匹配（`gh` 对 GitLab、`az` 对 GitHub）在跑命令前就报错。`init --no-probe` 不取
   令牌也要先校验取值，`task doc` 只在 `--refresh` / `--set` 上认它（读路径不联网）。闸拒绝时
   提示的「可显式指定的来源」只按平台过滤（GitLab 不列 `gh`），`az` 对 Azure 总是列出。
-- **AAD 与「云」的判据**：`az` 令牌是 Entra Bearer，PAT 走 `SetBasicAuth("", token)`、AAD 走
-  `Authorization: Bearer`，二选一不混发。`base_url` 的 host 后缀（`dev.azure.com` /
-  `*.visualstudio.com` / `*.azure.com`）只是「是不是云」的**推断**，不是事实：云 ADO 走公司
-  网关时 host 不是云域，内网 Server 本来就只认 PAT——两种都不是 host 名能裁定的。因此
-  `tracker.New` 不再按 `base_url` 拒 AAD（只保留「AAD 仅用于 azure-devops」这条平台校验）；
-  自动兜底链对非云 `base_url` 仍不追加 `az`（attempts 里记一行「按 host 判据推断可能只认 PAT；
-  要强制尝试请加 --token-source az」），而显式 `--token-source az` **真的会跑**，并在 stderr
-  警告一句「非云域失败会以 401/403 回报」。裁定权交给端点。
+- **AAD 与「云」的判据**：PAT 走 `SetBasicAuth("", token)`、AAD 走 `Authorization: Bearer`，二选一不混发；`tracker.New` 只校验「AAD 仅用于 azure-devops」，不按 `base_url` 拒 AAD。自动兜底链对非云 `base_url` 不追加 `az`（attempts 记一行「按 host 判据推断可能只认 PAT；要强制尝试请加 --token-source az」），显式 `--token-source az` **真的会跑**并在 stderr 警告「非云域失败会以 401/403 回报」。裁定权交给端点；理由见附录。
 - **`--token-source env`** 要求 env 已设置，落空直接报错，不退化到兜底——显式指定就是不许
   别的来源顶上。
 - **不缓存**：每次命令现取。`az` 的 Entra 令牌约 1 小时过期，缓存它等于自带一个过期时钟。
-- **子进程**：每次调用 5 秒超时、不经 shell、链预算 `3 × 5s`（hang 住的助手不能拖死整个命令）；
-  预算耗尽记「链预算耗尽，未执行」，不让后面没跑的命令背锅。**超时必须是真的**：只杀直接
-  子进程不够，助手孙进程握着继承来的 stdout 管道时 `cmd.Run` 会一直挂在读管道上，5 秒预算
-  形同虚设。因此每次调用都设 `WaitDelay`、按进程树收尾（Unix 新进程组 `-pid`，Windows
-  `taskkill /F /T`），并把 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` /
-  `GCM_GUI_PROMPT=false` / `GLAB_NO_PROMPT=1` 强制写进子进程环境——git 缺凭据时直接读 `/dev/tty`（重定向 stdin
-  拦不住），GCM 还会弹 GUI，在 agent 里那等于永久挂起。stderr 摘要里形如 `password=` /
-  `x-access-token=` / `username=` / `token=` / `Authorization:` 的行一律丢弃；保留行里 URL 的
-  用户信息段（`user:pass@`，或令牌当用户名的 `<token>@`——CI 里常见）整体抹成 `***@`，因为
-  凭据助手出错时常把整条 URL 回显进诊断句。
+- **子进程**：每次调用 5 秒超时、不经 shell、链预算 `3 × 5s`（hang 住的助手不能拖死整个命令）；预算耗尽记「链预算耗尽，未执行」，不让后面没跑的命令背锅。每次调用设 `WaitDelay`、按进程树收尾（Unix 新进程组 `-pid`，Windows `taskkill /F /T`），子进程环境强制 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` / `GCM_GUI_PROMPT=false` / `GLAB_NO_PROMPT=1`。stderr 摘要里形如 `password=` / `x-access-token=` / `username=` / `token=` / `Authorization:` 的行一律丢弃；保留行里 URL 的用户信息段（`user:pass@` 或 `<token>@`）抹成 `***@`。理由见附录。
 - **可见性**：来源不是 `env` 时人读输出补 `（令牌来源: gh:github.com）`；`--json` 载荷带
   `token_source`（`env` 形态是 `env:<变量名>`），覆盖所有需要令牌的命令：`tracker init`、
   `push` / `pull` / `comment` / `adopt`、`doc --refresh` / `--set`、`task create`（在线模式建
   issue 时）。错误里只出现来源名与变量名，绝不含令牌值。
-- **裸 `--token-source`**：漏写取值是用法错，不落 `auto`——静默按兜底链换来源正是这个旗标
-  要消灭的事（与裸 `--pr` 同一处置）。
+- **裸 `--token-source`**：漏写取值是用法错，不落 `auto`。
 - **env 只警告不拦截**：env 是用户显式导出，`base_url` 与 remote host 不一致时往 stderr 打
   一行警告（连「没有可用 remote、无法确认同源」也警告）；硬闸只对自动兜底生效——否则一条
   `--base-url` 打错就会把人挡在门外。警告走明文 stderr、不经样式层：`--json` 的检查点连
@@ -256,3 +237,9 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - `task archive` 在在线模式下若本地记的 `tracker_remote_state` 是平台侧的「还没收尾」状态
   （GitHub/GitLab 的 `open`/`opened`、Azure 的 `New`/`Active`/…，判据是「不在已收尾黑名单里」），
   追加一条「收尾请跑 `task tracker push`」warning；归档**不联网**，也不自动推状态。
+
+## 附录 {#tracker-credentials-appendix}
+
+- **AAD 与「云」的判据（来历）**：`base_url` 的 host 后缀（`dev.azure.com` / `*.visualstudio.com` / `*.azure.com`）只是「是不是云」的推断，不是事实：云 ADO 走公司网关时 host 不是云域，内网 Server 本来就只认 PAT——两种都不是 host 名能裁定的，所以裁定权交给端点。
+- **子进程收尾（来历）**：只杀直接子进程不够——凭据助手的孙进程握着继承来的 stdout 管道时 `cmd.Run` 会一直挂在读管道上，5 秒预算形同虚设。git 缺凭据时直接读 `/dev/tty`（重定向 stdin 拦不住），GCM 还会弹 GUI，在 agent 里那等于永久挂起；凭据助手出错时常把整条 URL 回显进诊断句，所以用户信息段要抹掉。
+- **host 闸与裸旗标（来历）**：`config.yaml` 是入库文件，一条 PR 就能把 `base_url` 改到任意主机，本机已登录的令牌不该跟着走。裸 `--token-source` 静默落 `auto` 等于按兜底链换来源，正是该旗标要消灭的事（与裸 `--pr` 同一处置）。

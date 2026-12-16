@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,7 @@ func glabScript(t *testing.T, overrides map[string]string, fails map[string]erro
 		"glab config get oauth2_expiry_date --host gitlab.com": time.Now().Add(time.Hour).Format(time.RFC3339),
 		"git credential fill":                                  "protocol=https\nhost=gitlab.com\npassword=fromgit\n",
 	}
-	for k, v := range overrides {
-		base[k] = v
-	}
+	maps.Copy(base, overrides)
 	return &scriptedCred{run: func(cmd string) (string, error) {
 		if err, ok := fails[cmd]; ok {
 			return "", err
