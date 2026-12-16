@@ -22,8 +22,8 @@
 
 | 项 | 说明 | 应对 |
 |---|---|---|
-| 依赖面收敛 | 直接依赖 4 个（`github.com/klauspost/compress` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），其余全部 stdlib | SQLite 由 mem 历史会话检索引入（req:scope#what-is-in-scope），是依赖树与体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
-| 二进制体积 | 静态单文件约 14.5MB（windows/amd64，`-trimpath -ldflags "-s -w"`） | 自用场景不构成问题；实测大头是 `modernc.org/sqlite`（3.24MB）、pclntab（4.37MB）与 stdlib，不为此引入压缩或裁剪 |
+| 依赖面收敛 | 直接依赖 3 个（`github.com/klauspost/compress` / `golang.org/x/sys` / `golang.org/x/text`），其余全部 stdlib | SQLite 引擎已移出 Go 依赖树，改由内嵌 Node 脚本（`node:sqlite`）承担；SQLite 宿主因此有 Node 22.13+ 运行时前提（缺失时告警跳过），见 req:engineering#dependency-selection |
+| 二进制体积 | 静态单文件约 11.1MB（windows/amd64，`-trimpath -ldflags "-s -w"`，2026-12-16 实测 11,685,888 字节） | 较去 sqlite 前（约 14.5MB）减少约 3.4MB；剩余主要是 pclntab 与 stdlib，不为此引入压缩或裁剪 |
 | 上游格式演化 | 0.7.x 仍在 beta，格式可能变动 | 读兼容 + 写扩展命名空间 |
 | Pi 扩展 API 未定版 | `@earendil-works` 与 `@mariozechner` 两套包名并存 | 扩展只依赖最小 `PiApi` 接口并对全部方法做可选探测 |
 | 前缀缓存约束 | 字节稳定性要求需实测验证 | 用注入快照做回归验证 |
@@ -55,10 +55,10 @@
 | **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`）** | stdlib，**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape），载体是 stdio 管道 + `os.File` |
 | HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:upgrade-contract#upgrade-behavior-contract） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
-| 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理由宿主工具派发，SpecRune 不派生此类进程 |
+| 子进程（宿主拉起 `hook-serve`、mem 的 SQLite 桥接） | `os/exec` | stdlib；子代理仍由宿主工具派发；mem 仅在读 SQLite 宿主时按库启动一个 `node` 子进程（生命周期见 req:core/sqlite-reader#bridge-contract） |
 | 命令行参数解析 | 手写 `parseArgs`（req:core/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
 | **frontmatter YAML** | 自写子集解析器（`internal/specrune/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
-| **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
+| **跨平台会话读取（mem）** | **内嵌 Node 桥接（`node:sqlite`）** | SQLite 引擎不编进 Go 二进制，保住 `CGO_ENABLED=0` 静态交叉编译与体积（约 -3.4MB）；Go 保留适配器/校验/评分，JS 只做行级操作（req:core/sqlite-reader#bridge-contract）。代价：SQLite 三宿主需 PATH 上的 Node 22.13+（缺失/过旧告警 `sqlite-node-unavailable` 并跳过，五家 JSONL 宿主不依赖 Node），且每库一个 node 子进程 |
 | **终端样式** | **自写（`internal/ui`）** | 五个语义域 = 五个固定 16 色 SGR 码，`styled` 档就是「码 + 原文 + 复位」。真彩需 color profile 推导与降采样链，那正是「同一条断言在 Windows / Linux / CI 结论不一」的根源；16 色由终端主题决定最终观感，跨平台一致（req:cli-contract#cli-interaction-style） |
 | **交互组件** | **自写编号逐行问答** | 选项最多 6 个、只在人手动忽略旗标时出现；打印一屏 + 读一行就够。第三方 TUI 库要接管终端（raw mode、DECRQM/kitty 查询），11-07 DSH 面板空转就是那一类（req:cli-contract#cli-style-contract） |
 | **终端判定** | **`golang.org/x/sys`** | Windows `GetConsoleMode`、Unix `IoctlGetTermios`（`TCGETS`/`TIOCGETA`）；stdlib 的 `ModeCharDevice` 会把 `NUL`、`/dev/null` 判成终端。`core/internal/ui` 是全 CLI 唯一入口（req:core/ui-guidelines#scope-and-boundaries） |

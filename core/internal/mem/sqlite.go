@@ -18,24 +18,21 @@ package mem
 //     「读不了」）。
 //
 // 上游是手写 SQLite 文件格式解析器（含 WAL 重放，1149 行）来实现这三点。这里
-// 换成现代 SQLite 驱动，理由是行为等价而上游的解析器是纯粹的实现负担：真正的
-// SQLite 引擎天然满足前两点，第三点用文件指纹补上。
+// 把 SQLite 引擎放进内嵌的 Node 脚本（node:sqlite，见 sqlite_bridge.go）：真正的
+// SQLite 引擎天然满足前两点，第三点用文件指纹补上，而 Go 二进制不必再链接
+// modernc.org/sqlite。
 //
 // 唯一的能力落差：源库所在目录不可写、又没有 `-shm` 时，只读连接无法自建
 // `-shm` 从而读不了 WAL。上游的进程内重放没有这个限制。为此留了临时副本兜底
 // （见 openViaTempCopy）——只复制、绝不回写。
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // SQLite 原始结果码（sqlite3.h 的稳定 ABI）。扩展码的低 8 位是主码。
@@ -169,30 +166,12 @@ func (s sqliteStamp) sameAs(o sqliteStamp) bool {
 
 // SQLiteReadOnly 是一个只读的 SQLite 句柄。
 type SQLiteReadOnly struct {
-	db     *sql.DB
+	db     *sqliteBridge
 	dbPath string
 	closed bool
 	stamp  sqliteStamp
-	// cleanup 在临时副本兜底时负责删除副本目录。
+	// cleanup 在临时副本兜底时负责关闭桥接与删除副本目录。
 	cleanup func()
-}
-
-// DSN 里需要转义的字符。
-//
-// `file:` 开头的 DSN 会被原样交给 SQLite 自己的 URI 解析器（驱动只是把整串透传），
-// 而 SQLite 会对路径做百分号解码，并把 `?` 当查询分隔符、`#` 当路径终止符。
-// 所以 `%` `?` `#` 必须转义，否则含这些字符的路径会指向别的文件——实测
-// `hash#tag.db` 不转义时会静默打开一个叫 `hash` 的空库并报「表不存在」。
-// 空格与 `&` 实测无需转义。
-var sqliteDSNEscaper = strings.NewReplacer(
-	"%", "%25",
-	"?", "%3F",
-	"#", "%23",
-)
-
-func sqliteReadOnlyDSN(mainPath string) string {
-	slashed := strings.ReplaceAll(mainPath, "\\", "/")
-	return "file:" + sqliteDSNEscaper.Replace(slashed) + "?mode=ro"
 }
 
 // OpenSQLiteReadOnly 以只读方式打开一个 SQLite 文件。
@@ -222,6 +201,9 @@ func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error) {
 
 		db, cleanup, err := openSQLiteHandle(mainPath)
 		if err != nil {
+			if AsSQLiteNodeUnavailable(err) {
+				return nil, err
+			}
 			// 打不开有两种可能：源目录不可写导致读不了 WAL（上游的进程内
 			// 重放没有这个限制），或文件本身有问题。前者用临时副本兜底。
 			if primaryCodeOf(err) == sqlitePrimaryCantOpen && fileExists(walPath) {
@@ -233,9 +215,7 @@ func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error) {
 		}
 
 		// 这次读会真正碰到库页：文件损坏（SQLITE_CORRUPT / NOTADB）在这里暴露。
-		var probe int
-		probeErr := db.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&probe)
-		if probeErr != nil {
+		if probeErr := db.probe(); probeErr != nil {
 			cleanup()
 			mapped := classifySQLiteOpenError(mainPath, probeErr)
 			if AsSQLiteUnstable(mapped) {
@@ -292,15 +272,9 @@ func validateSQLiteHeader(mainPath string) error {
 	return nil
 }
 
-func openSQLiteHandle(mainPath string) (*sql.DB, func(), error) {
-	db, err := sql.Open("sqlite", sqliteReadOnlyDSN(mainPath))
+func openSQLiteHandle(mainPath string) (*sqliteBridge, func(), error) {
+	db, err := startSQLiteBridge(mainPath, false)
 	if err != nil {
-		return nil, nil, err
-	}
-	// 一个连接足够，也让「同一个句柄内」的读都落在同一份快照上。
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
-		_ = db.Close()
 		return nil, nil, err
 	}
 	return db, func() { _ = db.Close() }, nil
@@ -308,7 +282,7 @@ func openSQLiteHandle(mainPath string) (*sql.DB, func(), error) {
 
 // 只在「源目录不可写 + 存在未合并的 WAL」时才会走到这里：那种情况下 SQLite
 // 建不出 `-shm`，读不到 WAL 里的新数据。复制的是副本，源库一律不动。
-func openViaTempCopy(mainPath string) (*sql.DB, func(), error) {
+func openViaTempCopy(mainPath string) (*sqliteBridge, func(), error) {
 	dir, err := os.MkdirTemp("", "specrune-mem-")
 	if err != nil {
 		return nil, nil, err
@@ -328,14 +302,8 @@ func openViaTempCopy(mainPath string) (*sql.DB, func(), error) {
 
 	// 副本目录可写，用普通读写模式打开即可（依然不会碰源库）。
 	copied := filepath.Join(dir, "snapshot.db")
-	db, err := sql.Open("sqlite", copied)
+	db, err := startSQLiteBridge(copied, true)
 	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
-		_ = db.Close()
 		cleanup()
 		return nil, nil, err
 	}
@@ -435,26 +403,8 @@ func (db *SQLiteReadOnly) readStable(read func() error) error {
 func (db *SQLiteReadOnly) ListTables() ([]SQLiteTableInfo, error) {
 	var out []SQLiteTableInfo
 	err := db.readStable(func() error {
-		rows, err := db.db.Query("SELECT name, rootpage, sql FROM sqlite_master WHERE type = 'table'")
+		collected, err := db.db.listTables()
 		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		var collected []SQLiteTableInfo
-		for rows.Next() {
-			var name string
-			var rootpage sql.NullInt64
-			var createSQL sql.NullString
-			if err := rows.Scan(&name, &rootpage, &createSQL); err != nil {
-				return err
-			}
-			collected = append(collected, SQLiteTableInfo{
-				Name:     name,
-				RootPgno: int(rootpage.Int64),
-				SQL:      createSQL.String,
-			})
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		out = collected
@@ -483,8 +433,8 @@ func (db *SQLiteReadOnly) FindTable(name string) (SQLiteTableInfo, error) {
 // ScanTable 全表扫描并按列名组装行。表不存在时返回空切片（不报错），
 // 结构性损坏才报错。
 //
-// 列名取自驱动的 `Columns()`，而不是像上游那样回头解析 `CREATE TABLE`——
-// 真库的声明名与解析结果一致，而驱动的结果天然包含引号 / 关键字等各种写法。
+// 列名来自桥接返回的行对象键，而不是像上游那样回头解析 `CREATE TABLE`——
+// 真库的声明名与解析结果一致，天然包含引号 / 关键字等各种写法。
 // 上游在解析失败时会退回 `col0`、`col1` 这类占位键，这里不存在该分支。
 //
 // 只读且逐行解码后就地释放，不保留原始行。
@@ -517,35 +467,12 @@ func (db *SQLiteReadOnly) ScanTableWhere(tableName string, pred func(SQLiteRow) 
 			return nil
 		}
 
-		rows, err := db.db.Query("SELECT * FROM " + quoteSQLiteIdent(tableName))
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-
-		cols, err := rows.Columns()
-		if err != nil {
-			return err
-		}
 		var collected []SQLiteRow
-		values := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range values {
-			ptrs[i] = &values[i]
-		}
-		for rows.Next() {
-			if err := rows.Scan(ptrs...); err != nil {
-				return err
-			}
-			row := make(SQLiteRow, len(cols))
-			for i, name := range cols {
-				row[name] = normalizeSQLiteValue(values[i])
-			}
+		if err := db.db.scanTable(tableName, func(row SQLiteRow) {
 			if pred == nil || pred(row) {
 				collected = append(collected, row)
 			}
-		}
-		if err := rows.Err(); err != nil {
+		}); err != nil {
 			return err
 		}
 		out = collected
@@ -565,24 +492,4 @@ func (db *SQLiteReadOnly) ScanAndDiscard(tableName string, visit func(SQLiteRow)
 		return false
 	})
 	return err
-}
-
-// normalizeSQLiteValue 把驱动的值收敛到与上游一致的 JS 语义。
-//
-// INTEGER 在 JS 里没有独立类型，上游解出的就是 `number`，所以 int64 要转
-// float64——否则 `typeof row.time_created === "number"` 这类判断会全部落空。
-// 超过 2^53 的整数转 float64 会丢精度，但上游同样丢，行为一致。
-func normalizeSQLiteValue(v any) any {
-	switch t := v.(type) {
-	case int64:
-		return float64(t)
-	case int:
-		return float64(t)
-	default:
-		return v
-	}
-}
-
-func quoteSQLiteIdent(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }

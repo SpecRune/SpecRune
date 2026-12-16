@@ -1,0 +1,4 @@
+{"file":".specrune/spec/core/sqlite-reader.md","reason":"SQLite 只读读取器签名、校验矩阵与必测项"}
+{"file":".specrune/spec/core/memory-guidelines.md","reason":"跨宿主抽象、宿主一览与边界"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"只读策略与 SQLite 依赖约束"}
+{"file":".specrune/spec/engineering.md","reason":"依赖最小化与静态构建约束"}

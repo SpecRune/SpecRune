@@ -136,6 +136,10 @@ func RequireRowColumns(rows []SQLiteRow, tableName string, names []string) error
 	return nil
 }
 
+// sqliteNodeUnavailableWarningCode 是三家 SQLite 宿主共用的降级告警码：
+// Node 不可用时一个命令只提示一次，避免同一句话重复三遍。
+const sqliteNodeUnavailableWarningCode = "sqlite-node-unavailable"
+
 // WithSQLiteDB 打开 → 执行 → 关闭，任何 mem SQLite 失败都降级成 fallback 并
 // 记一条告警。
 //
@@ -153,6 +157,11 @@ func WithSQLiteDB[T any](
 
 	db, err := OpenSQLiteReadOnly(dbPath)
 	if err != nil {
+		if AsSQLiteNodeUnavailable(err) {
+			warnings.AddOnce(sqliteNodeUnavailableWarningCode,
+				"Node.js 22.13+ with node:sqlite is required for SQLite session databases (OpenCode/ZCode/Devin): "+err.Error())
+			return fallback
+		}
 		// 未知错误也按「读不了」处理而不是往上冒：这是只读检索路径，一个平台
 		// 读不出来不该让整条命令失败。错误原文会进 message，不会消失。
 		PushSQLiteWarning(warnings, dbPath, err, copy)

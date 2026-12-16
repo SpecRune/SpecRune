@@ -1,0 +1,30 @@
+{
+  "id": "mem-node-sqlite-bridge",
+  "name": "mem-node-sqlite-bridge",
+  "title": "mem 的 SQLite 读取改为内嵌 Node 脚本",
+  "description": "核心 Go 二进制去掉 modernc.org/sqlite：五家 JSONL 宿主继续 Go 原生读取，OpenCode/ZCode/Devin 的 SQLite 读取改为内嵌 Node 脚本（node:sqlite，行级桥接）；Node 缺失或低于 22.13 时对 SQLite 宿主告警跳过，JSONL 宿主不受影响。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-16",
+  "completedAt": "2026-12-16",
+  "branch": "feature/mem-node-sqlite-bridge",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/183",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单一连贯改造：去掉 sqlite 依赖就必须同时落地内嵌 Node 桥接，否则三家 SQLite 宿主测试与功能即断；桥接、依赖清理、测试与规格同步在同一次提交内才自洽（验收 5 条、交付物 3 项），一个会话可完成。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#183",
+    "tracker_remote_state": "open"
+  }
+}

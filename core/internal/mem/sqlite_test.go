@@ -1,31 +1,19 @@
 package mem
 
 import (
-	"database/sql"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// newTestDB 建一个 SQLite 库并执行给定的语句，随后关闭连接。
+// newTestDB 建一个 SQLite 库并执行给定的语句。
 func newTestDB(t *testing.T, name string, statements ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open %s: %v", path, err)
-	}
-	for _, stmt := range statements {
-		if _, err := db.Exec(stmt); err != nil {
-			_ = db.Close()
-			t.Fatalf("exec %q: %v", stmt, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	createSQLiteDB(t, path, statements...)
 	return path
 }
 
@@ -92,20 +80,11 @@ func TestSQLiteSeesUncheckpointedWAL(t *testing.T) {
 	path := filepath.Join(dir, "wal.db")
 
 	// 写连接保持打开状态下断言，能保证 WAL 没有被 checkpoint 掉。
-	writer, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open writer: %v", err)
-	}
-	defer func() { _ = writer.Close() }()
-	if _, err := writer.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		t.Fatalf("journal_mode=WAL: %v", err)
-	}
-	if _, err := writer.Exec("CREATE TABLE t(id TEXT)"); err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if _, err := writer.Exec("INSERT INTO t VALUES('uncommitted-to-main')"); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
+	startSQLiteWriter(t, path,
+		"PRAGMA journal_mode=WAL",
+		"CREATE TABLE t(id TEXT)",
+		"INSERT INTO t VALUES('uncommitted-to-main')",
+	)
 	if _, err := os.Stat(path + "-wal"); err != nil {
 		t.Skipf("no -wal file present, nothing to assert: %v", err)
 	}
@@ -215,14 +194,7 @@ func TestSQLiteSnapshotDriftDetected(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	// 打开之后再动源文件，指纹就与打开时不一致了。
-	writer, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open writer: %v", err)
-	}
-	if _, err := writer.Exec("INSERT INTO t VALUES('b')"); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
-	_ = writer.Close()
+	execSQLite(t, path, "INSERT INTO t VALUES('b')")
 	// 确保 size/mtime 确实变了（文件系统 mtime 粒度可能较粗）。
 	if fi, err := os.Stat(path); err == nil {
 		if db.stamp.sameAs(sqliteStamp{size: fi.Size(), modTime: fi.ModTime(), info: fi}) {
@@ -375,71 +347,57 @@ func TestSQLiteRequireRowColumns(t *testing.T) {
 	}
 }
 
-func TestSQLiteQuoteIdent(t *testing.T) {
-	cases := map[string]string{
-		"session":    `"session"`,
-		`we"ird`:     `"we""ird"`,
-		"with space": `"with space"`,
-		"select":     `"select"`,
+// TestSQLiteBridgeQuotesIdentifiers 验证表名的双引号转义藏在桥接层：带引号或
+// 空格的表名必须能按原名扫描出来。
+func TestSQLiteBridgeQuotesIdentifiers(t *testing.T) {
+	path := newTestDB(t, "idents.db",
+		`CREATE TABLE "we""ird"(id TEXT)`,
+		`INSERT INTO "we""ird" VALUES('q')`,
+		`CREATE TABLE "with space"(id TEXT)`,
+		`INSERT INTO "with space" VALUES('s')`,
+	)
+	db, err := OpenSQLiteReadOnly(path)
+	if err != nil {
+		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	for in, want := range cases {
-		if got := quoteSQLiteIdent(in); got != want {
-			t.Errorf("quoteSQLiteIdent(%q) = %q, want %q", in, got, want)
+	defer func() { _ = db.Close() }()
+	for table, want := range map[string]string{`we"ird`: "q", "with space": "s"} {
+		rows, err := db.ScanTable(table)
+		if err != nil {
+			t.Fatalf("ScanTable(%q): %v", table, err)
+		}
+		if len(rows) != 1 || rows[0]["id"] != want {
+			t.Errorf("ScanTable(%q) = %#v, want id=%q", table, rows, want)
 		}
 	}
 }
 
-func TestSQLiteDSNEscaping(t *testing.T) {
-	// `%` `?` `#` 都必须转义：SQLite 的 URI 解析器会做百分号解码，并把 `#`
-	// 当路径终止符、把 `?` 当查询分隔符。实测不转义 `#` 会静默打开另一个库。
-	got := sqliteReadOnlyDSN(`C:\Users\me\hash#tag.db`)
-	want := "file:C:/Users/me/hash%23tag.db?mode=ro"
-	if got != want {
-		t.Errorf("sqliteReadOnlyDSN = %q, want %q", got, want)
-	}
-	if got := sqliteReadOnlyDSN("/tmp/pct%20x.db"); got != "file:/tmp/pct%2520x.db?mode=ro" {
-		t.Errorf("percent must be escaped first, got %q", got)
-	}
-}
+// TestSQLiteBridgePathSpecialCharacters 验证路径按原样交给 Node，不再经过 DSN
+// 的 URI 解析：路径里带 `#` `%` `?`（平台允许时）的库必须读到正确文件。
+func TestSQLiteBridgePathSpecialCharacters(t *testing.T) {
+	for _, name := range []string{"hash#tag.db", "pct%20x.db", "query?x.db"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			plain := filepath.Join(dir, "plain.db")
+			createSQLiteDB(t, plain, `CREATE TABLE t(id TEXT)`, `INSERT INTO t VALUES('found')`)
 
-// TestSQLitePathWithHashReadsCorrectFile 是对 DSN 转义的端到端验证：
-// 路径里带 `#` 的库必须能读到自己的数据，而不是被解析成另一个文件。
-//
-// 库先建成普通名字再改名，避免用 DSN 建库时同样踩到 `#` 的坑——这样被测的
-// 只有读取侧。
-func TestSQLitePathWithHashReadsCorrectFile(t *testing.T) {
-	dir := t.TempDir()
-	plain := filepath.Join(dir, "plain.db")
-	db, err := sql.Open("sqlite", plain)
-	if err != nil {
-		t.Fatalf("open writer: %v", err)
-	}
-	if _, err := db.Exec("CREATE TABLE t(id TEXT)"); err != nil {
-		_ = db.Close()
-		t.Fatalf("create: %v", err)
-	}
-	if _, err := db.Exec("INSERT INTO t VALUES('found')"); err != nil {
-		_ = db.Close()
-		t.Fatalf("insert: %v", err)
-	}
-	_ = db.Close()
-
-	path := filepath.Join(dir, "hash#tag.db")
-	if err := os.Rename(plain, path); err != nil {
-		t.Skipf("filesystem rejects '#' in filenames: %v", err)
-	}
-
-	reader, err := OpenSQLiteReadOnly(path)
-	if err != nil {
-		t.Fatalf("OpenSQLiteReadOnly: %v", err)
-	}
-	defer func() { _ = reader.Close() }()
-	rows, err := reader.ScanTable("t")
-	if err != nil {
-		t.Fatalf("ScanTable: %v", err)
-	}
-	if len(rows) != 1 || rows[0]["id"] != "found" {
-		t.Fatalf("read the wrong file: %#v", rows)
+			path := filepath.Join(dir, name)
+			if err := os.Rename(plain, path); err != nil {
+				t.Skipf("filesystem rejects %q in filenames: %v", name, err)
+			}
+			reader, err := OpenSQLiteReadOnly(path)
+			if err != nil {
+				t.Fatalf("OpenSQLiteReadOnly: %v", err)
+			}
+			defer func() { _ = reader.Close() }()
+			rows, err := reader.ScanTable("t")
+			if err != nil {
+				t.Fatalf("ScanTable: %v", err)
+			}
+			if len(rows) != 1 || rows[0]["id"] != "found" {
+				t.Fatalf("read the wrong file: %#v", rows)
+			}
+		})
 	}
 }
 
@@ -490,6 +448,156 @@ func TestWithSQLiteDBDegradesAndWarnsOnce(t *testing.T) {
 	}
 	if !strings.Contains(warnings.List()[0].Message, "unreadable: ") {
 		t.Errorf("message = %q, want the unreadable copy", warnings.List()[0].Message)
+	}
+}
+
+func TestDetectSQLiteNodeMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	status := detectSQLiteNode()
+	if status.err == nil {
+		t.Fatalf("detectSQLiteNode with empty PATH = %q, want error", status.path)
+	}
+	if !AsSQLiteNodeUnavailable(status.err) {
+		t.Errorf("err = %v, want sqliteNodeUnavailableError", status.err)
+	}
+}
+
+func TestWithSQLiteDBNodeUnavailableDegradesAndWarnsOnce(t *testing.T) {
+	path := newTestDB(t, "valid.db",
+		`CREATE TABLE t(id TEXT)`,
+		`INSERT INTO t VALUES('x')`,
+	)
+
+	old := sqliteNodeProbe
+	t.Cleanup(func() { sqliteNodeProbe = old })
+	sqliteNodeProbe = func() sqliteNodeStatus {
+		return sqliteNodeStatus{err: &sqliteNodeUnavailableError{reason: "test node missing"}}
+	}
+
+	var warnings Warnings
+	copy := SQLiteWarningCopy{
+		UnreadableCode:       "x-unreadable",
+		SnapshotUnstableCode: "x-unstable",
+		WritingMessage:       func(string) string { return "writing" },
+		UnreadableMessage:    func(p string, err error) string { return "unreadable: " + err.Error() },
+	}
+	run := func(*SQLiteReadOnly) (string, error) { return "ran", nil }
+	for range 3 {
+		if got := WithSQLiteDB(path, &warnings, copy, "fallback", run); got != "fallback" {
+			t.Fatalf("got %q, want fallback", got)
+		}
+	}
+	list := warnings.List()
+	if len(list) != 1 {
+		t.Fatalf("got %d warnings, want 1: %#v", len(list), list)
+	}
+	if list[0].Code != sqliteNodeUnavailableWarningCode {
+		t.Errorf("code = %q, want %q", list[0].Code, sqliteNodeUnavailableWarningCode)
+	}
+	if !strings.Contains(list[0].Message, "Node.js 22.13+") {
+		t.Errorf("message = %q, want Node.js 22.13+ hint", list[0].Message)
+	}
+}
+
+func TestSQLiteOpenViaTempCopyReadsWAL(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wal.db")
+	startSQLiteWriter(t, path,
+		"PRAGMA journal_mode=WAL",
+		"CREATE TABLE t(id TEXT)",
+		"INSERT INTO t VALUES('from-wal')",
+	)
+	if _, err := os.Stat(path + "-wal"); err != nil {
+		t.Skipf("no -wal file present, nothing to assert: %v", err)
+	}
+
+	bridge, cleanup, err := openViaTempCopy(path)
+	if err != nil {
+		t.Fatalf("openViaTempCopy: %v", err)
+	}
+	defer cleanup()
+	if err := bridge.probe(); err != nil {
+		t.Fatalf("probe on temp copy: %v", err)
+	}
+	var rows []SQLiteRow
+	if err := bridge.scanTable("t", func(row SQLiteRow) { rows = append(rows, row) }); err != nil {
+		t.Fatalf("scan temp copy: %v", err)
+	}
+	if len(rows) != 1 || rows[0]["id"] != "from-wal" {
+		t.Fatalf("temp copy rows = %#v, want one 'from-wal'", rows)
+	}
+}
+
+func TestSQLiteBridgeErrorClassification(t *testing.T) {
+	cases := []struct {
+		name     string
+		code     int
+		unstable bool
+	}{
+		{"busy", sqlitePrimaryBusy, true},
+		{"locked", sqlitePrimaryLocked, true},
+		{"corrupt", sqlitePrimaryCorrupt, false},
+		{"notadb", sqlitePrimaryNotADB, false},
+		{"cantopen", sqlitePrimaryCantOpen, false},
+		{"readonly", sqlitePrimaryReadonly, false},
+		{"ioerr", sqlitePrimaryIOErr, false},
+		{"error", sqlitePrimaryError, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := classifySQLiteOpenError("x.db", &sqliteBridgeError{
+				code: tc.code, errstr: "errstr", message: "message",
+			})
+			if !AsSQLiteParse(err) {
+				t.Fatalf("classify(%d) = %v, want SQLiteParseError", tc.code, err)
+			}
+			if got := AsSQLiteUnstable(err); got != tc.unstable {
+				t.Fatalf("classify(%d) unstable = %v, want %v", tc.code, got, tc.unstable)
+			}
+		})
+	}
+}
+
+func TestSQLiteBridgeScanErrorCarriesCode(t *testing.T) {
+	path := newTestDB(t, "scan-err.db", `CREATE TABLE present(id TEXT)`)
+	db, err := OpenSQLiteReadOnly(path)
+	if err != nil {
+		t.Fatalf("OpenSQLiteReadOnly: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.db.scanTable("absent", nil); err == nil {
+		t.Fatal("scanTable(absent) = nil, want SQLite error")
+	} else if primaryCodeOf(err) != sqlitePrimaryError {
+		t.Fatalf("scanTable(absent) err = %v (code %d), want SQLITE_ERROR (%d)", err, primaryCodeOf(err), sqlitePrimaryError)
+	}
+}
+
+func TestDecodeBridgeRowValues(t *testing.T) {
+	row, err := decodeBridgeRow(map[string]any{
+		"plain": "text",
+		"n":     float64(42),
+		"z":     nil,
+		"b":     map[string]any{"$blob": "AQI="},
+		"inf":   map[string]any{"$float": "Infinity"},
+		"nan":   map[string]any{"$float": "NaN"},
+	})
+	if err != nil {
+		t.Fatalf("decodeBridgeRow: %v", err)
+	}
+	if row["plain"] != "text" || row["n"] != float64(42) || row["z"] != nil {
+		t.Fatalf("unexpected scalar decode: %#v", row)
+	}
+	if got, ok := row["b"].([]byte); !ok || len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("blob = %#v, want []byte{1,2}", row["b"])
+	}
+	if got, ok := row["inf"].(float64); !ok || !math.IsInf(got, 1) {
+		t.Fatalf("inf = %#v", row["inf"])
+	}
+	if got, ok := row["nan"].(float64); !ok || !math.IsNaN(got) {
+		t.Fatalf("nan = %#v", row["nan"])
+	}
+	if _, err := decodeBridgeRow(map[string]any{"b": map[string]any{"$blob": "***"}}); err == nil {
+		t.Fatal("invalid base64 blob should error")
 	}
 }
 

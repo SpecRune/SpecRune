@@ -24,7 +24,6 @@ package mem
 //  6. 压缩边界（compaction）标记。
 
 import (
-	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -262,14 +261,6 @@ func seedParityGrok(t *testing.T, id string) string {
 func seedParityOpencode(t *testing.T, id string) {
 	t.Helper()
 	path := filepath.Join(opencodeDataDir(), "opencode.db")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 
 	stmts := []string{
 		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, slug TEXT, directory TEXT, title TEXT, version TEXT, time_created INTEGER, time_updated INTEGER)`,
@@ -290,11 +281,7 @@ func seedParityOpencode(t *testing.T, id string) {
 			` ('m4', '` + id + `', 'assistant', 4, 4000, 4000, '{"time":{"created":4000},"content":[{"type":"text","text":"` +
 			escapeSQLString(parityNoiseLong) + `"}]}' )`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("执行 %q 失败: %v", stmt, err)
-		}
-	}
+	createSQLiteDB(t, path, stmts...)
 }
 
 // seedParityZcode 铺一个 ZCode 库。
@@ -304,14 +291,6 @@ func seedParityOpencode(t *testing.T, id string) {
 func seedParityZcode(t *testing.T, id string) {
 	t.Helper()
 	path := zcodeDBPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 
 	// 每条 part 单独一行、时间戳各不相同：ZCode 按 time_created 稳定排序，
 	// 时间相同的行靠扫描顺序兜底，两种情况都要能跑出确定结果。
@@ -361,11 +340,7 @@ func seedParityZcode(t *testing.T, id string) {
 		// 让 z4 成为压缩摘要消息的标记分片。
 		part("z4", 4001, map[string]any{"type": "compaction", "tail_start_id": "z1"}),
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("执行 %q 失败: %v", stmt, err)
-		}
-	}
+	createSQLiteDB(t, path, stmts...)
 }
 
 // seedParityDevin 铺一个 Devin CLI 库：主链 user / assistant（含 exec）。
@@ -375,14 +350,6 @@ func seedParityZcode(t *testing.T, id string) {
 func seedParityDevin(t *testing.T, id string) {
 	t.Helper()
 	path := devinDBPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 
 	assistantMsg, err := json.Marshal(map[string]any{
 		"role":    "assistant",
@@ -424,11 +391,7 @@ func seedParityDevin(t *testing.T, id string) {
 		`INSERT INTO message_nodes (session_id, node_id, parent_node_id, chat_message, created_at) VALUES` +
 			` ('` + id + `', 3, 2, '` + escapeSQLString(string(noiseMsg)) + `', 3000)`,
 	}
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatalf("执行 %q 失败: %v", stmt, err)
-		}
-	}
+	createSQLiteDB(t, path, stmts...)
 }
 
 // sqlJSON 把任意值编成 JSON 字面量并转义成可直接拼进 SQL 的字符串。
