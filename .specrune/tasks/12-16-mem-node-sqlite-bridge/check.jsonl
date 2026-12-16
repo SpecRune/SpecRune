@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/sqlite-reader.md","reason":"核对桥接替换后的签名、错误矩阵与必测项"}
+{"file":".specrune/spec/engineering.md","reason":"核对依赖表、体积与 Node 例外记录"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"核对依赖白名单与测试守护"}
