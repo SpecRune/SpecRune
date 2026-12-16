@@ -237,7 +237,7 @@ func renderSessionRecord(rec SessionRecord) string {
 	b.WriteString("\n### Summary\n\n")
 	b.WriteString(rec.Summary)
 	b.WriteString(renderMainChanges(rec.Changes, rec.Content))
-	b.WriteString(renderBulletSection("Testing", rec.Tests, "- [OK] "))
+	b.WriteString(renderBulletSection("Testing", rec.Tests, "- "))
 	b.WriteString(renderBulletSection("Next Steps", rec.NextSteps, "- "))
 	b.WriteString("\n")
 	return b.String()

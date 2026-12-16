@@ -184,6 +184,14 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 4. **Context is curated, not dumped.** Sub-agents receive exactly the spec and
    research files listed in their jsonl manifest. Adding a file to a manifest is
    a deliberate act.
+5. **User instructions win; conflicts get surfaced.** An explicit user
+   instruction outranks a task's acceptance criteria, which outrank project
+   conventions. When an instruction conflicts with a spec, say so and update the
+   spec — never violate one silently.
+6. **Destructive actions are confirmed.** Deleting or bulk-renaming files,
+   overwriting work you did not create, rewriting git history, force-pushing, or
+   changing production configuration: state the impact and get the user's
+   agreement first. Automatic commits the workflow itself requires are exempt.
 
 ## SpecRune System
 
