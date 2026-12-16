@@ -52,30 +52,21 @@
 `--tracker-project`（GitHub 的 owner/repo 同此）、`--tracker-work-item-type`（仅 Azure DevOps，
 对应 `external_tracker.work_item_type`，空值缺省 `Task`）；无旗标且是终端时按同一顺序问，`--json` 视为
 非交互（缺字段报 usage 错，不弹问、不写半截配置）。只给平台字段（`--tracker-type` /
-`-owner` / `-project`）而不给 `--tracker` 时同样视为 online，不弹问——非交互入口（安装器、
-agent）只有这些字段可给，静默忽略会让调用方拿着退出码 0 却什么都没配。推断的前提是
-`--tracker` **本体没出现**：`--tracker=` 与裸 `--tracker`（后随旗标）是「写了但写错」，报
-`--tracker 需要一个值（local / online）` 的用法错，不能被推断吞掉。判断「给了追踪旗标」
-用 `trackerInitFlagNames()` 一张表，一屏预览的放行判据（`hasAnyExplicitInitIntent`）与这里共用它：
-屏先于追踪解析跑，漏一个名字就等于把该旗标吞掉（屏把用户挡住问了一遍，旗标却还没落盘）。
+`-owner` / `-project`）而不给 `--tracker` 时同样视为 online，不弹问——非交互入口只有这些字段可给。
+推断的前提是 `--tracker` **本体没出现**：`--tracker=` 与裸 `--tracker` 报
+`--tracker 需要一个值（local / online）` 的用法错。判断「给了追踪旗标」用
+`trackerInitFlagNames()` 一张表，与一屏预览的放行判据（`hasAnyExplicitInitIntent`）共用。
 
-平台字段**写成空值**（`--tracker-owner=`）或**裸用**（末尾没有取值，被解析成布尔）同样是
-用例错，报 `--tracker-owner 需要一个值`：取值一致性比较会把空值当「没给」跳过，而布尔形态
-根本进不了字符串比较，不拦就是退出 0、段里什么都没变。`--tracker local`
-配上平台字段也是矛盾用法（本地模式不写段，三件套无处可落），无段时报用法错而不是静默
-丢弃——拿着退出码 0 的调用方会以为自己配了平台。`trackerPlatformFlagGiven()` 只回答
-「平台字段出现过没」，与「是否该据此推断 online」（`hasTrackerPlatformFlags()`，还要
-`--tracker` 本体没出现）是两件事。
+平台字段**写成空值**（`--tracker-owner=`）或**裸用**（被解析成布尔）同样是用例错，报
+`--tracker-owner 需要一个值`。`--tracker local` 配上平台字段也是矛盾用法，无段时报用法错。
+`trackerPlatformFlagGiven()` 只回答「平台字段出现过没」，与「是否该据此推断 online」
+（`hasTrackerPlatformFlags()`，还要 `--tracker` 本体没出现）是两件事。
 
-`external_tracker` 段已存在时，平台字段**总是**先做一致性校验——与是否给了 `--tracker` 无关，
-而且校验排在「mode 为空就返回」之前：否则 `init --tracker-owner WRONG`（不带 `--tracker`）
-走到早退分支，退出码 0、段内什么都没变，正是静默忽略。`init --tracker <local\|online>`
-只改 `mode` 这一行（其余内容逐字保留），这是「老仓库切 online」与「回滚 local」的唯一入口；
-同时给出的平台旗标必须与段内一致，否则报错——`init` 不覆盖已有段，静默忽略会让人以为平台换了。
-切到 online 时若段内 `type` / `owner` / `project` / `token_env` / `base_url` 有空位，
-`FillExternalTrackerFields()` 只补空位（已有值、注释、键序逐字不动）：缺字段的段过不了
-`tracker.Config.Validate`，online 模式会直接不可用，而 `SetExternalTracker` 的「段已存在即
-拒绝」语义挡着，补不了。
+`external_tracker` 段已存在时，平台字段**总是**先做一致性校验且排在「mode 为空就返回」之前。
+`init --tracker <local\|online>` 只改 `mode` 这一行（其余内容逐字保留）；同时给出的平台旗标
+必须与段内一致，否则报错——`init` 不覆盖已有段。切到 online 时若段内 `type` / `owner` /
+`project` / `token_env` / `base_url` 有空位，`FillExternalTrackerFields()` 只补空位
+（已有值、注释、键序逐字不动）。
 
 段内字段有空位时就补，不必先切 online：裸 `init`（不给 `--tracker`）发现段里 `owner:` 空着
 也会补上，否则手写段只能靠手改。补不出任何东西时不写盘、不打成功行——退出码 0、零字节变化
