@@ -11,6 +11,22 @@ import (
 
 // 锁 doctor 的提示面报告两条出口：--json 的 promptSurface 对象与文本摘要行，
 // 以及禁用项目里 JSON 键仍存在且为 null（消费方按「键恒在、可能空」写代码）。
+func TestDoctorHelpOmitsRemovedCapabilities(t *testing.T) {
+	app := &App{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader("")}
+	app.doctorHelp()
+	out := app.Stdout.(*strings.Builder).String()
+	for _, want := range []string{"--fix", "--json"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("doctor 帮助缺少 %q", want)
+		}
+	}
+	for _, stale := range []string{"项目级旧宿主插件", "键级擦除", "legacy 清单"} {
+		if strings.Contains(out, stale) {
+			t.Errorf("doctor 帮助仍描述已删除能力 %q：\n%s", stale, out)
+		}
+	}
+}
+
 func TestDoctorReportsPromptSurface(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

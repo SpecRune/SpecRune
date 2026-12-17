@@ -15,7 +15,7 @@ repository is not assumed available.
 ## Operating scope
 
 - `.specrune/` — workflow, config, tasks, spec, workspace, runtime state, and `.specrune/.template-hashes.json`.
-- Platform directories — `.pi/` (agents, prompts, extension), `.opencode/` (agents, commands, plugin), `.codex/` (hooks, task agents).
+- Platform directories — `.pi/` (agents, prompts, extensions/), `.opencode/` (agents, commands, plugin), `.codex/` (hooks, task agents).
 - Shared skill layer — `.agents/skills/`; projects may host their own skills there too.
 - Outside the project tree (user-owned, never written): host session stores, read via `specrune mem`.
 
