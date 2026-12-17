@@ -2071,6 +2071,86 @@ func TestBareReqMarkerMustResolve(t *testing.T) {
 	}
 }
 
+// TestSplitReqMarkerReported：`req:<file>#<slug>` 跨行断裂时，旧实现只按行匹配到
+// 文件段、下一行的 slug 完全不被校验。行尾截断的 `req:<file>#` 必须报 anchor-ref；
+// 围栏示例与合法形态不报。
+func TestSplitReqMarkerReported(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		wantRefs []string
+		wantLine int
+	}{
+		{
+			name:     "行尾 # 后换行：锚点丢失",
+			body:     "# 主题\n\n## 主题块 {#topic-root}\n\n见 req:topic#\ntopic-root 的说明。\n",
+			wantRefs: []string{"req:topic#"},
+			wantLine: 5,
+		},
+		{
+			name:     "行尾反引号包住截断标记",
+			body:     "# 主题\n\n## 主题块 {#topic-root}\n\n见 `req:topic#`\ntopic-root 的说明。\n",
+			wantRefs: []string{"req:topic#"},
+			wantLine: 5,
+		},
+		{
+			name: "围栏里的截断示例不报",
+			body: "# 主题\n\n## 主题块 {#topic-root}\n\n" +
+				"```text\n见 req:topic#\n说明\n```\n",
+		},
+		{
+			name: "合法单行引用不报",
+			body: "# 主题\n\n## 主题块 {#topic-root}\n\n见 req:topic#topic-root。\n",
+		},
+		{
+			name: "只指文件不报",
+			body: "# 主题\n\n## 主题块 {#topic-root}\n\n见 req:topic。\n",
+		},
+		{
+			name: "占位写法不报",
+			body: "# 主题\n\n## 主题块 {#topic-root}\n\n见 req:topic#<slug>。\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(rel, body string) {
+				p := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(".specrune/spec/index.md", "# 索引\n\n| 文件 | 覆盖 |\n|------|------|\n| [topic.md](./topic.md) | 主题 |\n")
+			write(".specrune/spec/topic.md", c.body)
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var refs []string
+			for _, p := range problems {
+				if p.Kind != RefKindAnchor {
+					continue
+				}
+				refs = append(refs, p.Ref)
+				if c.wantLine > 0 {
+					if p.Line != c.wantLine {
+						t.Errorf("断行标记报在第 %d 行，want %d", p.Line, c.wantLine)
+					}
+					if !strings.Contains(p.Message, "单行") && !strings.Contains(p.Message, "跨行") {
+						t.Errorf("断行标记的 message 未说明单行/跨行要求：%q", p.Message)
+					}
+				}
+			}
+			if strings.Join(refs, ",") != strings.Join(c.wantRefs, ",") {
+				t.Fatalf("anchor 问题 = %v，期望 %v", refs, c.wantRefs)
+			}
+		})
+	}
+}
+
 // 附录不是 `--check` 的盲区：附录里的坏 `req:` 锚点与坏路径仍是真错误。
 //
 // 切分只发生在注入链（`materializeFile`），检查器必须继续读整份文件。附录是作者

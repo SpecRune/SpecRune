@@ -150,6 +150,9 @@ var (
 	// 「req:<file>」这种只指文件、不指块的标记完全不被校验，指向的文件被搬走后门禁
 	// 依然全绿（req:consistency#check-scope-classes）。
 	reqAnyRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)(?:#([a-z0-9-]+))?`)
+	// splitReqTailRe 识别行尾截断的 req:<file>#：`#` 后只剩空白或包裹定界符。
+	// 这种标记改行后的 slug 不会被按行扫描看见，必须报出来（req:consistency#check-scope-classes）。
+	splitReqTailRe = regexp.MustCompile("^#[`'\"\\)\\]\\}]*\\s*$")
 	// 反引号包裹的行内代码 token
 	backtickRe = regexp.MustCompile("`([^`\n]+)`")
 	// 行内 markdown 链接目标（不含空格的括号目标）。含空格的目标只认尖括号形态 `<my file.md>`，
@@ -368,6 +371,13 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					slug = line[m[4]:m[5]]
 				}
 				if slug == "" {
+					if splitReqTailRe.MatchString(line[m[1]:]) {
+						problems = append(problems, RefProblem{
+							SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + file + "#",
+							Message: "req: 标记跨行断裂：`#` 后的锚点未被校验；标记必须单行完整书写",
+						})
+						continue
+					}
 					// `req:backend/<file>#<slug>`：路径段在 `<` 前被截断，后面是写法
 					// 示例而不是引用。占位形态一律不校验，与 pathExampleReason 的
 					// 「含 <> 占位标记」同口径。
