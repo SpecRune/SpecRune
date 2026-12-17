@@ -1,15 +1,19 @@
 package specrune
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"specrune/internal/fslock"
 )
 
 // 消融是本工具唯一会**批量移动/删除用户文件**的操作，而它的项目锁、指纹形态
@@ -270,105 +274,6 @@ func TestFingerprintModeParticipatesInEquality(t *testing.T) {
 	}
 }
 
-// spawnExitedProcess 起一个立刻退出的子进程并返回它的 pid。
-//
-// 用真进程而不是编一个「看起来没人用的 pid」：pid 会被复用，随便编一个大数
-// 有可能撞上一个活着的进程，那条断言就成了永远绿的假覆盖。
-func spawnExitedProcess(t *testing.T) int {
-	t.Helper()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/c", "exit")
-	} else {
-		cmd = exec.Command("sh", "-c", "exit")
-	}
-	if err := cmd.Start(); err != nil {
-		t.Skipf("无法起一个短命子进程，跳过: %v", err)
-	}
-	pid := cmd.Process.Pid
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("等待子进程失败: %v", err)
-	}
-	return pid
-}
-
-func TestPidAliveRejectsNonPositive(t *testing.T) {
-	// 非正 pid 不对应任何进程——直接判死，否则锁文件被写坏时会误判成
-	// 「有活人在操作」，项目被永久锁住。
-	if pidAlive(0) {
-		t.Fatal("pid 0 必须判为已死")
-	}
-	if pidAlive(-1) {
-		t.Fatal("负 pid 必须判为已死")
-	}
-}
-
-func TestPidAliveDetectsExitedProcess(t *testing.T) {
-	pid := spawnExitedProcess(t)
-	if pidAlive(pid) {
-		t.Fatalf("已退出的进程 %d 必须判为已死", pid)
-	}
-}
-
-// TestPidAliveDetectsLiveProcess 断言「活着的进程判为活」，全平台一致。
-//
-// 这条用例此前在 Windows 上是 skip 的，因为当时的探测用的是
-// proc.Signal(syscall.Signal(0))，而 Windows 的 os.Process.Signal 只实现
-// Kill，对 Signal(0) 一律返回 EWINDOWS——连对自己都判成 false。现在
-// Windows 走 OpenProcess + WaitForSingleObject，跳解禁掉：这条正是「Windows
-// 上的互斥真的成立」的锚点，跳过它就等于该平台无覆盖。
-func TestPidAliveDetectsLiveProcess(t *testing.T) {
-	if !pidAlive(os.Getpid()) {
-		t.Fatalf("当前进程（pid %d）必然活着，pidAlive 必须为真", os.Getpid())
-	}
-}
-
-// exitStillActiveCodeEnv 是「让本测试二进制的副本以 259 退出」的环境开关，
-// 见 TestPidAliveTreatsStillActiveExitCodeAsDead。
-const exitStillActiveCodeEnv = "SPECRUNE_TEST_EXIT_STILL_ACTIVE_CODE"
-
-// win32StillActiveCode 是 Win32 的 STILL_ACTIVE。它同时是一个**合法**的进程
-// 退出码——这正是 Windows 侧存活探测不能拿「GetExitCodeProcess == 259」当
-// 判据的原因，见 processalive_windows.go。
-const win32StillActiveCode = 259
-
-// TestHelperProcessExitStillActiveCode 不是用例，是被下面那条拉起来的辅助
-// 进程，没人拉起时立刻跳过，不污染正常跑批。
-func TestHelperProcessExitStillActiveCode(t *testing.T) {
-	if os.Getenv(exitStillActiveCodeEnv) != "1" {
-		t.Skip("只在被 TestPidAliveTreatsStillActiveExitCodeAsDead 拉起时运行")
-	}
-	os.Exit(win32StillActiveCode)
-}
-
-// TestPidAliveTreatsStillActiveExitCodeAsDead 钉住「退出码撞上 STILL_ACTIVE
-// 的进程必须判为已死」。
-//
-// 没有这条，「Windows 侧用退出码判存活」这个写法可以被任何人以「更简单」为名
-// 换回去而全绿：上面的 spawnExitedProcess 退出的码是 0，撞不上 259。这条把它
-// 唯一的漏洞补上——它同时是那个写法的**失败方向**的证据：判成「还活着」时
-// acquireAblationLock 直接返错、到不了年龄闸门，这把锁会被永久活锁。
-//
-// 造的是真进程（重起本测试二进制），不是手编一个 pid：只有真跑起来才能保证
-// 退出码逐字是 259。
-func TestPidAliveTreatsStillActiveExitCodeAsDead(t *testing.T) {
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcessExitStillActiveCode$")
-	cmd.Env = append(os.Environ(), exitStillActiveCodeEnv+"=1")
-	if err := cmd.Start(); err != nil {
-		t.Skipf("无法重起本测试二进制，跳过: %v", err)
-	}
-	pid := cmd.Process.Pid
-	// 等它真的退掉（Run 覆盖 Start+Wait），否则探到的是半路状态。
-	_ = cmd.Wait()
-	if runtime.GOOS == "windows" && cmd.ProcessState.ExitCode() != win32StillActiveCode {
-		t.Fatalf("辅助进程应以退出码 %d 退出，实际 %d——下面这条断言的前提不成立",
-			win32StillActiveCode, cmd.ProcessState.ExitCode())
-	}
-	if pidAlive(pid) {
-		t.Fatalf("以退出码 %d 退出的进程 %d 必须判为已死", win32StillActiveCode, pid)
-	}
-}
-
 // ablationTestPaths 造一组指向项目外的临时事务路径。
 func ablationTestPaths(t *testing.T, projectRoot string) TransactionPaths {
 	t.Helper()
@@ -379,320 +284,245 @@ func ablationTestPaths(t *testing.T, projectRoot string) TransactionPaths {
 	return paths
 }
 
-// writeLockFile 按当前格式写锁文件（pid + 令牌），令牌为空时保留空行。
-func writeLockFile(t *testing.T, path string, pid int, token string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d\n%s\n", pid, token)), 0o600); err != nil {
-		t.Fatal(err)
+// TestAblationLockConcurrentAcquireOnlyOneWins 钉住同一时刻只有一个持锁者。
+//
+// 预置的锁文件是老实现会当成「持锁者已死且够老」然后回收的那种：旧实现
+// 「判死 → 删 → 建」三步之间能被插队，8 路并发抢同一把老锁时会出现多于一个
+// 成功者。内核锁下只有一个能拿到。
+func TestAblationLockConcurrentAcquireOnlyOneWins(t *testing.T) {
+	const rounds = 100
+	const racers = 8
+	for range rounds {
+		paths := ablationTestPaths(t, t.TempDir())
+		if err := os.WriteFile(paths.LockFile, []byte("999999\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-2 * time.Hour)
+		if err := os.Chtimes(paths.LockFile, old, old); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		locks := make(chan *kernelLock, racers)
+		var wg sync.WaitGroup
+		for range racers {
+			wg.Go(func() {
+				<-start
+				lock, err := acquireAblationLock(paths)
+				if err == nil {
+					locks <- lock
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(locks)
+		var winners []*kernelLock
+		for lock := range locks {
+			winners = append(winners, lock)
+		}
+		for _, lock := range winners {
+			lock.release()
+		}
+		if len(winners) != 1 {
+			t.Fatalf("同一把锁应恰好一个持有者，实际 %d 个", len(winners))
+		}
 	}
 }
 
-// lockHolderPid 读出锁文件里记录的持锁 pid。
-//
-// 锁文件格式是「pid\n令牌\n」，「锁没被删掉」类断言不该逐字节比对整份
-// 内容（令牌随平台/进程而变），只关心第一行的 pid 还是不是原来那个。
-func lockHolderPid(t *testing.T, lockFile string) int {
-	t.Helper()
-	pid, _ := parseLockHolder(readFile(t, lockFile))
-	return pid
-}
-
-// TestAblationLockRejectsMalformedHolder 钉住「锁文件内容读不出 pid」的处理。
-//
-// 锁内容坏掉时我们无法证明持锁者是谁，同样不许删——回收权只给「确认已死」，
-// 不给「说不清」。年龄兜底在这里生效：内容损坏的锁也要等够老才被回收。
-func TestAblationLockRejectsMalformedHolder(t *testing.T) {
+// TestAblationLockBusyThenReleaseAndKeepFile 钉住互斥、文案与「释放不删文件」。
+func TestAblationLockBusyThenReleaseAndKeepFile(t *testing.T) {
 	paths := ablationTestPaths(t, t.TempDir())
-	if err := os.WriteFile(paths.LockFile, []byte("not-a-pid"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := acquireAblationLock(paths); err == nil {
-		t.Fatal("刚创建、内容又损坏的锁必须被拒绝回收")
-	}
-	if got := readFile(t, paths.LockFile); got != "not-a-pid" {
-		t.Fatalf("拒绝回收时锁必须原样保留，实际锁里是 %q", got)
-	}
-}
-
-// TestAblationLockRefusesLiveHolder 断言互斥，全平台一致。
-//
-// 锁被自己持有（pid 就是活着的当前进程）：第二个操作必须被挡住，而且
-// **不得删掉锁**——删掉就等于放并发进来，而这正是 Windows 上曾经发生的事。
-// 理由同 TestPidAliveDetectsLiveProcess：存活探测修好之前这条在 Windows 上
-// 根本无法成立，故当时是 skip 的。
-func TestAblationLockRefusesLiveHolder(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	if err := acquireAblationLock(paths); err != nil {
+	lock, err := acquireAblationLock(paths)
+	if err != nil {
 		t.Fatalf("首次加锁失败: %v", err)
 	}
-	defer releaseAblationLock(paths)
-
-	if err := acquireAblationLock(paths); err == nil {
-		t.Fatal("锁被活着的进程持有时，第二个操作必须被拒绝")
-	}
-	// 被拒的同时锁必须原样还在：acquireAblationLock 的 stale 回收分支会
-	// 删掉锁再重建，只断言「返错」分不出「拒绝了」与「删锁后成功」。
-	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
-	}
-}
-
-// TestAblationLockRefusesHolderWithMatchingToken 钉住「pid 存活 + 令牌一致 → 拒绝」。
-//
-// 显式构造锁文件（而不是靠 acquire 自己写）是为了把「pid 对、令牌也对」
-// 这一输入钉死：令牌判定若被实现成恒 false，锁会被当残留删掉，两个消融
-// 并发进入——正是这把锁要防的最贵失败。
-func TestAblationLockRefusesHolderWithMatchingToken(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	writeLockFile(t, paths.LockFile, os.Getpid(), processStartToken(os.Getpid()))
-
-	err := acquireAblationLock(paths)
+	second, err := acquireAblationLock(paths)
 	if err == nil {
-		t.Fatal("持锁进程活着且令牌一致时必须拒绝")
+		second.release()
+		lock.release()
+		t.Fatal("锁被持有时第二个调用必须被拒绝")
 	}
-	if !strings.Contains(err.Error(), "在进行中") {
+	if !strings.Contains(err.Error(), "已有另一个消融操作在进行中") {
 		t.Fatalf("拒绝文案应指出已有操作在进行中，实际: %v", err)
 	}
-	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
-	}
-}
-
-// TestAblationLockRefusesLegacyHolderWithoutToken 钉住旧格式锁文件的兼容。
-//
-// 锁文件加上令牌行之后，旧版本写下的锁只有一个 pid。解析若不容忍它，一次升级
-// 就会把所有**在用**的锁读成「读不出 pid」：锁虽然仍被年龄闸门挡住，但报给
-// 用户的是「崩溃残留」而不是「有人在跑」，归因全错，还要白等一小时的闸门。
-//
-// 这里显式写出旧格式（单行 pid、无换行无令牌）且 pid 指向活进程，钉住它仍走
-// 「已有另一个消融操作在进行中」这条拒绝路径。
-func TestAblationLockRefusesLegacyHolderWithoutToken(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
-		t.Fatal(err)
+	if got := readFile(t, paths.LockFile); !strings.HasPrefix(got, strconv.Itoa(os.Getpid())+"\n") {
+		t.Fatalf("被拒时不得改写锁文件，实际 %q", got)
 	}
 
-	err := acquireAblationLock(paths)
-	if err == nil {
-		t.Fatal("旧格式的在用锁（只有 pid、无令牌行）必须被挡住")
-	}
-	if !strings.Contains(err.Error(), "在进行中") {
-		t.Fatalf("旧格式在用锁必须按「有人在跑」措辞拒绝，实际: %v", err)
-	}
-	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
-	}
-}
-
-// TestAblationLockRejectsReusedPIDWithWrongToken 钉住「pid 被回收」的判死方向。
-//
-// 锁里的 pid 现在指向一个无关的活进程（用当前进程模拟）：令牌不符时必须
-// 走「持锁者已不在」这条分支，而不是误报「已有操作在进行中」——后者正是
-// pid 复用造成的永久活锁的形态。锁不够老时仍然挡住（年龄只挡、不触发）。
-//
-// 平台不支持令牌（processStartToken 恒空）时场景不可表达：任何令牌都按
-// 「不可得」处理，维持旧语义「挡住」，这里断言这一支而不是静默跳过。
-func TestAblationLockRejectsReusedPIDWithWrongToken(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	const deadToken = "token-of-a-process-that-is-gone"
-	writeLockFile(t, paths.LockFile, os.Getpid(), deadToken)
-
-	err := acquireAblationLock(paths)
-	if err == nil {
-		t.Fatal("令牌不符但锁不够老时必须拒绝回收")
-	}
-	if processStartToken(os.Getpid()) == "" {
-		if !strings.Contains(err.Error(), "在进行中") {
-			t.Fatalf("无令牌平台必须维持旧语义「挡住」，实际: %v", err)
-		}
-		return
-	}
-	if strings.Contains(err.Error(), "在进行中") {
-		t.Fatalf("令牌不符必须走「持锁者已不在」方向，不能误报成进行中: %v", err)
-	}
-	if !strings.Contains(err.Error(), "不足") && !strings.Contains(err.Error(), "阈值") {
-		t.Fatalf("令牌不符 + 锁不够老应报年龄不足，实际: %v", err)
-	}
-	if got := readFile(t, paths.LockFile); got != fmt.Sprintf("%d\n%s\n", os.Getpid(), deadToken) {
-		t.Fatalf("拒绝回收时锁必须原样保留，实际锁里是 %q", got)
-	}
-}
-
-// TestAblationLockReclaimsOldLockWithReusedPID 钉住 pid 复用造成的永久活锁被解开。
-//
-// 与上一条同一构造，只把 mtime 拨老：pid 存活 + 令牌不符 + 够老 → 回收。
-// 这是 D5 要消灭的那个「最坏失败方向」的直接用例——缺令牌判定时，锁会被
-// 永久判成在用，用户每次重试都只看到「已有另一个操作在进行中」。
-func TestAblationLockReclaimsOldLockWithReusedPID(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	writeLockFile(t, paths.LockFile, os.Getpid(), "token-of-a-process-that-is-gone")
-	old := time.Now().Add(-2 * ablationLockStaleAge)
-	if err := os.Chtimes(paths.LockFile, old, old); err != nil {
-		t.Fatal(err)
-	}
-
-	err := acquireAblationLock(paths)
-	if processStartToken(os.Getpid()) == "" {
-		// 无令牌平台：令牌不可得 → 「不确定」挡住，年龄不构成回收理由。
-		if err == nil {
-			t.Fatal("无令牌平台必须维持旧语义：存活 pid 挡住回收")
-		}
-		return
-	}
+	lock.release()
+	again, err := acquireAblationLock(paths)
 	if err != nil {
-		t.Fatalf("pid 复用 + 锁够老必须回收，否则锁被永久活锁: %v", err)
+		t.Fatalf("释放后必须能立刻再拿: %v", err)
 	}
-	defer releaseAblationLock(paths)
-
-	pid, token := parseLockHolder(readFile(t, paths.LockFile))
-	if pid != os.Getpid() || token != processStartToken(os.Getpid()) {
-		t.Fatalf("回收后锁必须记当前进程的 pid+令牌，实际 pid=%d token=%q", pid, token)
-	}
-}
-
-// TestAblationLockKeepsOldLockWhileHolderAlive 钉住「年龄只挡回收、不触发回收」。
-//
-// 这是 R2 设计的核心不变量，也是让互斥断言真正压在存活探测上的那条用例：
-// 把锁文件 mtime 拨到阈值之外，再让持锁 pid 指向一个**活着**的进程。
-//
-//   - 探测正常：探测先说「活着」→ 拒绝，与年龄无关。
-//   - 探测失效（Windows 上曾经恒返回 false）：探测说「死了」，此时若年龄
-//     闸门被写成 OR 条件就会删锁重建——消融于是并发进入，本条用例变红。
-//
-// 年长本身永远不构成回收理由，所以一条运行了很久的长消融不可能被误判成 stale。
-func TestAblationLockKeepsOldLockWhileHolderAlive(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	if err := acquireAblationLock(paths); err != nil {
-		t.Fatalf("首次加锁失败: %v", err)
-	}
-	defer releaseAblationLock(paths)
-
-	// 拨到阈值之外：此刻若实现只看年龄，这把锁就会被当成残留删掉。
-	old := time.Now().Add(-10 * ablationLockStaleAge)
-	if err := os.Chtimes(paths.LockFile, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := acquireAblationLock(paths); err == nil {
-		t.Fatal("锁再老也不能回收——持锁进程活着，年龄本身不构成回收理由")
-	}
-	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
-	}
-}
-
-// TestAblationLockKeepsYoungUnverifiedHolder 钉住 R2 的年龄兜底。
-//
-// 场景：存活探测说「持锁者已死」，但锁文件刚创建。回收它就等于把「探测失效」
-// 直接变成并发进入——而消融是本工具唯一会批量移动/删除用户文件的操作。
-// 所以年龄不够老的锁一律不回收，代价是刚崩的进程要等阈值过去才能消融。
-func TestAblationLockKeepsYoungUnverifiedHolder(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-
-	// 持锁 pid 指向一个已退出的进程（存活探测会说它死了），锁文件保持「刚创建」。
-	stalePID := spawnExitedProcess(t)
-	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(stalePID)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := acquireAblationLock(paths); err == nil {
-		t.Fatal("锁文件不够老时必须拒绝回收，否则探测一失效就放并发进来")
-	}
-	if got := readFile(t, paths.LockFile); got != strconv.Itoa(stalePID) {
-		t.Fatalf("拒绝回收时锁必须原样保留，实际锁里是 %q", got)
-	}
-}
-
-// TestAblationLockReclaimsOldUnverifiedHolder 钉住 R2 兜底不反过来变成活锁。
-//
-// 与上一条同一构造，只把锁文件的修改时间往回拨：够老就必须回收，否则一次崩溃
-// 会把这个项目永久锁死，用户看到的提示却是「已有另一个操作在进行中」。
-// 时间的来源是锁文件自身的 mtime（用 os.Chtimes 设），不引入可注入的时钟——
-// 被测代码读的就是 mtime，测试改它等于直接控制那道闸门的输入。
-func TestAblationLockReclaimsOldUnverifiedHolder(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-
-	stalePID := spawnExitedProcess(t)
-	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(stalePID)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * ablationLockStaleAge)
-	if err := os.Chtimes(paths.LockFile, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := acquireAblationLock(paths); err != nil {
-		t.Fatalf("够老的残留锁必须被回收，实际: %v", err)
-	}
-	defer releaseAblationLock(paths)
-
-	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
-		t.Fatalf("回收后锁里必须是当前 pid，实际 %d", got)
-	}
-}
-
-// TestAblationLockReclaimsStaleHolder 走完整路径：崩溃的持锁者留下自己的锁。
-//
-// 崩溃可能发生在任何时刻，包括刚加锁就崩，所以这里也把 mtime 拨老——
-// 否则它测的其实是 R2 的年龄闸门（见 TestAblationLockKeepsYoungUnverifiedHolder），
-// 而不是「回收崩溃残留」这件事本身。
-func TestAblationLockReclaimsStaleHolder(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-
-	// 一个已退出的进程留下的锁：必须被回收，否则一次崩溃就让这个项目
-	// 永久无法再消融，而用户看到的提示是「已有另一个操作在进行中」。
-	stalePID := spawnExitedProcess(t)
-	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(stalePID)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-2 * ablationLockStaleAge)
-	if err := os.Chtimes(paths.LockFile, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := acquireAblationLock(paths); err != nil {
-		t.Fatalf("stale 锁必须被回收，实际: %v", err)
-	}
-	defer releaseAblationLock(paths)
-
-	got := readFile(t, paths.LockFile)
-	if pid, _ := parseLockHolder(got); pid != os.Getpid() {
-		t.Fatalf("回收后锁里必须是当前 pid，实际 %q", got)
-	}
-}
-
-func TestReleaseLockKeepsForeignLock(t *testing.T) {
-	paths := ablationTestPaths(t, t.TempDir())
-	other := strconv.Itoa(os.Getpid() + 1)
-	if err := os.WriteFile(paths.LockFile, []byte(other), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	releaseAblationLock(paths)
+	again.release()
 	if _, err := os.Stat(paths.LockFile); err != nil {
-		t.Fatalf("释放时不得删掉别人的锁（实际删了，err=%v）", err)
+		t.Fatalf("释放不得删除锁文件: %v", err)
+	}
+}
+
+// TestAblationLockIgnoresLegacyFile 钉住旧模型留下的锁文件不再挡路：
+// 不看内容、不看 mtime，直接加内核锁。
+func TestAblationLockIgnoresLegacyFile(t *testing.T) {
+	cases := map[string]string{
+		"legacy":  strconv.Itoa(os.Getpid()) + "\nold-token\n",
+		"garbage": "not-a-pid",
+		"empty":   "",
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			paths := ablationTestPaths(t, t.TempDir())
+			if err := os.WriteFile(paths.LockFile, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-24 * time.Hour)
+			if err := os.Chtimes(paths.LockFile, old, old); err != nil {
+				t.Fatal(err)
+			}
+			lock, err := acquireAblationLock(paths)
+			if err != nil {
+				t.Fatalf("旧内容 / 任意 mtime 的锁文件不得阻碍获取: %v", err)
+			}
+			lock.release()
+		})
+	}
+}
+
+// TestAblationLockRejectsUnsupportedLockError 钉住「凡是不确定，一律选挡住」：
+// 文件系统不支持文件锁时拒绝开始消融，不放行、不退回 O_EXCL。
+func TestAblationLockRejectsUnsupportedLockError(t *testing.T) {
+	oldLock := tryLockFile
+	t.Cleanup(func() { tryLockFile = oldLock })
+	tryLockFile = func(*os.File) error { return errors.New("operation not supported") }
+
+	paths := ablationTestPaths(t, t.TempDir())
+	if _, err := acquireAblationLock(paths); err == nil {
+		t.Fatal("文件系统不支持文件锁时必须拒绝开始消融")
+	} else {
+		if !strings.Contains(err.Error(), "operation not supported") {
+			t.Fatalf("系统错误应原样带出，实际: %v", err)
+		}
+		if strings.Contains(err.Error(), "在进行中") {
+			t.Fatalf("不支持文件锁不是「被占用」，不得报成进行中: %v", err)
+		}
+	}
+
+	_, err := WithAblationProjectLock(paths, func() (struct{}, error) {
+		t.Error("加锁失败时不得执行操作")
+		return struct{}{}, nil
+	})
+	if err == nil {
+		t.Fatal("加锁失败时 WithAblationProjectLock 必须返回错误")
+	}
+}
+
+// ablationLockHolderEnv 让本测试二进制的副本充当持锁者：拿锁后打印 ready 并挂起。
+const ablationLockHolderEnv = "SPECRUNE_TEST_ABLATION_LOCK_HOLDER"
+
+func TestHelperProcessAblationLockHolder(t *testing.T) {
+	if os.Getenv(ablationLockHolderEnv) != "1" {
+		t.Skip("只在被 TestAblationLockReleasedWhenHolderKilled 拉起时运行")
+	}
+	project := os.Getenv(ablationLockHolderEnv + "_PROJECT")
+	paths, err := GetTransactionPaths(project, GetAblationStateRoot())
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	lock, err := acquireAblationLock(paths)
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer lock.release()
+	_, _ = fmt.Println("locked")
+	select {}
+}
+
+// TestAblationLockReleasedWhenHolderKilled 钉住内核锁的核心收益：持锁进程被杀，
+// 锁随进程退出释放，下一个消融立刻能开始，不需要等任何过期阈值。
+func TestAblationLockReleasedWhenHolderKilled(t *testing.T) {
+	project := t.TempDir()
+	stateRoot := t.TempDir()
+	paths, err := GetTransactionPaths(project, stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcessAblationLockHolder$")
+	cmd.Env = append(os.Environ(),
+		ablationLockHolderEnv+"=1",
+		ablationLockHolderEnv+"_PROJECT="+project,
+		AblationStateRootEnv+"="+stateRoot,
+	)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("起辅助进程失败: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != "locked" {
+		t.Fatalf("辅助进程未就绪: line=%q err=%v", line, err)
+	}
+
+	if lock, err := acquireAblationLock(paths); err == nil {
+		lock.release()
+		t.Fatal("持锁进程活着时第二个调用必须被拒绝")
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		lock, err := acquireAblationLock(paths)
+		if err == nil {
+			lock.release()
+			break
+		}
+		if !errors.Is(err, fslock.ErrBusy) || time.Now().After(deadline) {
+			t.Fatalf("持锁进程被杀后锁必须立刻可拿: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
 func TestWithAblationProjectLockReleasesOnError(t *testing.T) {
 	paths := ablationTestPaths(t, t.TempDir())
 
-	// 失败路径也必须释放锁：漏掉的话一次失败的 ablate 就把这个项目锁死。
 	_, err := WithAblationProjectLock(paths, func() (struct{}, error) {
 		return struct{}{}, os.ErrPermission
 	})
-	if err == nil {
-		t.Fatal("操作失败必须把错误原样返回")
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("操作失败必须把错误原样返回，实际: %v", err)
 	}
-	if _, statErr := os.Stat(paths.LockFile); !os.IsNotExist(statErr) {
-		t.Fatalf("操作失败后锁必须被释放，实际 stat err=%v", statErr)
+	if _, err := os.Stat(paths.LockFile); err != nil {
+		t.Fatalf("锁文件必须保留: %v", err)
 	}
+	lock, err := acquireAblationLock(paths)
+	if err != nil {
+		t.Fatalf("操作失败后锁必须已释放: %v", err)
+	}
+	lock.release()
 
-	// 成功路径同样释放。
 	got, err := WithAblationProjectLock(paths, func() (string, error) {
 		return "value", nil
 	})
 	if err != nil || got != "value" {
 		t.Fatalf("泛型包装必须把结果与错误都带出来: %q / %v", got, err)
 	}
-	if _, statErr := os.Stat(paths.LockFile); !os.IsNotExist(statErr) {
-		t.Fatalf("操作成功后锁必须被释放，实际 stat err=%v", statErr)
+	again, err := acquireAblationLock(paths)
+	if err != nil {
+		t.Fatalf("操作成功后锁必须已释放: %v", err)
 	}
+	again.release()
 }
 
 // TestRollbackRestoresMidAblationState 覆盖 R4 的回滚后状态。
@@ -787,9 +617,14 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 	if _, err := os.Stat(reloaded.Paths.TransactionDir); !os.IsNotExist(err) {
 		t.Fatal("回滚成功后事务必须被删除")
 	}
-	if _, err := os.Stat(reloaded.Paths.LockFile); !os.IsNotExist(err) {
-		t.Fatal("回滚后项目锁必须被释放，否则该项目再也回滚不了")
+	if _, err := os.Stat(reloaded.Paths.LockFile); err != nil {
+		t.Fatalf("回滚后锁文件必须保留（内核锁不删文件）: %v", err)
 	}
+	lock, err := acquireAblationLock(reloaded.Paths)
+	if err != nil {
+		t.Fatalf("回滚后项目锁必须已释放，否则该项目再也回滚不了: %v", err)
+	}
+	lock.release()
 }
 
 // TestRollbackRejectsForeignTransaction 钉住「事务必须属于这个项目」。

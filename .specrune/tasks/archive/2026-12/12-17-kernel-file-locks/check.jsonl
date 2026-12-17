@@ -1,0 +1,2 @@
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"核对两节锁条款改写后与实现一致"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"核对平台文件清单与导入图同步"}

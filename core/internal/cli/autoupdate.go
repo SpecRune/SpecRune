@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/fslock"
 	"specrune/internal/specrune"
 )
 
@@ -583,21 +583,18 @@ func writeAutoUpdateState(repoRoot string, state autoUpdateState) error {
 var errAutoUpdateLockBusy = errors.New("auto-update lock held by another process")
 
 // tryLockAutoUpdateFile 是测试接缝：用来造出「文件系统不支持文件锁」这种本机
-// 造不出来的加锁错误。真实路径按平台分文件。
+// 造不出来的加锁错误。
 var tryLockAutoUpdateFile = lockAutoUpdateFile
 
-// withAutoUpdateLockFd 在锁文件的描述符上执行一次系统调用（加锁或解锁）。描述符经
-// SyscallConn 取，不改 poller 状态。回调只在 Control 成功时运行，所以回调里的错误
-// 优先，其次才是 Control 自己的错误。
-func withAutoUpdateLockFd(f *os.File, op func(fd uintptr) error) error {
-	var err error
-	conn, cerr := f.SyscallConn()
-	if cerr != nil {
-		return cerr
+func lockAutoUpdateFile(f *os.File) error {
+	err := fslock.TryLockExclusive(f)
+	if errors.Is(err, fslock.ErrBusy) {
+		return errAutoUpdateLockBusy
 	}
-	cerr = conn.Control(func(fd uintptr) { err = op(fd) })
-	return cmp.Or(err, cerr)
+	return err
 }
+
+func unlockAutoUpdateFile(f *os.File) error { return fslock.Unlock(f) }
 
 // acquireAutoUpdateLock 加内核排他锁：谁持有由内核记录，持锁进程一退出（含被宿主
 // 超时杀掉）就释放，不存在过期锁，也没有接管。

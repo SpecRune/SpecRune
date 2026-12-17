@@ -1,13 +1,18 @@
 package specrune
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"specrune/internal/fslock"
 )
 
 // snapshot_concurrent_test.go 钉住快照索引的**跨进程**互斥（req:injection-runtime#per-round-session-snapshot）。
@@ -113,5 +118,89 @@ func TestSnapshotIndexConcurrentWriters(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("并发写后索引丢了 %d 条条目（跨进程竞态）: %v", len(missing), missing)
+	}
+}
+
+// TestSnapshotIndexLockIgnoresLegacyFile 钉住旧模型留下的锁文件不再挡路：
+// 不看内容、不看 mtime，直接加内核锁。
+func TestSnapshotIndexLockIgnoresLegacyFile(t *testing.T) {
+	root := t.TempDir()
+	lockPath := snapshotIndexLockPath(root)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, []byte("12345\nold-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-24 * time.Hour)
+	if err := os.Chtimes(lockPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	ran := false
+	if err := withSnapshotIndexLock(root, func() error {
+		ran = true
+		return nil
+	}); err != nil {
+		t.Fatalf("旧内容 / 任意 mtime 的锁文件不得阻碍获取: %v", err)
+	}
+	if !ran {
+		t.Fatal("拿到锁后必须执行回调")
+	}
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("释放不得删除锁文件: %v", err)
+	}
+}
+
+// TestSnapshotIndexLockFailsSoftWhenBusy 钉住被占用时在预算内重试、超时返回
+// ErrBusy（调用方按 fail-soft 处理），且回调不被执行。
+func TestSnapshotIndexLockFailsSoftWhenBusy(t *testing.T) {
+	root := t.TempDir()
+	lock, err := tryAcquireKernelLock(snapshotIndexLockPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.release()
+
+	start := time.Now()
+	ran := false
+	err = withSnapshotIndexLock(root, func() error {
+		ran = true
+		return nil
+	})
+	elapsed := time.Since(start)
+	if !errors.Is(err, fslock.ErrBusy) {
+		t.Fatalf("被占用超时应返回 ErrBusy，实际: %v", err)
+	}
+	if ran {
+		t.Fatal("没拿到锁不得执行回调")
+	}
+	if elapsed < snapshotIndexLockWait || elapsed > snapshotIndexLockWait+5*time.Second {
+		t.Fatalf("重试预算应约等于 %s，实际 %s", snapshotIndexLockWait, elapsed)
+	}
+}
+
+// TestSnapshotIndexLockRejectsUnsupportedFs 钉住非 busy 的加锁错误立刻返回，
+// 不烧满重试预算。
+func TestSnapshotIndexLockRejectsUnsupportedFs(t *testing.T) {
+	oldLock := tryLockFile
+	t.Cleanup(func() { tryLockFile = oldLock })
+	tryLockFile = func(*os.File) error { return errors.New("operation not supported") }
+
+	root := t.TempDir()
+	start := time.Now()
+	ran := false
+	err := withSnapshotIndexLock(root, func() error {
+		ran = true
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "operation not supported") {
+		t.Fatalf("非 busy 加锁错误应原样返回，实际: %v", err)
+	}
+	if ran {
+		t.Fatal("没拿到锁不得执行回调")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("非 busy 错误应立即返回，实际耗时 %s", elapsed)
 	}
 }
