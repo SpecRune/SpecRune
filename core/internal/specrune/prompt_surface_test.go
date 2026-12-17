@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/specrune/assets"
 )
 
 func writeSurfaceFile(t *testing.T, root, rel, content string) {
@@ -80,6 +82,24 @@ ignored second copy
 	}
 	if got.Spec.Files != 2 || got.Spec.Bytes != 8 {
 		t.Errorf("spec = %+v, want files=2 bytes=8", got.Spec)
+	}
+}
+
+func TestSkillMainDocsBudget(t *testing.T) {
+	total := 0
+	count := 0
+	for _, s := range assets.Skills() {
+		if s.Rel != "SKILL.md" {
+			continue
+		}
+		count++
+		total += len(s.Content)
+	}
+	if count != 11 {
+		t.Fatalf("技能主文档数 = %d，want 11", count)
+	}
+	if total > 54000 {
+		t.Fatalf("技能主文档合计 %d 字节，超过 54000 预算（按需加载也进上下文）", total)
 	}
 }
 

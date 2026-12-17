@@ -100,8 +100,13 @@ has-count .specrune/workflow.md [/workflow-state: 10
 缺失文件按零值降级，不影响 doctor 的 errors / warnings / 退出码。
 
 面包屑是唯一每轮都注入的文本，native 三份副本（两个模板源 + 安装副本）的 10 块正文合计
-上限 **3700 字节**（2026-12-17 由 4629 压到 3422，`delegated` 仍逐字锁定）；新增或改写
+上限 **3700 字节**（2026-12-17 由 4629 压到 3429，`delegated` 仍逐字锁定）；新增或改写
 块文案不得回涨过上限。守护为 `TestBreadcrumbSurfaceBudget`（`prompt_surface_test.go`）。
+
+技能主文档（11 份技能入口文档）按需加载进上下文，合计上限 **54000 字节**（2026-12-17 由
+59975 压到 53183）；`.agents/skills` 全部 `.md` 的总量棘轮同步下调到 106496 字节。
+守护为 `TestSkillMainDocsBudget`（`prompt_surface_test.go`）与 `TestAgentTextBudgets`
+（`agenttext_gate_test.go`）；三处副本逐字节一致由既有技能副本测试守护。
 
 ---
 

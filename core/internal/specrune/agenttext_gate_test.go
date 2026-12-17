@@ -37,7 +37,7 @@ var agentTextClasses = map[string]struct {
 	"root":    {dirs: []string{"AGENTS.md"}, perFile: 1024, total: 1024, required: true},
 	"agents":  {dirs: []string{".pi/agents", "plugins/pi/agents"}, perFile: 4096, total: 20480},
 	"prompts": {dirs: []string{".pi/prompts", "plugins/pi/prompts"}, perFile: 2048, total: 7168},
-	"skills":  {dirs: []string{".agents/skills"}, perFile: 12288, total: 112640},
+	"skills":  {dirs: []string{".agents/skills"}, perFile: 12288, total: 106496},
 	"spec":    {dirs: []string{".specrune/spec"}, perFile: 28672, total: 819200},
 }
 
