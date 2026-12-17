@@ -91,6 +91,20 @@ has-count .specrune/workflow.md [/workflow-state: 10
 
 ---
 
+## 提示面量测与面包屑体量 {#prompt-surface-measurement}
+
+`specrune doctor` 的 `promptSurface` 报告三类只读体量：逐轮面包屑（每个唯一
+`[workflow-state:*]` 块正文去首尾空白的字节和与最大块）、受管技能主文档
+（项目清单相对项目根、全局清单相对共享根）与 `.specrune/spec/**/*.md`。
+口径与实现唯一落在 `core/internal/specrune/prompt_surface.go` 的 `BuildPromptSurface`；
+缺失文件按零值降级，不影响 doctor 的 errors / warnings / 退出码。
+
+面包屑是唯一每轮都注入的文本，native 三份副本（两个模板源 + 安装副本）的 10 块正文合计
+上限 **3700 字节**（2026-12-17 由 4629 压到 3422，`delegated` 仍逐字锁定）；新增或改写
+块文案不得回涨过上限。守护为 `TestBreadcrumbSurfaceBudget`（`prompt_surface_test.go`）。
+
+---
+
 ## 两种占位符：形态相近，语义相反 {#placeholders}
 
 | 占位符 | 语义 | 处理 | 计数 |

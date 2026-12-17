@@ -66,7 +66,7 @@ func TestProtocolContractDocument(t *testing.T) {
 	// doctor 的稳定字段同样是插件解析面：文档漏写 `version` 时插件按契约
 	// 取不到产品版本，而代码测试仍会全绿。
 	doctorFields := sectionBetween(t, doc, "`doctor --json` 的稳定字段：", "。")
-	for _, field := range []string{"`ok`", "`protocol`", "`version`", "`installChannel`", "`errors`", "`warnings`", "`fixed`"} {
+	for _, field := range []string{"`ok`", "`protocol`", "`version`", "`installChannel`", "`errors`", "`warnings`", "`fixed`", "`promptSurface`"} {
 		if !strings.Contains(doctorFields, field) {
 			t.Errorf("doctor 稳定字段缺少 %q", field)
 		}

@@ -287,11 +287,10 @@ artifacts, their own manifest. The parent tracks progress and nothing else.
 <!-- Per-turn breadcrumb: no active task (before Phase 1) -->
 ` + "```" + `
 [workflow-state:no_task]
-No active task. Unclear scope or a new feature: load specrune-brainstorm first —
-a task needs a real slug and description, never one invented from a guess.
+No active task. New or unclear scope: specrune-brainstorm decides whether a task is needed.
 Task-shaped: specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
-Over 5 acceptance criteria or 3 deliverables: split into children, or one
-specrune task set-decompose <task> "<why>". Simple questions/typos: just do them.
+Over 5 acceptance criteria or 3 deliverables: split into children, or record why with specrune task set-decompose <task>.
+Simple questions/typos: just do them.
 [/workflow-state:no_task]
 ` + "```" + `
 
@@ -315,11 +314,8 @@ need, then activate the task.
 ` + "```" + `
 [workflow-state:planning]
 Phase 1 — Plan. Active task: {task}
-Step 1.1 load specrune-brainstorm; write prd.md with checkable acceptance
-criteria, and add design.md for real technical decisions.
-Step 1.3 curate implement.jsonl / check.jsonl (specrune task add-context).
-Step 1.4 specrune task start activates. Step text: specrune context --mode phase --step N.N
-No implementation code in this phase.
+Steps 1.1-1.4: specrune-brainstorm writes prd.md (design.md for real decisions), curates implement.jsonl / check.jsonl, then specrune task start activates.
+No implementation code. Step text: specrune context --mode phase --step N.N
 [/workflow-state:planning]
 ` + "```" + `
 
@@ -327,11 +323,8 @@ No implementation code in this phase.
 ` + "```" + `
 [workflow-state:planning-inline]
 Phase 1 — Plan (inline mode). Active task: {task}
-Step 1.1 — load the specrune-brainstorm skill; fill prd.md, add design.md when needed.
-Inline mode reads spec files directly instead of via jsonl manifests, but still
-curate the manifests at step 1.3. Step 1.4 activates with specrune task start.
-Full text of any step: specrune context --mode phase --step N.N
-Do not write implementation code in this phase.
+Steps 1.1-1.4: specrune-brainstorm fills prd.md (design.md when needed) and curates manifests; specrune task start activates. Inline reads spec files directly; no implementation code.
+Step text: specrune context --mode phase --step N.N
 [/workflow-state:planning-inline]
 ` + "```" + `
 
@@ -343,11 +336,9 @@ Implement against the specs and the plan, then check the result against both.
 ` + "```" + `
 [workflow-state:in_progress]
 Phase 2 — Execute. Active task: {task}
-Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
-Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
-Step 2.3 dispatch specrune-implement to fix open findings, then repeat 2.2-2.3.
+Steps 2.1-2.3: specrune-before-dev; dispatch specrune-implement; fresh specrune-check writes review.md; fix and repeat.
 Green: no new blocker/major, every old finding closed; then specrune task finish (Phase 3).
-Full text: specrune context --mode phase --step N.N
+Step text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ` + "```" + `
 
@@ -355,11 +346,8 @@ Full text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
-Load specrune-before-dev; do steps 2.1-2.3 yourself in this session — no sub-agents.
-2.1 implement. 2.2 review fresh against check.jsonl; write review.md. 2.3 fix open
-findings yourself, then repeat 2.2-2.3. Inline reads spec files directly; lint and
-tests are the check pass. Green: no new blocker/major, every old finding closed;
-then: specrune task finish. Full text: specrune context --mode phase --step N.N
+Steps 2.1-2.3 yourself in this session, no sub-agents: specrune-before-dev; implement, then fresh review against check.jsonl writes review.md; fix and repeat.
+Green: no new blocker/major, every old finding closed; then specrune task finish. Step text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
 ` + "```" + `
 
@@ -367,11 +355,9 @@ then: specrune task finish. Full text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-implement-inline]
 Phase 2 — Execute (implement inline). Active task: {task}
-Step 2.1 — load specrune-before-dev and implement in this session; keep implement.jsonl curated.
-Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
-Step 2.3 fix open findings yourself, then repeat 2.2-2.3.
-Green: no new blocker/major, every old finding closed; then specrune task finish.
-Full text: specrune context --mode phase --step N.N
+Step 2.1: specrune-before-dev; implement in this session; keep implement.jsonl curated.
+Step 2.2: dispatch a fresh specrune-check; review.md. Step 2.3 fix open findings yourself; repeat until green (no new blocker/major, all closed), then specrune task finish.
+Step text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-implement-inline]
 ` + "```" + `
 
@@ -379,11 +365,9 @@ Full text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-check-inline]
 Phase 2 — Execute (check inline). Active task: {task}
-Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
-Step 2.2 — run a fresh check pass yourself against check.jsonl; write review.md.
-No specrune-check sub-agent. Step 2.3 dispatch specrune-implement to fix, then repeat 2.2-2.3.
-Green: no new blocker/major, every old finding closed; then: specrune task finish.
-Full text: specrune context --mode phase --step N.N
+Step 2.1: specrune-before-dev; dispatch specrune-implement; keep implement.jsonl curated.
+Step 2.2: run a fresh check pass yourself against check.jsonl; write review.md. Step 2.3 fix and repeat; green = no new blocker/major, all findings closed; then specrune task finish.
+Step text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-check-inline]
 ` + "```" + `
 
@@ -396,19 +380,15 @@ archive — all on the task branch, before it merges. Merging is the human's cal
 ` + "```" + `
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.2 load specrune-update-spec. For each structured decision summary, promote only cross-task, long-lived, verifiable, currently valid rules with clear target/conflict/supersedes relation; otherwise prompt.
-Read the target spec before editing, skip typo-level changes, and auto-write only that summary; preserve source task and the supersedes relation, never scan whole design or write session/mem; failure must not block archive.
-Step 3.3 commit code and spec updates together, push the task branch, open the PR (body: Closes #<issue>). Never merge it, never push to base — merging is the user's call.
-Step 3.4 verify every acceptance criterion, then on the task branch: specrune task finish; specrune session record …; specrune task archive <task>; push. Those commits belong to this PR.
-Full text: specrune context --mode phase --step N.N
+Step 3.2 Spec update: specrune-update-spec; Read the target spec before editing; skip typo-level changes; promote only cross-task, long-lived, verifiable rules, otherwise prompt.
+Steps 3.3-3.4: commit code+specs, push branch, open PR; verify acceptance criteria; specrune task finish; specrune session record; specrune task archive <task>; push.
+Never merge or push base. Step text: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
 [workflow-state:canceled]
-Task {task} was canceled — abandoned, not finished; it must not be flipped back
-to completed: that would erase the record of why. No wrap-up to do.
-Look: specrune task show <task>. Close the record: specrune task archive <task>.
-Resume: specrune task start <task> (reopens it, records the pickup; it cannot
-know your progress, so note it: specrune task set-status <task> in_progress --note "进度到哪一步")
+Task {task} was canceled — abandoned, not finished; it must not be flipped back to completed. No wrap-up.
+Look: specrune task show <task>. Close: specrune task archive <task>.
+Resume: specrune task start <task> (reopens, records pickup); progress: specrune task set-status <task> in_progress --note "where you stopped".
 [/workflow-state:canceled]
 ` + "```" + `
 

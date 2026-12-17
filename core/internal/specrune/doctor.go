@@ -38,9 +38,11 @@ type DoctorResult struct {
 	// SharedCLIVersion 是当前 CLI 版本，doctor 信息行用；各宿主记录的
 	// `version` 是插件版本，两者不可比，所以不做版本一致性比对。
 	SharedCLIVersion string
-	Errors           []string
-	Warnings         []string
-	Fixed            []string
+	// PromptSurface 是面向模型的提示面体量；禁用项目为 nil。
+	PromptSurface *PromptSurface
+	Errors        []string
+	Warnings      []string
+	Fixed         []string
 }
 
 // OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
@@ -59,6 +61,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 		res.DisabledReason = reason
 		return res, nil
 	}
+	res.PromptSurface = BuildPromptSurface(repoRoot)
 	// dispatch 配置只认 mode / research / implement / check。Phase 3 没有派发行为，
 	// 未知键（如 finish）是无效开关：不拦退出码，但必须让用户看到。
 	cfg, cerr := LoadConfig(repoRoot)

@@ -49,7 +49,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "sharedCli": res.SharedCLI, "sharedCliVersion": res.SharedCLIVersion, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "sharedCli": res.SharedCLI, "sharedCliVersion": res.SharedCLIVersion, "promptSurface": res.PromptSurface, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {
@@ -74,6 +74,9 @@ func (a *App) cmdDoctor(args []string) error {
 		u.Printf("技能 scope: %s\n", strings.Join(res.SkillsScopes, ", "))
 	} else {
 		u.Println("技能 scope: 未安装")
+	}
+	if res.PromptSurface != nil {
+		fmt.Fprintln(a.Stdout, specrune.FormatPromptSurface(res.PromptSurface))
 	}
 	if code == 0 && len(res.Warnings) == 0 && len(res.Fixed) == 0 {
 		u.OK("", "校验通过")
@@ -119,7 +122,8 @@ INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
 另校验安装物：.agents/skills/*/SKILL.md frontmatter（name 正则、
 description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
-报告受管技能 scope（global / project）与清单缺失/漂移；项目 .claude/skills
+报告受管技能 scope（global / project）与清单缺失/漂移，并打印提示面体量
+（面包屑各状态正文、受管技能 SKILL.md、规范树；--json 字段 promptSurface）；项目 .claude/skills
 或 .pi/skills 里残留的 specrune-spec-bootstrap 旧副本只告警——update 会清理
 未改动的副本，改过的保留。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
