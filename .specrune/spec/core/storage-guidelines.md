@@ -47,14 +47,20 @@
 
 - **整段 read-modify-write 纳入跨进程互斥**（`withSnapshotIndexLock`），锁文件与索引同目录、
   名字带 `.lock` 后缀（`pruneSnapshotFiles` 只认快照文件后缀，不会误删它）。
-- **沿用消融项目锁的纪律**（req:core/storage-guidelines#ablation-lock：O_EXCL 建锁 + pid/令牌
-  身份 + 年龄闸门），**不另造更弱的协议**。与消融的 fail-fast 不同，索引写是高频热路径，被活
-  进程持有时短暂重试（`snapshotIndexLockWait = 3s`），超时按 fail-soft 返回错误。
-- **残留阈值单列、比消融短**（`snapshotIndexLockStaleAge = 2 分钟` vs 消融 1 小时）：年龄只**挡**
-  回收，它唯一决定的量是「崩溃后残留锁多久才能回收」。快照索引写是毫秒级，沿用 1 小时会让
-  崩溃后最长一小时里每次写盘都空等 3 秒预算再失败。
+- **所有权由内核文件锁表达**（`core/internal/fslock`：Unix `flock`、Windows `LockFileEx`）：
+  持锁进程退出（含被杀）即释放，没有过期锁、残留回收与接管。锁文件不删除——内核锁绑在这份
+  文件上，删了再建就是另一把互不相知的锁；内容记录最后一次拿到锁的 pid 与时间，只供排障、
+  不参与判定。手工删除锁文件或整目录清空 `.state/` 都会让两把锁互不相知，最坏多并发一轮、
+  丢一份索引条目，不丢数据。
+- **与消融的 fail-fast 不同，索引写是高频热路径**：被别的进程持有时按
+  `snapshotIndexLockWait = 3s`、`snapshotIndexLockPoll = 2ms` 轮询重试，超时按 fail-soft 返回
+  错误（调用方不阻断注入）。
+- **非 busy 的加锁错误立即返回**（如文件系统不支持文件锁），不烧满 3 秒预算；调用方同样按
+  fail-soft 处理。
 - **持锁范围仅限「读 → 改 → 写」**：快照正文文件名唯一，不进锁。
-- **锚点**：`TestSnapshotIndexConcurrentWriters`（真起两个实例并发写，断言不丢条目）。
+- **锚点**：`TestSnapshotIndexConcurrentWriters`（真起两个实例并发写，断言不丢条目）、
+  `TestSnapshotIndexLockIgnoresLegacyFile`（旧内容 / 任意 mtime 不阻碍获取）、
+  `TestSnapshotIndexLockFailsSoftWhenBusy`（预算耗尽后返错且不执行回调）。
 
 ## 消融项目锁（`specrune/ablationstore.go`） {#ablation-lock}
 
@@ -62,32 +68,27 @@
 **误放并发**（两消融同时进入、后者覆盖前者的暂存区）远比**误挡**（用户多等一会儿）贵。
 **凡是不确定，一律选挡住。**
 
-- **存活探测必须按平台分文件**，不得用 `IsWindows()` 在同一函数里分支：
-  `processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject(0)`，
-  `processalive_unix.go` 保留 `Signal(0)`，跨平台入口是 `pidAlive`。两者的信号语义不可通约——
-  Windows 的 `os.Process.Signal` 只实现 `Kill`，`Signal(0)` 恒返 `EWINDOWS`。
-- **Windows 侧不得回退到「退出码 == `STILL_ACTIVE`(259) 即视为存活」**。259 同时是合法退出码，
-  撞上就不可区分，而这个误判的失败方向最坏：判成「还活着」时 `acquireAblationLock` 走持锁者
-  存活那条分支、直接返错，压根到不了年龄闸门 → 这把锁被**永久**活锁。锚点：
-  `TestPidAliveTreatsStillActiveExitCodeAsDead`（真起一个以 259 退出的进程）。
-- **存活判定要求 pid 存活且身份一致，缺一不可**：锁文件除 pid 外还记一个进程身份令牌（启动
-  时刻指纹，`processStartToken` 按平台分文件：linux 取 `/proc/<pid>/stat` 的 starttime、windows
-  取 `GetProcessTimes` 的 CreationTime、其它平台返回空串）。只按 pid 判会被 pid 复用骗过。
-- **令牌不可得一律按「持锁者还在」处理**：旧格式的锁、不支持令牌的平台、读不到当前指纹，三者
-  都回到「凡是不确定，一律选挡住」。
-- **解析必须同时容忍两种格式**（「pid + 令牌」与旧格式「只有 pid」）：否则一次升级就把所有
-  **在用**的锁读成「读不出 pid」，报给用户的却是「崩溃残留」——归因全错。锚点：
-  `TestAblationLockRefusesLegacyHolderWithoutToken`（旧格式 + 活 pid → 拒绝）。
-- **回收 stale 锁要求两条同时成立**：存活探测判持锁者已死，**且**锁文件已老过
-  `ablationLockStaleAge`（1 小时）。年龄只**挡**回收、从不**触发**回收——这让「一条运行很久的
-  长消融被误判成 stale」在结构上不可能发生，同时在探测再次失效时仍不放并发。
-- **年龄闸门顺带修掉一个竞态**：锁文件是 `O_EXCL` 创建后再写 pid，另一个进程可能读到尚未写完
-  的空文件（读出空 → `holderPid` 为 0 → 跳过存活判定），或读到半个 pid；年龄闸门挡住了
-  「读不出持锁者就删锁」。
-- **「不回收」有两种事实、两种措辞**：年龄读不出来（`lockFileAge` 返回 `!ok`）与年龄不够老是
-  不同的事，错误信息必须分开说——混成一句就会对用户谎报「才 0s 前创建」。
-- **Windows 上的互斥必须有真覆盖**，不接受「该平台不成立就 `t.Skip`」——曾经正是靠两条
-  `t.Skip` 让 `pidAlive` 恒为 false 的缺陷在 Windows 上长期隐形。
+- **所有权由内核文件锁表达**（`core/internal/fslock` 的 `TryLockExclusive` / `Unlock`：Unix
+  `flock(LOCK_EX|LOCK_NB)`、Windows `LockFileEx`）：谁持有由内核记录，持锁进程退出（正常结束
+  或被杀死）即释放，没有过期锁、残留回收、接管或 pid 存活探测。锁文件位于项目外的 state root
+  （`<stateRoot>/<key>.lock`），**不删除**——删了再建就是另一把互不相知的锁；拿锁后写入的
+  pid 与时间只供排障、不参与判定。拿锁前的内容（旧格式 pid/令牌、损坏内容、任意 mtime）与
+  资格无关，不看内容直接加锁。
+- **被占用立即返错**，不等待：「该项目已有另一个消融操作在进行中。」内核锁下锁文件内容只是
+  最后一次持有者，不报 pid，避免把陈旧信息当成此刻的持有者。
+- **拿不到锁就不开始消融**：文件系统不支持文件锁等非 busy 错误原样返回（同样挡住），**不得**
+  退回 O_EXCL 之类的备用模型。
+- **平台差异按文件后缀分，不在同一函数里按 `IsWindows()` 分支**，实现集中在
+  `core/internal/fslock`：`lock_unix.go` 用 `flock`，`lock_windows.go` 用 `LockFileEx`；Windows
+  侧锁范围落在文件正文之外（偏移 `0x7fffffff` 处 1 字节），持锁期间排障的人照常能读锁文件，
+  代价是依赖锁文件长不到 2 GiB；描述符经 `f.SyscallConn().Control` 取，不用 `f.Fd()`（原因见
+  req:core/ui-guidelines#scope-and-boundaries：经 `f.Fd()` 取描述符会让该文件未到期的 deadline
+  失效）。
+- **Windows 上的互斥必须有真覆盖**，不接受「该平台不成立就 `t.Skip`」。
+- **锚点**：`TestAblationLockConcurrentAcquireOnlyOneWins`（并发抢同一把旧锁恰好一个成功）、
+  `TestAblationLockReleasedWhenHolderKilled`（持锁进程被杀后立刻可拿，不等任何阈值）、
+  `TestAblationLockIgnoresLegacyFile`（旧格式 / 损坏 / 任意 mtime 的锁文件不阻碍获取）、
+  `TestAblationLockRejectsUnsupportedLockError`（不支持文件锁时拒绝开始）。
 
 ## SQLite：只读读取器 {#sqlite-reader}
 

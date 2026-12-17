@@ -34,8 +34,8 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（req:cli-contract#cli-interaction-style） | 手写 ANSI 转义；在业务包自定义颜色 |
 
-导入方向（实测图：`cli→{ipc,jscompat,mem,specrune,tracker,ui}`、`mem→{jscompat,specrune}`、
-`specrune→{jscompat,tracker}`、`ipc→specrune`，`tracker`/`ui`/`jscompat` 无内部依赖）由
+导入方向（实测图：`cli→{fslock,ipc,jscompat,mem,specrune,tracker,ui}`、`mem→{jscompat,specrune}`、
+`specrune→{fslock,jscompat,tracker}`、`ipc→specrune`，`fslock`/`tracker`/`ui`/`jscompat` 无内部依赖）由
 `core/internal/specrune/dirstructure_test.go` 的 `TestInternalImportDirection` 锁死；新增内部包要在
 该测试的允许表里登记。`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**：终端判定
 只有一份（`core/internal/ui` 的 `IsTerminal`），`cli` 经 `ui` 调它，方向 `cli→ui` 已在允许表里
@@ -50,7 +50,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 同一能力跨平台实现时用文件名后缀分文件（build tag 分离），不写在同一文件里运行时 `if`：
 `specrune/hookproc_unix.go` / `hookproc_windows.go`、`specrune/childproc_unix.go` /
-`childproc_windows.go`、`specrune/processalive_unix.go` / `processalive_windows.go`。
+`childproc_windows.go`、`fslock/lock_unix.go` / `fslock/lock_windows.go`。
 
 **注入链不是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，**不需要任何平台
 分支**（req:architecture#injection-bridge-process-shape）。

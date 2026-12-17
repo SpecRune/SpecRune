@@ -88,7 +88,7 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 | 进程树取消 | 子代理的取消与超时归宿主工具（`acp_delegate_cancel` 之类），SpecRune 不自管（req:subagent-dispatch#subagent-dispatch）。`hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出 |
 | Windows 路径大小写 | 缓存键与会话文件路径比较必须统一规范化（req:architecture#bridge-no-cache） |
 | 原子创建互斥 | `os.O_CREATE\|os.O_EXCL` 三平台一致（原载体 `platform/lock.go` 随守护进程删除） |
-| Windows 文件锁的锁范围 | 字节范围锁落在文件正文之外（`core/internal/cli/autoupdate_windows.go`）：持锁期间排障的人照常能读锁文件，代价是依赖锁文件长不到 2 GiB。锁本身的契约见 req:upgrade-contract#auto-update-actions；描述符不用 `f.Fd()` 取的理由同 req:core/ui-guidelines#scope-and-boundaries |
+| Windows 文件锁的锁范围 | 字节范围锁落在文件正文之外（`core/internal/fslock/lock_windows.go`）：持锁期间排障的人照常能读锁文件，代价是依赖锁文件长不到 2 GiB。三把锁（自动升级、消融项目、快照索引）共用这份实现；锁本身的契约见 req:upgrade-contract#auto-update-actions 与 req:core/storage-guidelines#ablation-lock；描述符不用 `f.Fd()` 取的理由同 req:core/ui-guidelines#scope-and-boundaries |
 | 本地 IPC 的残留负担 | Unix 套接字崩溃会留文件，清理只能靠「取锁 → 确认无进程响应 → 删除 → 重绑」；stdio 管道没有这个形态 |
 
 ### M0 前置验证：两条仍被引用的教训 {#m0-prevalidation}

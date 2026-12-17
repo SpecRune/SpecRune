@@ -16,10 +16,11 @@ import (
 // internalAllowedImports 是 core/internal 下包的允许边（自 → 它可依赖的包）。
 // ui 不反向依赖 cli：终端判定只有一份（ui.IsTerminal），cli 经 ui 调它，方向 cli→ui 在表里。
 var internalAllowedImports = map[string][]string{
-	"cli":      {"ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
+	"cli":      {"fslock", "ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
+	"fslock":   nil,
 	"ipc":      {"specrune"},
 	"mem":      {"jscompat", "specrune"},
-	"specrune": {"jscompat", "tracker"},
+	"specrune": {"fslock", "jscompat", "tracker"},
 	"tracker":  nil,
 	"ui":       nil,
 	"jscompat": nil,

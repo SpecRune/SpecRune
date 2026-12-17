@@ -2,6 +2,7 @@ package specrune
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -85,7 +86,8 @@ func TestSaveSessionSnapshotCreatesRecordOnlyOnChange(t *testing.T) {
 	}
 }
 
-// countSnapshotFiles 数磁盘上真实存在的快照文件数（排除 index.json）。
+// countSnapshotFiles 数磁盘上真实存在的快照文件数（排除 index.json 与
+// index.json.lock）。
 //
 // 单看索引条数不够：索引写错一个就会让「未变不新增记录」这条约束假绿，
 // 而这条约束护的是 50 份保留额度——额度被同一份内容填满时，看板上
@@ -98,7 +100,7 @@ func countSnapshotFiles(t *testing.T, root string) int {
 	}
 	n := 0
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == "index.json" {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" {
 			continue
 		}
 		n++

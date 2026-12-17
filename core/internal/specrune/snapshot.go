@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"specrune/internal/fslock"
 )
 
 // 注入快照
@@ -177,34 +179,18 @@ func snapshotIndexLockPath(repoRoot string) string {
 
 // snapshotIndexLockWait / Poll 是跨进程索引锁的重试预算与间隔。
 //
-// 快照索引写是高频热路径（每轮注入都可能落一份会话快照），被活进程持有时
+// 快照索引写是高频热路径（每轮注入都可能落一份会话快照），被别的进程持有是常态，
 // 短暂重试而不是像消融那样直接失败——直接失败会平白丢掉观测数据。重试有界，
 // 超时后按错误返回，调用方按 fail-soft 处理（不阻断注入）。
 //
 // 预算取秒级：活进程的索引写是毫秒级，重试只需覆盖「另一个写入者正在写」的
-// 窗口与「刚建好尚未写完 pid」的空文件竞态。取太长的唯一后果是——崩溃残留的
-// 年轻锁会让每次写盘空等整个预算，而那是 fail-soft 也不该有的代价。
-//
-// poll 取毫秒级（而不是秒级）：持有者两次写之间会释放锁去做正文落盘，那个空闲
-// 窗口只有毫秒级；轮询间隔若比它还长，等待方会一次次错过窗口，被持有方的紧循环
-// 饿住——机器有负载时尤其明显（实测：整套测试并行跑时 10ms 轮询会把一个写入者
-// 饿过 2s 预算而误报失败）。轮询只在与别人争用时才发生，取小不会成为常态开销。
+// 窗口。poll 取毫秒级（而不是秒级）：持有者两次写之间会释放锁去做正文落盘，
+// 那个空闲窗口只有毫秒级；轮询间隔若比它还长，等待方会一次次错过窗口，被持有方
+// 的紧循环饿住。
 const (
 	snapshotIndexLockWait = 3 * time.Second
 	snapshotIndexLockPoll = 2 * time.Millisecond
 )
-
-// snapshotIndexLockStaleAge 是快照索引锁的残留阈值。
-//
-// 与消融锁（ablationLockStaleAge = 1 小时）共用同一套获取/回收纪律，但阈值
-// **单列**：年龄只**挡**回收（回收仍要求存活探测先说「持锁者已死」），所以它
-// 唯一决定的量是「进程崩溃后残留锁多久才能被回收」。消融取 1 小时是因为它的
-// 正常时长是分钟级；快照索引写是毫秒级，沿用 1 小时意味着崩溃后最长一小时里
-// 每次写盘都空等 2 秒预算再 fail-soft 失败——代价与收益完全不成比例。
-//
-// 取 2 分钟：相对毫秒级的正常持锁时长有百倍以上余量，又把崩溃恢复从「一小时」
-// 压到「两分钟」。它仍是纯兜底——存活探测正常时永远轮不到它触发回收。
-const snapshotIndexLockStaleAge = 2 * time.Minute
 
 // withSnapshotIndexLock 把快照索引的 read-modify-write 纳入**跨进程**互斥。
 //
@@ -212,23 +198,19 @@ const snapshotIndexLockStaleAge = 2 * time.Minute
 // read-modify-write 会互相覆盖整份索引，后写者丢掉前写者的 Items/Latest
 // 条目——而 Latest 残留键的后果是「稳定性比较悄悄从头开始」的静默误判。
 //
-// 锁沿用本仓已有的消融项目锁纪律（O_EXCL + pid/令牌 + 年龄闸门，见
-// ablationstore.go 的 acquireLockFile），不另造更弱的协议；只有残留阈值按快照
-// 的高频特性取更短的值（见 snapshotIndexLockStaleAge）。持锁范围仅限
-// 「读 → 改 → 写」，快照正文的写入不进锁（文件名唯一，天然无冲突）。
+// 锁是内核文件锁（req:core/storage-guidelines#snapshot-index-lock）：持锁进程
+// 退出即释放，锁文件不删除。持锁范围仅限「读 → 改 → 写」，快照正文的写入不进锁
+// （文件名唯一，天然无冲突）。
 func withSnapshotIndexLock(repoRoot string, fn func() error) error {
 	lockFile := snapshotIndexLockPath(repoRoot)
-	if err := os.MkdirAll(filepath.Dir(lockFile), 0o755); err != nil {
-		return err
-	}
 	deadline := time.Now().Add(snapshotIndexLockWait)
 	for {
-		err := acquireLockFile(lockFile, "快照索引写入", snapshotIndexLockStaleAge)
+		lock, err := tryAcquireKernelLock(lockFile)
 		if err == nil {
-			defer releaseLockFile(lockFile)
+			defer lock.release()
 			return fn()
 		}
-		if !errors.Is(err, errLockBusy) && !errors.Is(err, errLockYoung) {
+		if !errors.Is(err, fslock.ErrBusy) {
 			return err
 		}
 		if time.Now().After(deadline) {
