@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
 import { spawnSync } from "node:child_process";
@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -38,8 +39,15 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // 按占位符处理（不比较），新语义就测不出来了。
 const PKG_VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
 
+const createdTempDirs = [];
+after(() => {
+  for (const dir of createdTempDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
 function tempDir(prefix) {
-  return mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  createdTempDirs.push(dir);
+  return dir;
 }
 
 // projectDir 建一个已初始化的项目：workflow.md 存在时安装器不会触发自动 init。

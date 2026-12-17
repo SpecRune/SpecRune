@@ -1,0 +1,30 @@
+{
+  "id": "review-leftovers-cleanup",
+  "name": "review-leftovers-cleanup",
+  "title": "清理 12-07 评审遗留：doctor 帮助、meta 目录名与插件测试临时目录",
+  "description": "收掉 12-07-pi-installer-drop-settings 评审 Notes 5 的三条低成本观察：doctor 帮助删除已不存在的项目级旧宿主插件/设置键擦除描述；specrune-meta 的 .pi/ 目录名 extension 改 extensions（三副本）；四个插件安装器测试的 tempDir 加运行时清理防泄漏",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-17",
+  "completedAt": "2026-12-17",
+  "branch": "feature/review-leftovers-cleanup",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/193",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "三条同源于 12-07 评审 Notes 5 的小修（帮助文案、技能目录名、测试临时目录清理）集中于文档/测试卫生，无产品逻辑变化，一次提交自洽（验收 5 条、交付物 3 项）。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#193",
+    "tracker_remote_state": "closed"
+  }
+}

@@ -128,13 +128,9 @@ description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移�
 未改动的副本，改过的保留。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
-项目级旧宿主插件（OpenCode 的 .opencode/plugins/specrune.ts、Pi 的
-.pi/extensions/specrune/index.ts、agents / prompts，以及 Claude Code 的
-.claude/agents、commands、skills）也会报告；--fix 只删除与当前 Go embed 模板
-哈希一致的文件，改过的保留并告警。Pi 的 .pi/settings.json 与 Claude 的
-.claude/settings.json 走键级擦除，只摘本工具条目、保留用户其它配置；非法
-JSON 不动文件。
-哈希基准改为插件包自带的 legacy 清单。
+宿主私有技能目录里的 specrune-* 旧副本也会报告（只告警，不自动删除；
+确认不再需要后手工清理）。doctor 不清理宿主项目级旧文件，也不改写宿主
+settings.json；这些由插件安装器 uninstall 或按 README 手工处理。
 不执行 Hook，不验证版本兼容或宿主 PATH、信任/启用状态；请在 Codex /hooks
 审阅并信任当前定义。
 退出码：errors>0 为 1，仅 warnings 为 0。
