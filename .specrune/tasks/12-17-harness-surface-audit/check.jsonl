@@ -1,0 +1,2 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"核对 doctor --json 字段兼容性"}
+{"file":".specrune/spec/core/workflow-templates.md","reason":"核对面包屑块契约与计数"}

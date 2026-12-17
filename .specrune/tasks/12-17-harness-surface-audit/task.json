@@ -1,0 +1,30 @@
+{
+  "id": "harness-surface-audit",
+  "name": "harness-surface-audit",
+  "title": "doctor 提示面审计与面包屑瘦身",
+  "description": "给 specrune doctor 增加提示面体积报告（各工作流状态面包屑、技能正文、规范总量），并把面包屑模板从命令式步骤改为状态事实与门禁，用前后数据验证",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-17",
+  "completedAt": null,
+  "branch": "feature/harness-surface-audit",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/187",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "同一轮迭代：先让 doctor 量出提示面，再用同一把尺子验收面包屑瘦身；测量、模板、测试与规格同步一次提交才自洽（验收 5 条、交付物 3 项），单会话可完成。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#187",
+    "tracker_remote_state": "open"
+  }
+}

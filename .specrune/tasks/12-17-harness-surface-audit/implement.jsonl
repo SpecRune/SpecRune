@@ -1,0 +1,2 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"doctor JSON 稳定字段与加字段不升协议规则"}
+{"file":".specrune/spec/core/workflow-templates.md","reason":"workflow 模板块计数、槽位与副本一致性契约"}
