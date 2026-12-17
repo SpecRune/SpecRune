@@ -1,0 +1,30 @@
+{
+  "id": "kernel-file-locks",
+  "name": "kernel-file-locks",
+  "title": "消融项目锁与快照索引锁迁到内核文件锁",
+  "description": "core/internal/specrune 的 acquireLockFile（O_EXCL 建锁 + pid/令牌 + 年龄闸门回收）有 TOCTOU：判持锁者已死 → os.Remove → 重建之间可被插队，多个进程同时拿到同一把锁；release 的删文件重试是为 Windows 共享冲突打的补丁。期望照 12-10-autoupdate-lock-takeover-race 的做法，把消融项目锁与快照索引锁迁到内核文件锁（Unix flock / Windows LockFileEx，锁文件不删除，内容只供排障），删除 pidAlive/processStartToken/年龄闸门一套死代码，同步测试与规范 storage-guidelines#ablation-lock/#snapshot-index-lock、directory-structure 平台分支文件清单。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-17",
+  "completedAt": null,
+  "branch": "feature/kernel-file-locks",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/195",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "两把锁共用 acquireLockFile 与同一份旧判据，抽 fslock 后是同一个根因、同一处落点；拆成两任务会重复实现共享锁且中间态混用两种锁模型。验收 5 条、交付物 3 项，未超阈值。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#195",
+    "tracker_remote_state": "open"
+  }
+}

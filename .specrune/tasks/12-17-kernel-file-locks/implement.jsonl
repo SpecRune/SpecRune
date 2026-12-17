@@ -1,0 +1,4 @@
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"两把锁的现行契约、失败方向与要改写的条款"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"平台分支文件清单与内部包导入方向"}
+{"file":".specrune/tasks/archive/2026-12/12-10-autoupdate-lock-takeover-race/design.md","reason":"已批准的内核锁模型、平台依据、失败模式与混合版本分析"}
+{"file":".specrune/spec/upgrade-contract.md","reason":"自动升级锁的既有内核锁契约（不改行为）"}
