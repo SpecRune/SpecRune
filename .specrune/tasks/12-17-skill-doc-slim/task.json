@@ -1,0 +1,30 @@
+{
+  "id": "skill-doc-slim",
+  "name": "skill-doc-slim",
+  "title": "技能主文档减负：压缩提示面并守住契约",
+  "description": "按 doctor 提示面数据审视 11 份技能主文档（当前 59,975 B），删除与 workflow/规范重复的过程指引、压缩冗长说明，保留触发词与全部契约断言，并用棘轮锁定更低上限",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-17",
+  "completedAt": null,
+  "branch": "feature/skill-doc-slim",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/189",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单一连续改动：11 份技能主文档统一压缩、三处副本同步、棘轮与预算守护；内容契约测试互为约束，拆开会造成副本不同步或中间态红（验收 5 条、交付物 3 项），单会话可完成。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#189",
+    "tracker_remote_state": "open"
+  }
+}
