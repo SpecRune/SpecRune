@@ -117,7 +117,9 @@
 为 `{problems, assertionCount, tree}`。
 
 `doctor --json` 的稳定字段：`ok` `protocol` `version` `installChannel` `errors` `warnings`
-`fixed`。`protocol` 与 `version` 是新增字段，旧消费方忽略即可。
+`fixed` `promptSurface`。`protocol` 与 `version` 是新增字段，旧消费方忽略即可。
+`promptSurface` 是只读提示面体量：`breadcrumbs{states,bytes,maxBytes,maxState}`、
+`skills{skills,bytes}`、`spec{files,bytes}`；禁用项目为 `null`，不影响退出码。
 
 > P5 移除了 `legacyPlugins`：CLI 不再检测项目级旧宿主文件（平台安装层已迁到
 > `plugins/`，宿主安装状态归各自安装器的 `status`）。旧消费方读该字段会得到
