@@ -21,24 +21,22 @@ specrune session log
 specrune context --mode phase
 ```
 
-No task bound? Read the indexes only for areas the work will touch, then decide
-below. A bound task also reports itself in `specrune task current`.
-
-`task current` shows the binding, git state, and where the phase index says you
-are. One binding per session; switch with `specrune task start <task>`.
+No task bound? Read indexes only for areas the work will touch, then decide
+below. A bound task also reports itself in `specrune task current` (binding, git
+state, and the phase index). One binding per session; switch with
+`specrune task start <task>`.
 
 ## Step 2: Follow this project's workflow
 
 `.specrune/workflow.md` is the only routing authority. Read its `## Phase
 Index`, the current per-turn breadcrumb, and the relevant `#### N.N` step before
-choosing an action. Use the status and artifacts named by that file; do not
-assume a particular status set, phase count, step number, or native/tdd route.
+choosing an action. Use the status and artifacts named there; do not assume a
+particular status set, phase count, step number, or native/tdd route.
 
-The workflow may be customized by the project. If the breadcrumb and workflow
-give a step id, use that id exactly; a missing id can otherwise return an empty
-result without an error. This skill only explains how to load the project's
-instructions and which generic helper skill to invoke when the workflow names
-one.
+Workflow files are customizable. If the breadcrumb and workflow give a step id,
+use that id exactly; a missing id can return an empty result without an error.
+This skill only explains how to load project instructions and which helper skill
+to invoke when the workflow names one.
 
 ## Step 3: Load the specific step
 
