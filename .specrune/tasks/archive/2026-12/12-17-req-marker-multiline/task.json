@@ -1,0 +1,30 @@
+{
+  "id": "req-marker-multiline",
+  "name": "req-marker-multiline",
+  "title": "specs --check 捕获跨行断裂的 req: 标记",
+  "description": "让 specs --check 把行尾截断的 req:\u003cfile\u003e# 报成 anchor-ref（单行才是完整标记），补回归测试与 consistency 规范条款；证据来自 12-10-cli-commands-split-pages 的 deferred 线索 ①",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-17",
+  "completedAt": "2026-12-17",
+  "branch": "feature/req-marker-multiline",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/191",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单点门禁修复：检查器识别、回归测试、规范一句话；同一提交内自洽（验收 5 条、交付物 3 项），单会话可完成。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#191",
+    "tracker_remote_state": "closed"
+  }
+}
