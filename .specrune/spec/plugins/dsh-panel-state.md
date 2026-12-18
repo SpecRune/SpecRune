@@ -131,22 +131,22 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
 ## 面板修复必须经 DSH 插件管理器更新才生效 {#panel-deploy-to-runtime}
 
 **改了 `plugins/dsh/panel/` 的源不等于 DSH 会跑新代码。** DSH 面板是 client 插件，
-和宿主桥同一个包（`specrune-dsh-host`）：DSH 从 profile 的
-`node_modules/specrune-dsh-host/` 按 `exports["./panel"]`（→ `panel/lib/index.js`）与
-`exports["./client"]`（→ `panel/lib/client.js`）解析。那是 DSH 插件管理器装的**副本**，
+和宿主桥同一个包（`specrune-dsh-host`）：DSH 从 profile 的 node_modules 里那份包根
+按 `exports["./panel"]`（→ `plugins/dsh/panel/lib/index.js`）与
+`exports["./client"]`（→ `plugins/dsh/panel/lib/client.js`）解析。那是 DSH 插件管理器装的**副本**，
 不是本仓库软链。只改仓库、不重新装（不发布新包、不在 DSH Plugins 页更新），重启 DSH
 加载的仍是旧副本——症状是「测试全绿、代码明明改了，真实 GUI 行为不变」
 （2026-11-14 clone/create 崩溃就这样白等了一次重启）。
 
 部署链路（两层）：开发源 `plugins/dsh/panel/lib/` → `npm/stage.mjs` 打出的
-`specrune-dsh-host` 包 → DSH 插件管理器（Plugins 页）装进 profile 的
-`node_modules/specrune-dsh-host/`。**本仓库 dogfood**：`npm pack` 出 `.tgz` 到临时目录
+`specrune-dsh-host` 包 → DSH 插件管理器（Plugins 页）装进 profile 的 node_modules。
+**本仓库 dogfood**：`npm pack` 出 `.tgz` 到临时目录
 （或等 npm 发布）→ `dsh plugin --profile <profile> add <绝对 .tgz 路径>` → 重启 DSH。
 不要对仓库目录做 `dsh plugin add` 的 link 依赖：`dsh plugin remove` 时 pnpm 沿
 Windows junction 会把 `plugins/dsh` 整个目录删空（12-18 事故）。
 旧版自定义安装器的 `<DSH_HOME>/specrune/panel/lib/` 副本与
 `<DSH_HOME>/specrune/specrune-install.json` 已废：首次激活时 `quarantineLegacy`
-把它们隔离到 `<DSH_HOME>/specrune/backup-<时间戳>/`（`state/` 原地保留）。
+把它们隔离到 `<DSH_HOME>/specrune/backup-<时间戳>/`（state 目录原地保留）。
 
 ## 面板 git 长命令要显式放宽超时 {#panel-git-timeout}
 
