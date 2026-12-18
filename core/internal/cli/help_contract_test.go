@@ -142,18 +142,23 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	// 安装指引首选 npx 形式，且必须覆盖全部宿主包；全局安装只作为可选等价做法。
-	for _, pkg := range pluginPackages {
+	// 安装指引首选 npx 形式，且必须覆盖仍走 npx 安装器的宿主包；
+	// 全局安装只作为可选等价做法。dsh 是标准组合包，不走 npx 安装器。
+	for _, pkg := range pluginInstallerPackageNames() {
 		if want := "npx " + pkg + " install"; !strings.Contains(out, want) {
 			t.Errorf("init help 未给出 %s 的 npx 安装指引（缺 %q）", pkg, want)
 		}
 	}
+	if strings.Contains(out, "npx specrune-dsh-host install") {
+		t.Errorf("init help 仍把 dsh 当 npx 安装器：\n%s", out)
+	}
 	for _, want := range []string{
 		"npm i -g specrune-<包> && specrune-<host> install",
-		"只有 dsh 的安装器命令不带 -host 后缀：specrune-dsh",
+		"DSH 的 Plugins 页",
+		"specrune-dsh-host",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("init help 未说明全局安装这一等价做法（缺 %q）", want)
+			t.Errorf("init help 缺安装指引（缺 %q）", want)
 		}
 	}
 	for _, banned := range []string{"npm i -g specrune-opencode", "落成 npm 全局"} {

@@ -1,0 +1,7 @@
+{"file":".specrune/tasks/12-18-dsh-plugin-standard-bundle/research/dsh-role-injection.md","reason":"DSH 0.3 的 provider/技能/状态/子路径行契约与迁移清单"}
+{"file":".specrune/spec/plugins/dsh-panel-state.md","reason":"面板状态持久化、真装配测试与部署链路契约"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"子代理后端契约与 context 字段"}
+{"file":".specrune/spec/subagent-dispatch.md","reason":"角色技能加载兜底与 DSH 角色 prompt 注入路径"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"插件包与 CLI 的 npm 分发契约"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"运行时身份留 CLI、安装归插件"}
+{"file":".specrune/spec/core/injection-chain-impl.md","reason":"注入链实现（宿主桥行为不能回归）"}

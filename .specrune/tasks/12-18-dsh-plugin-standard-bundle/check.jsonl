@@ -1,0 +1,8 @@
+{"file":".specrune/tasks/12-18-dsh-plugin-standard-bundle/research/dsh-role-injection.md","reason":"验收时对照 DSH 契约与未验证项"}
+{"file":".specrune/spec/plugins/dsh-panel-state.md","reason":"面板状态与部署契约是否仍成立"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"子代理后端契约"}
+{"file":".specrune/spec/subagent-dispatch.md","reason":"角色技能加载与派发兜底"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"打包产物与版本来源"}
+{"file":".specrune/spec/skills-commands.md","reason":"技能安装模式与 skills 子命令"}
+{"file":".specrune/spec/upgrade-contract.md","reason":"upgrade 与 DSH 更新权边界"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试纪律"}

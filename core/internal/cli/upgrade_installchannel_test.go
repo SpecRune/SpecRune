@@ -173,8 +173,8 @@ func TestUpgradeNpmChannelNeverTouchesGitHub(t *testing.T) {
 		t.Fatalf("npm 安装 = %v, want %v", npm.installs, want)
 	}
 	if out := stdoutOf(app); !strings.Contains(out, "已升级: v0.12.1 -> 0.13.0") || !strings.Contains(out, "不在项目内") ||
-		!strings.Contains(out, "npx --yes <安装器包名>@0.13.0 install") || !strings.Contains(out, "specrune-dsh-host") {
-		t.Fatalf("输出应包含升级结果与项目外的 npx 指引（含 dsh 的真实包名），got %q", out)
+		!strings.Contains(out, "npx --yes <安装器包名>@0.13.0 install") || strings.Contains(out, "specrune-dsh-host") {
+		t.Fatalf("输出应包含升级结果与项目外的 npx 指引（不含已不再走 npx 的 dsh 包名），got %q", out)
 	}
 }
 

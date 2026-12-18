@@ -155,9 +155,19 @@ function prepareOutDir(outDir) {
 // 插件包没有 files 白名单时的兜底：整包复制，但测试与依赖不会进安装产物。
 const PLUGIN_FALLBACK_IGNORES = new Set(["node_modules", "test", "tests"]);
 
-// 共享安装核心与平台表的仓库内唯一出处。插件包发布时复制成 `lib/installer-core.mjs`
-// 与 `lib/platforms.cjs`：插件不再依赖 `specrune` 包，安装器
-// 从自身包里 import 这两份副本。
+// 插件包分两类发布形态：
+//
+//   · 标准组合包（dsh）：由 DSH 插件管理器装进 profile，声明
+//     `dependencies.specrune = <tag 版本>`，CLI 二进制随依赖树落地。它没有安装器，
+//     平台表在自己的 locate.js / panel 里，所以不复制共享安装核心。
+//   · 安装器包（其余四个）：不声明 specrune 依赖，共享安装核心与平台表随包复制成
+//     `lib/`，安装器从自身包里 import 这两份副本。
+//
+// 名单按 npm 包名而不是源目录：产物断言与 publish 都只认包名。
+const BUNDLE_PACKAGES = new Set(["specrune-dsh-host"]);
+
+// 共享安装核心与平台表的仓库内唯一出处。安装器包发布时复制成
+// `lib/installer-core.mjs` 与 `lib/platforms.cjs`。
 // 两件事必须同时成立，缺一件就只会在发布后才露：
 //   1. 插件 package.json 的 `files` 要包含 `lib`，否则 `npm pack` 直接丢掉这个目录；
 //   2. stage 要真的把文件放进去，否则白名单里列了一个空目录。
@@ -184,15 +194,16 @@ function binPaths(bin) {
   return typeof bin === "string" ? [bin] : Object.values(bin);
 }
 
-// 插件包绝不声明 specrune 依赖：CLI 是机器上的全局共享二进制，由安装器补齐。
+// 安装器包绝不声明 specrune 依赖：CLI 是机器上的全局共享二进制，由安装器补齐。
+// 组合包（dsh）相反——它靠这条依赖把 CLI 装进自己的依赖树（见 BUNDLE_PACKAGES）。
 // 导出它是为了让这条契约能单独钉住：
 // 失败必须发生在清空输出目录之前，否则一次手滑的 package.json 能把上一轮 dist 抹掉。
 // （产物断言自己也能发现依赖回退，但它对「何时失败」无话可说。）
 export function assertNoBundledCoreDependency(manifest) {
   if (manifest.dependencies && Object.prototype.hasOwnProperty.call(manifest.dependencies, "specrune")) {
     throw new Error(
-      `${manifest.name} 声明了 dependencies.specrune：CLI 由全局共享一份，插件包不再自带，` +
-        "请删除这条依赖并从安装器里跑 ensureGlobalCli。",
+      `${manifest.name} 声明了 dependencies.specrune：安装器包不自带 CLI（全局共享一份），` +
+        "请删除这条依赖；只有标准组合包（specrune-dsh-host）才声明它。",
     );
   }
 }
@@ -210,8 +221,13 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
   const pkg = { ...manifest, version };
   // 源包若被标了 private，产物也要能发布；这里和父包一样防御性摘掉。
   delete pkg.private;
+  if (BUNDLE_PACKAGES.has(manifest.name)) {
+    // 精确版本（不带 ^）：组合包与 CLI 同源同发，范围会让宿主里跑上另一代二进制。
+    pkg.dependencies = { ...(manifest.dependencies ?? {}), specrune: version };
+  }
   writeJson(path.join(dir, "package.json"), pkg);
-  copySharedLib(sourceDir, dir);
+  // 组合包没有安装器，不复制共享核心；平台表在它的 locate.js / panel 里。
+  if (!BUNDLE_PACKAGES.has(manifest.name)) copySharedLib(sourceDir, dir);
   copyLicense(dir);
 
   for (const binPath of binPaths(pkg.bin)) makeExecutable(path.join(dir, binPath));
@@ -294,7 +310,9 @@ export function stage({ tag, artifactsDir, outDir, pluginManifests }) {
   // 新契约的前置校验也放在这里，同一个理由：把依赖加回 package.json 的代价
   // 不该是「dist 被清空后才发现」。
   const plugins = pluginManifests ?? readPluginManifests(repoRoot);
-  for (const { manifest } of plugins) assertNoBundledCoreDependency(manifest);
+  for (const { manifest } of plugins) {
+    if (!BUNDLE_PACKAGES.has(manifest.name)) assertNoBundledCoreDependency(manifest);
+  }
   prepareOutDir(outDir);
 
   const dirs = [stageParent({ version, outDir, template })];

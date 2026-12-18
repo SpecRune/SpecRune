@@ -68,11 +68,14 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 |---|---|---|---|
 | `specrune upgrade` 的 npm 渠道 | `install --scope project --dir <项目根>` | 刚升到的 CLI 版本；CLI 已是最新则取自身版本 | 前台同步，输出透传，每宿主 300 s 超时 |
 | 后台跟随链（req:upgrade-contract#auto-update-contract） | 同上 | 当前 CLI 版本 | detached，写日志，不设超时 |
-| DSH 面板的宿主管理 | `status` / `install` / `uninstall` | 本机 `specrune version` 去掉 `v`；取不到用面板包自身版本 | 前台同步，`status` 60 s，`install` / `uninstall` 300 s |
+| DSH 面板的宿主管理（opencode / pi / claude / codex 四宿主，不含 DSH 自己） | `status` / `install` / `uninstall` | 本机 `specrune version` 去掉 `v`；取不到用面板包自身版本 | 前台同步，`status` 60 s，`install` / `uninstall` 300 s |
 | 用户手工 | `install` / `status` / `uninstall` | 文档不钉版本 | 直接在终端运行；global scope 的宿主安装没有自动链 |
 
 - 旗标写在位置参数**之前**（`npx --yes pkg@1.2.3 install --scope project`），npx 才不会把
   旗标当成包的一部分。
+- DSH 自己不是 npx 安装器宿主：`specrune-dsh-host` 是标准组合包，由 DSH 插件管理器
+  （Plugins 页，或 `dsh plugin --profile <p> add specrune-dsh-host`）安装/更新/卸载，
+  不在本表也不在面板的宿主管理里。
 - `--yes` 必须显式写出：detached 子进程没有 stdin，npx 等不到确认。
 - `@<精确版本>` 必须写出：装进项目的安装器版本要和 CLI 对得上。发布顺序是插件包先、
   父包最后（req:npm/npm-distribution#publish-contract），CLI 存在时它要的安装器版本
@@ -97,8 +100,9 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 **信任边界**：adapter 名来自项目目录里的 `.specrune/.state/plugins/<adapter>.json`，
 项目目录不可信（克隆来的仓库可以带任意文件）。CLI 只对内置白名单里的 adapter 调 npx：
 `pi` → `specrune-pi`、`claude` → `specrune-claude`、`codex` → `specrune-codex`、
-`opencode` → `specrune-opencode`、`dsh` → `specrune-dsh-host`。包名不从状态文件读，也
-不按 `specrune-<adapter>` 推导（dsh 对不上）。名单外的 adapter 跳过并说明原因
+`opencode` → `specrune-opencode`。包名不从状态文件读，也不按 `specrune-<adapter>` 推导。
+`dsh` 不在白名单里：它是标准组合包，更新权归 DSH 插件管理器（`selfManagedPluginAdapters`
+——`upgrade` 与后台跟随链遇到 dsh 都跳过并给指引）。名单外的 adapter 跳过并说明原因
 （`<adapter>: 不是已知宿主，跳过`），不计失败、不 spawn。新宿主随同一个版本集加进白名单；
 这张表只做安全过滤，CLI 仍然不做宿主的安装决策（req:guides/platform-registry#scope-and-triggers）。
 
@@ -121,7 +125,8 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
   **且该安装仍有实物**。实物判据：宿主根（`claude` `.claude` / `codex` `.codex` /
   `opencode` `.opencode` / `pi` `.pi`）存在，且状态文件 `files[].path` 里至少一个文件
   在项目里还在（`path` 相对宿主根，越界或绝对路径不算证据；没有 `files` 的旧状态只认
-  目录）。`dsh` 只支持 global scope、没有 project 宿主根，不做孤儿判定。
+  目录）。`dsh` 不在 npx 宿主白名单里（标准组合包，归 DSH 插件管理器），没有项目级
+  状态文件，不做孤儿判定。
 - **孤儿不触发**：状态文件还在、宿主根目录或登记文件全不在（典型现场：project → global
   迁移后手工删掉 `.opencode/` 却留下状态文件）时按已卸载处理，只记一条带 `uninstall`
   命令的跳过项，不 spawn——跟随链不得把 project 级插件装回来。`specrune upgrade` 与

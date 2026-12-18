@@ -81,11 +81,11 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `codex` | `specrune-codex` | 仅 project | global / project | 插件传 global 会纠正为 project；技能本身可全局共享 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
-首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。
+首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。DSH 是例外：它是标准组合包，在 DSH 的 Plugins 页安装/更新/卸载（或 `dsh plugin --profile <profile> add specrune-dsh-host`），不走 npx 安装器。
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`。
 
-`specrune-dsh-host` 还带一个 DSH 工作区面板 `specrune-panel`：任务看板、任务详情（产物/上下文/调研）、项目接入（初始化/导入/克隆/新建/登记）与 worktree 管理。面板随 `specrune-dsh install` 一起装配到 `<DSH_HOME>/specrune/`，不写进项目目录，也不需要单独安装。
+`specrune-dsh-host` 还带一个 DSH 工作区面板（`./panel` 子路径 + `./client`）：任务看板、任务详情（产物/上下文/调研）、项目接入（初始化/导入/克隆/新建/登记）与 worktree 管理。面板与宿主桥同一个包（不是独立 npm 包），随标准组合包经由 DSH 插件管理器一起安装，不需要单独安装。
 
 ### project 模式（默认）
 
@@ -112,7 +112,7 @@ npx specrune-opencode install -g   # -g 等价 --scope global
 之类的插件包只放宿主 glue 与安装器。
 
 `-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
-`npx specrune-pi install -g`、`npx specrune-claude install -g`；DSH 装好后直接跑 `npx specrune-dsh-host install`（只有 global）。
+`npx specrune-pi install -g`、`npx specrune-claude install -g`；DSH 是标准组合包，在 DSH 的 Plugins 页安装（或 `dsh plugin --profile <profile> add specrune-dsh-host`，只有 global）。
 
 ## 快速开始
 

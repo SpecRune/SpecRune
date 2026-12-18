@@ -363,6 +363,14 @@ func runAutoUpdate(
 		npx, npxErr = resolveNpx()
 	}
 	for i, plugin := range plugins {
+		if pluginSelfManaged(plugin.adapter) {
+			// dsh 是 DSH 标准组合包，升级权已归宿主插件管理器：不 spawn npx 安装器。
+			state.Skipped = append(state.Skipped, autoUpdateSkipState{
+				Adapter: plugin.adapter,
+				Reason:  dshPluginManagerHint,
+			})
+			continue
+		}
 		if plugin.pkg == "" {
 			state.Skipped = append(state.Skipped, autoUpdateSkipState{
 				Adapter: plugin.adapter,
@@ -461,7 +469,7 @@ func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, target, repoRo
 			From:    plugin.from,
 			Status:  status,
 		}
-		if plugin.pkg != "" && !plugin.orphan {
+		if plugin.pkg != "" && !plugin.orphan && !pluginSelfManaged(plugin.adapter) {
 			entry.Command = manualNpxInstall(plugin.pkg, target, repoRoot)
 		}
 		out = append(out, entry)

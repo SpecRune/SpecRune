@@ -560,7 +560,7 @@ test("宿主表按能力声明 scope，dsh 不列入状态", () => {
   assert.match(SRC, /GLOBAL_HOSTS = \["pi", "opencode", "claude"\]/);
   assert.doesNotMatch(SRC, /^\s*dsh: \{ scope:/m);
   // 但包名映射留着：文案里仍要能拼出 specrune-dsh-host。
-  assert.match(SRC, /dsh: "specrune-dsh-host"/);
+  assert.doesNotMatch(SRC, /dsh: "specrune-dsh-host"/);
 });
 
 test("宿主状态与动作：global 不带 dir，project 必带且校验项目", () => {
@@ -651,7 +651,7 @@ test("宿主安装器经 npx 取用，不再落 npm 全局", () => {
   assert.match(SRC, /\["--yes", `\$\{HOST_PKG\[host\]\}@\$\{version\}`, \.\.\.args\]/);
   // 包名由后端表给（dsh → -host），前端一个字符都不拼。
   assert.match(SRC, /const HOST_PKG = \{/);
-  assert.match(SRC, /dsh: "specrune-dsh-host"/);
+  assert.doesNotMatch(SRC, /dsh: "specrune-dsh-host"/);
   assert.doesNotMatch(CLIENT, /`npm i -g \$\{/);
   // 全局安装器包的两步（npm i -g / npm rm -g）随之退场，源码里不得再解析 npm。
   assert.doesNotMatch(SRC, /"npm\.cmd"|"npm"\)/);
@@ -729,7 +729,7 @@ test("UI 状态持久化走服务端，滚动按项目根分开", () => {
   assert.match(SRC, /POST \/specrune\/ui-state/);
   // 原子写：tmp + rename，读方永远看不到半截 JSON。
   assert.match(SRC, /writeFileSync\(tmp, JSON\.stringify\(next\)\)/);
-  assert.match(SRC, /renameSync\(tmp, UI_STATE_FILE\)/);
+  assert.match(SRC, /renameSync\(tmp, file\)/);
   assert.doesNotMatch(CLIENT, /localStorage\.setItem\(storeKey/);
   // 键按项目根分开，写是 fire-and-forget。
   assert.match(CLIENT, /const storeKey = \(scope, root\) => `specrune-ui:\$\{scope\}:\$\{root \|\| ""\}`/);

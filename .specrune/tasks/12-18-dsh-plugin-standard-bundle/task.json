@@ -3,7 +3,7 @@
   "name": "dsh-plugin-standard-bundle",
   "title": "DSH 插件改造成标准组合包并接入插件市场",
   "description": "把 specrune-dsh-host 从依赖自定义安装器装配、隔离在 ~/.dsh/specrune 的插件，改造成可由 DSH 插件管理器直接安装、启用、更新和卸载的标准组合包。保留 npm 发布与现有宿主桥和面板能力；面板成为正式依赖或子路径导出，CLI 有明确的依赖与定位方式，技能经 DSH 注册，补 engines.dsh 与元数据，并统一更新权。用干净 profile 验证安装、运行与卸载。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -20,6 +20,7 @@
   "subtasks": [],
   "children": [],
   "parent": null,
+  "decompose_reason": "改造必须作为一个原子包交付：manifest、面板导出、CLI 依赖、技能注册、subagent 迁移与旧安装清理互为前提，拆开会产生不可安装或不可运行的中间态；市场提交也依赖包先可用。",
   "relatedFiles": [],
   "notes": "",
   "meta": {
