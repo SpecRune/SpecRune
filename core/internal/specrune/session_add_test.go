@@ -345,7 +345,7 @@ func TestAddSessionDoesNotTouchWorkspace(t *testing.T) {
 	}
 }
 
-// TestAddSessionRecordAppearsInInjection 覆盖 step 6：记录经注入段可见（stable）。
+// TestAddSessionRecordAppearsInInjection 覆盖 step 6：记录经注入段可见（volatile）。
 func TestAddSessionRecordAppearsInInjection(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
@@ -367,13 +367,13 @@ func TestAddSessionRecordAppearsInInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stable := RenderSessionStable(ctx, &Config{})
-	if !strings.Contains(stable, "## RECENT SESSIONS") || !strings.Contains(stable, "注入可见") {
-		t.Errorf("stable 段应含新记录:\n%s", stable)
+	volatile := RenderSessionVolatile(ctx, &Config{})
+	if !strings.Contains(volatile, "## RECENT SESSIONS") || !strings.Contains(volatile, "注入可见") {
+		t.Errorf("volatile 段应含新记录:\n%s", volatile)
 	}
-	// 记录只进 stable：volatile 段不该复述会话标题（那是每轮白付字节）。
-	vol := RenderSessionVolatile(ctx, &Config{})
-	if strings.Contains(vol, "注入可见") {
-		t.Errorf("volatile 段不该含会话记录:\n%s", vol)
+	// 记录只进 volatile：stable 是 system prompt 的一部分，放进去会让前缀缓存随
+	// 一次 record 全废（issue #199）。
+	if stable := RenderSessionStable(ctx, &Config{}); strings.Contains(stable, "注入可见") {
+		t.Errorf("stable 段不该含会话记录:\n%s", stable)
 	}
 }

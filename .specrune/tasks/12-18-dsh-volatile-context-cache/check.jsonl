@@ -1,0 +1,6 @@
+{"file": ".specrune/spec/injection-chain.md", "reason": "核对改动是否仍满足前缀逐字节稳定的硬约束"}
+{"file": ".specrune/spec/core/injection-chain-impl.md", "reason": "核对 stable/volatile 段清单与顺序纪律是否与实现一致"}
+{"file": ".specrune/spec/sessions-memory.md", "reason": "核对时间线读侧契约与注入归属的陈述"}
+{"file": ".specrune/spec/plugins/dsh-plugin-conventions.md", "reason": "核对 DSH 插件注册约定与新加的 order 常量"}
+{"file": ".specrune/spec/guides/testing-guidelines.md", "reason": "回归闸门与变异验证的测试约定"}
+{"file": ".specrune/tasks/12-18-dsh-volatile-context-cache/analysis.md", "reason": "审查结论的依据：各宿主注入面与 DSH 源码事实"}

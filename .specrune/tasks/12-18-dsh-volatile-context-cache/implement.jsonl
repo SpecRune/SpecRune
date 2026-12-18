@@ -1,0 +1,5 @@
+{"file": ".specrune/spec/injection-chain.md", "reason": "注入管线硬约束：前缀逐字节稳定、易变状态走 append-only 消息"}
+{"file": ".specrune/spec/core/injection-chain-impl.md", "reason": "stable/volatile 三 mode 契约与三条顺序纪律，本任务要改其中的时间线归属"}
+{"file": ".specrune/spec/sessions-memory.md", "reason": "会话时间线的读侧契约与注入归属"}
+{"file": ".specrune/spec/plugins/dsh-plugin-conventions.md", "reason": "DSH 宿主插件的注册与注入位置约定"}
+{"file": ".specrune/tasks/12-18-dsh-volatile-context-cache/analysis.md", "reason": "源码审查证据：DSH 运行时快照机制、各宿主注入面、实测缓存数据"}
