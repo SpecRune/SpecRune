@@ -10,7 +10,8 @@
 > 包名记法见 req:guides/platform-registry#installer-package-names）。
 > `specrune-dsh-host` 自 0.3.0 起是 DSH 标准组合包：没有安装器，由 DSH 插件管理器安装、
 > 更新、卸载；它声明精确版本的 `dependencies.specrune`，从自身依赖树定位 CLI。面板的
-> `./panel` 与 `./client` 是同包导出（panel 子路径行 + 根包名的 client），不再是独立发布的包。
+> panel 子路径与 client 子路径是同包导出（`exports["./panel"]` 行 + 根包名行的
+> `exports["./client"]`），不再是独立发布的包。
 
 ## 包模型 {#package-model}
 

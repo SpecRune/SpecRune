@@ -1,0 +1,5 @@
+./azure.go
+./credential.go
+./github.go
+./gitlab.go
+./tracker.go

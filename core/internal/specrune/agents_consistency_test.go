@@ -423,8 +423,9 @@ func TestSubagentDispatchInjectsRoleSkill(t *testing.T) {
 		{
 			path: "dsh/plugin.js",
 			callSite: []string{
-				"request = prefixPromptWithRole(request, role);",
-				"const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join(\"\\n\\n\");",
+				"inner.on(\"subagent/start\", ({ id, provider } = {}) => {",
+				"const text = role ? roleText(role) : \"\";",
+				"systemPrompt.section({",
 			},
 		},
 	} {
