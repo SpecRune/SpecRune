@@ -1,10 +1,8 @@
 # SpecRune 任务事实出口（`specrune-task` 服务）
 
-> `plugins/dsh/plugin.js` 经 `ctx.provide('specrune-task', …)` 把「这个会话现在在哪个任务」
-> 交给同进程的下游消费者。实现是 `plugins/dsh/specrune_task.js`，数据源是会话指针
-> `<repo>/.specrune/.runtime/sessions/<key>.json` 的 `current_task`。
->
-> 本文是实现契约，不是新数据格式：**不落盘任何副本**（req:plugins/dsh-plugin-conventions#derived-not-persisted），
+> `plugins/dsh/plugin.js` 经 `ctx.provide('specrune-task', …)` 把「这个会话现在在哪个任务」交给同进程的下游消费者。
+> 实现是 `plugins/dsh/specrune_task.js`，数据源是会话指针 `<repo>/.specrune/.runtime/sessions/<key>.json`
+> 的 `current_task`：**不落盘副本**（req:plugins/dsh-plugin-conventions#derived-not-persisted）、
 > **不做解析**（req:plugins/dsh-plugin-conventions#prefer-peer-side）。
 
 ## 服务契约 {#service-contract}
@@ -85,46 +83,26 @@ SpecRune 的语义；消费者只按 `phase` 绘制。`status` 保留给想显�
 
 ## 零影响与触发 {#zero-impact}
 
-`assemble` 里只有两行：
+`assemble` 里只有两件事：记下仓库根，有订阅者时读一次任务事实并通知。
 
 ```js
-// 仓库根先记下：纯内存 Map、零文件 IO；不绑订阅者——消费者 inject 晚一步时，
-// 这个会话也要能在下一轮立刻拿到任务。
-specruneTask.remember(sessionId, root);
-if (specruneTask.subscriberCount() > 0) {
+specruneTask.remember(sessionId, root);          // 纯内存 Map，零文件 IO
+if (specruneTask.subscriberCount() > 0) {        // 没有消费者就到此为止
   await specruneTask.notify(sessionId, await specruneTask.currentTask(sessionId));
 }
 ```
 
-- **没有消费者 → 零文件 IO**：不读会话指针、不读 `task.json`；只写一个进程内 Map
-  （`remember` 的仓库根缓存），供消费者晚 inject 时使用。
-- **有消费者 → 每轮一次小文件读**（指针几百字节），并且**每轮都 `notify`、不按签名去重**：
-  `phase` 只在任务状态切换时变，同 phase 内的步骤推进（`--step 1.1 → 1.2`）只有消费者每轮
-  重读会话事件才看得见。重复的通知是幂等的，消费者自己按状态改动签名决定要不要落动作。
+- **开关就是下游插件本身**：装了 workflow-lite 就有人订阅，禁用/卸载就没人订阅（判据见
+  req:plugins/dsh-plugin-conventions#optional-integration-zero-impact）。
+- **每轮都 `notify`、不按签名去重**：`phase` 只在任务状态切换时变，同 phase 内的步骤推进
+  （`--step 1.1 → 1.2`）只有消费者每轮重读会话事件才看得见；重复通知是幂等的。
 - **通配订阅 `'*'`** 让消费者不必知道会话 id；每个会话的通知各自独立。
-- **开关就是下游插件本身**：装了 workflow-lite 就有人订阅；禁用/卸载就没人订阅。本插件不
-  另做配置项（req:plugins/dsh-plugin-conventions#optional-integration-zero-impact 的判据 2）。
+- 有订阅者时每轮一次小文件读（指针几百字节）；归档回退命中时会扫一次归档目录。
 
 ## 验证 {#verification}
 
-`plugins/dsh/test/specrune-task.test.mjs` 钉住：
-
-- 有任务 / 无任务 / stale 三种返回，以及坏 JSON、坏 `task.json`、缓存未命中都不抛；
-- 归档回退：`tasks/<task>` 不存在但 `tasks/archive/<YYYY-MM>/<task>` 存在 → `taskDir` 指向归档目录、`stale: false`；都不存在 → `stale: true`；
-- `phase` 映射（含未知状态）；
-- 键格式（`session-` 前缀归一、主键优先、双键残留回退旧键）；
-- `onTaskChange`：每轮都通知（不按签名去重）、退订生效、任务消失通知 `null`、
-  通配订阅 `'*'` 收到所有会话且回调带 sessionId；回调抛错（同步与 async rejection）
-  不中断其他订阅者，`dispose` 清空订阅与缓存；
-- **没装 workflow-lite 时 `assemble` 零文件读**：子进程里用 `--experimental-test-module-mocks`
-  替换 `node:fs` 的 `readFileSync` 计数，跑真实 `apply` + `assemble`，断言 0 次；对照组
-  （有订阅者）断言 ≥1 次且拿到 `taskRef`（Node 22.3 以下跳过这两条）；
-- `export const inject` 不变（不新增服务）。
-
-## 派生图与实例
-
-它讲的是本仓的消费者怎么算步骤、实例归属怎么判、图来源扩展点长什么样——属于
-**dsh-workflow-lite 仓库**的知识，已搬到那边的派生图契约文档，不占本仓的注入预算。
-
-本仓这一侧只需要知道：`specrune-task` 交出去的是**任务事实**（`taskRef` / 阶段 / 状态，
-不解析步骤），步骤进度与图怎么画归消费者自己（req:plugins/dsh-plugin-conventions#prefer-peer-side）。
+`plugins/dsh/test/specrune-task.test.mjs` 钉住：有任务 / 无任务 / stale 三种返回与坏数据不抛；
+归档回退与越界按 stale；`phase` 映射（含未知状态）；键格式（归一、主键优先、旧键回退）；
+`onTaskChange` 每轮通知、退订、任务消失通知 `null`、通配订阅、回调抛错不中断其他订阅者、`dispose` 清空；
+没装 workflow-lite 时 `assemble` 零文件读（子进程 + `--experimental-test-module-mocks` 计数，Node 22.3
+以下跳过；对照组断言有订阅者时才读）。
