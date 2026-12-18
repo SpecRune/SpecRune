@@ -1,0 +1,29 @@
+{
+  "id": "dsh-plugin-standard-bundle",
+  "name": "dsh-plugin-standard-bundle",
+  "title": "DSH 插件改造成标准组合包并接入插件市场",
+  "description": "把 specrune-dsh-host 从依赖自定义安装器装配、隔离在 ~/.dsh/specrune 的插件，改造成可由 DSH 插件管理器直接安装、启用、更新和卸载的标准组合包。保留 npm 发布与现有宿主桥和面板能力；面板成为正式依赖或子路径导出，CLI 有明确的依赖与定位方式，技能经 DSH 注册，补 engines.dsh 与元数据，并统一更新权。用干净 profile 验证安装、运行与卸载。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-18",
+  "completedAt": null,
+  "branch": "feature/dsh-plugin-standard-bundle",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/197",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#197",
+    "tracker_remote_state": "open"
+  }
+}
