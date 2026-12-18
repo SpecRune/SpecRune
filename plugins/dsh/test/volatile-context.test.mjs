@@ -90,6 +90,23 @@ test("插件易变段注册的是 text 回调（防改回静态串）", () => {
   assert.ok(sections.some((s) => s.name === "specrune:stable"));
 });
 
+// 回归（issue #199）：易变段必须排在运行时快照的最后一位。
+//
+// 挂具名位置（SUBAGENT_DELEGATION / WEB_SURFACE …）只是碰巧靠后：DSH 新增更靠后的
+// 名字就会越过它，而 GIT STATUS 每轮都变，其后内容会全部重算。测试复制一份 DSH
+// CONTEXT_ORDERS 的现值作参照，不 import app.asar。
+test("易变段注册在快照最后一位（大于所有具名位置）", () => {
+  const { contexts } = captureRegistrations();
+  const provider = contexts.find((c) => c.name === "specrune:volatile");
+  assert.ok(provider, "必须注册 specrune:volatile context");
+  assert.equal(provider.order, Number.MAX_SAFE_INTEGER);
+  const namedOrders = [100, 110, 115, 120, 200, 210]; // WORKING_DIRECTORY … WEB_SURFACE
+  assert.ok(
+    Math.max(...namedOrders) < provider.order,
+    "易变段必须排在所有具名位置之后",
+  );
+});
+
 test("回调姿势：waterfall 写缓存后 refresh 重读仍返回最新面包屑", () => {
   const { contexts } = captureRegistrations();
   const provider = contexts.find((c) => c.name === "specrune:volatile");

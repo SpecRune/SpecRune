@@ -312,6 +312,15 @@ const VOLATILE_CONTEXT = "specrune:volatile";
 // 子代理角色正文的 section 名。按子代理自己的 ctx 注册，只影响该子代理。
 const ROLE_SECTION = "specrune:role";
 
+// 易变段在运行时快照里的位置：必须是最后一位。
+//
+// DSH 的具名位置表（CONTEXT_ORDERS）最大是 WEB_SURFACE:210，没有「末尾」这个名字；
+// 挂着具名位置只是碰巧靠后，DSH 将来新增更靠后的名字就会越过它。context.order 接受
+// 任意 finite number 并按升序排列，MAX_SAFE_INTEGER 是所有 finite 位置的上界。
+// 易变段一旦排在前缀中间，GIT STATUS 每轮都变会让其后的全部内容重算——实测 29 万
+// token 的会话改一个字符即全量重算（111 秒），移到末尾后复用率 98.5%。
+const VOLATILE_CONTEXT_ORDER = Number.MAX_SAFE_INTEGER;
+
 const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1";
 
 function debug(msg) {
@@ -606,7 +615,7 @@ export function apply(ctx, config) {
   // waterfall 里 await 完再落
   const disposeVolatile = ctx.systemPrompt.context({
     name: VOLATILE_CONTEXT,
-    order: ctx.systemPrompt.getContextOrder("SUBAGENT_DELEGATION"),
+    order: VOLATILE_CONTEXT_ORDER,
     interpolate: false,
     text: (c) => volatileCache.get(contextKeyFor(c?.agent?.session?.id)) ?? "",
   });

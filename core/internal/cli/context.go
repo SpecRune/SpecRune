@@ -90,7 +90,7 @@ func (a *App) contextHelp() {
   default                  会话启动上下文：身份、仓库、当前任务
   current                  只输出当前任务 + 状态（不采集 git、不列任务树）
   stable                   仅会话内不变项（身份/包/路径），供 systemPrompt 注入
-  volatile                 仅易变项（git/任务），供逐轮增量注入
+  volatile                 仅易变项（git/任务/会话时间线），供逐轮增量注入
   split                    stable + volatile 两段分列（宿主逐轮注入用；一次构建两段渲染）
   record                   记录模式：活跃任务清单（session record 前查看用）
   packages                 包与规范目录信息
@@ -213,7 +213,7 @@ var sessionModes = []struct {
 		return nil
 	}},
 	{"volatile", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
-		// 逐轮可能变化的 git/任务，供逐轮增量注入。
+		// 逐轮可能变化的 git / 任务 / 会话时间线，供逐轮增量注入。
 		res.Text = specrune.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},

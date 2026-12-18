@@ -139,7 +139,7 @@ func (a *App) sessionHelp() {
 // cmdSessionLog 读回会话时间线（只读逐会话记录，残留 journal 已由 import 迁移；写侧是
 // cmdSessionRecord）。
 //
-// 摘要行与注入 stable 段走 specrune.RenderTimelineLines 同一份实现——两处各写一套
+// 摘要行与注入 volatile 段走 specrune.RenderTimelineLines 同一份实现——两处各写一套
 // 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
 //
 // `--timeline` 是同一批条目的另一种视图：升序（旧→新）、一记录一行的紧凑形态，供

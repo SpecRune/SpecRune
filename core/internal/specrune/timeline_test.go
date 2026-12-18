@@ -383,9 +383,9 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 	}
 
 	// 再走一步渲染：注入面确实能看到它，而 default 面看不到。
-	stable := RenderSessionStable(ctx, &Config{})
-	if !strings.Contains(stable, "## RECENT SESSIONS") || !strings.Contains(stable, "#1 ") {
-		t.Errorf("stable 段应含磁盘上的最近会话:\n%s", stable)
+	volatile := RenderSessionVolatile(ctx, &Config{})
+	if !strings.Contains(volatile, "## RECENT SESSIONS") || !strings.Contains(volatile, "#1 ") {
+		t.Errorf("volatile 段应含磁盘上的最近会话:\n%s", volatile)
 	}
 	if strings.Contains(RenderSessionText(ctx, &Config{}), "RECENT SESSIONS") {
 		t.Error("default 段不该出现时间线（逐字节对齐上游）")
@@ -405,8 +405,8 @@ func TestBuildSessionContextEmptyTimeline(t *testing.T) {
 	if len(ctx.Timeline) != 0 {
 		t.Errorf("无记录时 ctx.Timeline 应为空，实际 %+v", ctx.Timeline)
 	}
-	if stable := RenderSessionStable(ctx, &Config{}); strings.Contains(stable, "RECENT SESSIONS") {
-		t.Errorf("无条目时不该输出空标题:\n%s", stable)
+	if volatile := RenderSessionVolatile(ctx, &Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
+		t.Errorf("无条目时不该输出空标题:\n%s", volatile)
 	}
 }
 

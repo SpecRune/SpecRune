@@ -313,7 +313,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		}
 	}
 
-	// 最近会话摘要（stable 段消费，见 appendTimelineSection）。条数用包内缺省，
+	// 最近会话摘要（volatile 段消费，见 appendTimelineSection）。条数用包内缺省，
 	// 不走配置：只有一个消费者时，常量比配置项少一条需要同步的路径。
 	ctx.Timeline = RecentTimeline(repoRoot, TimelineDefaultLimit)
 
@@ -341,9 +341,12 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 
 // RenderSessionStable 只渲染会话内不变的上下文：身份、包布局、路径。
 //
-// 与 RenderSessionVolatile 配对使用：稳定部分进 pi 的 systemPrompt 段（前缀
+// 与 RenderSessionVolatile 配对使用：稳定部分进宿主的结构化 prompt 段（前缀
 // 缓存安全），易变部分按变化走 append-only 消息（req:injection-chain#injection-pipeline-hard-constraints）。default 模式
 // 的 RenderSessionText 仍逐字节保留既有输出，本函数不改变它。
+//
+// 时间线不在这里：会话记录会被并行会话或收尾写入，长会话中途就会变；放进稳定段等于
+// 让 system prompt 的前缀随一次 `session record` 全废（本仓 issue #199 的实测）。
 func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 	lines := sessionHeader("SESSION CONTEXT (STABLE)")
 	lines, ok := appendDeveloperSection(lines, ctx)
@@ -353,13 +356,12 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 	if section := RenderPackagesSection(ctx.RepoRoot, cfg, ctx.ContextKey); section != "" {
 		lines = append(lines, section, "")
 	}
-	lines = appendTimelineSection(lines, ctx)
 	lines = appendPathsSection(lines, ctx)
 	return strings.Join(lines, "\n")
 }
 
 // RenderSessionVolatile 只渲染会随会话推进变化的上下文：git 状态、当前任务、
-// 活跃任务清单。供逐轮增量注入使用。
+// 活跃任务清单与本会话之前最近一次记录的摘要。供逐轮增量注入使用。
 //
 // 与 default 的差别是刻意的：volatile 每轮都付一次，最近提交整段不要、改动行截到
 // 5 条、任务清单一段说完。default 是与上游对齐的会话启动快照，不受此影响。
@@ -370,6 +372,7 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 	}
 	lines = appendGitStatusSection(lines, ctx)
 	lines = appendCurrentTaskSection(lines, ctx, true)
+	lines = appendTimelineSection(lines, ctx)
 	lines = appendTasksSection(lines, ctx)
 	lines = append(lines, "========================================")
 	return strings.Join(lines, "\n")
@@ -638,14 +641,16 @@ func clipDescription(s string, limit int) string {
 	return strings.TrimRight(string(r[:limit-1]), " ") + "…"
 }
 
-// appendTimelineSection 追加最近会话摘要段（stable 专用）。
+// appendTimelineSection 追加最近会话摘要段（volatile 专用）。
 //
-// 放 stable 而非 volatile：会话记录只在收尾写一次，会话中途永不变，符合 stable
-// 「会话内不变」的定义；放进逐轮面是白付每轮字节。
+// 放 volatile 而非 stable：会话记录会在并行会话收尾或用户手动 record 时写入，长会话
+// 中途就会变。stable 是 system prompt 的一部分，那里一变，其后全部前缀缓存失效
+// （issue #199：29 万 token 的会话因一次 record 全量重算）。放进逐轮面每轮多付约
+// 300 字节，远小于一次全量重算。
 //
-// stable 是系统提示的一部分，只留最近一条：回答「上次做到哪」一行就够，更早的
-// 条目是历史事实而非待办，列出来只会诱导模型执行已过期的动作（与 `session log`
-// 的默认 3 条不同——那个是给人看的查询结果）。完整历史走 `specrune session log`。
+// 只留最近一条：回答「上次做到哪」一行就够，更早的条目是历史事实而非待办，列出来
+// 只会诱导模型执行已过期的动作（与 `session log` 的默认 3 条不同——那个是给人看的
+// 查询结果）。完整历史走 `specrune session log`。
 //
 // 无条目时整段省略，不输出空标题。
 func appendTimelineSection(lines []string, ctx *SessionContext) []string {
