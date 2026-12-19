@@ -451,9 +451,9 @@ is noise that makes the real spec changes harder to find.
 Commit the code and the spec updates together. A spec change without the code it
 describes cannot be reviewed.
 
-Then push the task branch and open the PR; put `Closes #<issue>` in its body when
-the task is tracked online. Stop there: **merging is the user's action.** Do not run
-`gh pr merge`, do not merge into the base branch yourself, and never push to base.
+Then push the task branch and open the PR (body: "Closes #<issue>" when the task
+is tracked online). Stop there: **merging is the user's action.** Do not run
+gh pr merge, do not merge into the base branch yourself, and never push to base.
 
 No remote or no PR flow (local single-author repo)? Skip the push/PR half and keep
 the commit on the task branch.
@@ -465,7 +465,7 @@ branch and **before the PR merges**:
 
 ```bash
 specrune task finish
-specrune session record --title "…" --commit "<工作提交>" …
+specrune session record --title "…" --commit "<work commits>" …
 specrune task archive <task>
 git push
 ```

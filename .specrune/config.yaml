@@ -126,13 +126,6 @@ max_journal_lines: 2000
 #   research: auto      # auto | inline | subagent
 #   implement: auto
 #   check: auto
-
-#-------------------------------------------------------------------------------
-# External Task Tracker
-#-------------------------------------------------------------------------------
-# 把本地任务与外部平台 issue/work item 关联（git-host / agent-native 追踪器）。
-# mode: local（缺省）= 本地 md 权威、issue 是镜像；online = issue 权威、本地只留身份文件。
-# token 只从 env 读（token_env 指向的变量），绝不写入本文件。
 external_tracker:
   mode: online
   type: github
