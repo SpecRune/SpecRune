@@ -1,89 +1,110 @@
 # specrune-dsh-host
 
-SpecRune 的 DSH 宿主桥与任务面板安装器。安装器负责：
+SpecRune 的 DSH 标准组合包：DSH 宿主桥（逐轮上下文注入）+ 三个 subagent provider（implement / check / research）+ 任务面板。
 
-- 机器级中立目录 `<DSH_HOME>/specrune/`（默认 `~/.dsh/specrune/`）：宿主桥、定位链、面板跟随、locale、agents、DSH 专属技能（`skills/`）与面板；
-- profile 组合包登记：`<DSH_HOME>/profiles/<DSH_PROFILE 或 desktop>/package.json` 的
-  `dsh.profile.bundles` 追加 `specrune-dsh-host`（幂等、追加到末尾）。5 条插件行住在包自己的
-  `cordis.patch.yml`（`package.json` 的 `dsh.bundle.patch` 指向它），安装器不再往 profile 的
-  `cordis.patch.yml` 写任何条目——面板因此把这 5 条显示成该包「包含的组件」；
-- 整机共用**一份**全局 `specrune`：安装期把它的绝对路径写进
-  `<中立目录>/specrune-install.json` 的 `cliPath`，`locate.js` 与面板都先读它。
-  不再往 `<中立目录>/bin/` 复制二进制（旧版留下的副本卸载时清掉）；
-- pnpm 把 `specrune-dsh-host` 与 `specrune-panel` 链进 profile 的 `node_modules`。
+一个包同时是四样东西，全部由 `package.json` 声明：
+
+| 角色 | 声明 |
+|---|---|
+| 组合包 | `dsh.bundle.patch` → `./cordis.patch.yml`（5 条插件行） |
+| 宿主桥 | `main` / `exports["."]` → `plugin.js` |
+| 面板 Host 半侧 | `exports["./panel"]` → `panel/lib/index.js`（loader 行 `specrune-dsh-host/panel`） |
+| Web Client 半侧 | `dsh.client` + `exports["./client"]` → `panel/lib/client.js`（由裸包名行承载） |
 
 ## 安装
 
+在 DSH 的 **Plugins 页**搜索 `specrune-dsh-host` 安装并启用。命令行等价形态：
+
 ```bash
-npx specrune-dsh-host install
+dsh plugin --profile <profile> add specrune-dsh-host
 ```
 
-不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
+装好以后，插件页会显示本包的标题/描述/图标，5 个组件（宿主桥、三个角色工具、面板）由
+组合包的 `cordis.patch.yml` 一起挂载。`specrune` CLI 是本包 `dependencies` 里的精确
+版本依赖，平台二进制随依赖树落进 profile——**不需要全局装 specrune**，也支持
+`SPECRUNE_BIN` / `SPECRUNE_BIN_APP` 显式覆盖。
 
-安装器不进 npm 全局，事后的状态与卸载同样经 npx 取用：`npx specrune-dsh-host status`、
-`npx specrune-dsh-host uninstall`。想把安装器常驻时，
-`npm i -g specrune-dsh-host && specrune-dsh install` 是等价做法，之后可以直接用 `specrune-dsh`。
-机器上没有全局 `specrune` 时安装器会当场 `npm i -g specrune@<本包版本>`
-补上；非交互环境（CI、`--dry-run`、没有 TTY）不装，直接打印安装命令并非 0 退出。
+## 更新与卸载
 
-安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
-`npm/cli/lib/installer-core.mjs`）；本包只保留 DSH 的中立目录落点、组合包登记与
-pnpm link。用户入口是 `npx specrune-dsh-host install`（安装器常驻后是 `specrune-dsh install`）。
+更新和卸载同样归 DSH 插件管理器：
 
-`DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`-g`（等价 `--scope global`，DSH 默认就是
-global）/ `--home` / `--profile` / `--dry-run` / `--force` 见
-`specrune-dsh install --help`。共享安装器也接受 `--developer`，但 DSH 不初始化项目，
-该值不参与 DSH 安装。
+- 更新：Plugins 页点更新，或 `dsh plugin --profile <profile> add specrune-dsh-host@<版本>`；
+- 卸载：Plugins 页卸载，或 `dsh plugin --profile <profile> remove specrune-dsh-host`。
 
-没有 `upgrade` 子命令：npm 渠道下 `specrune upgrade` 在升完 CLI 后经 npx 重装本安装器；
-手动升级是带上版本号重跑安装命令（`npx specrune-dsh-host@<版本> install`），它会刷新
-`--home` / `--profile` 指的那一处安装。`specrune-dsh --version` 打印本包版本。
+`specrune upgrade` 不再把 DSH 当 npx 安装器（它只升仍在走 npx 安装器的四个宿主）；
+面板的宿主管理里也没有 DSH —— DSH 自己管自己。
 
-### 安装模式与五宿主矩阵
+## 状态与旧安装隔离
 
-同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+运行时状态放在与包目录解耦的 `<DSH_HOME>/specrune/state/`（`DSH_HOME` 缺省 `~/.dsh`）：
+`active-repo`（宿主桥每轮写的「最近活跃仓库」）与 `ui-state.json`（面板 UI 状态）。
+插件升级/重装替换包目录，状态不受影响。
 
-| 适配器 | npm 包 | global | project |
-|---|---|---|---|
-| `opencode` | `specrune-opencode` | ✓ | ✓ |
-| `pi` | `specrune-pi` | ✓ | ✓ |
-| `claude` | `specrune-claude` | ✓ | ✓ |
-| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
-| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+0.2.0 及更早由自定义安装器装配，把包副本写在 `<DSH_HOME>/specrune/`（`specrune-install.json`
+登记）。0.3.0 首次激活时自动**隔离**它：只把登记过的代码类条目移进
+`<DSH_HOME>/specrune/backup-<yyyyMMddHHmmss>/`，`state/` 原地保留（就是新状态目录的位置），
+不删除任何用户文件。隔离幂等；失败只记日志，不阻断插件启动。
 
-本适配器是 `dsh`，**只支持 global**：集成装在机器级 `~/.dsh/`，传
-`--scope project` 会被纠正为 global 并打印提示。global 模式下项目里只有
-`.specrune/`；技能落 `~/.agents/skills/` 并链接到 `<DSH_HOME>/skills/`。
+配置 `quarantineLegacy` 可改这一行为：`auto`（默认）/ `off` / `dry-run`。
+手动执行同一隔离：
 
-Windows 完整示例（PowerShell）：
-
-```powershell
-npm i -g specrune
-specrune init --developer "你的名字"
-npx specrune-dsh-host install   # 只能 global
+```bash
+specrune-dsh cleanup         # 把旧安装代码副本移到 backup-<时间戳>/（--dry-run 只看计划）
+specrune-dsh status          # 打印 CLI 解析结果、状态目录与遗留目录
+specrune-dsh --version
 ```
+
+旧装配在 profile 里留下的 `specrune-panel` link 依赖成了孤儿：`dsh plugin --profile <p>
+remove specrune-panel`（或 `pnpm remove`）可把它从 profile 清掉。备份目录确认不需要后
+可以整体删除；旧 `<DSH_HOME>/specrune/` 从此只剩 `state/` 与 `backup-*`。
+
+## 技能
+
+包自带 `skills/specrune-goal/SKILL.md`，由宿主技能注册表经 `ctx.skills.register` 注册
+（`source: bundled`），不需要往 `<DSH_HOME>/skills` 建发现链接。它注册在宿主插件的
+global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` 的同名技能会
+覆盖它——这正是「项目可覆盖」的期望语义。
+
+`specrune-start` / `specrune-next` / `specrune-finish-work` 三个斜杠命令与
+`specrune-before-dev` / `specrune-review` 等共享技能仍按项目/全局技能路径
+（`.agents/skills/`、`~/.agents/skills/`）工作，由 `specrune skills install --adapter dsh`
+安装。
+
+## 面板
+
+面板随本包走，不是独立 npm 包：Host 半侧是 `./panel` 子路径（组合包 patch 的
+`specrune-panel` 行 `name: "specrune-dsh-host/panel"`），Client 半侧是 `./client`
+（`dsh.client`，模块 id 等于包名 `specrune-dsh-host`）。面板路由与 UI 见
+`panel/README.md`。
+
+## 平台矩阵
+
+| 适配器 | npm 包 | 安装方式 |
+|---|---|---|
+| `opencode` | `specrune-opencode` | `npx specrune-opencode install` |
+| `pi` | `specrune-pi` | `npx specrune-pi install` |
+| `claude` | `specrune-claude` | `npx specrune-claude install` |
+| `codex` | `specrune-codex` | `npx specrune-codex install` |
+| `dsh` | `specrune-dsh-host` | **DSH Plugins 页**（或 `dsh plugin add`）——不是 npx 安装器 |
 
 Windows 上 `npm i -g` 生成的 `specrune.cmd` 是 shim，不能被直接 `spawn`：宿主桥
 （`plugin.js`）统一经 `cmd.exe /d /s /c` 拉起，超时用 `taskkill /T /F` 杀整棵进程树；
 面板侧把路径交给 DSH 自己的 `subprocess` 服务，由 DSH 处理 shim。
 
-技能由 CLI 统一安装：`specrune skills install --adapter dsh --scope global`；
-`specrune skills migrate --scope global` 可把项目技能收拢到全局。项目根放
-`.specrune-disabled` 可禁用该项目的自动注入；DSH 没有 explicit-only 等价机制，
-`specrune-setup` 靠正文首行规则约束（技能仍可能出现在列表里，已知边界）。
+项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 靠正文首行规则
+约束（技能仍可能出现在列表里，已知边界）。
 
-## 卸载
+## 市场条目
 
-```bash
-npx specrune-dsh-host uninstall   # 安装器常驻时用 specrune-dsh uninstall
-```
+`market-entry.yml` 是提交给 `awesome-dsh-plugin` 目录（`data/plugins/SpecRune__SpecRune--plugins-dsh.yml`）
+的条目：dshmarket 与 DSH 官方 Discover 共用这一份目录，一次提交覆盖两者。提交步骤：
 
-取消组合包登记、摘掉发现链接、擦除旧装配残留的 profile 受管块并删除中立目录。
-旧装配（profile patch 里有 `# --- specrune managed` 块）在**重装时自动迁移**：先摘块、
-再登记组合包——反序会让同 id 在组合包层与 profile 层各插一次。`specrune-dsh status`
-会报告 `bundle.selected` / `bundle.staleBlock`，残留块与未登记都能一眼看出。
+1. fork `awesome-dsh-plugin` 仓库，把 `market-entry.yml` 复制为
+   `data/plugins/SpecRune__SpecRune--plugins-dsh.yml`；
+2. 核对 CI 形状校验：文件名 slug 与 `url` 一致（`https://github.com/SpecRune/SpecRune/tree/master/plugins/dsh`）、
+   `name: SpecRune/SpecRune#dsh`、`category: workflow`、`description.en` 单行且句号结尾、
+   `dsh.bundle` 指向 `plugins/dsh` 子包；
+3. 开 PR 提交（每 PR ≤3 条）。
 
-## 面板
-
-面板是 `specrune-panel` 子包，随本包的 `panel/` 目录落盘，并由组合包 patch 里的
-`specrune-panel` 行挂载；不单独安装。
+前置检查：**npm 新版本发布后 24h 内 `dsh plugin add`（经 registry 解析）可能还查不到新版本**；
+先 `npm view specrune-dsh-host@<版本> version` 确认可见，再提交条目。

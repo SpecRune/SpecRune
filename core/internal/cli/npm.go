@@ -176,12 +176,18 @@ func (a *App) upgradeNpmPlugins(deps upgradeDeps, target string, checkOnly bool)
 	if info, err := os.Stat(specrune.SpecruneDir(root)); err != nil || !info.IsDir() {
 		if !checkOnly {
 			a.ui().Printf("不在项目内：在项目根目录重跑 specrune upgrade，或对单个宿主运行 npx --yes <安装器包名>@%s install（包名：%s）",
-				target, strings.Join(pluginPackageNames(), " / "))
+				target, strings.Join(pluginInstallerPackageNames(), " / "))
 		}
 		return nil
 	}
 	var outdated []autoUpdatePluginCandidate
 	for _, plugin := range installedAutoUpdatePlugins(root) {
+		if pluginSelfManaged(plugin.adapter) {
+			// 安装/更新权已交给宿主自己（dsh 是标准组合包）：不升、不计失败，
+			// 但要把「为什么它没跟着升级」说出来，否则看着像漏了。
+			a.ui().Printf("%s: %s", plugin.adapter, dshPluginManagerHint)
+			continue
+		}
 		if plugin.pkg == "" {
 			a.ui().Printf("%s: %s", plugin.adapter, unknownPluginReason)
 			continue

@@ -3,26 +3,32 @@
 > 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本、安装形态识别。
 
 > 本文的「平台」是 OS/arch（`specrune-<os>-<arch>`）。宿主插件是另一组独立包：
-> `specrune-opencode` / `specrune-pi` / `specrune-dsh-host` / `specrune-claude` /
-> `specrune-codex`，各自带运行时 glue 与安装器；CLI 不直接安装或更新它们（升级链只是经
-> npx 取用安装器，宿主文件由安装器落），只通过 `protocol` 与后端命令面协作。安装器包不常驻，
-> npm 全局只剩 `specrune`，首选 `npx <包名>[@<版本>] <子命令>`（契约见
-> req:upgrade-contract#installer-self-update，包名记法见 req:guides/platform-registry#installer-package-names）。面板 `specrune-panel` 是 `specrune-dsh-host` 内的
-> 嵌套目录，不是独立发布的包。
+> `specrune-opencode` / `specrune-pi` / `specrune-claude` / `specrune-codex` 各自带运行时
+> glue 与安装器，CLI 不直接安装或更新它们（升级链只是经 npx 取用安装器，宿主文件由安装器
+> 落），只通过 `protocol` 与后端命令面协作；安装器包不常驻，npm 全局只剩 `specrune`，
+> 首选 `npx <包名>[@<版本>] <子命令>`（契约见 req:upgrade-contract#installer-self-update，
+> 包名记法见 req:guides/platform-registry#installer-package-names）。
+> `specrune-dsh-host` 自 0.3.0 起是 DSH 标准组合包：没有安装器，由 DSH 插件管理器安装、
+> 更新、卸载；它声明精确版本的 `dependencies.specrune`，从自身依赖树定位 CLI。面板的
+> panel 子路径与 client 子路径是同包导出（`exports["./panel"]` 行 + 根包名行的
+> `exports["./client"]`），不再是独立发布的包。
 
 ## 包模型 {#package-model}
 
 - 父包 `specrune` 含 JS 启动器与安装器共享核心 `npm/cli/lib/installer-core.mjs`；6 个平台包
   `specrune-<os>-<arch>` 各含一个 Go 二进制。
-- 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
-  `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
-  stage 把共享核心 `npm/cli/lib/installer-core.mjs`
-  与平台表 `npm/cli/lib/platforms.cjs` 复制成每个插件包内的 `lib` 目录（`copySharedLib()`），
-  插件包的 `files` 必须含 `"lib"`，否则 `npm pack` 会把这层依赖丢掉、发布后的插件
-  在 import 阶段直接失败。五个插件的安装器（如 `plugins/opencode/src/install.mjs`）
+- 4 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-claude` /
+  `specrune-codex`）与 1 个标准组合包（`specrune-dsh-host`）也由 stage/publish 统一打包
+  发布，注入同一 tag 版本。stage 把共享核心 `npm/cli/lib/installer-core.mjs`
+  与平台表 `npm/cli/lib/platforms.cjs` 复制成每个**安装器包**内的 `lib` 目录（`copySharedLib()`），
+  安装器包的 `files` 必须含 `"lib"`，否则 `npm pack` 会把这层依赖丢掉、发布后的插件
+  在 import 阶段直接失败。安装器包的安装器（如 `plugins/opencode/src/install.mjs`）
   只保留 adapter 差异（落点、模板、settings/hooks 合并），通用编排从随包的 `lib` 目录里的安装核心导入（仓库里源头是
   `npm/cli/lib/installer-core.mjs` 与 `npm/cli/lib/platforms.cjs`）；入口仍是
   `specrune-<adapter>`（显式写 `install` 等价），stage 不新增包、不改包数量与发布顺序。
+  `specrune-dsh-host` 是标准组合包（由 DSH 插件管理器安装，没有安装器）：stage 不往它
+  复制共享核心，改为写 `dependencies.specrune = <tag 版本>`（精确版本），`specrune`
+  CLI 随依赖树落进 profile；`npm/stage.test.mjs` 对两类包分别断言。
   **无参数语义与 Go 主 CLI 不同**：`req:core/cli-command-surface#exit-code-table` 规定 `specrune` 无参数
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
@@ -34,9 +40,10 @@
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
   安装器对追踪旗标只透传、不解析；两道入口的归一、告警与退出码分工见附录「追踪旗标透传」。
-  **CLI 落点统一**：五个 adapter 都把"机器上那份 specrune"的绝对路径写进宿主文件
-  （Claude/Codex 的 hook 命令、OpenCode/Pi 注入的 `BUNDLED_SPECRUNE`、DSH 状态文件的
-  `cliPath`），谁都不复制二进制、谁都不在宿主根建 `specrune` 子目录。
+  **CLI 落点统一**：四个安装器 adapter 都把"机器上那份 specrune"的绝对路径写进宿主
+  文件（Claude/Codex 的 hook 命令、OpenCode/Pi 注入的 `BUNDLED_SPECRUNE`），谁都不
+  复制二进制、谁都不在宿主根建 `specrune` 子目录。DSH 例外（标准组合包）：CLI 是
+  `dependencies.specrune` 的精确版本依赖，随依赖树进 profile，不写 `cliPath`。
   - Claude：hook 命令是 `"<全局 CLI>" hook-claude`；旧版留下的 `<claude-root>/specrune/`
     在卸载时清掉，安装不再创建。
   - Codex：`<项目>/.codex/hooks.json` 里写 `"<全局 CLI>" codex-hook`；旧版写在项目
@@ -44,8 +51,10 @@
   - OpenCode / Pi：global 注入绝对路径；project 保留占位符（宿主文件随仓库提交，
     绝对路径换台机器即失效），本机路径写进 `.specrune/.state/plugins/<adapter>.json`
     的 `cliPath`（`.state/` 在 gitignore 内）。
-  - DSH：写进 `<中立目录>/specrune-install.json` 的 `cliPath`，`locate.js` 与面板
-    都先读它；旧版 `<中立目录>/bin/` 副本卸载时清掉。
+  - DSH：不写状态文件。`specrune` CLI 来自 `dependencies.specrune`（精确版本）随依赖树
+    落进 profile 的 `node_modules`，`locate.js` 与面板从自身依赖树定位（`SPECRUNE_BIN` /
+    `SPECRUNE_BIN_APP` 可覆盖）。旧 `<中立目录>/specrune-install.json` 的 `cliPath` 与
+    `<中立目录>/bin/` 已废：旧副本首启由 `quarantineLegacy` 隔离到 `backup-<时间戳>/`。
   安装期的解析顺序是 `SPECRUNE_BIN` → PATH → `npm root -g` 推出的平台包二进制 →
   旧 DSH 中立目录（迁移档），每档都校验"存在且是文件"。npm 全局档要同时认两种布局：
   提升（`<root>/<平台包>`）与 `npm i -g` 默认的嵌套
@@ -199,10 +208,13 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   大小写折叠 + `os.SameFile`，认 symlink 与 shim。**范围只到 project 安装**：global 装的
   记录在宿主目录的 `<宿主根>/specrune-install.json`，`doctor` 不跨宿主扫盘，所以
   global-only 的机器上看不到这一行——是范围，不是故障。
-- 宿主运行时定位顺序（四份实现同一契约，`SPECRUNE_BIN_APP` 只有 DSH 壳有）：
-  `SPECRUNE_BIN_APP` → `SPECRUNE_BIN` → 安装期写入的绝对路径（OpenCode/Pi 的注入值、
-  DSH 状态文件的 `cliPath`）→ 旧版副本（OpenCode/Pi 向上找 `node_modules` 的平台包、
-  DSH 的旧 `<中立目录>/bin/`）→ `$DSH_HOME/specrune/bin`（仅 DSH）→ 裸名。
+- 宿主运行时定位顺序（`SPECRUNE_BIN_APP` 只有 DSH 壳有）：
+  安装器宿主（OpenCode/Pi）：`SPECRUNE_BIN_APP` → `SPECRUNE_BIN` → 安装期写入的绝对路径
+  （OpenCode/Pi 的注入值）→ 旧版副本（向上找 `node_modules` 的平台包）→ 裸名。
+  DSH（0.3.0 起标准组合包）：`SPECRUNE_BIN_APP` → `SPECRUNE_BIN` → 自身依赖树
+  （逐层 `join(dir, pkg, 'bin', BIN)` 与 `join(dir, 'node_modules', pkg, 'bin', BIN)`，
+  覆盖 pnpm 的 `.pnpm` 兄弟布局与提升布局）→ `PATH` → 裸名；旧「状态文件 cliPath」
+  「中立目录 bin 副本」「`$DSH_HOME/specrune/bin`」三档已删。
   PATH 排在安装期写入的绝对路径**之前**：那条路径一旦写死，用户换安装方式（scoop、
   `npm i -g`、自建 bin、新版本）就全部失效，症状是「换了新版本、注入却永远走旧的那份」，
   且没有任何报错可追——而 PATH 是用户唯一能自己拨动的杆杆。显式覆盖仍优先于 PATH：
@@ -227,8 +239,10 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 单包塞 6 个平台二进制：每个用户下载约 95 MB。
 - 在 `npm/cli` 里直接 `npm publish`：模板标了 `private: true`，产物由 stage 摘掉。
 - 平台包声明 `exports`：启动器要解析包清单子路径。
-- 插件包声明 `dependencies.specrune`：会把约 60 MB 的二进制塞进五个插件包，且与
-  "整机共用一份"的落点契约冲突。
+- 安装器包声明 `dependencies.specrune`：会把约 60 MB 的二进制塞进四个安装器包，且与
+  "整机共用一份"的落点契约冲突。例外：标准组合包 `specrune-dsh-host` 由 stage 写入
+  精确版本 `dependencies.specrune = <tag 版本>`，`specrune` CLI 随依赖树进 profile
+  （`npm/stage.test.mjs` 对两类包分别断言）。
 - 在非交互环境里**新装**全局包：CI 与 `--dry-run` 里既没终端可确认、也没人看回滚，
   装失败会把整条安装流程拖死。判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装
   命令，不装：找共享 CLI 的安装器因此失败（不落半装状态）；npx 引导（只剩启动器把 CLI

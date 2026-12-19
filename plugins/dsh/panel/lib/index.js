@@ -18,12 +18,12 @@ const UPDATE_RUN_KEEP = 20;
 
 // CLI 定位顺序（与宿主桥 locate.js 同一契约）。双分发形态并存：壳注入的
 // SPECRUNE_BIN_APP 只在 Harness 壳里存在，纯插件形态从 SPECRUNE_BIN 起。
-// 状态档：安装器把选定的整机共享 CLI 绝对路径写进 <neutral>/specrune-install.json，
-// 本包在 <neutral>/panel/lib 下，向上两级即 <neutral>；运行时只读它，不 spawn npm
-// 探测（一次 npm 要 200–500ms）。
-// 中立目录档与 npm 档都是迁移期保留：旧版安装器把平台二进制复制到 <neutral>/bin，
-// 市场安装把 specrune 平台包随插件拉进 profile node_modules（hoisted 平铺）。
-// 映射表是 npm/cli/lib/platforms.cjs 的镜像，locate.js 同款。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录）。
+// 标准组合包把 `specrune` 声明成精确版本的依赖，平台二进制随依赖树落进 profile 的
+// node_modules——所以依赖树排在 PATH 之前：包管理器保证它与插件同版本，而 PATH 会
+// 漂到用户自装的旧代 CLI（v0.8.0-1085 实录）。
+// 旧版的「安装期状态文件 cliPath」「中立目录 bin 副本」「$DSH_HOME/specrune/bin」
+// 都是自定义安装器的产物，随安装器一起删除。
+// 映射表是 npm/cli/lib/platforms.cjs 的镜像，locate.js 同款。
 // 放模块顶层：warm 回调可能在 apply 体内的定义点之前执行，const 不 hoist（TDZ）。
 const NPM_PLATFORM_PACKAGES = {
   "linux-x64": "specrune-linux-x64",
@@ -33,57 +33,19 @@ const NPM_PLATFORM_PACKAGES = {
   "win32-x64": "specrune-windows-x64",
   "win32-arm64": "specrune-windows-arm64",
 };
-// 安装期状态：只接受「绝对路径的字符串且指向存在的文件」，其余落下一档。
-const STATE_MAX_BYTES = 64 * 1024;
-const locateViaState = () => {
-  const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "specrune-install.json");
-  let cliPath = "";
-  try {
-    // 文件在仓库外、可被手工写坏：先卡体积，别让巨型文件拖住 Electron main。
-    if (statSync(file).size > STATE_MAX_BYTES) return "";
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof parsed.cliPath === "string") cliPath = parsed.cliPath;
-  } catch {
-    return "";
-  }
-  // 相对路径的解析基准是本进程 cwd，不可信，直接落档。
-  if (cliPath === "" || !isAbsolute(cliPath)) return "";
-  // 只要文件：目录也能 existsSync 通过，但 spawn 它只会得到 EISDIR/ENOENT。
-  try {
-    return statSync(cliPath).isFile() ? cliPath : "";
-  } catch {
-    return "";
-  }
-};
-// 旧版自带二进制（迁移期保留）：<neutral>/bin/specrune[.exe]。本文件在
-// <neutral>/panel/lib 下，向上两级即 <neutral>；profile 里的 symlink 解析后
-// 同样指向这里。市场实装（真实复制到 profile node_modules）时这条自然落空。
-const locateViaBundledBinary = () => {
-  const bin = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "bin",
-    process.platform === "win32" ? "specrune.exe" : "specrune",
-  );
-  try {
-    return existsSync(bin) ? bin : "";
-  } catch {
-    return "";
-  }
-};
-const locateViaNpmPackage = () => {
+// 自身依赖树里的平台包。两种布局都要认：提升布局
+// `<dir>/node_modules/<pkg>/bin/<BIN>`，以及 pnpm 的 `.pnpm` 兄弟布局
+// `<dir>/<pkg>/bin/<BIN>`（dir 已经是某个 node_modules）。
+// 不用 createRequire().resolve：DSH host 是 Electron main（asar 感知模块系统），
+// 对裸包名子路径 resolve 抛 "Invalid URL"。
+const locateViaDependencyTree = () => {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
   if (!pkg) return "";
-  // 不用 createRequire().resolve：DSH host 是 Electron main（asar 感知模块
-  // 系统），对裸包名子路径 resolve 抛 "Invalid URL"。
-  // 纯 fs 向上查找 node_modules/<pkg>/bin——npm/pnpm hoisted 布局的
-  // 标准查找，Node/Electron 通吃。本文件在 <profile>/node_modules/
-  // specrune-panel/lib/ 下，向上两级即 profile 的 node_modules。
   const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
   for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
-    const bin = join(dir, "node_modules", pkg, "bin", binName);
-    if (existsSync(bin)) return bin;
+    for (const candidate of [join(dir, pkg, "bin", binName), join(dir, "node_modules", pkg, "bin", binName)]) {
+      if (existsSync(candidate)) return candidate;
+    }
     const parent = dirname(dir);
     if (parent === dir) return ""; // 走到文件系统根仍未命中（非实装形态）
   }
@@ -110,23 +72,11 @@ const specruneExe = () => {
   if (fromApp) return fromApp;
   const fromEnv = process.env.SPECRUNE_BIN?.trim();
   if (fromEnv) return fromEnv;
-  // 安装期钉死的 cliPath 一旦过期，用户换安装方式或换版本都不会
-  // 生效；PATH 是他唯一能自己剥动的杆杆（与 locate.js / 宿主桥同一契约）。
+  // 依赖树由包管理器保证与插件同版本；PATH 是用户唯一能自己拨动的杆杆。
+  const fromTree = locateViaDependencyTree();
+  if (fromTree) return fromTree;
   const fromPath = findOnPathExe();
   if (fromPath) return fromPath;
-  const fromState = locateViaState();
-  if (fromState) return fromState;
-  const viaBundled = locateViaBundledBinary();
-  if (viaBundled) return viaBundled;
-  const viaNpm = locateViaNpmPackage();
-  if (viaNpm) return viaNpm;
-  const home = (process.env.DSH_HOME || "").trim();
-  if (home) {
-    const bin = join(home, "specrune", "bin", process.platform === "win32" ? "specrune.exe" : "specrune");
-    try {
-      if (existsSync(bin)) return bin;
-    } catch { /* 探测失败落 PATH */ }
-  }
   return "specrune";
 };
 
@@ -163,14 +113,15 @@ const HOSTS = {
 };
 // 全局区列这三个；codex 走项目卡。dsh 不列——能打开面板就证明它在。
 const GLOBAL_HOSTS = ["pi", "opencode", "claude"];
-// 经 npx 取安装器时的 npm 包名。宿主包与适配器名不同名（dsh → -host），
-// 拼错就是一条跑不通的 npx 命令，所以列成表而不是现拼。
+// 经 npx 取安装器时的 npm 包名。宿主包与适配器名不同名，拼错就是一条跑不通的
+// npx 命令，所以列成表而不是现拼。
+// dsh 不在这张表里：本插件自己就是 DSH 的宿主适配，安装/更新/卸载归 DSH 的
+// 插件管理器（Plugins 页或 dsh plugin add/remove），不能再经 npx 取安装器。
 const HOST_PKG = {
   pi: "specrune-pi",
   opencode: "specrune-opencode",
   claude: "specrune-claude",
   codex: "specrune-codex",
-  dsh: "specrune-dsh-host",
 };
 // 分支命名规范：派生新分支必须是 `<type>/<slug>`。
 // 为什么管在这里而不是只在前端：前端归一只是引导，直接调 HTTP 能绕过；
@@ -369,17 +320,18 @@ const readTaskDocs = (dir) => {
   return { files, docs };
 };
 
-// 中立目录 = panel/lib 的上两级（plugin.js 与本包同住 <neutral>/）。
-// active-repo 由注入插件每轮写（last-write-wins），是「面板自动跟随当前
-// 工作项目」的信号源——见 plugin.js 的 recordActiveRepo。
+// 运行时状态在 <DSH_HOME>/specrune/state（见 ../../state-dir.mjs）：与包目录解耦，
+// 插件升级/重装不会丢。active-repo 由注入插件每轮写（last-write-wins），是「面板
+// 自动跟随当前工作项目」的信号源——见 plugin.js 的 recordActiveRepo。
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-const NEUTRAL_DIR = resolve(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
-// 面板包自身版本：/specrune/version 的 panel，也是安装器版本钉不上本机 CLI 时的
-// 回退值。直接读文件，理由同 locateViaNpmPackage（asar 下裸包名子路径 resolve 会抛）。
+import { activeRepoFile, uiStateFile } from "../../state-dir.mjs";
+// 包版本：/specrune/version 的 panel，也是 CLI 版本读不出时的回退值。读主包清单
+// （0.3.0 起面板与宿主桥同包，panel/ 下没有自己的 package.json）。
+// 直接读文件，理由同 locateViaDependencyTree（asar 下裸包名子路径 resolve 会抛）。
 const readPanelVersion = () => {
   try {
-    return String(JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version || "");
+    return String(JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")).version || "");
   } catch {
     return "";
   }
@@ -408,7 +360,7 @@ const readSessionTask = (repo, sessionId) => {
 };
 const readActiveRepo = () => {
   try {
-    return readFileSync(join(NEUTRAL_DIR, "state", "active-repo"), "utf8").trim() || "";
+    return readFileSync(activeRepoFile(), "utf8").trim() || "";
   } catch {
     return "";
   }
@@ -416,13 +368,12 @@ const readActiveRepo = () => {
 
 // ── 面板 UI 状态持久化 ──
 // 展开/收起集合、滚动位置存服务端文件而非 localStorage：DSH 的 webview
-// 存储在会话切换时不保证落盘（实录：切对话回来状态全丢），中立目录的
-// state/ 与 active-repo 同处，一直活着。结构就是一张 key→value 表，
+// 存储在会话切换时不保证落盘（实录：切对话回来状态全丢），状态目录与
+// active-repo 同处，一直活着。结构就是一张 key→value 表，
 // key 由客户端拼（含项目根时也只是一段字符串，不当路径用）。
-const UI_STATE_FILE = join(NEUTRAL_DIR, "state", "ui-state.json");
 const readUiState = () => {
   try {
-    const j = JSON.parse(readFileSync(UI_STATE_FILE, "utf8"));
+    const j = JSON.parse(readFileSync(uiStateFile(), "utf8"));
     return j && typeof j === "object" ? j : {};
   } catch {
     return {};
@@ -431,10 +382,11 @@ const readUiState = () => {
 const writeUiState = (next) => {
   try {
     // 原子写：先 tmp 再 rename，读的一方永远不会看到半截 JSON。
-    mkdirSync(dirname(UI_STATE_FILE), { recursive: true });
-    const tmp = `${UI_STATE_FILE}.tmp`;
+    const file = uiStateFile();
+    mkdirSync(dirname(file), { recursive: true });
+    const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(next));
-    renameSync(tmp, UI_STATE_FILE);
+    renameSync(tmp, file);
   } catch {
     /* 状态记不住只是退化回默认，不值得打扰路由 */
   }

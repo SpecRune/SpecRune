@@ -60,6 +60,7 @@ var domainExemptions = map[string]map[string][2]string{
 		"codex":    {"死声明", "同上"},
 		"dsh":      {"死声明", "同上"},
 		"g":        {"死声明", "帮助里的 `npm i -g` 是 npm 的全局安装旗标，不是 specrune flag"},
+		"profile":  {"死声明", "帮助里的 `dsh plugin --profile <名> add` 是 DSH CLI 示例，不是 specrune flag"},
 	},
 	// dispatch.go：帮助里的 --role 是「context compile --role」示例引用
 	//（dispatch 与 compile 同 flag 同语义，req 引用），非本域注册。
