@@ -128,43 +128,25 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
 `client.js` 的 `#region wizard-chain-pure` 区间提取真实纯函数求值（client.js 是
 浏览器 bundle，无法 ESM import），并配源码守卫防「数组误传 / nextDir 死契约」回退。
 
-## 面板修复必须部署到运行时副本才生效 {#panel-deploy-to-runtime}
+## 面板修复必须经 DSH 插件管理器更新才生效 {#panel-deploy-to-runtime}
 
 **改了 `plugins/dsh/panel/` 的源不等于 DSH 会跑新代码。** DSH 面板是 client 插件，
-运行时从**中立目录** `~/.dsh/specrune/panel/lib/`（`<DSH_HOME>/specrune/`）加载
-`<DSH_HOME>/specrune/panel/lib/client.js` 与 `<DSH_HOME>/specrune/panel/lib/index.js`，
-那是安装器写的**副本**，不是本仓库软链。只改仓库、
-不重装，重启 DSH 加载的仍是旧副本——症状是「测试全绿、代码明明改了，真实 GUI 行为
-不变」（2026-11-14 clone/create 崩溃就这样白等了一次重启）。
+和宿主桥同一个包（`specrune-dsh-host`）：DSH 从 profile 的 node_modules 里那份包根
+按 `exports["./panel"]`（→ `plugins/dsh/panel/lib/index.js`）与
+`exports["./client"]`（→ `plugins/dsh/panel/lib/client.js`）解析。那是 DSH 插件管理器装的**副本**，
+不是本仓库软链。只改仓库、不重新装（不发布新包、不在 DSH Plugins 页更新），重启 DSH
+加载的仍是旧副本——症状是「测试全绿、代码明明改了，真实 GUI 行为不变」
+（2026-11-14 clone/create 崩溃就这样白等了一次重启）。
 
-部署链路（三条独立副本，别漏中间层）。安装器包不落 npm 全局，中间层是**安装器入口
-自己所在的包目录**：跑的是哪份安装器，输入源就是哪份。
-
-| 层 | 路径 | 是什么 |
-|---|---|---|
-| 开发源 | `plugins/dsh/panel/lib/` | 本仓库，改这里 |
-| 安装器包目录 | `<包根>/panel/lib/`：npx 缓存副本 `<npm 缓存>/_npx/<hash>/node_modules/specrune-dsh-host/`、显式全局安装的 `$(npm root -g)/specrune-dsh-host/`，或仓库工作区 `plugins/dsh/` | `install` 的**输入源**，取自 `plugins/dsh/src/install.mjs` 自身所在的包根 |
-| 运行时副本 | `~/.dsh/specrune/panel/lib/` | **DSH 实际加载**，安装器的输出 |
-
-**正确部署顺序（本仓库 dogfood）**：直接从仓库工作区跑安装器的 bin 入口
-`node plugins/dsh/bin/specrune-dsh.mjs install --force`（它读 `plugins/dsh/`、写中立目录并更新
-`<DSH_HOME>/specrune/specrune-install.json` 的哈希、重建 profile 链接）→ 重启 DSH。改完用
-`diff` 确认运行时副本与修复源逐字节一致再收工。不需要、也不要再把开发源手工同步进任何
-全局包。部署之后别顺手跑 `npx specrune-dsh-host@<版本> install`（面板里的宿主安装走的就是
-它）：那会取 registry 上的版本，把运行时副本覆盖回发布版，修复悄悄消失。
-
-**注意不要手工 cp 到中立目录**：那会绕过 manifest——默认 `install` 会跳过它
-（`--force` 才覆盖并留 `.bak`），且 manifest 条目会丢失（`status` 报「已修改」）。要部署
-的修复留在开发源，由安装器从工作区写中立目录，manifest 正常更新。
-
-**断链点在哪（根因，2026-11-14 break-loop；2026-12-07 随安装器不落全局而改）**：安装器
-只保证「包目录 → 运行时副本」一段（`plugins/dsh/test/install.test.mjs` 断言中立文件与
-包源逐字节一致）。过去「开发源 → 全局包」是**手工同步、无任何保护**：改了仓库源、测试
-全绿、评审 green，草稿却从未进全局包，安装器把旧代码重装一遍。现在从工作区跑安装器时
-输入源就是开发源，这一段不再存在。剩下的口子有两个：仍从缓存或全局那份包跑安装器
-（部署的就不是工作区修复），以及部署之后又经 npx 重装（被发布版覆盖）。**部署漂移守卫
-测试仍未加**：它应在本机存在运行时副本时比对开发源与运行时副本，漂移即红并打印上面的
-部署命令。开发者侧自查：改完手工 `diff` 一次开发源与运行时副本，逐字节一致才算收工。
+部署链路（两层）：开发源 `plugins/dsh/panel/lib/` → `npm/stage.mjs` 打出的
+`specrune-dsh-host` 包 → DSH 插件管理器（Plugins 页）装进 profile 的 node_modules。
+**本仓库 dogfood**：`npm pack` 出 `.tgz` 到临时目录
+（或等 npm 发布）→ `dsh plugin --profile <profile> add <绝对 .tgz 路径>` → 重启 DSH。
+不要对仓库目录做 `dsh plugin add` 的 link 依赖：`dsh plugin remove` 时 pnpm 沿
+Windows junction 会把 `plugins/dsh` 整个目录删空（12-18 事故）。
+旧版自定义安装器的 `<DSH_HOME>/specrune/panel/lib/` 副本与
+`<DSH_HOME>/specrune/specrune-install.json` 已废：首次激活时 `quarantineLegacy`
+把它们隔离到 `<DSH_HOME>/specrune/backup-<时间戳>/`（state 目录原地保留）。
 
 ## 面板 git 长命令要显式放宽超时 {#panel-git-timeout}
 

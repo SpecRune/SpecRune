@@ -45,8 +45,9 @@ func (a *App) cmdInit(args []string) error {
 	// 宿主集成装好了，实际什么也没发生。
 	if removed := removedPlatformInitFlags(flags); len(removed) > 0 {
 		return usagef("init 不再安装宿主适配（收到 %s）。平台适配已迁到独立 npm 包："+
-			"用 `specrune init` 建核心，再运行 `npx <安装器包名> install`（包名：%s）。",
-			strings.Join(removed, " "), strings.Join(pluginPackageNames(), " / "))
+			"用 `specrune init` 建核心，再运行 `npx <安装器包名> install`（包名：%s）。"+
+			"DSH 例外：它是标准组合包，请在 DSH 的 Plugins 页安装 specrune-dsh-host。",
+			strings.Join(removed, " "), strings.Join(pluginInstallerPackageNames(), " / "))
 	}
 
 	// 经 npx 运行时启动器已在命令之前把这份副本落成 npm 全局安装，结果记在
@@ -282,18 +283,20 @@ func (a *App) initHelp() {
 --package / --tracker*）跳过预览屏，按旗标直接执行。屏幕上的宿主 / 技能那一行
 只读：init 不安装技能也不写宿主文件，需要时自己跑下一步那条命令。
 
-平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
+平台适配（OpenCode / Pi / Claude Code / Codex）已迁到独立 npm 包，
 init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件，
 经 npx 取用，不需要先全局安装：
   npx specrune-opencode install
   npx specrune-pi install
   npx specrune-claude install
   npx specrune-codex install
-  npx specrune-dsh-host install
-    （已全局安装时的等价做法：npm i -g specrune-<包> && specrune-<host> install，
-    只有 dsh 的安装器命令不带 -host 后缀：specrune-dsh）
+    （已全局安装时的等价做法：npm i -g specrune-<包> && specrune-<host> install）
 
-宿主安装器默认按 project 安装（dsh 仍 global），缺 .specrune/ 时会自动调用本命令，
+DSH 是标准组合包，不走 npx 安装器：在 DSH 的 Plugins 页安装并启用
+specrune-dsh-host（或 dsh plugin --profile <名> add specrune-dsh-host），更新与
+卸载同样归 DSH 插件管理器。
+
+宿主安装器默认按 project 安装，缺 .specrune/ 时会自动调用本命令，
 因此通常不需要先手动 init；单独运行 init 用于 core-only 项目、CI 或其它不经安装器
 的场景。
 
@@ -303,9 +306,9 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
     切换用 specrune-opencode install -g 切到 global，或用 install --scope project
     切到 project（适配器取 opencode / pi / claude / codex / dsh）；技能也可用
     specrune skills install --scope global|project 单独切换。
-  插件安装能力：opencode / pi / claude 支持两种；codex 仅 project；dsh 仅 global。
-  技能 scope 能力：除 dsh 只有 global（project 纠正为 global）外都支持两种，
-  包括 codex（它的插件只能 project，但技能可全局共享）。
+  插件安装能力：opencode / pi / claude 支持两种；codex 仅 project。
+  技能 scope 能力：都支持两种，包括 codex（它的插件只能 project，但技能可全局共享）。
+  （skills --adapter 五个都收；npx 宿主安装器只有前四个，DSH 走 Plugins 页）
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。

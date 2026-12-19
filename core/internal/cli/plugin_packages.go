@@ -28,6 +28,23 @@ var pluginPackages = map[string]string{
 	"pi":       "specrune-pi",
 }
 
+// selfManagedPluginAdapters 是安装/更新权已交给宿主自己的 adapter。
+//
+// dsh 0.3.0 起是 DSH 标准组合包：包由 DSH 插件管理器装进 profile，CLI 是它的
+// 依赖，升级/卸载也归管理器。CLI 这边再经 npx 取安装器会把同一个包按老布局装回
+// 中立目录，与插件管理器打架——所以 npx 跟随链与 `specrune upgrade` 都跳过它。
+var selfManagedPluginAdapters = map[string]bool{
+	"dsh": true,
+}
+
+// dshPluginManagerHint 是跳过 dsh 时给用户的一句话：不是「已最新」，而是「不归我管」。
+const dshPluginManagerHint = "由 DSH 插件管理器管理（Plugins 页，或 dsh plugin add/remove），specrune 不再用 npx 安装器处理 DSH"
+
+// pluginSelfManaged 报告该 adapter 的插件是否归宿主自己管理。
+func pluginSelfManaged(adapter string) bool {
+	return selfManagedPluginAdapters[adapter]
+}
+
 // pluginHostRoots 是 project scope 安装的宿主根（相对项目根）。状态文件的
 // files[].path 相对这些根。dsh 只支持 global scope，没有 project 落点，故不在表内：
 // 表外的 adapter 不做孤儿判定，沿用原来的版本比较行为。
@@ -86,6 +103,20 @@ func pluginPackageName(adapter string) (string, bool) {
 // 清单只从这张表出，dsh 的 -host 后缀不再靠谁凭记忆抄对。
 func pluginPackageNames() []string {
 	return slices.Sorted(maps.Values(pluginPackages))
+}
+
+// pluginInstallerPackageNames 是仍经 npx 取用安装器的包名（排除自管宿主）。
+// 帮助文案列出「可以这样安装」的包时用它：specrune-dsh-host 的安装方式是 DSH
+// 插件管理器，出现在 npx 清单里会变成一条跑不对的命令。
+func pluginInstallerPackageNames() []string {
+	var out []string
+	for adapter, pkg := range pluginPackages {
+		if !selfManagedPluginAdapters[adapter] {
+			out = append(out, pkg)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // manualNpxInstall 是写进状态文件与提示里的手工命令：取用契约的唯一形态

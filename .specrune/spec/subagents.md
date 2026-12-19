@@ -135,17 +135,16 @@ implement / check 子代理在行动前加载各自角色技能；完整契约�
 
 ### 范围与资产 {#dsh-scope-assets}
 
-DSH 集成由独立 npm 包 `specrune-dsh-host` 安装：经 `npx specrune-dsh-host install`（或先 `npm i -g specrune-dsh-host` 再执行
-`specrune-dsh install`）把 Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
-**机器级中立目录** `~/.dsh/specrune/`（DSH 是唯一「宿主从机器级 profile 读
-配置」的平台，项目内副本没有功能，指针跟项目走会在删项目后悬空）；技能只落
-共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是**组合包登记**：把
-`specrune-dsh-host` 追加进 `~/.dsh/profiles/<DSH_PROFILE 或 desktop>/package.json`
-的 `dsh.profile.bundles`，5 条插件行住在包自带的 `cordis.patch.yml`（manifest 的
-`dsh.bundle.patch` 指向它），安装器不再往 profile 的 patch 写条目（include 间接包含
-在真实桌面宿主静默失效，已否决留档）。profile 的 `cordis.patch.yml` 里标记包围的
-受管块只剩**迁移职责**：旧装配在重装时自动迁移——先摘旧块、再登记组合包
-（反序会让同 id 在组合包层与 profile 层各插一次），不再需要手工删除。
+DSH 集成是**标准组合包** `specrune-dsh-host`：经 DSH 插件管理器（Plugins 页，或
+`dsh plugin --profile <profile> add specrune-dsh-host`）装进 profile 的
+`node_modules/specrune-dsh-host/`。同一个包兼四角色：`dsh.bundle.patch`
+（`cordis.patch.yml`，5 条插件行，含 `specrune-{implement,check,research}` 三个角色
+工具）、根 `./plugin.js` 宿主桥、`./panel` 面板 Host 半侧、`dsh.client` + `./client`
+的 Web Client 半侧。角色定义与技能随包发布（`agents/specrune-<role>.md`、
+`skills/specrune-goal`）；`specrune-goal` 由 `ctx.skills.register` 注册（source: bundled）。
+运行时状态在 `<DSH_HOME>/specrune/state/`（与包目录解耦）；旧自定义安装器的
+`~/.dsh/specrune/` 副本首次激活时由 `quarantineLegacy` 隔离到 `backup-<时间戳>/`。
+共享技能只落共享根 `.agents/skills/`，项目内**不写** `.dsh/`。
 CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。
 
 ### 会话与注入 {#dsh-session-injection}
@@ -170,16 +169,17 @@ CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。
 
 ### 派发契约 {#dsh-dispatch-contract}
 
-- **provider.start 是工具路径的必选方法**（`dsh-subagent/lib/index.js` 的 `provider.start`
-  直调；只实现 prepareContinuable 的是 continuable 路径，工具派发得到
-  `TypeError`）。start 编译种子后委托官方 `startInProcessRun(request,
-  {seed})`——裸包名 import 从项目目录不可达，按 Electron 约定
-  （`process.resourcesPath`，env `SPECRUNE_DSH_APP` 可覆盖）定位 app 后文件
-  URL import。
-- 种子事件三约束（`assertSessionEventEnvelope` / `SurfaceManager`）：
-  `time` 必须是 epoch-毫秒**数字**；`user/message` 的 `data` 就是消息本身
-  （不包 message 层）且必须带 `surfaceOp:"append"`；`session/end-seed`
-  不得带 surfaceOp。
+- **provider 是 0.3 的本地 continuable provider**：`{ name: 'specrune-<role>',
+  capabilities: { agentOptions: true, agentPreset: false, outputSchema: true,
+  depthLimit: true }, inheritsParentContext: false, continuable: true }`——**不实现
+  start**（manager.startLocal 自己建子 Agent）。旧的 `provider.start` /
+  `prepareContinuable` / `compileSeed` / `toolFilter` / `persona` 已删。
+- **角色正文用 `subagent/start` 注入**：按事件的 `provider` 取包内
+  `agents/specrune-<role>.md` 正文（前置 roleSkillInstruction），在该子代理的
+  `agent.ctx.systemPrompt.section({ name: 'specrune:role', order:
+  getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text })` 注册；不配 agentPreset
+  （preset 是独立挂载的子树，persona-only 会丢文件/shell 工具），由
+  `composeFrom(parent)` 继承父 composition。
 - **`/` 菜单命令**按 `skillPaths()` 的顺序读正文：先项目 `.agents/skills/<name>/SKILL.md`，
   再全局 `~/.agents/skills/<name>/SKILL.md`（项目优先；DSH 只支持 global scope，
   `specrune init` 出来的项目没有 `.agents/`，故全局档不可省）。`/name` 手势与

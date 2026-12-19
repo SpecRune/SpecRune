@@ -42,3 +42,6 @@ skills-lock.json
 # 正常图片都静默提交不了，进而诱发 `git add -f`（见 internal/specrune/session.go
 # 记录的那次 548 文件事故）。
 .specrune/tasks/**/design-demos/*.png
+# 本地 go test 的 GOCACHE（不入库）
+core/.tmp-gocache/
+

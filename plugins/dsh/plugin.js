@@ -3,11 +3,13 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
 import { createActiveRepoRecorder } from "./panel_follow.js";
+import { quarantineLegacy } from "./quarantine.mjs";
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
 // 都在 Agent 的关键路径上。
@@ -290,17 +292,12 @@ async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
 // 值必须与 Go 侧 context.go 的 InjectionSentinel 逐字一致。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
-// 派发时记录 childId→role：prepareContinuable 的 request 带 sessionId（即
-// childId），子代理首轮 assemble 同进程查表——把角色正文带给主形态注入。
-// 500 条上限淘汰防长宿主无界增长（旧映射属已结束的子代理）。
-const roleByChild = new Map();
-
 // 命令 handler 找技能正文的两处落点：项目共享根，然后全局根。
-// 全局根不能省。DSH 只支持 global scope（安装器写死 --scope global，CLI 落在
-// `~/.agents/skills`），而 `specrune init` 出来的项目没有 `.agents/`——少了这档，
-// /specrune-next 这类共享技能在 DSH 唯一的安装形态下找不到正文。
+// 全局根不能省。DSH 的共享技能写在 `~/.agents/skills`，而 `specrune init` 出来的
+// 项目没有 `.agents/`——少了这档，/specrune-next 这类共享技能在 DSH 唯一的安装
+// 形态下找不到正文。
 // 插件自带的 DSH 专属技能（`plugins/<host>/skills/`）不在这里：它们没有斜杠命令，
-// 由宿主技能注册表经发现链接加载。
+// 由 apply 内的 ctx.skills.register 交给宿主技能注册表。
 // 导出给回归测试直接断言顺序。
 export const skillPaths = (root, skill) => {
   const paths = [join(root, ".agents", "skills", skill, "SKILL.md")];
@@ -309,27 +306,11 @@ export const skillPaths = (root, skill) => {
   return paths;
 };
 
-
-/** 工具派发路径的角色传递（导出供 dispatch_role.test.mjs 回归）：把角色
- * 正文前缀进 request.prompt——宿主把 prompt 作为子代理首条 user 消息投递，
- * 时序无关（不依赖子代理启动后的任何回写）。任务上下文仍由主形态注入
- * 的 systemPrompt 通道提供（子代理会话继承 profile 组合）。 */
-export const prefixPromptWithRole = (request, role) => {
-  const prompt = String(request?.prompt ?? "");
-  const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join("\n\n");
-  if (!prelude || !request) return request;
-  return { ...request, prompt: `${INJECTION_SENTINEL}\n${prelude}\n\n---\n\n${prompt}` };
-};
-
-export const recordRoleForChild = (childId, role) => {
-  const key = String(childId || "");
-  if (!key) return;
-  if (roleByChild.size > 500) roleByChild.delete(roleByChild.keys().next().value);
-  roleByChild.set(key, role);
-};
-
 const STABLE_SECTION = "specrune:stable";
 const VOLATILE_CONTEXT = "specrune:volatile";
+
+// 子代理角色正文的 section 名。按子代理自己的 ctx 注册，只影响该子代理。
+const ROLE_SECTION = "specrune:role";
 
 const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1";
 
@@ -397,11 +378,22 @@ export const createRepoRootResolver = ({ explicitRoot, sessionCwd }) => {
   };
 };
 
-// ESM 没有 __dirname。代理定义与插件同目录，用 import.meta.url 还原。
+// ESM 没有 __dirname。代理定义、技能正文与插件同包，用 import.meta.url 还原。
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
-// 面板跟随信号（实现见 panel_follow.js）。
-const recordActiveRepo = createActiveRepoRecorder(MODULE_DIR, debug);
+// 包根：标准安装后插件从 profile 的 node_modules 加载，本文件在包根下；
+// link/开发态直接跑源码目录时也一样。子路径导出在 asar 感知的模块系统里
+// resolve 会抛 "Invalid URL"，所以失败就退回模块目录，不把它当致命错误。
+function packageDir() {
+  try {
+    return dirname(createRequire(import.meta.url).resolve("specrune-dsh-host/package.json"));
+  } catch {
+    return MODULE_DIR;
+  }
+}
+
+// 面板跟随信号（实现见 panel_follow.js；落点是 <DSH_HOME>/specrune/state）。
+const recordActiveRepo = createActiveRepoRecorder(debug);
 
 /**
  * 读一份代理定义的正文（frontmatter 之后的部分）。
@@ -413,7 +405,7 @@ const recordActiveRepo = createActiveRepoRecorder(MODULE_DIR, debug);
  */
 function readAgentBody(role) {
   try {
-    const raw = readFileSync(join(MODULE_DIR, "agents", `specrune-${role}.md`), "utf8");
+    const raw = readFileSync(join(packageDir(), "agents", `specrune-${role}.md`), "utf8");
     // frontmatter 以两行 `---` 包夹；正文是第二个 `---` 之后的部分。
     const parts = raw.split(/^---\s*$/m);
     const body = (parts.length >= 3 ? parts.slice(2).join("---") : raw).trim();
@@ -431,42 +423,35 @@ function roleSkillInstruction(role) {
   return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
 }
 
+/** 角色正文 = 技能加载兜底 + 代理定义正文。两者都缺时返回空串。 */
+function roleText(role) {
+  return [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join("\n\n");
+}
 
-// 子代理真正跑起来要用官方的 in-process driver（dsh-subagent-in-process-driver 的
-// startInProcessRun）：它构造子 Agent、投递 prompt、返回 {id, result, dispose} 的 run
-// ——正是 subagents.start 对 provider.start 的全部要求。
-//
-// 不能写裸包名 import：普通 Node 解析走不到 app 的 node_modules。
-// 改按 Electron 约定定位 app 目录后用文件 URL import——process.resourcesPath 在标准安装
-// 和 ELECTRON_RUN_AS_NODE 子进程里都指向 <app>/Contents/Resources；env 兜底覆盖非标准布局。
-let subagentDriverPromise;
-function loadSubagentDriver() {
-  if (!subagentDriverPromise) {
-    const candidates = [];
-    if (process.env["SPECRUNE_DSH_APP"]) candidates.push(process.env["SPECRUNE_DSH_APP"]);
-    if (process.resourcesPath) candidates.push(join(process.resourcesPath, "app"));
-    candidates.push("/Applications/DSH Desktop.app/Contents/Resources/app");
-    subagentDriverPromise = (async () => {
-      const tried = [];
-      for (const appDir of candidates) {
-        const file = join(
-          appDir, "node_modules", "@deepseek-ai",
-          "dsh-subagent-in-process-driver", "lib", "index.js",
-        );
-        tried.push(file);
-        if (!existsSync(file)) continue;
-        try {
-          const mod = await import(pathToFileURL(file).href);
-          if (typeof mod.startInProcessRun === "function") return mod.startInProcessRun;
-          tried.push(`${file}（无 startInProcessRun 导出）`);
-        } catch (err) {
-          tried.push(`${file}（${err?.message || err}）`);
-        }
-      }
-      throw new Error(`specrune: 找不到 dsh-subagent-in-process-driver，试过：\n  ${tried.join("\n  ")}`);
-    })();
+/** provider 名 → 角色名。非本插件的 provider 返回空串。 */
+const roleOfProvider = (provider) => {
+  const name = String(provider || "").trim();
+  const prefix = "specrune-";
+  if (!name.startsWith(prefix)) return "";
+  const role = name.slice(prefix.length);
+  return ["implement", "check", "research"].includes(role) ? role : "";
+};
+
+/** 读技能正文与 frontmatter 里的 description；缺文件时返回 null。 */
+function readBundledSkill(name) {
+  const dir = join(packageDir(), "skills", name);
+  let raw;
+  try {
+    raw = readFileSync(join(dir, "SKILL.md"), "utf8");
+  } catch {
+    return null;
   }
-  return subagentDriverPromise;
+  const parts = raw.split(/^---\s*$/m);
+  const front = parts.length >= 3 ? parts[1] : "";
+  const line = /^description:\s*(.+)$/m.exec(front)?.[1] ?? "";
+  const description = line.trim().replace(/^["']|["']$/g, "").trim();
+  if (!description) return null;
+  return { content: raw, description, dir };
 }
 
 export const name = "specrune";
@@ -513,6 +498,22 @@ export const createVolatileCache = (limit = VOLATILE_CACHE_LIMIT) => {
 };
 
 export function apply(ctx, config) {
+  // 旧安装隔离：0.2.0 及更早把包副本写进 <DSH_HOME>/specrune，那份代码已不被任何
+  // loader 行引用。首启把它移进 backup-<时间戳>/，state/ 原地留给新状态目录。
+  // 失败只记日志：隔离是清理，不是插件能不能跑的前提。
+  try {
+    const mode = ["auto", "off", "dry-run"].includes(config?.quarantineLegacy)
+      ? config.quarantineLegacy
+      : "auto";
+    const log = (msg) => {
+      if (ctx.logger?.info) ctx.logger.info(`specrune: ${msg}`);
+      else debug(msg);
+    };
+    quarantineLegacy({ mode, log });
+  } catch (err) {
+    ctx.logger?.warn?.(`specrune: 旧安装隔离失败：${err?.message || err}`);
+  }
+
   // **仓库根不能在这里定死。** apply 在宿主启动时跑一次，那时的 process.cwd() 是宿主
   // 进程自己的目录，不是会话的工作目录——resolveRepoRoot 会一路向上找不到 .specrune。
   //
@@ -647,20 +648,10 @@ export function apply(ctx, config) {
       // delegationDepth>0 作补充判据——持久化恢复等边缘路径可能只带这一个字段。判定成立时
       // workflow.state 带 role:"subagent"，Go 侧对无指针的子代理渲染 delegated 面包屑。
       // 稳定段与易变段照注——git/任务状态对子代理同样有用。
+      // 角色正文不在这里：它由 subagent/start 注册进子代理自己的 system prompt section。
       const isSubagent =
         session?.header?.origin === "subagent" ||
         (session?.header?.delegationDepth ?? 0) > 0;
-
-      // 子代理角色正文：查 childId→role 映射（prepareContinuable 写入），
-      // 命中则在稳定段头部附该角色的代理正文。未命中（generic subagent 等其他派发）不附。
-      let rolePrelude = "";
-      if (isSubagent) {
-        const role = roleByChild.get(String(sessionId || ""));
-        if (role) {
-          const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join("\n\n");
-          if (prelude) rolePrelude = `${INJECTION_SENTINEL}\n${prelude}\n\n---\n\n`;
-        }
-      }
 
       // 桥是 per-call 的一次性进程，两次调用各起一个。session.context 用 mode=split 一次
       // 拿两段——刻意不分两次调，因为 BuildSessionContext 每次都要跑 git。
@@ -696,9 +687,7 @@ export function apply(ctx, config) {
       if (stable) {
         stableCache.set(root, stable);
         const entry = result.sections.find((s) => s.name === STABLE_SECTION);
-        if (entry) entry.text = rolePrelude
-          ? `${rolePrelude}${INJECTION_SENTINEL}\n${stable}`
-          : `${INJECTION_SENTINEL}\n${stable}`;
+        if (entry) entry.text = `${INJECTION_SENTINEL}\n${stable}`;
         debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节`);
       } else if (splitRes.ok) {
         debug("跳过 STABLE：注入桥返回空段");
@@ -710,9 +699,7 @@ export function apply(ctx, config) {
         const cached = stableCache.get(root);
         if (cached) {
           const entry = result.sections.find((s) => s.name === STABLE_SECTION);
-          if (entry) entry.text = rolePrelude
-            ? `${rolePrelude}${INJECTION_SENTINEL}\n${cached}`
-            : `${INJECTION_SENTINEL}\n${cached}`;
+          if (entry) entry.text = `${INJECTION_SENTINEL}\n${cached}`;
           debug(
             `注入 STABLE 微缓存 ${Buffer.byteLength(cached, "utf8")} 字节` +
               `（split ${splitRes.reason}）`,
@@ -767,109 +754,53 @@ export function apply(ctx, config) {
     }
   });
 
-  // DSH 的子代理是「provider 注册制」。关键机关在 dsh-subagent 的 startActivation：
+  // DSH 的子代理是「provider 注册制」。0.3 的本地 continuable provider 只声明名字、
+  // 能力位与 `continuable: true`——**不实现 start**：manager.startLocal 自己构造子
+  // Agent、跑它、等它结束、抓结论，递归闸门/深度预算/会话持久化全由 DSH 负责。
+  // 写了 start 就会被当成 external provider，子代理不能续聊（send_message 失效）。
   //
-  //   return provider.prepareContinuable === void 0
-  //     ? manager.startExternal(spec)    // 走 provider.start()，返回 run handle
-  //     : manager.startLocal(spec);      // 走 agents.create + applyChildComposition
+  // 为什么是三个 provider，而不是一个：角色必须能精确指定。DSH 把「选哪个 provider」
+  // 放在**配置**里（dsh-tool-subagent 的 Config.provider 是必填字符串），工具参数里
+  // 没有角色位，所以一个 provider 只能是一个角色——三个角色就是三个 provider，各由
+  // profile 里一个 dsh-tool-subagent 实例挂载（toolName 各异）。
   //
-  // **实现了 prepareContinuable 就是「本地 provider」**，DSH 会自己构造子 agent、跑它、
-  // 等它结束、抓结论——递归闸门、深度预算、工具过滤、persona、会话持久化全由 DSH 负责。
-  // SpecRune 只负责在派发前把 curated context 塞进子代理看得到的地方。
-  //
-  // 为什么是三个 provider，而不是一个：
-  //
-  // 角色必须能精确指定。DSH 把「选哪个 provider」放在**配置**里（dsh-tool-subagent 的
-  // Config.provider 是必填字符串），工具参数里没有角色位，prepareContinuable 的 request
-  // 也拿不到 agentType。所以一个 provider 只能是一个角色——三个角色就是三个 provider，
-  // 各由 profile 里一个 dsh-tool-subagent 实例挂载（toolName 各异）。
-  //
-  // 三条备选路都不如这条：
-  //   · 插件自己注册一个派发工具——要自带 output{schema,render}，且 tools.insert
-  //     遇重名**直接抛异常**，会连累整个插件加载；更糟的是绕过 dsh-tool-subagent 的
-  //     maxDepth/maxActiveSubagents 递归闸门。
-  //   · 从活跃任务推断角色——任务决定「哪个任务的上下文」，不决定「什么
-  //     角色」；同一任务下三个角色编译出的上下文完全不同，推不出来。
-  //   · 从 prompt 前缀解析角色——把自然语言解析塞进本该结构化的接缝，
-  //     模型不遵守时静默走默认。
+  // 角色正文不配 preset：preset 是独立挂载的子树而不是叠加层，只含 persona 的 preset
+  // 会让子代理丢掉全部文件/shell 工具（它们都在 standard preset 里），自包含 preset
+  // 又要随每次 DSH 升级对齐。不指定 preset 时 manager 走 composeFrom(parent)，子代理
+  // 加入父的同一 revision、工具齐全；正文改由 subagent/start 注入子代理自己的 ctx
+  // （该事件在子代理驻留之后、首条 prompt 投递之前发布）。
   //
   // 用 ctx.inject 而不是写进 inject 数组：`inject` 声明的服务**缺失就整个插件不激活**，
-  // 而子代理只是可选能力——没有 dsh-tool-subagent 的部署里注入照常该工作。ctx.inject 的
-  // 语义是「服务出现时执行、消失时回滚」。
+  // 而子代理只是可选能力——没有 dsh-tool-subagent 的部署里注入照常该工作。ctx.inject
+  // 的语义是「服务出现时执行、消失时回滚」。
   const SPECRUNE_ROLES = ["implement", "check", "research"];
 
   /**
-   * 造一个角色 provider。
-   *
-   * 三个 provider 只差 `role` 这一个值，其余逻辑（报错）完全一样——
-   * 所以是工厂，不是三份复制。
+   * 造一个角色 provider。三个 provider 只差 name 里的角色值——所以是工厂，不是三份复制。
    */
-  const makeRoleProvider = (role) => {
-    const provider = ({
+  const makeRoleProvider = (role) => ({
     name: `specrune-${role}`,
     // 不继承父上下文：SpecRune 的设计前提是子代理拿**编译过的**任务上下文，而不是父
     // 会话的全部历史。
     inheritsParentContext: false,
-    // 本地 provider 的能力位全开：DSH 的本地运行时（startLocal）真的实现了这些——它自己
-    // 构造子 agent，能执行 depthLimit、挂 outputSchema 的 scoped runtime、经
-    // applyChildComposition 做 toolFilter/persona。声明 false 会让带这些参数的请求被提前
-    // 拒绝（assertCapabilities）。
+    // 本地 provider 的能力位：agentOptions / outputSchema / depthLimit 由
+    // manager.startLocal 真正实现（它自己构造子 agent）。agentPreset 是 false——本插件
+    // 不提供 preset，声明 true 会让带 agentPreset 的请求进来却无人实现。
     capabilities: {
       agentOptions: true,
+      agentPreset: false,
       outputSchema: true,
       depthLimit: true,
-      toolFilter: true,
-      persona: true,
     },
-
-    /**
-     * 无种子——对齐官方 subagent-spawn-in-process（"a spawned child starts
-     * fresh, so it contributes no seed"）。子代理会话由宿主全权构造
-     * （descriptor + turn 账本 + system + user），天然符合 v4 会话格式。
-     *
-     * 自造种子（user 首条 + 自带 end-seed）不符合 v4 校验的三层要求
-     * （system 首条 protected head / turn 账本 / inherited 标记），子代理
-     * 历史会话加载全部报 corrupt；补全格式后又撞宿主渲染器崩溃（种子区
-     * turn 事件）。
-     */
-    async compileSeed() {
-      return {};
-    },
-
-    /**
-     * 工具派发路径（dsh-tool-subagent → manager.start → provider.start）。
-     *
-     * manager.start 直接调 provider.start，没有 start 就是 TypeError。这里对齐官方 spawn
-     * provider 的做法：委托 startInProcessRun，由它构造子 Agent、投递 prompt、
-     * 返回 {id, localAgent, result, dispose} 的 run。
-     */
-    async start(request) {
-      const startInProcessRun = await loadSubagentDriver();
-      const { seed } = await provider.compileSeed(request);
-      // 工具派发路径的角色传递（映射回写有启动竞态——
-      // startInProcessRun 返回前子代理可能已进首轮 assemble，run.id 回写
-      // 晚于注入）。本路径 request 无预分配 childId（宿主 spec 的 childId
-      // 仅 continuable 续聊携带），映射无法前置——改走 prompt 前缀：
-      // 在调 driver 前变换 request.prompt，角色正文随宿主投递的首条
-      // user 消息进入子代理，时序无关。
-      request = prefixPromptWithRole(request, role);
-      return startInProcessRun(request, { seed });
-    },
-
-    /**
-     * continuable 路径（fork / agent-team）：只交种子，子会话由 DSH 的 startContinuable
-     * 物化并另行投递 prompt。
-     */
-    async prepareContinuable(request) {
-      // continuable 路径的 childId 在 request.sessionId（manager 预分配）。
-      recordRoleForChild(request?.sessionId, role);
-      return provider.compileSeed(request);
-    },
+    // 不实现 start：走 manager.startLocal，子代理由 DSH 创建并可续聊。
+    continuable: true,
   });
-    return provider;
-  };
 
-  ctx.inject?.(["subagents"], (inner) => {
+  // 已注册角色 section 的 disposer。子代理结束时它的 agent.ctx 会释放自己的 effect；
+  // 这里再持一份，是为了插件卸载时能立刻摘掉还活着的子代理的 section。
+  const roleSections = new Set();
+
+  ctx.inject?.(["agents", "subagents"], (inner) => {
     for (const role of SPECRUNE_ROLES) {
       try {
         inner.subagents.registerProvider(makeRoleProvider(role));
@@ -878,9 +809,80 @@ export function apply(ctx, config) {
         ctx.logger?.warn?.(`specrune: ${role} provider 注册失败：${err?.message || err}`);
       }
     }
+
+    // 角色正文在子代理自己的 ctx 上注册成 system prompt section：按 scope 可见，
+    // 只影响该子代理。order 取官方 persona 位置，与 deployment persona 同段。
+    inner.effect?.(
+      () =>
+        inner.on("subagent/start", ({ id, provider } = {}) => {
+          const role = roleOfProvider(provider);
+          const text = role ? roleText(role) : "";
+          if (!text) return;
+          const agent = inner.agents?.get?.(id);
+          const systemPrompt = agent?.ctx?.systemPrompt;
+          if (typeof systemPrompt?.section !== "function") return;
+          const order = systemPrompt.getSectionOrder?.("DEPLOYMENT_PERSONA_PREFIX");
+          try {
+            const dispose = agent.ctx.effect(
+              () =>
+                systemPrompt.section({
+                  name: ROLE_SECTION,
+                  ...(order === undefined ? {} : { order }),
+                  text,
+                }),
+              "specrune.role-section",
+            );
+            roleSections.add(dispose);
+          } catch (err) {
+            ctx.logger?.warn?.(
+              `specrune: 角色正文注入失败（${provider}）：${err?.message || err}`,
+            );
+          }
+        }),
+      "specrune.role-listener",
+    );
+
     ctx.logger?.info?.(
       `specrune: 子代理 provider 已注册（${SPECRUNE_ROLES.map((r) => `specrune-${r}`).join(", ")}）`,
     );
+  });
+
+  ctx.effect?.(() => () => {
+    for (const dispose of roleSections) {
+      try {
+        dispose?.();
+      } catch {
+        /* 已随子代理释放 */
+      }
+    }
+    roleSections.clear();
+  });
+
+  // 自带技能经宿主技能注册表注册。旧版安装器往 <DSH_HOME>/skills 建发现链接，标准
+  // 组合包里没有安装器，链接机制随之删除。宿主插件注册进 global 层（rank 250），
+  // preset 层的 skill-filesystem 更近——用户 ~/.dsh/skills 或项目 .dsh/skills /
+  // .agents/skills 的同名技能会覆盖这一份，这正是「项目可覆盖」的期望语义。
+  ctx.inject?.(["skills"], (inner) => {
+    const skill = readBundledSkill("specrune-goal");
+    if (!skill) {
+      ctx.logger?.warn?.("specrune: 包内 skills/specrune-goal/SKILL.md 缺失，技能未注册");
+      return;
+    }
+    try {
+      inner.effect?.(
+        () =>
+          inner.skills.register({
+            name: "specrune-goal",
+            description: skill.description,
+            content: skill.content,
+            source: "bundled",
+            resourceBase: { kind: "directory", path: skill.dir },
+          }),
+        "specrune.skill",
+      );
+    } catch (err) {
+      ctx.logger?.warn?.(`specrune: 技能注册失败：${err?.message || err}`);
+    }
   });
 
   // dsh-commands 的返回值只进 UI 流程节点，不产生模型消息；但 handler 拿到的

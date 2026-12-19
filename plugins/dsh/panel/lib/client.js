@@ -1,6 +1,6 @@
 // SpecRune 工作区 —— 客户端半侧（浏览器 bundle，手写契约，零构建工具）。
 window.__ModuleLoader__.load({
-  id: "specrune-panel",
+  id: "specrune-dsh-host",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
@@ -38,7 +38,7 @@ window.__ModuleLoader__.load({
     const DOC_LABEL = { prd: "PRD", design: "设计", implement: "实施", record: "记录", research: "调研", review: "审查" };
     const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
 
-    const PANEL_ID = "specrune-panel";
+    const PANEL_ID = "specrune-dsh-host";
     // 稳定的空集合：用作「该 repo 还没动过折叠」的默认值，避免每次渲染新建。
     const EMPTY_SET = new Set();
     const join = (a, b) => (a ? a.replace(/\/$/, "") + "/" + b : b);

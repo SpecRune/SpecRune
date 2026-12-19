@@ -656,9 +656,10 @@ func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
 	}
 }
 
-// TestAutoUpdatePluginCommandIsPinnedNpxInstall 钉住跟随链的宿主命令形态：每个名单内
-// 的宿主恒一条 `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，
+// TestAutoUpdatePluginCommandIsPinnedNpxInstall 钉住跟随链的宿主命令形态：安装器包
+// 恒一条 `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，
 // 与已装版本无关——版本钉在取用那一刻，不存在「旧安装器」分流；dsh 的包名带 -host。
+// dsh 例外：它自 0.3.0 起是 DSH 标准组合包，更新权归 DSH 插件管理器，跟随链跳过它。
 func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 	root, _ := initProject(t)
 	if err := specrune.WriteInstalledVersion(root, "0.14.0"); err != nil {
@@ -671,15 +672,15 @@ func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 
 	// 构建注入的 CLI 版本带 v 前缀；npm 包版本没有，钉给 npx 的必须剥掉。
 	maybeTriggerAutoUpdate(root, "v0.14.0")
-	if len(rec.commands) != 2 {
-		t.Fatalf("pi 与 dsh 落后应各 spawn 一条 npx 安装: %+v", rec.commands)
+	if len(rec.commands) != 1 {
+		t.Fatalf("只有 pi 应当经 npx 跟随；dsh 归 DSH 插件管理器: %+v", rec.commands)
 	}
 	byAdapter := map[string]autoUpdateCommand{}
 	for _, command := range rec.commands {
 		byAdapter[command.adapter] = command
 	}
 	state := readAutoUpdateStateForTest(t, root)
-	for _, tc := range []struct{ adapter, pkg string }{{"pi", "specrune-pi"}, {"dsh", "specrune-dsh-host"}} {
+	for _, tc := range []struct{ adapter, pkg string }{{"pi", "specrune-pi"}} {
 		got, ok := byAdapter[tc.adapter]
 		if !ok {
 			t.Fatalf("%s 落后应 spawn npx 安装: %+v", tc.adapter, rec.commands)
@@ -702,13 +703,34 @@ func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 			t.Fatalf("状态里的手工命令应与实际执行的一致: %+v", state.Plugins)
 		}
 	}
+	var dshState *autoUpdatePluginState
+	for i := range state.Plugins {
+		if state.Plugins[i].Adapter == "dsh" {
+			dshState = &state.Plugins[i]
+		}
+	}
+	if dshState == nil || dshState.Status != "skipped" || dshState.Command != "" {
+		t.Fatalf("dsh 应记 skipped 且不给 npx 命令: %+v", state.Plugins)
+	}
+	dshReason := ""
+	for _, skip := range state.Skipped {
+		if skip.Adapter == "dsh" {
+			dshReason = skip.Reason
+		}
+	}
+	if dshReason != dshPluginManagerHint {
+		t.Fatalf("dsh 的跳过原因应指向 DSH 插件管理器: %q", dshReason)
+	}
 	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
 	if err != nil {
 		t.Fatalf("自动升级日志未落盘: %v", err)
 	}
 	logText := string(logRaw)
-	if !strings.Contains(logText, "npx --yes specrune-dsh-host@0.14.0 install") {
+	if !strings.Contains(logText, "npx --yes specrune-pi@0.14.0 install") {
 		t.Fatalf("日志应记录将执行的 npx 命令:\n%s", logText)
+	}
+	if strings.Contains(logText, "specrune-dsh-host@0.14.0 install") {
+		t.Fatalf("日志不应再给 dsh 出 npx 安装命令:\n%s", logText)
 	}
 	for _, stale := range []string{"旧安装器", "自更新", "specrune-dsh-host upgrade", "specrune-pi upgrade"} {
 		if strings.Contains(logText, stale) {

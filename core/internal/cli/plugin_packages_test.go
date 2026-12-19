@@ -138,16 +138,16 @@ func TestPluginInstalledInProjectBoundaries(t *testing.T) {
 // 固定；手工命令是同一条命令的可读形态，路径带空格时加引号。
 func TestNpxInstallCommandShape(t *testing.T) {
 	root := string(filepath.Separator) + "proj"
-	wantArgs := []string{"--yes", "specrune-dsh-host@0.13.0", "install", "--scope", "project", "--dir", root}
-	if got := npxInstallArgs("specrune-dsh-host", "0.13.0", root); !slices.Equal(got, wantArgs) {
+	wantArgs := []string{"--yes", "specrune-pi@0.13.0", "install", "--scope", "project", "--dir", root}
+	if got := npxInstallArgs("specrune-pi", "0.13.0", root); !slices.Equal(got, wantArgs) {
 		t.Fatalf("npxInstallArgs = %v, want %v", got, wantArgs)
 	}
 	npx := autoUpdateInstaller{path: "npx", viaCmd: true}
-	got := npxInstallCommand("dsh", "specrune-dsh-host", "0.13.0", root, npx)
-	if got.adapter != "dsh" || got.path != "npx" || !got.viaCmd || got.dir != root || !slices.Equal(got.args, wantArgs) {
+	got := npxInstallCommand("pi", "specrune-pi", "0.13.0", root, npx)
+	if got.adapter != "pi" || got.path != "npx" || !got.viaCmd || got.dir != root || !slices.Equal(got.args, wantArgs) {
 		t.Fatalf("npxInstallCommand = %+v", got)
 	}
-	if got.manual != "npx --yes specrune-dsh-host@0.13.0 install --scope project --dir "+root {
+	if got.manual != "npx --yes specrune-pi@0.13.0 install --scope project --dir "+root {
 		t.Fatalf("manual = %q", got.manual)
 	}
 	spaced := string(filepath.Separator) + "my project"
@@ -156,5 +156,12 @@ func TestNpxInstallCommandShape(t *testing.T) {
 	}
 	if !strings.Contains(npxMissingHint, "Node.js") || !strings.Contains(unknownPluginReason, "跳过") {
 		t.Fatalf("给用户看的两句固定文案变了: %q / %q", npxMissingHint, unknownPluginReason)
+	}
+	// dsh 是自管宿主：不在 npx 安装器的候选名单里，引导文案也用「DSH 插件管理器」。
+	if !pluginSelfManaged("dsh") || pluginSelfManaged("pi") {
+		t.Fatalf("pluginSelfManaged 判据不对: dsh=%v pi=%v", pluginSelfManaged("dsh"), pluginSelfManaged("pi"))
+	}
+	if slices.Contains(pluginInstallerPackageNames(), "specrune-dsh-host") {
+		t.Fatalf("dsh 的包名不该出现在 npx 安装器包名清单里: %v", pluginInstallerPackageNames())
 	}
 }

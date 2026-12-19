@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { accessSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 // 真实装配：把面板当插件装进一个假 ctx，再打真 HTTP 路由。
@@ -220,16 +220,17 @@ test("没有 specrune CLI 时宿主管理回 error 并提示先装 CLI，不去�
   assert.equal(existsSync(npx.log), false, "版本都拿不到，不该去取安装器");
 });
 
-test("包名映射：适配器名与 npm 包名不同名，dsh 对应 specrune-dsh-host", () => {
+test("包名映射：适配器名与 npm 包名不同名；dsh 是标准组合包，不在 npx 宿主名单里", () => {
   // npx 后面跟的是包名，specrune-dsh 只是命令名，registry 上没有这个包。
-  assert.equal(HOST_PKG.dsh, "specrune-dsh-host");
-  assert.deepEqual(Object.keys(HOST_PKG).sort(), ["claude", "codex", "dsh", "opencode", "pi"]);
+  // dsh 0.3.0 起由 DSH 插件管理器（Plugins 页）管，面板不再经 npx 给它装安装器。
+  assert.equal(HOST_PKG.dsh, undefined, "dsh 不该出现在面板的 npx 宿主包名表里");
+  assert.deepEqual(Object.keys(HOST_PKG).sort(), ["claude", "codex", "opencode", "pi"]);
 });
 
 test("包名映射与各插件自己的 package.json 逐一对应：改了某个 plugins/*/package.json 的 name，面板必须跟着红", () => {
   // 判据与 Go 侧 TestPluginPackagesMatchPluginManifests 的 plugins/*/package.json 同口径：
-  // 只认 plugins/ 直接子目录里的安装器包；dsh/panel 嵌在 dsh 下面，不是直接子目录，
-  // 它自己的 package.json 旁边也没有 src/install.mjs，两层判据都把它排除在外。
+  // 只认 plugins/ 直接子目录里还带安装器的包（src/install.mjs 在）；dsh 不再是
+  // npx 安装器（标准组合包，安装器已删），因此不进这份名单。
   const pluginsDir = join(PKG_ROOT, "..", "..");
   const declared = {};
   for (const entry of readdirSync(pluginsDir, { withFileTypes: true })) {
@@ -332,7 +333,7 @@ test("项目级安装前先经 npx 查全局态，已装全局就拒绝", async 
 test("CLI 版本读不出时回退面板包自身版本，宿主管理照常可用", async (t) => {
   const npx = fakeNpxDir();
   const cli = fakeCliDir('echo "garbage" >&2; exit 7');
-  const panelVersion = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
+  const panelVersion = JSON.parse(readFileSync(join(PKG_ROOT, "..", "package.json"), "utf8")).version;
   const { handler } = await boot(pinProcessPath(t, `${npx.dir}:${cli.dir}`));
   const r = await get(handler, "/specrune/hosts");
   assert.equal(r.code, 200);
@@ -386,17 +387,28 @@ test("没有任何项目时，初始化链不被 repo 守卫拦", async () => {
 });
 
 test("ui-state 落服务端文件：POST 合并、GET 回读、原子写", async () => {
-  const { handler } = await boot({ ...process.env, PATH: "/usr/bin:/bin" });
-  const w = await post(handler, "/specrune/ui-state?key=specrune-ui%3Ascroll%3A%2Ftmp%2Fp&value=812");
-  assert.equal(w.code, 200, `写 ui-state 不需要 repo：${JSON.stringify(w.body)}`);
-  const r = await get(handler, "/specrune/ui-state");
-  assert.equal(r.code, 200);
-  assert.equal(r.body["specrune-ui:scroll:/tmp/p"], 812, "POST 后 GET 应回读到");
-  // 坏 JSON 拒收，不落盘。
-  const bad = await post(handler, "/specrune/ui-state?key=k&value={oops");
-  assert.equal(bad.code, 400);
-  // NEUTRAL_DIR 在测试环境解析到包目录：清掉测试落盘，别污染仓库。
-  rmSync(join(PKG_ROOT, "..", "state"), { recursive: true, force: true });
+  // 状态写在 <DSH_HOME>/specrune/state：测试把自己的 DSH_HOME 指到临时目录，
+  // 绝不读写（更不删）真实用户的 state。
+  const home = mkdtempSync(join(tmpdir(), "sp-uistate-home-"));
+  const prevHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    const { handler } = await boot({ ...process.env, PATH: "/usr/bin:/bin" });
+    const w = await post(handler, "/specrune/ui-state?key=specrune-ui%3Ascroll%3A%2Ftmp%2Fp&value=812");
+    assert.equal(w.code, 200, `写 ui-state 不需要 repo：${JSON.stringify(w.body)}`);
+    const r = await get(handler, "/specrune/ui-state");
+    assert.equal(r.code, 200);
+    assert.equal(r.body["specrune-ui:scroll:/tmp/p"], 812, "POST 后 GET 应回读到");
+    // 坏 JSON 拒收，不落盘。
+    const bad = await post(handler, "/specrune/ui-state?key=k&value={oops");
+    assert.equal(bad.code, 400);
+    assert.ok(existsSync(join(home, "specrune", "state", "ui-state.json")),
+      "状态应落在临时 DSH_HOME 的 specrune/state 下");
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prevHome;
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("升级进度轮询 update-status 不带 repo 也能查", async () => {

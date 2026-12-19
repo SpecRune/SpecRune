@@ -66,9 +66,14 @@ const PLUGINS = [
       "plugin.js",
       "locate.js",
       "panel_follow.js",
+      "state-dir.mjs",
+      "quarantine.mjs",
+      "cordis.patch.yml",
+      "icon.svg",
       "locale/en.json",
       "agents/specrune-implement.md",
-      "panel/package.json",
+      "skills/specrune-goal/SKILL.md",
+      "panel/icon.svg",
       "panel/lib/index.js",
       "panel/locale/en.json",
     ],
@@ -371,27 +376,44 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
-    // 插件包不再声明 specrune 依赖：CLI 是全局共享二进制，不由插件各带一份。
-    // 安装器要与插件一起发布，本体必须在产物里，而且是源文件的逐字节副本——
-    // 换个空文件或旧版本也能让 build 绿，但发出去的安装器就跑了另一个版本的核心。
-    assert.equal(
-      pkg.dependencies?.specrune,
-      undefined,
-      `${plugin.name} 不应再声明 specrune 依赖`,
-    );
-    assert.ok(pkg.files.includes("lib"), `${plugin.name} 的 files 白名单缺 lib`);
-    assert.equal(
-      fs.readFileSync(path.join(dir, "lib", "installer-core.mjs"), "utf8"),
-      fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
-      `${plugin.name} 的 lib/installer-core.mjs 与仓库源不一致`,
-    );
-    // 共享核心自己 import ./platforms.cjs：只复制核心不复制平台表，装上去的
-    // 安装器会在加载期直接抛 ERR_MODULE_NOT_FOUND。
-    assert.equal(
-      fs.readFileSync(path.join(dir, "lib", "platforms.cjs"), "utf8"),
-      fs.readFileSync(path.join(npmDir, "cli", "lib", "platforms.cjs"), "utf8"),
-      `${plugin.name} 的 lib/platforms.cjs 与仓库源不一致`,
-    );
+    if (plugin.name === "specrune-dsh-host") {
+      // 标准组合包：CLI 是它的精确版本依赖，二进制随依赖树落进 profile。
+      // 版本必须逐字等于 tag 版本（不带 ^ 或 ~），否则宿主里会跑上另一代二进制。
+      assert.equal(
+        pkg.dependencies?.specrune,
+        "1.2.3",
+        `${plugin.name} 必须声明 dependencies.specrune = <tag 版本>`,
+      );
+      // 组合包没有安装器，也就不该带共享安装核心。
+      assert.equal(fs.existsSync(path.join(dir, "lib")), false, `${plugin.name} 不应再带 lib/ 共享核心`);
+      assert.equal(
+        pkg.files.includes("lib"),
+        false,
+        `${plugin.name} 的 files 不该再列 lib（stage 不往里复制）`,
+      );
+    } else {
+      // 安装器包不声明 specrune 依赖：CLI 是全局共享二进制，不由插件各带一份。
+      // 安装器要与插件一起发布，本体必须在产物里，而且是源文件的逐字节副本——
+      // 换个空文件或旧版本也能让 build 绿，但发出去的安装器就跑了另一个版本的核心。
+      assert.equal(
+        pkg.dependencies?.specrune,
+        undefined,
+        `${plugin.name} 不应再声明 specrune 依赖`,
+      );
+      assert.ok(pkg.files.includes("lib"), `${plugin.name} 的 files 白名单缺 lib`);
+      assert.equal(
+        fs.readFileSync(path.join(dir, "lib", "installer-core.mjs"), "utf8"),
+        fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
+        `${plugin.name} 的 lib/installer-core.mjs 与仓库源不一致`,
+      );
+      // 共享核心自己 import ./platforms.cjs：只复制核心不复制平台表，装上去的
+      // 安装器会在加载期直接抛 ERR_MODULE_NOT_FOUND。
+      assert.equal(
+        fs.readFileSync(path.join(dir, "lib", "platforms.cjs"), "utf8"),
+        fs.readFileSync(path.join(npmDir, "cli", "lib", "platforms.cjs"), "utf8"),
+        `${plugin.name} 的 lib/platforms.cjs 与仓库源不一致`,
+      );
+    }
     assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
     assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);
 
@@ -406,11 +428,19 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     }
   }
 
-  // DSH 面板随宿主包携带，不能变成第 13 个包。
-  const panel = readJson(path.join(outDir, "specrune-dsh-host", "panel", "package.json"));
-  assert.equal(panel.name, "specrune-panel");
-  assert.equal(panel.dsh.client.platform, "web", "面板的 dsh.client 元数据必须保留");
-  assert.ok(panel.exports["./client"], "面板的 exports 必须保留");
+  // DSH 面板随宿主包携带，不能变成第 13 个包。0.3.0 起面板与宿主桥同一个包：
+  // client 半边由裸包名行承载（`dsh.client` + `exports["./client"]`），
+  // Host 半边是 `./panel` 子路径，`panel/` 下没有自己的 package.json。
+  const dsh = readJson(path.join(outDir, "specrune-dsh-host", "package.json"));
+  assert.equal(dsh.dsh.client.platform, "web", "组合包的 dsh.client 元数据必须保留");
+  assert.equal(dsh.dsh.manifestVersion, 1);
+  assert.equal(dsh.exports["./client"], "./panel/lib/client.js");
+  assert.equal(dsh.exports["./panel"], "./panel/lib/index.js");
+  assert.equal(
+    fs.existsSync(path.join(outDir, "specrune-dsh-host", "panel", "package.json")),
+    false,
+    "panel/ 下不再有独立包清单",
+  );
   assert.equal(fs.existsSync(path.join(outDir, "specrune-panel")), false, "不能单独生成 specrune-panel 包");
 });
 

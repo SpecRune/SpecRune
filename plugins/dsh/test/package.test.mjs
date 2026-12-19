@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,37 +12,82 @@ import { specruneSpawnPlan } from "../locate.js";
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
-test("package.json 暴露正确的包名、入口与 Node 下限", () => {
+test("标准组合包 manifest：包名、版本、入口与引擎", () => {
   assert.equal(pkg.name, "specrune-dsh-host");
-  assert.equal(pkg.version, "0.2.0");
-  // 插件包走独立分发；private 会让 npm publish 直接拒绝。
-  assert.ok(!pkg.private, "安装器包不能声明 private");
+  assert.equal(pkg.version, "0.3.0");
+  assert.ok(!pkg.private, "组合包不能声明 private");
   assert.equal(pkg.type, "module");
+  assert.equal(pkg.main, "plugin.js");
   assert.equal(pkg.bin["specrune-dsh"], "bin/specrune-dsh.mjs");
-  assert.equal(pkg.engines.node, ">=20");
-  // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
-  assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
   assert.equal(pkg.scripts.test, "node --test");
-  // 安装器从包根读 agents/、skills/ 与 locale/，files 白名单漏掉它们时，
-  // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
+  assert.equal(pkg.engines.node, ">=20");
+  assert.equal(pkg.engines.dsh, "^0.3.0-rc.3");
+  // 源仓库不写 specrune 依赖：版本由 npm/stage.mjs 打包时注入（本地目录安装没有）。
+  assert.equal(pkg.dependencies?.specrune, undefined, "源 package.json 不应固定 specrune 依赖");
+});
+
+test("exports 覆盖四种角色：主入口、panel 子路径、client、locale 与 icon", () => {
+  assert.deepEqual(pkg.exports, {
+    ".": "./plugin.js",
+    "./panel": "./panel/lib/index.js",
+    "./client": "./panel/lib/client.js",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg",
+    "./panel/icon": "./panel/icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./panel/locale/*.json": "./panel/locale/*.json",
+  });
+  for (const [key, target] of Object.entries(pkg.exports)) {
+    if (key.includes("*")) continue;
+    assert.ok(existsSync(join(PKG_ROOT, target)), `exports["${key}"] 指向的文件不存在：${target}`);
+  }
+  // 子路径行没有 package.json 兜底：locale 与 icon 必须能从导出的路径解析到。
+  for (const locale of ["en", "zh"]) {
+    assert.ok(existsSync(join(PKG_ROOT, "panel", "locale", `${locale}.json`)));
+    assert.ok(existsSync(join(PKG_ROOT, "locale", `${locale}.json`)));
+  }
+});
+
+test("dsh 声明：manifestVersion、bundle 与 client（面板从独立子包并回同一包）", () => {
+  assert.equal(pkg.dsh?.manifestVersion, 1);
+  assert.deepEqual(pkg.dsh.bundle, { patch: "./cordis.patch.yml" });
+  assert.equal(pkg.dsh.client.platform, "web");
+  assert.deepEqual(pkg.dsh.client.inject, [
+    "@deepseek-ai/dsh-api-remotes",
+    "@deepseek-ai/dsh-client-connection",
+    "@deepseek-ai/dsh-client-locale",
+    "@deepseek-ai/dsh-client-ui-conversation",
+    "@deepseek-ai/dsh-client-ui-layout",
+    "@deepseek-ai/dsh-client-ui-sidebar",
+    "@deepseek-ai/dsh-client-ui-sidebar-right",
+    "@deepseek-ai/dsh-client-ui-tool",
+    "@deepseek-ai/dsh-client-ui-workspace",
+    "@deepseek-ai/dsh-client-ui-primitives",
+  ]);
+  // panel/ 不再是独立 npm 包：面板 Host 半边经 ./panel 子路径挂同一包。
+  assert.equal(existsSync(join(PKG_ROOT, "panel", "package.json")), false, "panel/package.json 已删除");
+});
+
+test("files 白名单覆盖运行时需要的全部目录与文件（不再有 src/lib）", () => {
   for (const rel of [
     "bin",
-    "src",
-    "lib",
     "agents",
     "skills",
     "plugin.js",
     "locate.js",
     "panel_follow.js",
+    "state-dir.mjs",
+    "quarantine.mjs",
     "cordis.patch.yml",
     "locale",
     "panel",
+    "icon.svg",
   ]) {
     assert.ok(pkg.files.includes(rel), `files 清单缺 ${rel}`);
   }
-  // 组合包声明：DSH 的 listBundles 只认 dsh.bundle.patch，缺了它本包会被当成
-  // 普通依赖，5 条组件在面板里退回没有归属的散条。
-  assert.deepEqual(pkg.dsh, { bundle: { patch: "./cordis.patch.yml" } });
+  for (const gone of ["src", "lib"]) {
+    assert.ok(!pkg.files.includes(gone), `files 不该再列 ${gone}（安装器已删除，共享核心也不再复制）`);
+  }
 });
 
 test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组的唯一依据", () => {
@@ -59,8 +103,6 @@ test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组�
     "specrune-subagent-research",
     "specrune-panel",
   ]);
-  // 一条 insert 承载 5 行：面板「包含的组件」按 rows 计数，拆成 5 条 insert 也
-  // 能跑，但和旧受管块逐字对不上，迁移时就无法证明「搬的是同一份」。
   assert.equal((yaml.match(/^- insert:/gm) ?? []).length, 1);
 
   assert.match(yaml, /- id: specrune\n      name: "specrune-dsh-host"\n      config: \{\}/);
@@ -73,12 +115,16 @@ test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组�
           "      config:\\n" +
           `        provider: specrune-${role}\\n` +
           `        toolName: specrune_${role}\\n` +
-          "        maxDepth: provider-managed",
+          "        maxDepth: 1",
       ),
-      `${role} 的 provider/toolName/maxDepth 必须与旧受管块逐字一致`,
+      `${role} 的 provider/toolName/maxDepth 必须是 0.3 的 local provider 形状`,
     );
   }
-  assert.match(yaml, /- id: specrune-panel\n      name: "specrune-panel"\n      config: \{\}/);
+  // 0.3 的 tool-subagent 删了 persona/toolFilter；不给 agentPreset——preset 是
+  // 独立挂载的子树，persona-only 会让子代理丢掉全部文件/shell 工具。
+  assert.doesNotMatch(yaml, /^\s+agentPreset:/m, "角色行不该写 agentPreset 配置");
+  assert.doesNotMatch(yaml, /maxDepth:\s*provider-managed/, "maxDepth 必须是数字 1，不能是旧值 provider-managed");
+  assert.match(yaml, /- id: specrune-panel\n      name: "specrune-dsh-host\/panel"\n      config: \{\}/);
 });
 
 test("宿主桥资产与 locale 都在包里", () => {
@@ -86,13 +132,16 @@ test("宿主桥资产与 locale 都在包里", () => {
     "plugin.js",
     "locate.js",
     "panel_follow.js",
+    "state-dir.mjs",
+    "quarantine.mjs",
+    "icon.svg",
     "locale/en.json",
     "locale/zh.json",
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
     "skills/specrune-goal/SKILL.md",
-    "panel/package.json",
+    "panel/icon.svg",
     "panel/lib/client.js",
     "panel/lib/index.js",
     "panel/locale/en.json",
@@ -103,110 +152,137 @@ test("宿主桥资产与 locale 都在包里", () => {
   const plugin = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
   assert.match(plugin, /from "\.\/locate\.js"/);
   assert.match(plugin, /from "\.\/panel_follow\.js"/);
+  assert.match(plugin, /from "\.\/quarantine\.mjs"/);
 
   const en = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "en.json"), "utf8"));
   const zh = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "zh.json"), "utf8"));
   assert.equal(en.meta.title, "SpecRune Host Bridge");
   assert.equal(zh.meta.title, "SpecRune 宿主桥");
+
+  // 子路径行没有 package.json 兜底：panel/locale 必须自带 meta.title/description。
+  const pen = JSON.parse(readFileSync(join(PKG_ROOT, "panel", "locale", "en.json"), "utf8"));
+  const pzh = JSON.parse(readFileSync(join(PKG_ROOT, "panel", "locale", "zh.json"), "utf8"));
+  assert.equal(pen.meta.title, "SpecRune Workspace");
+  assert.equal(pzh.meta.title, "SpecRune 工作区");
+  assert.ok(pen.meta.description && pzh.meta.description);
 });
 
-// 定位链的档位顺序是安全属性：SPECRUNE_BIN 之后是 PATH（用户唯一能自己剥动的杆杆），
-// 然后才是安装期写入的状态（整机共享 CLI）与旧中立目录 bin 档；旧档位又必须排在
-// npm 平台包之前。顺序被回退时运行期只会静默用到另一代 CLI，不会有异常可抓。
-test("locate.js 的定位链含 PATH 档、状态档与同目录 bin 档且顺序正确", () => {
+test("面板两个半侧：Host 经 ./panel 导出，Client 的模块 id 等于包名", () => {
+  const host = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
+  assert.match(host, /export function apply\(ctx\)/);
+  assert.match(host, /svc\.webServer\.register\(/);
+
+  const client = readFileSync(join(PKG_ROOT, "panel", "lib", "client.js"), "utf8");
+  assert.match(client, /window\.__ModuleLoader__\.load\(/);
+  // lazy factory 的 id 必须等于裸包名（client 只能由裸包名行承载）。
+  assert.match(client, /id: "specrune-dsh-host"/);
+  assert.match(client, /const PANEL_ID = "specrune-dsh-host"/);
+  assert.ok(client.includes("specrune-panel-style"), "样式 id 不属于模块 id，必须保持不动");
+});
+
+// 定位链：覆盖 → 自身依赖树 → PATH → 裸名。旧的三档（状态文件 / 中立目录 bin /
+// $DSH_HOME/specrune/bin）随自定义安装器一起删除。
+test("locate.js 的定位链：APP → ENV → 依赖树 → PATH → 裸名，且旧档已删", () => {
   const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
   const body = src.slice(src.indexOf("export function locateSpecruneBinary()"));
+  const appAt = body.indexOf('process.env["SPECRUNE_BIN_APP"]');
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const treeAt = body.indexOf("locateViaDependencyTree()");
   const pathAt = body.indexOf("findOnPathBinary()");
-  const stateAt = body.indexOf("locateViaState()");
-  const bundledAt = body.indexOf("locateViaBundledBinary()");
-  const npmAt = body.indexOf("locateViaNpmPackage()");
-  assert.ok(envAt >= 0, "locate 链缺 SPECRUNE_BIN 档");
-  assert.ok(pathAt > envAt, "PATH 档必须排在 SPECRUNE_BIN 之后、状态档之前");
-  assert.ok(stateAt > pathAt, "状态里的 cliPath 必须排在 PATH 档之后");
-  assert.ok(bundledAt > stateAt, "旧中立目录 bin 档必须排在状态档之后（迁移期兜底）");
-  assert.ok(npmAt > bundledAt, "npm 平台包档必须排在同目录 bin 档之后");
-  assert.match(src, /join\(neutralDir\(\), "bin", BIN_NAME\)/);
-  // 运行时不做 npm 探测：状态档只读安装期写下的绝对路径。
+  assert.ok(appAt >= 0 && envAt > appAt, "SPECRUNE_BIN_APP 必须排在 SPECRUNE_BIN 之前");
+  assert.ok(treeAt > envAt, "依赖树档必须排在显式覆盖之后");
+  assert.ok(pathAt > treeAt, "PATH 档必须排在依赖树之后");
+  assert.ok(body.indexOf("return BIN_NAME") > pathAt, "全不命中交回 PATH 裸名");
+  for (const gone of ["locateViaState", "locateViaBundledBinary", "specrune-install.json", "specrune\", \"bin\""]) {
+    assert.ok(!src.includes(gone), `locate.js 还留着旧定位档：${gone}`);
+  }
   assert.ok(!src.includes("npm root"), "locate.js 不应在运行时 spawn npm");
 });
 
-test("面板 specruneExe 含 PATH 档、状态档与中立目录 bin 档且顺序正确", () => {
-  const src = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
-  const body = src.slice(src.indexOf("const specruneExe = () => {"));
-  // 锚可选链：面板第二档是 `process.env.SPECRUNE_BIN?.trim()`。锚裸名会先命中
-  // 上面的 SPECRUNE_BIN_APP，于是这条顺序断言实际只证明「PATH 档在 APP 档之后」。
-  const envAt = body.indexOf("process.env.SPECRUNE_BIN?.");
-  const pathAt = body.indexOf("findOnPathExe()");
-  const stateAt = body.indexOf("locateViaState()");
-  const bundledAt = body.indexOf("locateViaBundledBinary()");
-  const npmAt = body.indexOf("locateViaNpmPackage()");
-  assert.ok(envAt >= 0, "面板定位链缺 SPECRUNE_BIN 档");
-  assert.ok(pathAt > envAt, "面板的 PATH 档必须排在 SPECRUNE_BIN 之后、状态档之前");
-  assert.ok(stateAt > pathAt, "面板的状态档必须排在 PATH 档之后");
-  assert.ok(bundledAt > stateAt, "面板的旧中立目录 bin 档必须排在状态档之后");
-  assert.ok(npmAt > bundledAt, "面板的 npm 平台包档必须排在同目录 bin 档之后");
-  // panel/lib → 中立目录：向上两级 + bin。
-  assert.match(src, /"\.\.",\s*"\.\.",\s*"bin"/);
-  assert.ok(!src.includes("npm root"), "面板不应在运行时 spawn npm");
-});
+test("locate.js 的依赖树档认三种布局：pnpm 兄弟、提升 node_modules、都没有", async () => {
+  const name =
+    process.platform === "win32" ? "specrune.exe" : "specrune";
+  const platformPkg = {
+    "linux-x64": "specrune-linux-x64",
+    "linux-arm64": "specrune-linux-arm64",
+    "darwin-x64": "specrune-darwin-x64",
+    "darwin-arm64": "specrune-darwin-arm64",
+    "win32-x64": "specrune-windows-x64",
+    "win32-arm64": "specrune-windows-arm64",
+  }[`${process.platform}-${process.arch}`];
+  if (!platformPkg) return; // 不支持的平台上只测源码形态
 
-test("locate.js 的状态档：只认存在的文件，其余落下一档", () => {
-  const neutral = mkdtempSync(join(tmpdir(), "specrune-locate-state-"));
-  copyFileSync(join(PKG_ROOT, "locate.js"), join(neutral, "locate.js"));
-  const shared = join(neutral, "shared-cli");
-  writeFileSync(shared, "#!/bin/sh\n");
-  const legacyBin = join(neutral, "bin", "specrune" + (process.platform === "win32" ? ".exe" : ""));
-  mkdirSync(dirname(legacyBin), { recursive: true });
-  writeFileSync(legacyBin, "#!/bin/sh\n");
-  const statePath = join(neutral, "specrune-install.json");
-  const locate = (state, { cwd = process.cwd() } = {}) => {
-    if (state === null) rmSync(statePath, { force: true });
-    else writeFileSync(statePath, typeof state === "string" ? state : JSON.stringify(state));
-    // 对绝对路径直接 import() 在 Windows 上会被当成协议 `c:`，报
-    // ERR_UNSUPPORTED_ESM_URL_SCHEME，必须经 pathToFileURL 转成地址。探针跑在 -e 里、
-    // 没有本文件的绑定，地址要在测试进程里算好再嵌进代码串。
-    const probe = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `const m = await import(${JSON.stringify(pathToFileURL(join(neutral, "locate.js")).href)});` +
-          "process.stdout.write(m.locateSpecruneBinary());",
-      ],
-      { env: { PATH: "", PATH_ORIG: "" }, cwd, encoding: "utf8" },
-    );
-    assert.equal(probe.status, 0, probe.stderr);
-    return probe.stdout;
+  const saved = {
+    app: process.env.SPECRUNE_BIN_APP,
+    bin: process.env.SPECRUNE_BIN,
+    path: process.env.PATH,
+    pathWin: process.env.Path,
   };
+  try {
+    delete process.env.SPECRUNE_BIN_APP;
+    delete process.env.SPECRUNE_BIN;
+    process.env.PATH = "";
+    process.env.Path = "";
 
-  // ① 状态里的共享 CLI 命中即用，比旧 <neutral>/bin 更优先。
-  assert.equal(locate({ cliPath: shared }), shared);
-  // ② 记录指向已删文件：落回旧 <neutral>/bin（迁移期兜底不能断）。
-  assert.equal(locate({ cliPath: join(neutral, "gone") }), legacyBin);
-  // ③ 指向目录：existsSync 能过，但 spawn 它只会 EISDIR——同样落下一档。
-  assert.equal(locate({ cliPath: neutral }), legacyBin);
-  // ④ 状态坏 JSON / 无 cliPath / 无状态文件：都不得抛，均落下一档。
-  assert.equal(locate("{坏 JSON"), legacyBin);
-  assert.equal(locate({ version: "0.2.0" }), legacyBin);
-  assert.equal(locate(null), legacyBin);
-  // ⑤ 相对路径不可信：解析基准是 DSH 进程的 cwd（可能是任意目录），一律落档。
-  // 故意在 cwd 下放一个同名文件——不校验 isAbsolute 的实现会把它当命中。
-  assert.equal(locate({ cliPath: "shared-cli" }, { cwd: neutral }), legacyBin);
-  // ⑥ 被写坏的巨型文件：先卡体积，不进 JSON.parse。
-  assert.equal(locate({ cliPath: shared, padding: "x".repeat(80 * 1024) }), legacyBin);
+    const imports = [];
+    const plant = (file) => {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "#!/bin/sh\n");
+    };
+
+    // ① 提升布局：<root>/node_modules/<pkg>/bin/<BIN>
+    const hoist = mkdtempSync(join(tmpdir(), "specrune-locate-hoist-"));
+    plant(join(hoist, "node_modules", platformPkg, "bin", name));
+    const hoistLocate = join(hoist, "node_modules", "specrune-dsh-host", "locate.js");
+    mkdirSync(dirname(hoistLocate), { recursive: true });
+    writeFileSync(hoistLocate, readFileSync(join(PKG_ROOT, "locate.js"), "utf8"));
+    imports.push(hoist);
+
+    // ② pnpm 的 .pnpm 兄弟布局：<root>/node_modules/.pnpm/<host>/node_modules/<pkg>/bin/<BIN>
+    const pnpm = mkdtempSync(join(tmpdir(), "specrune-locate-pnpm-"));
+    const pnpmNodeModules = join(pnpm, "node_modules", ".pnpm", "specrune-dsh-host@0.3.0", "node_modules");
+    plant(join(pnpmNodeModules, platformPkg, "bin", name));
+    const pnpmLocate = join(pnpmNodeModules, "specrune-dsh-host", "locate.js");
+    mkdirSync(dirname(pnpmLocate), { recursive: true });
+    writeFileSync(pnpmLocate, readFileSync(join(PKG_ROOT, "locate.js"), "utf8"));
+    imports.push(pnpm);
+
+    // ③ 都没有：落回裸名（让 spawn 报 ENOENT）。
+    const bare = mkdtempSync(join(tmpdir(), "specrune-locate-bare-"));
+    writeFileSync(join(bare, "locate.js"), readFileSync(join(PKG_ROOT, "locate.js"), "utf8"));
+
+    const hoistMod = await import(pathToFileURL(hoistLocate).href);
+    assert.equal(hoistMod.locateSpecruneBinary(), join(hoist, "node_modules", platformPkg, "bin", name));
+    const pnpmMod = await import(pathToFileURL(pnpmLocate).href);
+    assert.equal(pnpmMod.locateSpecruneBinary(), join(pnpmNodeModules, platformPkg, "bin", name));
+    const bareMod = await import(pathToFileURL(join(bare, "locate.js")).href);
+    assert.equal(bareMod.locateSpecruneBinary(), name);
+
+    // 显式覆盖优先于依赖树。
+    process.env.SPECRUNE_BIN = join(bare, "my-specrune");
+    assert.equal(hoistMod.locateSpecruneBinary(), join(bare, "my-specrune"));
+    process.env.SPECRUNE_BIN_APP = join(bare, "app-specrune");
+    assert.equal(hoistMod.locateSpecruneBinary(), join(bare, "app-specrune"));
+
+    for (const dir of [hoist, pnpm, bare]) rmSync(dir, { recursive: true, force: true });
+  } finally {
+    process.env.SPECRUNE_BIN_APP = saved.app ?? "";
+    process.env.SPECRUNE_BIN = saved.bin ?? "";
+    if (saved.app === undefined) delete process.env.SPECRUNE_BIN_APP;
+    if (saved.bin === undefined) delete process.env.SPECRUNE_BIN;
+    process.env.PATH = saved.path ?? "";
+    if (saved.pathWin !== undefined) process.env.Path = saved.pathWin;
+  }
 });
 
 test("locate.js 的 PATH 档在 win32 上自己找 .exe 再 .cmd/.bat", () => {
-  // CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找 npm 的 specrune.cmd；这条分支
-  // 被 process.platform 挡着，Linux 上跑不到行为，只能钉形态与顺序。
   const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
   const exeAt = src.indexOf('findOnPath("specrune.exe")');
   const cmdAt = src.indexOf('"specrune.cmd"');
   const batAt = src.indexOf('"specrune.bat"');
   assert.ok(exeAt > 0, "win32 的 PATH 档要先找 specrune.exe");
   assert.ok(cmdAt > exeAt, "再找 specrune.cmd（顺序与 pi/opencode 一致）");
-  assert.ok(batAt > cmdAt, "最后补 specrune.bat：npm 的 bin 也可能被指到 .bat shim");
+  assert.ok(batAt > cmdAt, "最后补 specrune.bat");
 });
 
 test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {
@@ -216,51 +292,131 @@ test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {
   const shim = specruneSpawnPlan(join("C:\\npm", "specrune.cmd"), ["hook-serve", "--flag"]);
   assert.equal(shim.command, process.env.ComSpec || "cmd.exe");
   assert.deepEqual(shim.args.slice(0, 3), ["/d", "/s", "/c"]);
-  // 路径含空格、参数含引号都要能被 cmd 还原：每个参数单独加引号并转义内部引号。
   assert.equal(shim.args[3], `"\"${join("C:\\npm", "specrune.cmd")}\" \"hook-serve\" \"--flag\""`);
   assert.equal(shim.options.windowsVerbatimArguments, true);
 
-  // plugin.js 的两处 spawn 都必须走这份计划，直接 spawn 定位结果会在 Windows 上 EINVAL。
   const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
   assert.equal((source.match(/specruneSpawnPlan\(/g) ?? []).length, 2, "bridge 与 runCliJson 都要走 specruneSpawnPlan");
   assert.doesNotMatch(source, /spawn\(locateSpecruneBinary\(\)/, "不得把定位结果直接塞给 spawn");
 });
 
+// 0.3 subagent provider 契约：本地 continuable provider，不实现 start / prepareContinuable。
+test("plugin.js 的 subagent provider 形状是 0.3 的 local continuable provider", () => {
+  const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
+  assert.match(source, /continuable: true/);
+  assert.match(source, /agentPreset: false/);
+  assert.match(source, /depthLimit: true/);
+  assert.match(source, /inheritsParentContext: false/);
+  // 旧 API 的残迹必须删干净：有 start 就会被当 external provider，子代理不能续聊。
+  for (const gone of ["prepareContinuable", "compileSeed", "loadSubagentDriver", "prefixPromptWithRole", "recordRoleForChild", "toolFilter", "dsh-subagent-in-process-driver"]) {
+    assert.ok(!source.includes(gone), `plugin.js 还留着旧 subagent API：${gone}`);
+  }
+  // 角色正文经 subagent/start 注入子代理自己的 system prompt section。
+  assert.match(source, /subagent\/start/);
+  assert.match(source, /ROLE_SECTION\s*=\s*"specrune:role"/);
+  assert.match(source, /DEPLOYMENT_PERSONA_PREFIX/);
+  // 自带技能经宿主技能注册表注册。
+  assert.match(source, /skills\.register\(/);
+  assert.match(source, /name: "specrune-goal"/);
+  assert.match(source, /source: "bundled"/);
+  assert.match(source, /resourceBase:\s*\{\s*kind:\s*"directory",\s*path:\s*skill\.dir\s*\}/);
+});
+
+test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
+  const mod = await import("../plugin.js");
+  const providers = [];
+  const skills = [];
+  const sections = [];
+  const cleanups = [];
+  const fakeCtx = {
+    systemPrompt: {
+      section: (s) => {
+        sections.push(s);
+        return () => {};
+      },
+      context: () => () => {},
+      getSectionOrder: () => 10,
+      getContextOrder: () => 20,
+    },
+    on: () => () => {},
+    effect: (fn) => {
+      const d = fn();
+      if (typeof d === "function") cleanups.push(d);
+      return () => {};
+    },
+    inject: (deps, cb) => {
+      if (deps.includes("subagents")) {
+        cb({
+          subagents: { registerProvider: (p) => providers.push(p) },
+          agents: { get: () => undefined },
+          on: () => () => {},
+          effect: (fn, _label) => {
+            const d = fn();
+            if (typeof d === "function") cleanups.push(d);
+            return () => {};
+          },
+        });
+      }
+      if (deps.includes("skills")) {
+        cb({
+          skills: { register: (s) => (skills.push(s), () => {}) },
+          effect: (fn) => {
+            const d = fn();
+            if (typeof d === "function") cleanups.push(d);
+            return () => {};
+          },
+        });
+      }
+    },
+    logger: { info: () => {}, warn: () => {} },
+  };
+
+  const saved = process.env.DSH_HOME;
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), "specrune-dsh-apply-"));
+  try {
+    mod.apply(fakeCtx, {});
+    for (const d of cleanups) d();
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+
+  assert.deepEqual(
+    providers.map((p) => p.name).sort(),
+    ["specrune-check", "specrune-implement", "specrune-research"],
+  );
+  for (const p of providers) {
+    assert.equal(p.continuable, true);
+    assert.equal(p.start, undefined, "continuable provider 不得实现 start");
+    assert.equal(p.inheritsParentContext, false);
+    assert.deepEqual(p.capabilities, {
+      agentOptions: true,
+      agentPreset: false,
+      outputSchema: true,
+      depthLimit: true,
+    });
+  }
+  assert.equal(skills.length, 1);
+  assert.equal(skills[0].name, "specrune-goal");
+  assert.equal(skills[0].source, "bundled");
+  assert.equal(skills[0].resourceBase.kind, "directory");
+  assert.ok(skills[0].resourceBase.path.endsWith(join("skills", "specrune-goal")));
+  assert.ok(skills[0].description.length > 0);
+  assert.ok(skills[0].content.includes("specrune-goal"), "技能正文应随包内容加载");
+});
+
 test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {
   const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8");
   const desc = skill.split("---")[1] ?? "";
-  // 命令已删；description 里留 /specrune-goal 会教用户敲一个不存在的东西。
   assert.ok(!desc.includes("/specrune-goal"), "description 不应再提斜杠命令");
-  assert.ok(
-    desc.includes("无人值守") && desc.includes("leaving"),
-    "description 应保留中英触发词——没有命令时它是唯一的发现入口",
-  );
-  // 宿主用极简 YAML 解析 frontmatter：值里出现未加引号的 ": " 会让它静默丢弃整条
-  // description（无日志无报错），技能就再也匹配不上。插件技能不在 embedded 的
-  // 描述预算闸门里，只能在这里守。
+  assert.ok(desc.includes("无人值守") && desc.includes("leaving"), "description 应保留中英触发词");
   const descValue = (desc.match(/^description:\s*(.+)$/m) ?? [])[1] ?? "";
-  // 整体加引号是规范允许的写法（引号内出现 `: ` 不再有歧义），不能误报。
   const quoted = descValue.startsWith('"') || descValue.startsWith("'");
-  assert.ok(
-    quoted || !descValue.includes(": "),
-    "description 含未加引号的 `: `，宿主会静默丢弃它；要么去掉冒号，要么整体加引号",
-  );
-  // 自然语言路径上用户那句就是授权，所以先 create_goal；等确认只是兜底。
-  // 顺序反过来会让人睡着的用户卡在确认上。
-  assert.ok(
-    skill.includes("Only if `create_goal` is refused"),
-    "步骤应是「先建 goal，被拒才等确认」",
-  );
-  assert.ok(
-    !skill.includes("Print the objective and wait"),
-    "不该回到「固定先等确认」——那正是命令时代留下的补丁",
-  );
+  assert.ok(quoted || !descValue.includes(": "), "description 含未加引号的 `: ` 会被宿主静默丢弃");
+  assert.ok(skill.includes("Only if `create_goal` is refused"), "步骤应是「先建 goal，被拒才等确认」");
+  assert.ok(!skill.includes("Print the objective and wait"), "不该回到「固定先等确认」");
 });
 
-// ── 技能正文查找：项目 → 全局两档（回归 2026-11-17 的 global-only bug）──
-// DSH 只支持 global scope（`specrune init` 不建项目 .agents/，CLI 把共享技能写到
-// ~/.agents/skills）。旧 readSkillBody 只查项目根，三个命令在真实项目里全报「找不到正文」。
-// 这些用例用假 HOME，不依赖真实 ~/.agents，干净 CI runner 上也能跑。
 test("skillPaths：项目在前、全局在后，顺序固定", () => {
   const project = resolve("/tmp/some-project");
   const paths = skillPaths(project, "specrune-next");
@@ -283,7 +439,6 @@ test("skillPaths 命中：项目无 .agents 时，全局档仍能命中（假 HO
   process.env.HOME = fakeHome;
   process.env.USERPROFILE = fakeHome;
   try {
-    // 项目里没有 .agents/，第一档不存在；第二档（假 HOME 的全局根）必须命中。
     assert.ok(!existsSync(join(project, ".agents", "skills", "specrune-next", "SKILL.md")));
     const hit = skillPaths(project, "specrune-next").find((p) => existsSync(p));
     assert.equal(hit, globalSkill, "项目无 .agents 时必须命中全局档");
@@ -313,5 +468,257 @@ test("skillPaths 命中：项目与全局都有时，项目版胜（项目优先
   } finally {
     process.env.HOME = prevHome;
     process.env.USERPROFILE = prevProfile;
+  }
+});
+
+// ── 状态目录与旧安装隔离 ──
+test("state-dir：<DSH_HOME>/specrune/state 下的 active-repo 与 ui-state", async () => {
+  const mod = await import("../state-dir.mjs");
+  const saved = process.env.DSH_HOME;
+  const fake = mkdtempSync(join(tmpdir(), "specrune-state-dir-"));
+  try {
+    process.env.DSH_HOME = fake;
+    assert.equal(mod.stateDir(), join(fake, "specrune", "state"));
+    assert.equal(mod.activeRepoFile(), join(fake, "specrune", "state", "active-repo"));
+    assert.equal(mod.uiStateFile(), join(fake, "specrune", "state", "ui-state.json"));
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+test("quarantineLegacy：只搬代码类条目，state/ 原地；幂等；dry-run 不落盘", async () => {
+  const mod = await import("../quarantine.mjs");
+  const saved = process.env.DSH_HOME;
+  const home = mkdtempSync(join(tmpdir(), "specrune-quarantine-"));
+  const root = join(home, "specrune");
+  const seed = () => {
+    mkdirSync(join(root, "state"), { recursive: true });
+    writeFileSync(join(root, "state", "active-repo"), "/repo\n");
+    writeFileSync(join(root, "specrune-install.json"), JSON.stringify({
+      version: "0.2.0",
+      cliPath: "/bin/specrune",
+      files: [{ path: "plugin.js" }, { path: "state/active-repo" }],
+    }));
+    writeFileSync(join(root, "plugin.js"), "legacy");
+    writeFileSync(join(root, "locate.js"), "legacy");
+    mkdirSync(join(root, "panel", "lib"), { recursive: true });
+    writeFileSync(join(root, "panel", "lib", "index.js"), "legacy");
+    writeFileSync(join(root, "user-note.txt"), "keep me");
+  };
+  seed();
+  try {
+    process.env.DSH_HOME = home;
+    const dry = mod.quarantineLegacy({ mode: "dry-run", log: () => {} });
+    assert.equal(dry.action, "dry-run");
+    assert.ok(dry.planned.includes("plugin.js") && dry.planned.includes("panel"));
+    assert.ok(!dry.planned.includes("state") && !dry.planned.includes("user-note.txt"));
+    assert.ok(existsSync(join(root, "plugin.js")), "dry-run 不得动文件");
+
+    const first = mod.quarantineLegacy({ mode: "auto", log: () => {} });
+    assert.equal(first.action, "moved");
+    assert.ok(first.backupDir.startsWith(join(root, "backup-")));
+    assert.ok(existsSync(join(first.backupDir, "plugin.js")));
+    assert.ok(existsSync(join(root, "state", "active-repo")), "state 原地不动");
+    assert.ok(existsSync(join(root, "user-note.txt")), "清单外的东西不动");
+    assert.ok(!existsSync(join(root, "plugin.js")));
+
+    const second = mod.quarantineLegacy({ mode: "auto", log: () => {} });
+    assert.equal(second.action, "none", "幂等：第二次执行无操作");
+
+    assert.equal(mod.quarantineLegacy({ mode: "off", log: () => {} }).action, "skipped");
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+// ── subagent/start 的行为级测试（不靠源码正则）──
+test("subagent/start 行为：按 provider 在子代理自己的 ctx 注册 specrune:role section", async () => {
+  const mod = await import("../plugin.js");
+  const listeners = new Map();
+  const agentsById = new Map();
+  const pluginCleanups = [];
+
+  const fakeCtx = {
+    systemPrompt: {
+      section: () => () => {},
+      context: () => () => {},
+      getSectionOrder: () => 10,
+      getContextOrder: () => 20,
+    },
+    on: () => () => {},
+    effect: (fn) => {
+      const d = fn();
+      if (typeof d === "function") pluginCleanups.push(d);
+      return () => {};
+    },
+    inject: (deps, cb) => {
+      if (deps.includes("subagents")) {
+        cb({
+          subagents: { registerProvider: () => {} },
+          agents: { get: (id) => agentsById.get(id) },
+          on: (name, fn) => {
+            listeners.set(name, fn);
+            return () => {};
+          },
+          effect: (fn) => {
+            const d = fn();
+            return typeof d === "function" ? d : () => {};
+          },
+        });
+      }
+      if (deps.includes("skills")) {
+        cb({
+          skills: { register: () => () => {} },
+          effect: (fn) => {
+            fn();
+            return () => {};
+          },
+        });
+      }
+    },
+    logger: { info: () => {}, warn: () => {} },
+  };
+
+  const makeAgent = () => {
+    let disposed = 0;
+    const sections = [];
+    const agent = {
+      ctx: {
+        systemPrompt: {
+          section: (s) => {
+            sections.push(s);
+            return () => {
+              disposed += 1;
+            };
+          },
+          getSectionOrder: (key) => (key === "DEPLOYMENT_PERSONA_PREFIX" ? 42 : 7),
+        },
+        effect: (fn) => fn(),
+      },
+    };
+    return { agent, sections, disposedCount: () => disposed };
+  };
+
+  const saved = process.env.DSH_HOME;
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), "specrune-role-section-"));
+  try {
+    mod.apply(fakeCtx, {});
+    assert.ok(listeners.has("subagent/start"), "apply 必须注册 subagent/start 监听器");
+
+    const impl = makeAgent();
+    agentsById.set("child-impl", impl.agent);
+    listeners.get("subagent/start")({ id: "child-impl", provider: "specrune-implement" });
+    assert.equal(impl.sections.length, 1, "implement 子代理应注册一个 section");
+    assert.equal(impl.sections[0].name, "specrune:role");
+    assert.equal(impl.sections[0].order, 42, "order 应取 getSectionOrder(DEPLOYMENT_PERSONA_PREFIX) 的返回值");
+    assert.ok(impl.sections[0].text.includes("specrune-before-dev"), "正文含 implement 的角色技能指令");
+    assert.ok(impl.sections[0].text.includes("Implement Agent"), "正文含 agents/specrune-implement.md 的正文");
+
+    const chk = makeAgent();
+    agentsById.set("child-check", chk.agent);
+    listeners.get("subagent/start")({ id: "child-check", provider: "specrune-check" });
+    assert.equal(chk.sections.length, 1);
+    assert.ok(chk.sections[0].text.includes("specrune-review"));
+    assert.ok(!chk.sections[0].text.includes("Implement Agent"), "check 的正文不该是 implement 的");
+
+    const other = makeAgent();
+    agentsById.set("child-other", other.agent);
+    listeners.get("subagent/start")({ id: "child-other", provider: "some-other-provider" });
+    assert.equal(other.sections.length, 0, "非本插件的 provider 不注入");
+
+    for (const d of pluginCleanups) d();
+    assert.equal(impl.disposedCount(), 1, "插件清理应释放已登记的角色 section disposer");
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+test("bin/specrune-dsh.mjs 的 main：--version / status / cleanup 与 specrune-panel 孤儿提示", async () => {
+  const { main } = await import("../bin/specrune-dsh.mjs");
+  const collect = () => {
+    const out = [];
+    const err = [];
+    return { out, err, stdout: (s) => out.push(s), stderr: (s) => err.push(s) };
+  };
+  const saved = process.env.DSH_HOME;
+  const home = mkdtempSync(join(tmpdir(), "specrune-bin-"));
+  process.env.DSH_HOME = home;
+  try {
+    let io = collect();
+    assert.equal(await main(["--version"], io), 0);
+    assert.equal(io.out.join(""), pkg.version);
+
+    io = collect();
+    assert.equal(await main(["status"], io), 0);
+    assert.ok(io.out.join("\n").includes("状态目录:"));
+    assert.ok(io.out.join("\n").includes(home));
+
+    io = collect();
+    assert.equal(await main(["cleanup"], io), 0);
+    assert.ok(io.out.join("\n").includes("没有发现旧安装"));
+
+    // 造一个旧安装：cleanup --dry-run 只报计划、不动文件；cleanup 真隔离并给 specrune-panel 提示。
+    const root = join(home, "specrune");
+    mkdirSync(join(root, "state"), { recursive: true });
+    writeFileSync(join(root, "state", "active-repo"), "/repo\n");
+    writeFileSync(join(root, "specrune-install.json"), JSON.stringify({ files: [{ path: "plugin.js" }] }));
+    writeFileSync(join(root, "plugin.js"), "legacy");
+
+    io = collect();
+    assert.equal(await main(["cleanup", "--dry-run"], io), 0);
+    assert.ok(io.out.join("\n").includes("[dry-run] 将隔离 plugin.js"));
+    assert.ok(io.out.join("\n").includes("specrune-panel"), "cleanup 输出应有 specrune-panel 孤儿依赖提示");
+    assert.ok(existsSync(join(root, "plugin.js")), "dry-run 不得动文件");
+
+    io = collect();
+    assert.equal(await main(["cleanup"], io), 0);
+    const text = io.out.join("\n");
+    assert.ok(text.includes("已隔离"));
+    assert.ok(text.includes("specrune-panel"));
+    assert.ok(text.includes("dsh plugin --profile"));
+    assert.ok(existsSync(join(root, "state", "active-repo")), "state 原地保留");
+
+    io = collect();
+    assert.equal(await main(["nope"], io), 2);
+    assert.ok(io.err.join("\n").includes("未知命令"));
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+test("apply → quarantineLegacy：旧安装被隔离，state 原地保留（假 ctx 行为）", async () => {
+  const mod = await import("../plugin.js");
+  const saved = process.env.DSH_HOME;
+  const home = mkdtempSync(join(tmpdir(), "specrune-apply-quarantine-"));
+  const root = join(home, "specrune");
+  mkdirSync(join(root, "state"), { recursive: true });
+  writeFileSync(join(root, "state", "active-repo"), "/repo\n");
+  writeFileSync(join(root, "specrune-install.json"), JSON.stringify({ files: [{ path: "plugin.js" }] }));
+  writeFileSync(join(root, "plugin.js"), "legacy");
+  process.env.DSH_HOME = home;
+
+  const fakeCtx = {
+    systemPrompt: { section: () => () => {}, context: () => () => {}, getSectionOrder: () => 10, getContextOrder: () => 20 },
+    on: () => () => {},
+    effect: (fn) => {
+      const d = fn();
+      return () => {};
+    },
+    inject: () => {},
+    logger: { info: () => {}, warn: () => {} },
+  };
+  try {
+    mod.apply(fakeCtx, {});
+    const backups = readdirSync(root).filter((n) => n.startsWith("backup-"));
+    assert.equal(backups.length, 1, "apply 应把旧安装隔离到 backup-*");
+    assert.ok(!existsSync(join(root, "plugin.js")), "旧代码已移走");
+    assert.ok(existsSync(join(root, "state", "active-repo")), "state 原地保留");
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
   }
 });
