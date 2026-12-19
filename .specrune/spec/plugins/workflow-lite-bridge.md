@@ -33,16 +33,14 @@ rejection 记进 debug，不 await——消费者处理的快慢不拖慢注入�
 | `phase` | `status` 的语义映射：`planning→plan`、`in_progress→execute`、`completed→finish`、未知→`plan` |
 | `stale` | 指针指向的目录已不存在 |
 
-**`phase` 而不是让消费者映射 `status`**：`status` 是 SpecRune 的概念，它对应哪个阶段是
-SpecRune 的语义；消费者只按 `phase` 绘制。`status` 保留给想显示原始状态的界面。
+**`phase` 由本服务映射**：`status` 是 SpecRune 的概念；消费者只按 `phase` 绘制，`status` 留给要显示原值的界面。
 
 **路径推导只做最小一档**（不在 JS 里复刻 Go 的 `ResolveTaskRef`）：绝对路径直接用；
 `tasks/` 开头补 `.specrune/`；裸名字补 `.specrune/tasks/`；其余按仓库根拼。推导不出来时
 按 stale 处理，`taskRef` 仍原样交出去。
 
-**归档回退**：`tasks/<task>` 不存在时，扫 `.specrune/tasks/archive/<YYYY-MM>/<task>`
-找同名目录——归档后的任务（指针未清空或旧格式仍指向活跃路径）也能拿到真实 `taskDir`。
-这是本桥对「最小推导」的唯一例外，只读、不改变 `taskRef` 原样返回的契约。
+**归档回退**：`tasks/<task>` 不存在时扫 `.specrune/tasks/archive/<YYYY-MM>/<task>`，
+归档任务也能拿到真实 `taskDir`；这是「最小推导」的唯一例外，只读。
 
 ## `stale` 与「没有任务」必须可区分 {#stale-semantics}
 
@@ -73,11 +71,9 @@ SpecRune 的语义；消费者只按 `phase` 绘制。`status` 保留给想显�
 
 - **SpecRune 只 provide，不 inject**：`export const inject` 恒为 `["systemPrompt"]`，缺下游时
   插件照常激活（req:plugins/dsh-plugin-conventions#optional-integration-zero-impact）。
-- **下游自己 inject**：目前是 workflow-lite 的 SpecRune 适配器（该仓 sources 目录的 specrune 适配器
-  的 `registerSpecruneFollow`，`ctx.inject(['specrune-task'], …)`），由它决定建不建图、图叫什么、
-  怎么推进状态；画布只经 `readonly-graph-source` 注册表看结果，不再直接 inject
-  （图来源扩展点在消费者那一侧，见 dsh-workflow-lite 仓库的派生图契约）。服务名带 `specrune-` 命名空间；
-  cordis 对同名服务二次 `provide` 会抛错，所以这个名字不能被别的插件占用。
+- **下游自己 inject**：workflow-lite 的 SpecRune 适配器（`registerSpecruneFollow`）经
+  `ctx.inject(['specrune-task'], …)` 决定建不建图、怎么推进；画布只经 `readonly-graph-source` 看结果。
+  服务名在 `specrune-` 命名空间下——cordis 对同名服务二次 `provide` 会抛错。
 - **服务不承诺步骤进度**：`workflow.md` 的步骤列表与 `--step` 都由消费者自己读
   （`repoRoot` 已给出）。本插件一行解析都不加。
 
