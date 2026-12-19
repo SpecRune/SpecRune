@@ -896,26 +896,32 @@ export function apply(ctx, config) {
   // 组合包里没有安装器，链接机制随之删除。宿主插件注册进 global 层（rank 250），
   // preset 层的 skill-filesystem 更近——用户 ~/.dsh/skills 或项目 .dsh/skills /
   // .agents/skills 的同名技能会覆盖这一份，这正是「项目可覆盖」的期望语义。
+  //
+  // 逐个显式列名，不扫目录：包内 `skills/` 还可能放非技能的正文（角色、模板），
+  // 而「注册哪些技能」是产品决定，不该由目录里碰巧存在的文件决定。
+  const BUNDLED_SKILLS = ["specrune-goal", "specrune-workflow-canvas"];
   ctx.inject?.(["skills"], (inner) => {
-    const skill = readBundledSkill("specrune-goal");
-    if (!skill) {
-      ctx.logger?.warn?.("specrune: 包内 skills/specrune-goal/SKILL.md 缺失，技能未注册");
-      return;
-    }
-    try {
-      inner.effect?.(
-        () =>
-          inner.skills.register({
-            name: "specrune-goal",
-            description: skill.description,
-            content: skill.content,
-            source: "bundled",
-            resourceBase: { kind: "directory", path: skill.dir },
-          }),
-        "specrune.skill",
-      );
-    } catch (err) {
-      ctx.logger?.warn?.(`specrune: 技能注册失败：${err?.message || err}`);
+    for (const name of BUNDLED_SKILLS) {
+      const skill = readBundledSkill(name);
+      if (!skill) {
+        ctx.logger?.warn?.(`specrune: 包内 skills/${name}/SKILL.md 缺失，技能未注册`);
+        continue;
+      }
+      try {
+        inner.effect?.(
+          () =>
+            inner.skills.register({
+              name,
+              description: skill.description,
+              content: skill.content,
+              source: "bundled",
+              resourceBase: { kind: "directory", path: skill.dir },
+            }),
+          `specrune.skill.${name}`,
+        );
+      } catch (err) {
+        ctx.logger?.warn?.(`specrune: 技能注册失败（${name}）：${err?.message || err}`);
+      }
     }
   });
 

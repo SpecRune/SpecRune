@@ -48,8 +48,8 @@
 ## 存储介质：服务端文件，不用 localStorage {#server-side-storage}
 
 DSH webview 的 `localStorage` 在会话切换时不保证落盘（11-08 实录：切对话
-回来全丢）。面板 UI 状态一律走 `GET/POST /specrune/ui-state`，落到中立目录
-state/ 下的 ui-state 状态文件（tmp + rename 原子写）。两条路由豁免 repo 守卫
+回来全丢）。面板 UI 状态一律走 `GET/POST /specrune/ui-state`，落到
+`<DSH_HOME>/specrune/state/` 下的 ui-state 状态文件（tmp + rename 原子写）。两条路由豁免 repo 守卫
 （豁免必须按 `method + path` 精确匹配，见任务记录里的越权教训）。
 
 读回必须禁缓存：服务端 `cache-control: no-store` + 客户端

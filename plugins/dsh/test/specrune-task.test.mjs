@@ -477,6 +477,9 @@ const ctx = {
   effect: () => {},
 };
 apply(ctx, {});
+// apply 期的一次性读（旧安装隔离检查、二进制定位）不算 assemble 的每轮成本：
+// 这里只钉「没有订阅者时，每轮 assemble 不碰任务文件」这一条。
+reads = 0;
 const result = { sections: [], contexts: [] };
 await handler(result, { agent: { session: { id: ${JSON.stringify(sessionId)}, header: { cwd: ${JSON.stringify(root)} } } } }, async () => result);
 console.log(JSON.stringify({ reads }));

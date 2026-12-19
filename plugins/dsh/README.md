@@ -60,10 +60,11 @@ remove specrune-panel`（或 `pnpm remove`）可把它从 profile 清掉。备�
 
 ## 技能
 
-包自带 `skills/specrune-goal/SKILL.md`，由宿主技能注册表经 `ctx.skills.register` 注册
-（`source: bundled`），不需要往 `<DSH_HOME>/skills` 建发现链接。它注册在宿主插件的
-global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` 的同名技能会
-覆盖它——这正是「项目可覆盖」的期望语义。
+包自带 `skills/specrune-goal/SKILL.md` 与 `skills/specrune-workflow-canvas/SKILL.md`，
+由宿主技能注册表经 `ctx.skills.register` 注册（`source: bundled`），不需要往
+`<DSH_HOME>/skills` 建发现链接。注册名单是 `plugin.js` 里的 `BUNDLED_SKILLS` 显式列表，
+不扫目录——加技能要同时改名单。它们注册在宿主插件的 global 层，项目 `.dsh/skills` /
+`.agents/skills` 或用户 `~/.dsh/skills` 的同名技能会覆盖——这正是「项目可覆盖」的期望语义。
 
 `specrune-start` / `specrune-next` / `specrune-finish-work` 三个斜杠命令与
 `specrune-before-dev` / `specrune-review` 等共享技能仍按项目/全局技能路径

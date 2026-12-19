@@ -186,8 +186,7 @@ test("面板两个半侧：Host 经 ./panel 导出，Client 的模块 id 等于�
 
 test("plugin.js 的每个相对导入都在 files 白名单里", () => {
   // files 白名单决定 npm tarball 的内容；根文件漏一个就是发布后
-  // ERR_MODULE_NOT_FOUND / 安装器 ENOENT。install.test.mjs 的 templateFiles
-  // 对照只覆盖中立目录落盘，盖不到 npm 包这一层。
+  // ERR_MODULE_NOT_FOUND。标准组合包里没有安装器兜这一层，只剩这条守卫。
   const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
   const imports = [...source.matchAll(/from\s+"\.\/([\w./-]+)"/g)].map((m) => m[1]);
   assert.ok(imports.length >= 2, `没匹配到相对导入（${imports.length} 个），正则可能失效`);
@@ -331,9 +330,9 @@ test("plugin.js 的 subagent provider 形状是 0.3 的 local continuable provid
   assert.match(source, /subagent\/start/);
   assert.match(source, /ROLE_SECTION\s*=\s*"specrune:role"/);
   assert.match(source, /DEPLOYMENT_PERSONA_PREFIX/);
-  // 自带技能经宿主技能注册表注册。
+  // 自带技能经宿主技能注册表注册；名单是显式列表，不扫 skills/ 目录。
   assert.match(source, /skills\.register\(/);
-  assert.match(source, /name: "specrune-goal"/);
+  assert.match(source, /BUNDLED_SKILLS = \["specrune-goal", "specrune-workflow-canvas"\]/);
   assert.match(source, /source: "bundled"/);
   assert.match(source, /resourceBase:\s*\{\s*kind:\s*"directory",\s*path:\s*skill\.dir\s*\}/);
 });
@@ -412,13 +411,18 @@ test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
       depthLimit: true,
     });
   }
-  assert.equal(skills.length, 1);
-  assert.equal(skills[0].name, "specrune-goal");
-  assert.equal(skills[0].source, "bundled");
-  assert.equal(skills[0].resourceBase.kind, "directory");
-  assert.ok(skills[0].resourceBase.path.endsWith(join("skills", "specrune-goal")));
-  assert.ok(skills[0].description.length > 0);
-  assert.ok(skills[0].content.includes("specrune-goal"), "技能正文应随包内容加载");
+  // 两个自带技能都注册，顺序即 BUNDLED_SKILLS。
+  assert.deepEqual(
+    skills.map((s) => s.name),
+    ["specrune-goal", "specrune-workflow-canvas"],
+  );
+  for (const s of skills) {
+    assert.equal(s.source, "bundled");
+    assert.equal(s.resourceBase.kind, "directory");
+    assert.ok(s.resourceBase.path.endsWith(join("skills", s.name)));
+    assert.ok(s.description.length > 0, `${s.name} 缺 description`);
+    assert.ok(s.content.includes(s.name), `技能正文应随包内容加载：${s.name}`);
+  }
 });
 
 test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {
