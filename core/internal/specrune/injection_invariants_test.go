@@ -1,10 +1,10 @@
 package specrune
 
-// 本文件是注入层的两条**防回归闸门**（PRD R9）。它们不测某次改动的对错，而是
-// 测「以后任何人再改动注入时必须继续成立」的性质——两条性质都曾被上游用事故
-// 换来的结论，值得用断言钉住而不靠口头纪律。
+// 本文件是注入层的**防回归闸门**（PRD R9）。它们不测某次改动的对错，而是测
+// 「以后任何人再改动注入时必须继续成立」的性质——这些性质都是被事故换来的结论，
+// 值得用断言钉住而不靠口头纪律。
 //
-// 两条都源于上游的真实教训（issue #154 / #595）：
+// 前两条源于上游的真实教训（issue #154 / #595），第三条来自本仓 issue #199：
 //注入体量会被「没人测就慢慢烂」地长上去，而前缀一断整段缓存从头失效。
 
 import (
@@ -35,9 +35,9 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
 
-	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录单代，req:sessions-memory#read-side-single-generation）是随会话
-	// 线性增长的部分，任务清单是易变段里随推进增长的部分。空 fixture 会让这条
-	// 断言变成永远绿的摆设，所以这里刻意把它们填起来。
+	// 制造真实的体量压力：时间线（volatile，数据源为逐会话记录单代，req:sessions-memory#read-side-single-generation）与
+	// 任务清单都是易变段里随推进增长的部分。空 fixture 会让这条断言变成永远绿的
+	// 摆设，所以这里刻意把它们填起来。
 	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 一条记录：它只进 stable 时间线，用来保证稳定段非空。
+	// 一条起点记录：它只进 volatile 的时间线，给易变段一条有内容的时间线可比。
 	writeSessionRecord(t, root, SessionRecord{
 		Schema: 1, ID: "20261002T000000-dddd", Created: "2026-10-02T00:00:00+08:00",
 		Title: "起始会话", Task: "drift-guard", Branch: "master", Status: "Completed",
@@ -137,6 +137,63 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 	}
 	if volatileAfter == volatileBefore {
 		t.Error("易变段理应随活跃任务清单变化；若两者相等说明 fixture 没造出易变事实，" +
+			"这条用例就只剩「跑两轮比相等」的空断言")
+	}
+}
+
+// TestStableSegmentSurvivesSessionRecordWithoutByteDrift 钉住 issue #199 的成因：
+// 会话时间线不构成稳定段的一部分。
+//
+// 上面那条 drift 闸门只动「活跃任务」。会话记录是另一条从未被测过的漂移源：它会被
+// 并行会话收尾或用户手动 record 写入，长会话中途就会变。时间线一旦进稳定段，一次
+// record 就让 system prompt 从 byte 0 全废——29 万 token 的会话实测重算 111 秒。
+//
+// 这里从磁盘出发写真实记录（而不是再拼一个 struct），走的正是生产路径。
+func TestStableSegmentSurvivesSessionRecordWithoutByteDrift(t *testing.T) {
+	t.Setenv(EnvDeveloper, "")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
+		[]byte("name=tester\ninitialized_at=2026-10-02T00:00:00\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261002T000000-aaaa", Created: "2026-10-02T00:00:00+08:00",
+		Title: "起始会话", Task: "record-guard", Branch: "master", Status: "Completed",
+		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"继续"},
+	})
+
+	cfg := &Config{}
+	before, err := BuildSessionContext(root, "recordguard", SessionBuildOptions{SkipGit: true})
+	if err != nil {
+		t.Fatalf("BuildSessionContext: %v", err)
+	}
+	stableBefore := RenderSessionStable(before, cfg)
+	volatileBefore := RenderSessionVolatile(before, cfg)
+
+	// 只动易变事实：写一条更晚的会话记录，它只进 volatile 的时间线。
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261002T010000-bbbb", Created: "2026-10-02T01:00:00+08:00",
+		Title: "并行的另一次收尾", Task: "record-guard", Branch: "master", Status: "Completed",
+		Commits: []CommitEvidence{{OID: "beef123456"}}, NextSteps: []string{"接着做"},
+	})
+
+	after, err := BuildSessionContext(root, "recordguard", SessionBuildOptions{SkipGit: true})
+	if err != nil {
+		t.Fatalf("BuildSessionContext: %v", err)
+	}
+	stableAfter := RenderSessionStable(after, cfg)
+	volatileAfter := RenderSessionVolatile(after, cfg)
+
+	if stableAfter != stableBefore {
+		t.Errorf("稳定段随会话记录发生字节偏移——这会让 prompt 前缀缓存从 byte 0 失效（issue #199）\n--- before ---\n%s\n--- after ---\n%s",
+			stableBefore, stableAfter)
+	}
+	if volatileAfter == volatileBefore {
+		t.Error("易变段理应随会话记录变化；若两者相等说明 fixture 没造出易变事实，" +
 			"这条用例就只剩「跑两轮比相等」的空断言")
 	}
 }

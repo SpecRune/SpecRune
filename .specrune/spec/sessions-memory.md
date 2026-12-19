@@ -37,14 +37,16 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 **机制：注入指针 + 下钻命令**，两者缺一不可——只注入则轮转后的跨文件拼接留给
 模型；只加命令则重蹈「写了没人叫它读」的覆辙（本节 33.1 即其后果）。
 
-- **注入面只取 stable**。依据：OpenCode 插件发 `session.context` + `mode: "split"`
+- **注入面走 volatile 段**。依据：OpenCode 插件发 `session.context` + `mode: "split"`
   （`TestHookServeSplitModeInOneCall` 在 Go 侧锁死一次调用拿两段），pi 走 hook-serve 同理——两条 hook 路径都
-  **不经过 default**。stable 的定义是「会话内不变」，journal 条目只在 finish-work
-  写一次，符合该定义；放 volatile 是白付每轮字节。
+  **不经过 default**。时间线不能进 stable：记录会被并行会话收尾或手动 `session record`
+  写入，长会话中途就会变，而 stable 在 system prompt 里（issue #199：一次 record 让
+  29 万 token 全量重算）。每轮多付约 300 字节换前缀稳定。
 - **default 逐字节不变**：`TestRenderSessionTextDefaultByteStable` 锁死且注明与上游
   `get_context.py` 对齐，因此**不登记本节为上游偏差**。
 - **段名不叫 `JOURNAL FILE`**：那个字样属于 volatile，且被
-  `TestRenderSessionStableExcludesVolatile` 列为 stable 禁用词。用 `## RECENT SESSIONS`。
+  `TestRenderSessionStableExcludesVolatile` 列为 stable 禁用词。用 `## RECENT SESSIONS`
+  （同样在 stable 禁用词里）。
 - **`specrune session log`**：`session` 族第二个子命令。排序**复用 `journalFiles()`**
   （已按数字后缀升序）——重写等于引入第二份可能分叉的实现。选项 `-n` / `--grep` /
   `--session` / `--json`。
@@ -94,7 +96,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 
 - **接线必须有测试**：解析层与渲染层各自为政时，中间那行赋值没人测——变异验证（注释掉它）
   曾让两个包全套仍绿，而真实注入里静悄悄地少掉整段。所以要从磁盘出发走真实入口断言，
-  并分别断言 stable 有、default 无。
+  并分别断言 volatile 有、default 无。
 - **顺序要按数值不按字典序**：改回字典序时两条测试双双变红，而字典序输出是
   `… #2 #12 #11 #10 #1`——条数齐全、字段完整，**看起来完全正常而顺序全错**。
 - **skill frontmatter 必须宿主可解析**：`description` 是 YAML plain scalar，出现 `: `

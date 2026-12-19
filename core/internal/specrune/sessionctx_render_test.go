@@ -62,15 +62,17 @@ func TestRenderSessionTextDefaultByteStable(t *testing.T) {
 }
 
 // TestRenderSessionStableExcludesVolatile 钉住 stable/volatile 的边界：stable 只含
-// 会话内不变的身份与路径，易变项（git / 任务）只属于 volatile。
+// 会话内不变的身份与路径，易变项（git / 任务 / 最近会话）只属于 volatile。
 func TestRenderSessionStableExcludesVolatile(t *testing.T) {
-	stable := RenderSessionStable(minimalSessionContext(t), &Config{})
+	ctx := minimalSessionContext(t)
+	ctx.Timeline = []TimelineEntry{{Num: 12, Title: "上一次", Status: "Completed"}}
+	stable := RenderSessionStable(ctx, &Config{})
 	for _, want := range []string{"## DEVELOPER", "Name: tester", "## PATHS", "Archive: "} {
 		if !strings.Contains(stable, want) {
 			t.Errorf("stable 缺稳定段 %q\n%s", want, stable)
 		}
 	}
-	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "## TASKS", "MY TASKS"} {
+	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "## TASKS", "MY TASKS", "RECENT SESSIONS"} {
 		if strings.Contains(stable, forbidden) {
 			t.Errorf("stable 不应包含易变段 %q\n%s", forbidden, stable)
 		}
@@ -78,8 +80,10 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 }
 
 func TestRenderSessionVolatileExcludesStable(t *testing.T) {
-	volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{})
-	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "## TASKS"} {
+	ctx := minimalSessionContext(t)
+	ctx.Timeline = []TimelineEntry{{Num: 12, Title: "上一次", Status: "Completed"}}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "## TASKS", "## RECENT SESSIONS"} {
 		if !strings.Contains(volatile, want) {
 			t.Errorf("volatile 缺易变段 %q\n%s", want, volatile)
 		}
@@ -110,10 +114,11 @@ func TestRenderSessionHasNoJournalFileSection(t *testing.T) {
 	}
 }
 
-// TestRenderSessionStableIncludesRecentSessions 锁住时间线摘要进 stable 段。
+// TestRenderSessionVolatileIncludesRecentSessions 锁住时间线摘要进 volatile 段。
 //
 // 这里要说的是「已发生过什么」，数据源是逐会话记录（req:sessions-memory#read-side-single-generation 读侧单代）。
-func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
+// 它不能进 stable：记录会被并行会话或收尾写入，stable 一变就让整段前缀缓存失效（issue #199）。
+func TestRenderSessionVolatileIncludesRecentSessions(t *testing.T) {
 	ctx := &SessionContext{
 		Developer: "tester",
 		RepoRoot:  t.TempDir(),
@@ -125,7 +130,7 @@ func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 			},
 		},
 	}
-	stable := RenderSessionStable(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &Config{})
 
 	for _, want := range []string{
 		"## RECENT SESSIONS",
@@ -136,26 +141,29 @@ func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 		"next: 跑真实 record",
 		"specrune session log",
 	} {
-		if !strings.Contains(stable, want) {
-			t.Errorf("stable 缺 %q\n%s", want, stable)
+		if !strings.Contains(volatile, want) {
+			t.Errorf("volatile 缺 %q\n%s", want, volatile)
 		}
 	}
-	if strings.Contains(stable, "摘要正文") {
-		t.Errorf("### Summary 正文不该进注入（实测最长的能占一整屏）\n%s", stable)
+	if strings.Contains(volatile, "摘要正文") {
+		t.Errorf("### Summary 正文不该进注入（实测最长的能占一整屏）\n%s", volatile)
+	}
+	if strings.Contains(RenderSessionStable(ctx, &Config{}), "RECENT SESSIONS") {
+		t.Error("时间线不该同时出现在 stable 段")
 	}
 }
 
-// TestRenderSessionStableOmitsEmptyTimeline 无条目时整段省略，不输出空标题。
-func TestRenderSessionStableOmitsEmptyTimeline(t *testing.T) {
-	if stable := RenderSessionStable(minimalSessionContext(t), &Config{}); strings.Contains(stable, "RECENT SESSIONS") {
-		t.Errorf("无条目时不该输出空标题\n%s", stable)
+// TestRenderSessionVolatileOmitsEmptyTimeline 无条目时整段省略，不输出空标题。
+func TestRenderSessionVolatileOmitsEmptyTimeline(t *testing.T) {
+	if volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
+		t.Errorf("无条目时不该输出空标题\n%s", volatile)
 	}
 }
 
 // TestRenderSessionTextDefaultExcludesTimeline 钉住摘要不进 default 模式。
 //
 // default 逐字节对齐上游 get_context.py（goldenDefaultSessionText 是它的回归闸门）。
-// 时间线是本仓自有的增强，只能走 stable——把它塞进 default 会让「与上游对齐」这句
+// 时间线是本仓自有的增强，只能走 volatile——把它塞进 default 会让「与上游对齐」这句
 // 悄悄失效，而这种失效没有任何报错。
 func TestRenderSessionTextDefaultExcludesTimeline(t *testing.T) {
 	ctx := &SessionContext{
@@ -387,9 +395,9 @@ func TestRenderSessionTextKeepsFullDescription(t *testing.T) {
 	}
 }
 
-// TestRenderSessionStableKeepsOneRecentSession 钉住 R5：stable 段只留最近 1 条
+// TestRenderSessionVolatileKeepsOneRecentSession 钉住 R5：volatile 段只留最近 1 条
 // 会话摘要（更早的是历史，不是待办）。
-func TestRenderSessionStableKeepsOneRecentSession(t *testing.T) {
+func TestRenderSessionVolatileKeepsOneRecentSession(t *testing.T) {
 	ctx := &SessionContext{
 		Developer: "tester",
 		RepoRoot:  t.TempDir(),
@@ -398,11 +406,11 @@ func TestRenderSessionStableKeepsOneRecentSession(t *testing.T) {
 			{Num: 11, Title: "更早一条", Status: "Completed"},
 		},
 	}
-	stable := RenderSessionStable(ctx, &Config{})
-	if !strings.Contains(stable, "最新一条") {
-		t.Errorf("stable 缺最近一条会话：\n%s", stable)
+	volatile := RenderSessionVolatile(ctx, &Config{})
+	if !strings.Contains(volatile, "最新一条") {
+		t.Errorf("volatile 缺最近一条会话：\n%s", volatile)
 	}
-	if strings.Contains(stable, "更早一条") {
-		t.Errorf("stable 只该留 1 条，实际列出了更早的条目：\n%s", stable)
+	if strings.Contains(volatile, "更早一条") {
+		t.Errorf("volatile 只该留 1 条，实际列出了更早的条目：\n%s", volatile)
 	}
 }
