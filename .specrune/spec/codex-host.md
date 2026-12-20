@@ -8,6 +8,7 @@
 - `-g` 或 `--scope global` 指定用户级，宿主根依次取显式 `--dir`、绝对路径 `CODEX_HOME`、`~/.codex`。清单位于宿主根下的 `specrune-install.json`，显式全局安装不初始化项目。
 - 两个范围均在宿主根合并 `hooks.json`，安装 `agents/specrune-{implement,check,research}.toml`。技能随安装范围落到项目或用户的 `.agents/skills/`。安装前检查另一范围，避免重复加载。切换前先卸载原范围。
 - 全局清单以 `host: codex`、协议版本与受管子代理路径、哈希确认归属。不得跨宿主认领清单，也不得通过目录链接跨范围清理同一组资产。合并或擦除 Hook 不得放宽已有文件权限。
+- 自动选取范围只看清单是否存在，选定后再校验。两处都有清单时，即使一侧清单损坏或配置是链接，未指定范围的查询和卸载也必须停止并提示选择范围，不能改动文件和技能。
 
 CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `specrune_*.toml`
 需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
@@ -21,7 +22,7 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 明确提示用户在 Codex `/hooks` 审阅并信任对应范围的 Hook。Codex 的信任门禁由宿主
 执行，SpecRune 不代替用户修改信任状态。已有的 `hooks.json` 只增补自有 Hook，
 更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除裸命令和自有 CLI 命令。
-仅项目级兼容旧 `.codex/specrune/bin/` 命令和清理 `.codex/specrune/`，全局不清理此目录。保留
+仅项目级兼容旧 `.codex/specrune/bin/` 命令。卸载只清理旧版二进制及空目录，不递归删除、不跟随链接，保留嵌套用户配置。保留
 同组用户 Hook 及其组属性；更新将自有命令移至当前模板组，避免重复注册。已有自有 Hook 即使安装时无需改写，也须记入清单；无法解析且未装入
 自有 Hook 的用户配置不认领，也不得通过 update 的哈希修复间接认领。安装幂等性按事件和模板 matcher 判定；缺少预期 matcher 时迁移自有命令，保留同组用户命令及属性，避免重复触发。
 已有 agent 文件跳过写入时，仅对已有清单记录或内容与当前模板一致的文件恢复登记；同名用户文件不认领。

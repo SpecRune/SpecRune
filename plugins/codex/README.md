@@ -105,7 +105,7 @@ npx specrune-codex status -g --json
 matcher 与模板一致时只更新命令，不重复追加；升级（路径变化）也只会替换旧
 命令。结构不可控或非法 JSON 时不动文件并告警。卸载时只摘除本工具的条目，依次清理
 空分组、事件和 `hooks` 键。顶层 `description` 只在仍是模板原文时删除。
-项目级卸载还会清理旧版留下的 `.codex/specrune/` 副本目录。
+项目级卸载只清理旧版留下的 `.codex/specrune/bin/specrune`（Windows 为 `specrune.exe`）和空目录，保留同目录内的其他文件。
 
 安装清单记录版本、CLI 路径和受管文件的哈希。`hooks.json` 按条目管理，不会按整文件哈希删除。
 
@@ -119,7 +119,7 @@ specrune-codex --version
 ```
 
 - `-g` 和 `--scope` 不能同时使用。不带子命令等价于 `install`。
-- 省略范围时，`install` 优先沿用项目安装，其次沿用全局安装。沿用全局安装时会为当前项目补齐缺失的 `.specrune/`。两处都有安装时，`status` 和 `uninstall` 需要显式指定范围。
+- 省略范围时，`install` 优先沿用项目安装，其次沿用全局安装。沿用全局安装时会为当前项目补齐缺失的 `.specrune/`。两处都有安装清单时，`status` 和 `uninstall` 需要显式指定范围，即使其中一份清单损坏也不会自动切换到另一处。
 - 项目级 `--dir` 指定项目根。省略时依次查找最近的 `.specrune/` 祖先、Git 工作树根、当前目录。
 - 全局 `--dir` 直接指定 Codex 根目录，可用相对路径，优先于 `CODEX_HOME`。环境变量须使用绝对路径。两者都不能指向文件系统根。自定义目录须与 Codex 实际使用的目录一致。
 - Codex 根目录可以是目录链接。为避免跨范围操作，安装器遇到链接形式的 `agents/`、`hooks.json` 或安装清单时会停止并提示检查。
