@@ -234,10 +234,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            对已初始化项目重跑时先给一屏预览（改一项就输序号），
                            回车即按屏上值执行
   安装模式（同一宿主二选一，避免每轮重复注入）:
-    global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
-    project         技能落 <项目>/.agents/skills；插件与技能都在项目内
-    插件安装: opencode/pi/claude 支持两种；codex 仅 project
-    （技能 scope 另算：都支持两种，codex 技能可全局共享）
+    project（宿主安装器新装默认） 技能落 <项目>/.agents/skills，插件与技能都在项目内
+    global（-g）    技能落 ~/.agents/skills，项目里只有 .specrune/
+    opencode/pi/claude/codex 的插件和技能都支持两种范围，dsh 仅 global
     <adapter> 是宿主适配器（opencode/pi/claude/codex/dsh），不是 OS
     （skills --adapter 五个都收；npx 宿主安装器只有前四个）
     Windows: npx specrune-opencode install --scope project

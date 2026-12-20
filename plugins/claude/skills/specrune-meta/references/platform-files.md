@@ -2,9 +2,9 @@
 
 Where each host picks SpecRune up, and where those files come from.
 
-Platform adapters were removed from the CLI in P5. `specrune init` installs only
-`.specrune/` and the shared `.agents/skills/`; everything below is installed by
-the host's own npm plugin package (`npx <plugin-package> install`, e.g.
+Platform adapters were removed from the CLI in P5. `specrune init` creates
+`.specrune/`. The host installer calls `specrune skills` for the selected scope.
+Install the host files through the host's own npm plugin package (`npx <plugin-package> install`, e.g.
 `npx specrune-pi install`; DSH's package is `specrune-dsh-host`, run as
 `specrune-dsh`). The CLI no longer owns a platform template table
 (`PlatformTemplates()` / `PlatformOfTemplate` are deleted); `update` /
@@ -44,14 +44,18 @@ skill updates silently.
 The installer writes agents, commands, skills and merges the `hooks` / `env`
 entries in `settings.json`, preserving user keys.
 
-## Codex — project `.codex/` only
+## Codex — project `.codex/` or global `~/.codex/`
 
-| Path | Role |
+A fresh `npx specrune-codex install` defaults to the project. Use
+`npx specrune-codex install -g` for the user directory (`CODEX_HOME` if set).
+Choose one scope to avoid running each hook twice.
+
+| Path relative to the Codex directory | Role |
 |------|------|
-| `.codex/hooks.json` | project hooks for session start, each prompt, and SpecRune sub-agent start; install preserves user hooks |
-| `.codex/agents/specrune-{implement,check,research}.toml` | native task sub-agents; model and permissions inherit |
+| `hooks.json` | hooks for session start, each prompt, and SpecRune sub-agent start |
+| `agents/specrune-{implement,check,research}.toml` | native task sub-agents that inherit the model and permissions |
 
-Codex must trust project hooks with `/hooks`, and `specrune` must be on PATH.
+Review and trust the three hooks in Codex with `/hooks`.
 The hook's `session_id` binds to the `codex_<id>` task pointer. Hooks never fall
 back to environment identity; shell commands may use `CODEX_THREAD_ID` or
 `--context-key`.
@@ -66,11 +70,12 @@ write project files.
 
 | Path | Role |
 |------|------|
-| `.agents/skills/` | the only place the CLI installs `specrune-*` skills. Pi reads it directly; OpenCode v2 and Codex discover it. Never touch skills you did not install (check the manifest) |
+| `.agents/skills/` (project) or `~/.agents/skills/` (global) | Shared skills discovered by Pi, OpenCode v2 and Codex. Check the manifest before changing any skill. |
 
 ## Manifest coupling
 
-The CLI manifest (`.specrune/.template-hashes.json`) only records core assets:
-`.specrune/` and `.agents/skills/`. Host plugin files are tracked by each
+The CLI manifest (`.specrune/.template-hashes.json`) records core assets.
+Skill ownership lives in `.specrune/.state/skills.json` (project) or
+`~/.agents/skills/.specrune-managed.json` (global). Host plugin files are tracked by each
 installer's own state (`specrune-install.json` or
 `.specrune/.state/plugins/<host>.json`), never by the CLI.

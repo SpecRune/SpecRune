@@ -29,14 +29,14 @@ npx specrune-pi install -g
 
 ### 安装模式与五宿主矩阵
 
-`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
 
 | 适配器 | npm 包 | global | project |
 |---|---|---|---|
 | `opencode` | `specrune-opencode` | ✓ | ✓ |
 | `pi` | `specrune-pi` | ✓ | ✓ |
 | `claude` | `specrune-claude` | ✓ | ✓ |
-| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
+| `codex` | `specrune-codex` | ✓ | ✓ |
 | `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
 
 本适配器是 `pi`，两种 scope 都支持：

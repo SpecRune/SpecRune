@@ -303,12 +303,11 @@ specrune-dsh-host（或 dsh plugin --profile <名> add specrune-dsh-host），�
 两种安装模式（同一宿主二选一，避免每轮重复注入）：
   project（插件安装器默认） 技能落 <项目>/.agents/skills；插件与技能都在项目内
   global（用 -g；skills 子命令仍默认 global） 技能落 ~/.agents/skills；项目里只有 .specrune/
-    切换用 specrune-opencode install -g 切到 global，或用 install --scope project
-    切到 project（适配器取 opencode / pi / claude / codex / dsh）；技能也可用
-    specrune skills install --scope global|project 单独切换。
-  插件安装能力：opencode / pi / claude 支持两种；codex 仅 project。
-  技能 scope 能力：都支持两种，包括 codex（它的插件只能 project，但技能可全局共享）。
+  opencode / pi / claude / codex 的插件和技能都支持两种范围，dsh 仅 global。
   （skills --adapter 五个都收；npx 宿主安装器只有前四个，DSH 走 Plugins 页）
+  切换范围时先卸载原范围的插件。例如 Codex 从项目级切到全局，可在项目根依次运行
+    npx specrune-codex uninstall --scope project
+    npx specrune-codex install -g
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
