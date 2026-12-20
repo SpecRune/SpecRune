@@ -3,7 +3,7 @@
   "name": "codex-global-host",
   "title": "Codex 宿主支持用户级 Hooks 和子代理",
   "description": "为 specrune-codex 增加全局安装、查询和卸载，保留项目默认值与已有项目配置。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "52mzd",
   "assignee": "52mzd",
   "createdAt": "2026-12-21",
-  "completedAt": null,
+  "completedAt": "2026-12-21",
   "branch": "feature/codex-global-host",
   "base_branch": "master",
   "worktree_path": null,
@@ -29,5 +29,7 @@
     ".specrune/spec/codex-host.md"
   ],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#203"
+  }
 }
