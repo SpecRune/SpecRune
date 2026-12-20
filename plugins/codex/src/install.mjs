@@ -1,7 +1,7 @@
 // 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
 // 双范围冲突检测与旧 agent 警告。
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,14 +120,17 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），不
-// 往里写东西，只用于识别/擦除旧命令与卸载清场。
+// 项目可能从另一种操作系统迁过来。清单保护要覆盖两种旧文件名，
+// 无清单时只清理当前平台的旧版 CLI。
+const LEGACY_CLI = "specrune/bin/specrune";
+const LEGACY_CLI_WINDOWS = `${LEGACY_CLI}.exe`;
+
 export function bundledRel() {
-  return process.platform === "win32" ? "specrune/bin/specrune.exe" : "specrune/bin/specrune";
+  return process.platform === "win32" ? LEGACY_CLI_WINDOWS : LEGACY_CLI;
 }
 
 function isBinaryRel(rel) {
-  return rel === bundledRel();
+  return rel === LEGACY_CLI || rel === LEGACY_CLI_WINDOWS;
 }
 
 // 解析到的路径存在但
@@ -562,24 +565,57 @@ function checkGlobalTarget({ root, statePath }, ctx) {
   }
 }
 
-function resolveTargets(opts, ctx) {
-  if (ctx) ctx.command = opts.command;
-  const targets = opts.scope === "global"
+function locateTargets(opts, ctx) {
+  return opts.scope === "global"
     ? globalTargets(ctx, opts.dir)
     : projectTargets(resolve(opts.dir || process.cwd()));
-  // 自动选择范围时也会以 status 探测清单，读取和写入必须遵循相同的归属约定。
+}
+
+function probeInstall(opts, ctx) {
+  const { root, statePath } = locateTargets(opts, ctx);
+  // 即使清单损坏或是失效的链接，也要让它参与双范围冲突判定。
+  const installed = Boolean(lstatSync(statePath, { throwIfNoEntry: false }));
+  return { root, statePath, installed };
+}
+
+// 旧版 CLI 可能已登记在项目清单内，共享安装器会先于 uninstallExtra 处理它。
+// 在读取和改动文件前就排除目录链接、用户宿主根和被替换的非普通文件。
+function canManageLegacyBinary(root, userRoot) {
+  for (const dir of [join(root, "specrune"), join(root, "specrune", "bin")]) {
+    const entry = lstatSync(dir, { throwIfNoEntry: false });
+    if (!entry) return true;
+    if (!entry.isDirectory() || sameRoot(dir, userRoot) || existsSync(join(dir, GLOBAL_STATE_FILE))) {
+      return false;
+    }
+  }
+  return [LEGACY_CLI, LEGACY_CLI_WINDOWS].every((rel) => {
+    const entry = lstatSync(join(root, rel), { throwIfNoEntry: false });
+    return !entry || entry.isFile();
+  });
+}
+
+function resolveTargets(opts, ctx) {
+  if (ctx) ctx.command = opts.command;
+  const targets = locateTargets(opts, ctx);
   checkConfigLinks(targets);
   if (targets.scope === "global") {
     checkGlobalTarget(targets, ctx);
-  } else if (sameRoot(targets.root, globalTargets(ctx).root) || existsSync(join(targets.root, GLOBAL_STATE_FILE))) {
+    return targets;
+  }
+  const userRoot = globalTargets(ctx).root;
+  if (sameRoot(targets.root, userRoot) || existsSync(join(targets.root, GLOBAL_STATE_FILE))) {
     throw new Error(`项目 Codex 目录与用户级安装重叠，请检查 ${targets.root}`);
+  }
+  targets.allowLegacyBinary = canManageLegacyBinary(targets.root, userRoot);
+  if (!targets.allowLegacyBinary && loadState(targets.statePath).state?.files.some((f) => isBinaryRel(f?.path))) {
+    throw new Error(`旧版 Codex 二进制路径与用户配置重叠或已被替换，请检查 ${targets.statePath}`);
   }
   return targets;
 }
 
 // 仅项目旧版曾把 CLI 复制到宿主根下。全局不认领用户的 specrune/bin/。
 function legacyRoot(targets) {
-  return targets.scope === "project" ? targets.root : "";
+  return targets.scope === "project" && targets.allowLegacyBinary !== false ? targets.root : "";
 }
 
 function binaryUsable(path) {
@@ -780,20 +816,20 @@ function uninstallSummary(result) {
     `  删除 ${removed.length} / 保留 ${kept.length}`,
     `  hooks: ${scrub ? scrub.action : "absent"}`,
   ];
-  if (opts.dryRun && result.extra?.binDirExists) {
-    lines.push(`  [dry-run] 删除 ${result.extra.binDir}`);
+  if (opts.dryRun && result.extra?.binary) {
+    lines.push(`  [dry-run] 删除 ${result.extra.binary}`);
   }
   for (const rel of removed) lines.push(`  - ${rel}`);
   return lines.join("\n") + "\n";
 }
 
 function legacyBinaryStatus(targets, state) {
-  if (targets.scope !== "project") return null;
+  if (!targets.allowLegacyBinary) return null;
   // 二进制即使不在状态里（旧版状态、手工删过状态）也要单独报告：它决定 hook
   // 绝对路径是否还指向一个真实可执行文件。
   const binaryAbs = join(targets.root, ...bundledRel().split("/"));
   const binaryExisting = readTemplateExisting(binaryAbs, true);
-  const binaryEntry = (state?.files ?? []).find((entry) => isBinaryRel(entry.path));
+  const binaryEntry = state?.files.find((entry) => entry.path === bundledRel());
   let binaryState = "missing";
   if (binaryExisting !== null) {
     binaryState = !binaryEntry
@@ -934,16 +970,16 @@ function legacyWarnings(targets, warnings, ctx) {
   warnLegacyAgents(targets, warnings);
 }
 
-// 旧项目的 `<root>/specrune/` 目录归本工具：即便状态文件丢了、二进制被改过，
-// 卸载语义也是清场。只删这一个目录，不碰宿主根下其它内容。
-function uninstallExtra(targets, state, opts, ctx) {
-  if (targets.scope !== "project") return null;
-  const binDir = join(targets.root, "specrune");
-  const binDirExists = existsSync(binDir);
-  if (binDirExists && !opts.dryRun) {
-    rmSync(binDir, { recursive: true, force: true });
+// 旧版会复制单个 CLI。目录里可能还放着用户配置，只清理这个文件和空目录。
+function uninstallExtra(targets, state, opts) {
+  if (!targets.allowLegacyBinary || state?.files.some((entry) => entry?.path === bundledRel())) return null;
+  const binary = join(targets.root, bundledRel());
+  if (!lstatSync(binary, { throwIfNoEntry: false })?.isFile()) return null;
+  if (!opts.dryRun) {
+    unlinkSync(binary);
+    core.pruneEmptyDirs(targets.root, [bundledRel()]);
   }
-  return { binDir, binDirExists };
+  return { binary };
 }
 
 const adapter = {
@@ -958,7 +994,9 @@ const adapter = {
   usage: USAGE,
   rootLabel: "宿主根",
   defaultScope: "project",
+  probeInstall,
   resolveTargets,
+  isBinaryRel,
   templateFiles,
   detectOtherScope,
   otherScopeError,

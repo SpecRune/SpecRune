@@ -12,6 +12,7 @@
 //   defaultScope          默认安装 scope，缺省 project；只支持单 scope 的适配器
 //                         用 actualScope 纠正（如 dsh → global）
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
+//   probeInstall(opts, ctx)             → { root, statePath, installed }，只探测范围，失败中止
 //   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
 //                                        调用前 ctx.targets 已解析；project scope 的文件
 //                                        通常随仓库提交，adapter 不应写入本机绝对路径
@@ -1186,6 +1187,12 @@ function scopeSupported(adapter, scope) {
 function probeInstall(adapter, scope, probeOpts, ctx) {
   if (!scopeSupported(adapter, scope)) {
     return { scope, supported: false, installed: false, root: null, statePath: null };
+  }
+  // 能独立定位清单的适配器在选定范围后才校验目标。探测异常不能当成
+  // “未安装”吞掉，否则卸载可能静默改选另一处。
+  if (typeof adapter.probeInstall === "function") {
+    const { root, statePath, installed } = adapter.probeInstall({ ...probeOpts, scope }, ctx);
+    return { scope, supported: true, root, statePath, installed, dir: probeOpts.dir || "" };
   }
   const probeCtx = {
     ...ctx,
