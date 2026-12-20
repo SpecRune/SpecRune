@@ -46,7 +46,7 @@
   `dependencies.specrune` 的精确版本依赖，随依赖树进 profile，不写 `cliPath`。
   - Claude：hook 命令是 `"<全局 CLI>" hook-claude`；旧版留下的 `<claude-root>/specrune/`
     在卸载时清掉，安装不再创建。
-  - Codex：`<项目>/.codex/hooks.json` 里写 `"<全局 CLI>" codex-hook`；旧版写在项目
+  - Codex：项目或用户的 `<Codex 根>/hooks.json` 里写 `"<全局 CLI>" codex-hook`；旧版写在项目
     `.codex` 下的 specrune 副本目录同样只清不建。
   - OpenCode / Pi：global 注入绝对路径；project 保留占位符（宿主文件随仓库提交，
     绝对路径换台机器即失效），本机路径写进 `.specrune/.state/plugins/<adapter>.json`

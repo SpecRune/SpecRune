@@ -1,0 +1,3 @@
+{"file":".specrune/spec/codex-host.md","reason":"Codex 资产、命令归属和信任边界"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"共享安装器范围选择与重复安装保护"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试前置检查和隔离要求"}

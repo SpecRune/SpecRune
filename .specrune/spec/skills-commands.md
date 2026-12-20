@@ -21,8 +21,7 @@ project 仍要求目标目录已初始化。
 
 - `--adapter` 取 `opencode` / `pi` / `claude` / `codex` / `dsh`，是**宿主适配器标识**，
   不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Claude / Codex 双 scope；
-  DSH 只 global（project 自动纠正）。插件安装器的能力另算：Codex 插件只有 project、
-  DSH 插件只有 global；技能 scope 不受插件 scope 限制（Codex 技能可全局共享）。
+  DSH 只 global（project 自动纠正）。Codex 插件安装支持两种范围，技能随宿主安装范围写入。
   纠正发生在插件安装器层，必须输出实际 scope。
 - project scope 要求目标目录已有 `.specrune/`；缺失时 fail-closed 并提示
   `specrune init`，不落任何技能文件。

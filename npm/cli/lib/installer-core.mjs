@@ -10,7 +10,7 @@
 //   version               宿主安装器包版本，写进状态文件与输出
 //   protocol              后端钩子帧协议版本，写进状态文件
 //   defaultScope          默认安装 scope，缺省 project；只支持单 scope 的适配器
-//                         用 actualScope 纠正（codex → project，dsh → global）
+//                         用 actualScope 纠正（如 dsh → global）
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
 //   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
 //                                        调用前 ctx.targets 已解析；project scope 的文件
@@ -132,7 +132,7 @@ export function resolveWithin(root, rel) {
 //
 // Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
 // 个参数是 offset/length，不是编码），否则写出的不是原字节。
-export function atomicWriteFile(path, content) {
+export function atomicWriteFile(path, content, mode) {
   const binary = Buffer.isBuffer(content);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(
@@ -141,7 +141,7 @@ export function atomicWriteFile(path, content) {
   );
   let fd;
   try {
-    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
+    fd = openSync(tmp, "w", binary ? 0o755 : (mode ?? 0o644));
     if (binary) writeSync(fd, content);
     else writeSync(fd, content, null, "utf8");
     fsyncSync(fd);
