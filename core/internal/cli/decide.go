@@ -195,7 +195,7 @@ func (a *App) readDecideText(textFile string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取 --text-file 失败: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		r = f
 	}
 	raw, err := io.ReadAll(io.LimitReader(r, decideMaxInputBytes+1))
