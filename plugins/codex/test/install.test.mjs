@@ -11,8 +11,10 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -20,6 +22,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shim as codexShim } from "./fake-codex.mjs";
 
 import {
   HOOK_COMMAND,
@@ -46,7 +49,8 @@ after(() => {
 });
 
 function tempDir(prefix) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  // 与子进程的 cwd 使用同一实际路径。macOS 会将 /var 解析为 /private/var。
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   createdTempDirs.push(dir);
   return dir;
 }
@@ -115,8 +119,7 @@ function withDefaultPath(env) {
   return env;
 }
 
-// 每次跑安装器都给一个空的假家目录：避免测试机器上真实的 ~/.codex 干扰
-// 「不写全局配置」的断言。
+// 全局安装还会读取 CODEX_HOME，必须与 HOME / USERPROFILE 一起隔离。
 function run(args, opts = {}) {
   const cwd = opts.cwd ?? tempDir("specrune-codex-cwd-");
   const home = opts.home ?? tempDir("specrune-codex-home-");
@@ -125,12 +128,12 @@ function run(args, opts = {}) {
     SPECRUNE_BIN: "",
     HOME: home,
     USERPROFILE: home,
-    CODEX_HOME: join(home, ".codex"),
+    CODEX_HOME: "",
     PATHEXT: FIXTURE_PATHEXT,
     ...opts.env,
   };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
-  return spawnSync(process.execPath, [BIN, ...args], {
+  return spawnSync(process.execPath, [opts.entry || BIN, ...args], {
     encoding: "utf8",
     cwd,
     env,
@@ -579,6 +582,7 @@ test("status --json 报告已安装文件与 hooks 挂载", () => {
   assert.equal(res.status, 0, res.stderr);
   const payload = JSON.parse(res.stdout);
   assert.equal(payload.scope, "project");
+  assert.equal(payload.hookMode, "file");
   assert.equal(payload.installed, true);
   assert.equal(payload.protocol, 1);
   assert.deepEqual(payload.files.map((f) => f.path).sort(), expectedRels());
@@ -586,10 +590,10 @@ test("status --json 报告已安装文件与 hooks 挂载", () => {
   assert.equal(payload.hooks.hook, true);
 });
 
-test("原生插件已登记时仍可查询项目状态，但默认安装在初始化前拒绝重复注入", () => {
+test("原生插件已登记时仍可查询项目状态，但项目安装在初始化前拒绝重复注入", () => {
   const cwd = tempDir("specrune-codex-native-status-");
   const home = tempDir("specrune-codex-native-home-");
-  const inspect = () => run(["status", "--json"], { cwd, home });
+  const inspect = () => run(["status", "--scope", "project", "--json"], { cwd, home });
   const before = inspect();
   assert.equal(before.status, 0, before.stderr);
   const config = join(home, ".codex", "config.toml");
@@ -599,7 +603,7 @@ test("原生插件已登记时仍可查询项目状态，但默认安装在初�
   assert.equal(after.status, 0, after.stderr);
   assert.deepEqual(JSON.parse(after.stdout), JSON.parse(before.stdout));
 
-  const blocked = run([], { cwd, home });
+  const blocked = run(["install", "--scope", "project", "--force"], { cwd, home });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stderr, /specrune-local/);
   assert.deepEqual(readdirSync(cwd), []);
@@ -620,40 +624,269 @@ test("status 无状态时 installed=false", () => {
   assert.match(human.stdout, /状态: 未安装（无状态文件）/);
 });
 
-test("--scope global 自动纠正为 project 并输出实际 scope", () => {
-  const project = projectDir("specrune-codex-scope-");
-  const res = run(["install", "--scope", "global", "--dir", project], { cwd: project });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /已按 project 安装/);
-  assert.ok(existsSync(join(project, ".codex", "hooks.json")), "应按 project 落盘");
-  const state = readJson(join(project, ".specrune", ".state", "plugins", "codex.json"));
-  assert.equal(state.cli, "global");
-  assert.equal(state.skills?.scope ?? "project", "project");
+// 与原生插件单测共用 Codex CLI 夹具，实际从隔离的 npm 包入口走完整宿主生命周期。
+function nativeHost() {
+  const home = tempDir("specrune-codex-host-");
+  const cwd = tempDir("specrune-codex-workspace-");
+  const root = join(home, ".codex");
+  const bin = join(home, "bin");
+  const windows = process.platform === "win32";
+  const cli = join(bin, windows ? "codex.cmd" : "codex");
+  write(cli, windows ? "@exit /b 97\r\n" : codexShim);
+  if (windows) write(join(bin, "node_modules/@openai/codex/bin/codex.js"), codexShim);
+  else chmodSync(cli, 0o700);
+  const log = join(home, "cli.log");
+  const env = {
+    SPECRUNE_FAKE_CLI_LOG: log,
+    [pathKey(process.env) ?? "PATH"]: [bin, DEFAULT_CLI_DIR, dirname(process.execPath)].join(delimiter),
+  };
+  function invoke(args, code = 0) {
+    const res = run(args, { cwd, home, env });
+    assert.equal(res.status, code, [args.join(" "), res.stdout, res.stderr].join("\n"));
+    return code === 0 ? res.stdout : res.stderr;
+  }
+  const status = () => JSON.parse(invoke(["status", "--json"]));
+  const skills = () => cliCalls(log).filter(([cmd]) => cmd === "skills");
+  return { root, cwd, invoke, status, skills, env };
+}
 
-  const un = run(["uninstall", "--scope", "global", "--dir", project], { cwd: project });
-  assert.equal(un.status, 0, un.stderr);
-  assert.ok(!existsSync(join(project, ".codex", "hooks.json")));
+test("全新裸命令使用原生插件和全局资产，预览、重装、修复与卸载均不写项目", () => {
+  const { root, cwd, invoke, status, skills } = nativeHost();
+  const config = join(root, "config.toml");
+  const manifest = join(root, "specrune-install.json");
+  const source = join(root, "specrune-marketplace");
+  const cache = join(root, "plugins/cache/specrune-local/specrune", PKG_VERSION, "hooks/hooks.json");
+  const agents = expectedRels().map((rel) => join(root, rel));
+
+  assert.match(invoke(["--dry-run"]), /specrune@specrune-local/);
+  assert.equal(existsSync(root), false);
+  const result = invoke([]);
+  assert.match(result, /scope=global/);
+  assert.match(result, /\/hooks(?!\.json)/);
+  const state = readJson(manifest);
+  assert.equal(state.hookMode, "plugin");
+  assert.equal(state.skills.scope, "global");
+  assert.deepEqual(state.files.map((f) => f.path).sort(), expectedRels());
+  for (const path of agents) assert.ok(existsSync(path), path);
+  const registered = readFileSync(config, "utf8");
+  assert.equal(registered.split("specrune@specrune-local").length - 1, 1);
+  assert.doesNotMatch(registered, /trusted_hash/);
+  assert.deepEqual(readJson(cache), JSON.parse(defaultHooks(expectedHookCommandFor(DEFAULT_CLI))));
+  const active = status();
+  assert.equal(active.scope, "global");
+  assert.equal(active.hookMode, "plugin");
+  assert.equal(active.installed, true);
+  assert.equal(active.hooks.hook, true);
+  assert.equal(active.hooks.incomplete, false);
+  assert.equal(active.skills.scope, "global");
+
+  invoke(["install"]);
+  invoke(["uninstall", "--dry-run"]);
+  assert.deepEqual(status(), active);
+  assert.deepEqual(readJson(manifest), state);
+  assert.equal(readFileSync(config, "utf8"), registered);
+  assert.equal(existsSync(join(root, "hooks.json")), false);
+  unlinkSync(cache);
+  assert.equal(status().hooks.incomplete, true);
+  invoke(["install", "-g"]);
+  assert.deepEqual(status(), active);
+  invoke(["uninstall"]);
+  for (const path of [source, cache, manifest, ...agents]) {
+    assert.equal(existsSync(path), false, path);
+  }
+  assert.doesNotMatch(readFileSync(config, "utf8"), /specrune-local/);
+  assert.equal(status().installed, false);
+  assert.deepEqual(readdirSync(cwd), []);
+  for (const sub of ["install", "status", "remove"]) {
+    assert.deepEqual(
+      skills().find((args) => args[1] === sub && !args.includes("--dry-run")),
+      ["skills", sub, "--adapter", "codex", "--scope", "global", "--json"],
+    );
+  }
 });
 
-test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {
-  const project = tempDir("specrune-codex-default-project-");
-  const log = join(project, "cli.log");
-  const cli = fakeSkillsCli(project);
-  const res = run(["install", "--developer", "Ada"], {
-    cwd: project,
-    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+test("旧 plugin 命令仅维护 Hooks，宿主安装复用同一份插件，强制切换文件模式也不叠加", () => {
+  const { root, invoke, skills } = nativeHost();
+  const config = join(root, "config.toml");
+  const manifest = join(root, "specrune-install.json");
+  invoke(["plugin", "install"]);
+  const registered = readFileSync(config, "utf8");
+  assert.equal(existsSync(manifest), false);
+  assert.equal(existsSync(join(root, "agents")), false);
+  assert.deepEqual(skills(), []);
+  invoke(["install"]);
+  assert.equal(readJson(manifest).hookMode, "plugin");
+  assert.equal(readFileSync(config, "utf8"), registered);
+  invoke(["install", "-g", "--hooks", "file", "--force"], 1);
+  assert.equal(existsSync(join(root, "hooks.json")), false);
+  assert.equal(readFileSync(config, "utf8"), registered);
+  invoke(["plugin", "uninstall"]);
+  assert.equal(readJson(manifest).hookMode, "plugin");
+  for (const rel of expectedRels()) assert.ok(existsSync(join(root, rel)), rel);
+  assert.deepEqual(skills().map((args) => args[1]), ["install"]);
+});
+
+test("全局插件登记或卸载失败时，不改变子代理、Skills 和宿主清单", () => {
+  const { root, invoke, skills } = nativeHost();
+  const manifest = join(root, "specrune-install.json");
+  const files = [manifest, ...expectedRels().map((rel) => join(root, rel))];
+  const fail = join(root, "fail-add");
+  write(fail, "");
+  assert.match(invoke(["install", "-g"], 1), /Codex 插件操作失败/);
+  for (const path of [...files, join(root, "hooks.json"), join(root, "specrune-marketplace")]) {
+    assert.equal(existsSync(path), false, path);
+  }
+  assert.deepEqual(skills(), []);
+  unlinkSync(fail);
+  invoke(["install", "-g"]);
+  const snapshot = () => files.map((file) => readFileSync(file, "utf8"));
+  const before = snapshot();
+  write(join(root, "fail-remove"), "");
+  assert.match(invoke(["uninstall"], 1), /Codex 插件操作失败/);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(skills().map((args) => args[1]), ["install"]);
+});
+
+for (const [name, path, content] of [
+  ["旧版文件", "hooks.json", defaultHooks(HOOK_COMMAND)],
+  ["内联 Hook", "config.toml", '[[hooks.SessionStart.hooks]]\ncommand = "specrune codex-hook"\n'],
+  ["桌面插件", "config.toml", '[plugins."specrune@workflow-lite-local"]\nenabled = true\n'],
+]) {
+  test("全局强制安装不能叠加" + name, () => {
+    const { root, cwd, invoke, skills } = nativeHost();
+    const file = join(root, path);
+    write(file, content);
+    for (const flags of [["--dry-run"], []]) {
+      assert.match(invoke(["install", "-g", "--force", ...flags], 1), /重复/);
+    }
+    assert.deepEqual(readdirSync(root), [path]);
+    assert.equal(readFileSync(file, "utf8"), content);
+    assert.deepEqual(readdirSync(cwd), []);
+    assert.deepEqual(skills(), []);
   });
-  assert.equal(res.status, 0, res.stderr);
-  assert.ok(existsSync(join(project, ".codex", "agents", "specrune-implement.toml")));
-  assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
-  const initCall = cliCalls(log).find((args) => args[0] === "init");
-  assert.deepEqual(initCall, ["init", "--dir", resolve(project), "--developer", "Ada"]);
+}
+
+test("全局文件安装只写用户目录，重复安装、查询、卸载都按 global 调用技能", () => {
+  const cwd = tempDir("specrune-codex-global-cwd-");
+  const home = tempDir("specrune-codex-global-home-");
+  const log = join(home, "cli.log");
+  const opts = { cwd, home, env: { SPECRUNE_FAKE_CLI_LOG: log } };
+  const root = join(home, ".codex");
+  const hooks = join(root, "hooks.json");
+  const manifest = join(root, "specrune-install.json");
+
+  const preview = run(["install", "-g", "--hooks", "file", "--dry-run"], opts);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(manifest), preview.stdout);
+  assert.ok(!existsSync(root));
+  const first = run(["install", "--scope", "global", "--hooks", "file"], opts);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /scope=global/);
+  assert.match(first.stdout + first.stderr, /\/hooks(?!\.json)/);
+  const state = readJson(manifest);
+  assert.equal(state.host, "codex");
+  assert.equal(state.cli, "global");
+  assert.equal(state.skills.scope, "global");
+  assert.deepEqual(state.files.map((f) => f.path).sort(), expectedRels());
+  for (const rel of expectedRels()) assert.ok(existsSync(join(root, rel)), rel);
+  assert.equal(readFileSync(hooks, "utf8"), defaultHooks(expectedHookCommandFor(DEFAULT_CLI)));
+
+  const again = run(["install", "-g"], opts);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(readJson(manifest), state);
+  const events = readJson(hooks).hooks;
+  for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"]) {
+    assert.equal(ourCommandCount(events[event], "", [DEFAULT_CLI]), 1, event);
+  }
+  const status = run(["status", "--json"], opts);
+  assert.equal(status.status, 0, status.stderr);
+  const payload = JSON.parse(status.stdout);
+  assert.equal(payload.scope, "global");
+  assert.equal(payload.hookMode, "file");
+  assert.equal(payload.root, root);
+  assert.equal(payload.statePath, manifest);
+  assert.equal(payload.installed, true);
+  assert.equal(payload.hooks.hook, true);
+  assert.equal(payload.skills.scope, "global");
+  assert.equal(payload.otherScope.scope, "project");
+
+  const un = run(["uninstall", "-g"], opts);
+  assert.equal(un.status, 0, un.stderr);
+  assert.match(un.stdout, /scope=global/);
+  for (const path of [hooks, manifest, ...expectedRels().map((rel) => join(root, rel))]) {
+    assert.ok(!existsSync(path), path);
+  }
+  assert.deepEqual(readdirSync(cwd), [], "显式全局安装不得初始化项目");
+  const calls = cliCalls(log).filter((args) => args[0] === "skills");
+  for (const sub of ["install", "status", "remove"]) {
+    assert.deepEqual(
+      calls.find((args) => args[1] === sub && !args.includes("--dry-run")),
+      ["skills", sub, "--adapter", "codex", "--scope", "global", "--json"],
+    );
+  }
 });
+
+test("全局 --dir 优先于 CODEX_HOME，卸载保留用户 Hook、配置和同名目录", () => {
+  const home = tempDir("specrune-codex-override-");
+  const root = join(home, "custom root");
+  const env = { CODEX_HOME: join(home, "codex home") };
+  const opts = { home, env };
+  const flags = ["--scope", "global", "--dir", root];
+  // 旧版内嵌 CLI 只存在于项目目录，全局目录中的同路径命令仍归用户。
+  const userHooks = {
+    hooks: { SessionStart: [{ hooks: [{ type: "command", command: expectedHookCommand(root) }] }] },
+  };
+  const hooks = join(root, "hooks.json");
+  write(hooks, JSON.stringify(userHooks));
+  if (process.platform !== "win32") chmodSync(hooks, 0o600);
+  const keep = ["config.toml", "agents/user.toml", bundledRel()];
+  for (const path of keep) write(join(root, path), "user data");
+
+  const blocked = run(["install", ...flags, "--hooks", "file", "--force"], opts);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /重复注入/);
+  assert.deepEqual(readJson(hooks), userHooks);
+  assert.ok(!existsSync(join(root, "specrune-install.json")));
+  // 不再含有另一份 codex-hook 后，安装和卸载仍须保留用户自己的组。
+  userHooks.hooks.SessionStart[0].hooks[0].command = "user-session-start";
+  write(hooks, JSON.stringify(userHooks));
+  const install = run(["install", ...flags, "--hooks", "file"], opts);
+  assert.equal(install.status, 0, install.stderr);
+  if (process.platform !== "win32") assert.equal(statSync(hooks).mode & 0o777, 0o600);
+  assert.equal(ourCommandCount(readJson(hooks), "", [DEFAULT_CLI]), 3);
+  const status = run(["status", ...flags, "--json"], opts);
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).root, root);
+  const un = run(["uninstall", ...flags], opts);
+  assert.equal(un.status, 0, un.stderr);
+  if (process.platform !== "win32") assert.equal(statSync(hooks).mode & 0o777, 0o600);
+  assert.deepEqual(readJson(hooks), userHooks);
+  for (const path of keep) assert.equal(readFileSync(join(root, path), "utf8"), "user data");
+  assert.ok(!existsSync(env.CODEX_HOME));
+  assert.ok(!existsSync(join(home, ".codex")));
+});
+
+for (const flags of [["--developer", "Ada"], ["--tracker", "local"]]) {
+  test(`新装时 ${flags[0]} 选择项目范围并透传给 init`, () => {
+    const project = tempDir("specrune-codex-default-project-");
+    const log = join(project, "cli.log");
+    const cli = fakeSkillsCli(project);
+    const res = run(["install", ...flags], {
+      cwd: project,
+      env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(existsSync(join(project, ".codex", "agents", "specrune-implement.toml")));
+    assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
+    const initCall = cliCalls(log).find((args) => args[0] === "init");
+    assert.deepEqual(initCall, ["init", "--dir", resolve(project), ...flags]);
+  });
+}
 
 test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", () => {
   const project = tempDir("specrune-codex-init-fail-");
   const cli = fakeSkillsCli(project);
-  const res = run(["install"], {
+  const res = run(["install", "--scope", "project"], {
     cwd: project,
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_INIT_EXIT: "1" },
   });
@@ -663,12 +896,248 @@ test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", 
   assert.ok(!existsSync(join(project, ".codex")), "不得写入插件文件");
 });
 
-test("-g 被纠正为 project 并提示，--scope 用例保持可用", () => {
-  const project = projectDir("specrune-codex-short-g-");
-  const res = run(["install", "-g", "--dir", project], { cwd: project });
+test("CODEX_HOME 生效，项目显式安装在 init 前拦截冲突，裸命令沿用全局", () => {
+  const cwd = tempDir("specrune-codex-custom-cwd-");
+  const home = tempDir("specrune-codex-custom-home-");
+  const root = join(home, "my codex");
+  const opts = { cwd, home, env: { CODEX_HOME: root } };
+  const res = run(["install", "-g", "--hooks", "file"], opts);
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /已按 project 安装/);
-  assert.ok(existsSync(join(project, ".codex", "hooks.json")));
+  assert.ok(existsSync(join(root, "hooks.json")));
+  // #203 的旧清单未标明来源，裸命令应继续维护文件，不引入插件。
+  const path = join(root, "specrune-install.json");
+  const state = readJson(path);
+  delete state.hookMode;
+  write(path, JSON.stringify(state));
+  const blocked = run(["install", "--scope", "project"], opts);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /重复/);
+  assert.deepEqual(readdirSync(cwd), []);
+  const inherited = run(["install"], opts);
+  assert.equal(inherited.status, 0, inherited.stderr);
+  assert.ok(existsSync(join(cwd, ".specrune", "workflow.md")));
+  assert.ok(!existsSync(join(cwd, ".codex")));
+  assert.ok(!existsSync(join(root, "specrune-marketplace")));
+  assert.equal(ourCommandCount(readJson(join(root, "hooks.json")), "", [DEFAULT_CLI]), 3);
+  const un = run(["uninstall"], opts);
+  assert.equal(un.status, 0, un.stderr);
+  assert.ok(!existsSync(join(root, "hooks.json")));
+  assert.ok(!existsSync(join(home, ".codex")));
+});
+
+test("从子目录强制安装也不能重复注入，两处并存时卸载必须指定范围", () => {
+  const project = projectDir("specrune-codex-both-");
+  const home = tempDir("specrune-codex-both-home-");
+  const cwd = join(project, "src");
+  mkdirSync(cwd);
+  const opts = { cwd, home };
+  const local = run(["install", "--scope", "project", "--dir", project], opts);
+  assert.equal(local.status, 0, local.stderr);
+  const hooks = join(project, ".codex", "hooks.json");
+  const before = readFileSync(hooks, "utf8");
+  for (const flags of [[], ["--force"], ["--hooks", "file", "--force"]]) {
+    const blocked = run(["install", "-g", ...flags], opts);
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /重复/);
+    assert.ok(!existsSync(join(home, ".codex")));
+  }
+  // 在另一工作目录安装，模拟过去已并存的两个范围。
+  const global = run(["install", "-g", "--hooks", "file"], { home });
+  assert.equal(global.status, 0, global.stderr);
+  const ambiguous = run(["uninstall"], opts);
+  assert.equal(ambiguous.status, 1);
+  assert.match(ambiguous.stderr, /--scope/);
+  assert.ok(existsSync(join(home, ".codex", "hooks.json")));
+  const un = run(["uninstall", "-g"], opts);
+  assert.equal(un.status, 0, un.stderr);
+  assert.ok(!existsSync(join(home, ".codex", "hooks.json")));
+  assert.equal(readFileSync(hooks, "utf8"), before);
+  assert.ok(existsSync(join(project, ".specrune", ".state", "plugins", "codex.json")));
+});
+
+for (const invalid of ["project", "global"]) {
+  test(`双清单且 ${invalid} 校验失败时，不能自动改选另一处卸载`, () => {
+    const cwd = projectDir("specrune-codex-conflict-");
+    const home = tempDir("specrune-codex-conflict-home-");
+    const log = join(home, "cli.log");
+    const opts = { cwd, home, env: { SPECRUNE_FAKE_CLI_LOG: log } };
+    const local = run(["install", "--scope", "project"], opts);
+    assert.equal(local.status, 0, local.stderr);
+    const other = run(["install", "-g", "--hooks", "file"], { home });
+    assert.equal(other.status, 0, other.stderr);
+    const project = join(cwd, ".codex");
+    const global = join(home, ".codex");
+    const globalState = join(global, "specrune-install.json");
+    if (invalid === "global") {
+      write(globalState, "{");
+    } else {
+      const agents = join(project, "agents");
+      const target = join(cwd, "linked-agents");
+      renameSync(agents, target);
+      symlinkSync(target, agents, process.platform === "win32" ? "junction" : "dir");
+    }
+    const hostFiles = ["hooks.json", ...expectedRels()];
+    const files = [
+      globalState,
+      join(cwd, ".specrune", ".state", "plugins", "codex.json"),
+      ...[project, global].flatMap((root) => hostFiles.map((rel) => join(root, rel))),
+    ];
+    const snapshot = () => files.map((file) => readFileSync(file, "utf8"));
+    const before = snapshot();
+    const results = [
+      run(["status", "--json"], opts),
+      run(["uninstall", "--dry-run"], opts),
+      run(["uninstall"], opts),
+    ];
+    assert.deepEqual(results.map((r) => r.status), [1, 1, 1]);
+    for (const result of results) assert.match(result.stderr, /--scope/);
+    const explicit = run(["uninstall", "--scope", invalid], opts);
+    assert.equal(explicit.status, 1, explicit.stderr);
+    assert.match(explicit.stderr, invalid === "global" ? /JSON/ : /符号链接/);
+    assert.deepEqual(snapshot(), before);
+    assert.ok(!cliCalls(log).some(([cmd, sub]) => cmd === "skills" && sub === "remove"));
+  });
+}
+
+test("项目旧副本清理保留嵌套的 CODEX_HOME 和自定义文件", () => {
+  const cwd = projectDir("specrune-codex-nested-");
+  const home = tempDir("specrune-codex-nested-home-");
+  const legacy = join(cwd, ".codex", "specrune");
+  const root = join(legacy, "profile");
+  const opts = { cwd, home, env: { CODEX_HOME: root } };
+  const install = run(["install", "-g", "--hooks", "file"], opts);
+  assert.equal(install.status, 0, install.stderr);
+  const custom = join(legacy, "bin", "custom");
+  write(custom, "user data");
+  const args = ["uninstall", "--scope", "project"];
+  const preview = run([...args, "--dry-run"], opts);
+  assert.equal(preview.status, 0, preview.stderr);
+  const un = run(args, opts);
+  assert.equal(un.status, 0, un.stderr);
+  assert.ok(existsSync(join(root, "specrune-install.json")));
+  for (const rel of ["hooks.json", ...expectedRels()]) assert.ok(existsSync(join(root, rel)), rel);
+  assert.equal(readFileSync(custom, "utf8"), "user data");
+  assert.ok(!preview.stdout.includes(legacy), preview.stdout);
+});
+
+test("项目旧副本清理不跟随 bin 目录链接", () => {
+  const cwd = projectDir("specrune-codex-bin-link-");
+  const legacy = join(cwd, ".codex", "specrune");
+  const target = tempDir("specrune-codex-other-bin-");
+  const bin = join(legacy, "bin");
+  mkdirSync(legacy, { recursive: true });
+  symlinkSync(target, bin, process.platform === "win32" ? "junction" : "dir");
+  const file = join(target, bundledName());
+  write(file, "user data");
+  const un = run(["uninstall", "--scope", "project", "--force"], { cwd });
+  assert.equal(un.status, 0, un.stderr);
+  assert.equal(readFileSync(file, "utf8"), "user data");
+  assert.ok(existsSync(bin));
+
+  // 即使旧清单登记了二进制，也不能让共享安装器沿链接先行删除。
+  const manifest = join(cwd, ".specrune", ".state", "plugins", "codex.json");
+  for (const name of ["specrune", "specrune.exe"]) {
+    const path = `specrune/bin/${name}`;
+    write(join(target, name), "user data");
+    write(manifest, JSON.stringify({ files: [{ path, sha256: contentHash("user data") }] }));
+    const tracked = run(["uninstall", "--scope", "project", "--force"], { cwd });
+    assert.equal(tracked.status, 1, name);
+    assert.ok(existsSync(manifest));
+    assert.equal(readFileSync(join(target, name), "utf8"), "user data");
+  }
+});
+
+test("项目旧副本清理保留用户根下的同名二进制", () => {
+  const cwd = projectDir("specrune-codex-old-root-");
+  const root = join(cwd, ".codex");
+  const opts = { cwd, env: { CODEX_HOME: join(root, "specrune") } };
+  const binary = join(root, bundledRel());
+  write(binary, "user CLI");
+  const result = run(["uninstall", "--scope", "project", "--force"], opts);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(binary, "utf8"), "user CLI");
+});
+
+test("项目旧副本清理预览和实际卸载只删除旧二进制并回收空目录", () => {
+  const cwd = projectDir("specrune-codex-old-bin-");
+  const root = join(cwd, ".codex");
+  const binary = join(root, bundledRel());
+  write(binary, "legacy CLI");
+  const args = ["uninstall", "--scope", "project"];
+  const preview = run([...args, "--dry-run"], { cwd });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(binary), preview.stdout);
+  assert.ok(existsSync(binary));
+  const un = run(args, { cwd });
+  assert.equal(un.status, 0, un.stderr);
+  assert.ok(!existsSync(join(root, "specrune")));
+});
+
+test("同一 Codex 根不能由两个范围管理，--force 也不能跨范围卸载", () => {
+  const home = tempDir("specrune-codex-overlap-home-");
+  const cwd = projectDir("specrune-codex-overlap-project-");
+  const opts = { cwd, home };
+  const local = run(["install", "--scope", "project"], opts);
+  assert.equal(local.status, 0, local.stderr);
+  const blocked = run(["uninstall", "-g", "--dir", join(cwd, ".codex"), "--force"], opts);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /重叠/);
+  assert.ok(existsSync(join(cwd, ".codex", "hooks.json")));
+
+  const global = run(["install", "-g", "--hooks", "file"], { cwd: home, home });
+  assert.equal(global.status, 0, global.stderr);
+  const other = run(["uninstall", "--scope", "project", "--force"], { cwd: home, home });
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /重叠/);
+  assert.ok(existsSync(join(home, ".codex", "hooks.json")));
+});
+
+test("全局卸载不能通过目录链接清理项目 Hooks 和子代理", () => {
+  const project = projectDir("specrune-codex-project-link-");
+  const home = tempDir("specrune-codex-link-home-");
+  const root = tempDir("specrune-codex-link-root-");
+  const link = join(project, ".codex");
+  symlinkSync(root, link, process.platform === "win32" ? "junction" : "dir");
+  const install = run(["install", "--scope", "project"], { cwd: project, home });
+  assert.equal(install.status, 0, install.stderr);
+  for (const [cwd, dir] of [[home, link], [project, root]]) {
+    const un = run(["uninstall", "-g", "--dir", dir], { cwd, home });
+    assert.equal(un.status, 1, un.stderr);
+    assert.match(un.stderr, /重叠/);
+    for (const file of ["hooks.json", ...expectedRels()]) assert.ok(existsSync(join(root, file)));
+  }
+});
+
+test("全局 --dir 指向其它宿主清单时，查询、安装与卸载都拒绝认领", () => {
+  const root = tempDir("specrune-codex-other-host-");
+  const path = "agents/specrune-check.md";
+  const manifest = join(root, "specrune-install.json");
+  const data = JSON.stringify({ host: "claude", files: [{ path, sha256: contentHash("agent") }] });
+  write(manifest, data);
+  write(join(root, path), "agent");
+  for (const command of ["status", "install", "uninstall"]) {
+    const res = run([command, "-g", "--dir", root, command === "status" ? "--json" : "--force"]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /清单/);
+    assert.equal(readFileSync(manifest, "utf8"), data);
+    assert.equal(readFileSync(join(root, path), "utf8"), "agent");
+    assert.ok(!existsSync(join(root, "hooks.json")));
+  }
+});
+
+test("项目卸载不能经 agents 目录链接删除全局角色", () => {
+  const cwd = projectDir("specrune-codex-agent-link-");
+  const home = tempDir("specrune-codex-agent-link-home-");
+  const install = run(["install", "-g", "--hooks", "file"], { cwd, home });
+  assert.equal(install.status, 0, install.stderr);
+  const root = join(home, ".codex");
+  mkdirSync(join(cwd, ".codex"));
+  symlinkSync(join(root, "agents"), join(cwd, ".codex", "agents"),
+    process.platform === "win32" ? "junction" : "dir");
+  const un = run(["uninstall", "--scope", "project"], { cwd, home });
+  assert.equal(un.status, 1, un.stderr);
+  assert.match(un.stderr, /符号链接/);
+  for (const rel of expectedRels()) assert.ok(existsSync(join(root, rel)), rel);
 });
 
 test("-g 与 --scope 同时出现是用法错误", () => {
@@ -786,13 +1255,17 @@ test("检测到全局 hooks.json 的自有命令也算安装痕迹", () => {
 
   const blocked = run(["install", "--dir", project], { cwd: project, home });
   assert.equal(blocked.status, 1);
-  assert.match(blocked.stderr, /全局 ~\/\.codex/);
+  assert.match(blocked.stderr, /重复注入/);
+  assert.ok(blocked.stderr.includes(join(home, ".codex", "hooks.json")));
   assert.ok(!existsSync(join(project, ".codex")), "拒绝时不得写入项目文件");
 });
 
 test("未知子命令、未知参数与冲突选项是用法错误", () => {
   assert.equal(run(["bogus"]).status, 2);
   assert.equal(run(["install", "--nope"]).status, 2);
+  assert.equal(run(["install", "--hooks", "unknown"]).status, 2);
+  assert.equal(run(["install", "--scope", "project", "--hooks", "plugin"]).status, 2);
+  assert.equal(run(["uninstall", "--hooks", "file"]).status, 2);
   assert.equal(run(["status", "--force"]).status, 2);
   assert.equal(run(["install", "--json"]).status, 2);
   assert.equal(run(["uninstall", "--dry-run", "--json"]).status, 2);
@@ -1100,7 +1573,7 @@ test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错�
   const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-codex.mjs"), "status"], {
     encoding: "utf8",
     cwd: root,
-    env: { ...process.env, HOME: root, USERPROFILE: root, SPECRUNE_BIN: "" },
+    env: { ...process.env, HOME: root, USERPROFILE: root, CODEX_HOME: "", SPECRUNE_BIN: "" },
   });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /插件包不完整/);
@@ -1132,4 +1605,77 @@ test("经 npx 运行成功后不落 npm 全局，stderr 末尾提示事后经 np
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stderr, /npm i -g/, "经 npx 运行不再把自己落成 npm 全局");
   assert.equal(result.stderr.trimEnd().split("\n").pop(), "安装器经 npx 取用，未装进 npm 全局；之后：npx specrune-codex status | uninstall");
+});
+
+test("嵌套的 .specrune 不能遮住 Git 根的 Hooks，显式项目只检查目标目录链", () => {
+  const { root, cwd: repo, invoke } = nativeHost();
+  mkdirSync(join(repo, ".git"));
+  const nested = join(repo, "nested");
+  write(join(nested, ".specrune", "workflow.md"), "# workflow");
+  const existing = join(repo, ".codex", "hooks.json");
+  write(existing, defaultHooks());
+  const home = dirname(root);
+  for (const args of [["install"], ["plugin", "install"], ["install", "--scope", "project"]]) {
+    const result = run([...args, "--dry-run"], { cwd: nested, home });
+    assert.equal(result.status, 1, result.stdout);
+    assert.ok(result.stderr.includes(existing), result.stderr);
+  }
+  const elsewhere = projectDir("specrune-codex-elsewhere-");
+  const blocked = run(["install", "--dir", nested, "--force"], { cwd: elsewhere, home });
+  assert.equal(blocked.status, 1, blocked.stdout);
+  assert.ok(blocked.stderr.includes(existing), blocked.stderr);
+  assert.ok(!existsSync(join(nested, ".codex")));
+  invoke(["install", "--scope", "project", "--dir", elsewhere]);
+  assert.ok(existsSync(join(elsewhere, ".codex", "hooks.json")));
+  assert.equal(readFileSync(existing, "utf8"), defaultHooks());
+});
+
+test("编程调用 uninstall 不需要伪造命令行字段即可卸载全局插件", () => {
+  const { root, cwd, invoke, env } = nativeHost();
+  invoke([]);
+  const entry = join(cwd, "remove.mjs");
+  write(entry, [
+    'import { pathToFileURL } from "node:url";',
+    'const { uninstall } = await import(pathToFileURL(process.argv[2]));',
+    'process.exitCode = uninstall({ scope: "global", scopeExplicit: true });',
+  ].join("\n"));
+  const result = run([join(INSTALLER_ROOT, "src/install.mjs")], { cwd, home: dirname(root), env, entry });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(join(root, "specrune-install.json")));
+  assert.ok(!existsSync(join(root, "specrune-marketplace")));
+  invoke(["install", "-g"]);
+  write(entry, [
+    'import { pathToFileURL } from "node:url";',
+    'const { uninstall, parse } = await import(pathToFileURL(process.argv[2]));',
+    'process.exitCode = uninstall(parse(["install", "-g"]));',
+  ].join("\n"));
+  const reused = run([join(INSTALLER_ROOT, "src/install.mjs")], { cwd, home: dirname(root), env, entry });
+  assert.equal(reused.status, 0, reused.stderr);
+  assert.equal(JSON.parse(invoke(["plugin", "status", "--json"])).installed, false);
+});
+
+test("沿用全局清单修复插件前仍检查 --dir 指向的项目", () => {
+  const { invoke, status } = nativeHost();
+  invoke(["install", "-g", "--hooks", "plugin"]);
+  invoke(["plugin", "uninstall"]);
+  const project = projectDir("specrune-codex-inherited-");
+  const existing = join(project, ".codex", "hooks.json");
+  write(existing, defaultHooks());
+  assert.ok(invoke(["install", "--dir", project, "--force"], 1).includes(existing));
+  assert.equal(status().hooks.incomplete, true);
+  assert.equal(readFileSync(existing, "utf8"), defaultHooks());
+});
+
+test("同一个项目通过目录链接和实际路径重装不会重复或误拒绝", () => {
+  const parent = tempDir("specrune-codex-alias-");
+  const home = tempDir("specrune-codex-alias-home-");
+  const project = projectDir("specrune-codex-physical-");
+  const alias = join(parent, "alias");
+  symlinkSync(project, alias, process.platform === "win32" ? "junction" : "dir");
+  for (const dir of [alias, alias, project]) {
+    const installed = run(["install", "--scope", "project", "--dir", dir], { home });
+    assert.equal(installed.status, 0, installed.stderr);
+    const doc = readJson(join(project, ".codex", "hooks.json"));
+    assert.equal(ourCommandCount(doc, "", [DEFAULT_CLI]), 3);
+  }
 });

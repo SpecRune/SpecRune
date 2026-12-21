@@ -13,7 +13,7 @@
 | CLI（`core/`） | `.specrune/` 骨架、`.agents/skills`、workflow、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`（仅核心资产） |
 | 运行时身份（仍在 CLI） | `DetectPlatform` / `ResolveSession` / `platformProjectEnv` / `platformFromContextKey`：从环境变量、shell 票据与可执行路径推断「当前运行在哪个宿主里」 |
 | 安装器共享核心（源在 `npm/cli/lib/installer-core.mjs` + `platforms.cjs`，stage 时复制进每个安装器包的 `lib` 目录） | 四个安装器宿主共用的参数解析、CLI 定位（含"整机那份找不到就补装"）、状态/哈希/原子写、scope 纠正、互斥检测、`skills` 调用与 install/uninstall/status 编排 |
-| 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 宿主的 install 只支持 project（独立的 plugin 入口见 req:codex-host#codex-native-plugin），DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
+| 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope` 写宿主全局目录或项目目录。Codex 支持两种范围（req:codex-host#codex-scope-assets），DSH 插件只支持 global，纠正后必须打印实际 scope |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
 平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。升级链里 adapter → 插件包名的白名单
@@ -32,7 +32,7 @@
 不写宿主文件。**CLI 不在插件包内**：安装期按 `SPECRUNE_BIN` → PATH →
 `npm root -g` 的平台包 → 旧 DSH 中立目录找，找不到时交互终端当场
 `npm i -g <同版本>`，非交互（CI / `--dry-run` / 无 TTY）打印安装命令并非 0 退出、
-一个宿主文件都不写。裸跑默认 scope 为 project（dsh 仍 global）；`-g` 等价
+一个宿主文件都不写。首次无参数安装时，Codex 默认 global，其他三个安装器默认 project。`-g` 等价
 `--scope global`，与 `--scope` 同时出现是用法错误。同一宿主的 global / project
 互斥，重复安装默认拒绝并提示先卸载另一 scope；不带 scope 时优先沿用已安装的
 project，其次沿用已安装的 global。**切 scope 不要手工删宿主目录**：跑另一 scope 的
@@ -45,7 +45,7 @@ project，其次沿用已安装的 global。**切 scope 不要手工删宿主目
 维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
 仍是 `specrune-<adapter>`（不带子命令等价 `install`），首选经 npx 取用
 （`npx <包名>[@<版本>] install`，安装器包不常驻；`npm i -g <插件包>` 之后直跑
-安装器仍可用）；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
+安装器仍可用）。四个安装器均支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
 stage 复制进每个安装器包的 `lib` 目录（仓库里只有一份源），不新增 npm 包、不改
 stage/publish 的包数与顺序；安装器包不再声明 `dependencies.specrune`（标准组合包
 `specrune-dsh-host` 例外：它声明精确版本的 `dependencies.specrune`，CLI 随依赖树进

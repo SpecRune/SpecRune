@@ -68,8 +68,8 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 | 模式 | 适用场景 | 技能落点 | 项目里有什么 |
 |---|---|---|---|
-| **global**（`-g`；dsh 默认） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
-| **project**（安装器默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
+| **global**（`-g`，Codex 默认，DSH 仅此范围） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
+| **project**（OpenCode、Pi、Claude Code 默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
 
 五宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
 
@@ -78,7 +78,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `opencode` | `specrune-opencode` | global / project | global / project | |
 | `pi` | `specrune-pi` | global / project | global / project | |
 | `claude` | `specrune-claude` | global / project | global / project | 通过 `.claude/skills` 链接/副本发现技能 |
-| `codex` | `specrune-codex` | 仅 project | global / project | 宿主安装传 global 会纠正为 project。已有共享技能和子代理时可[单独安装原生 Hooks 插件](plugins/codex/README.md#只安装原生-hooks-插件) |
+| `codex` | `specrune-codex` | global / project | global / project | [原生插件](plugins/codex/README.md) 默认管理三个 Hooks，技能和子代理全局安装。安装后在 Codex 的 `/hooks` 审阅并信任 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
 首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。DSH 是例外：它是标准组合包，在 DSH 的 Plugins 页安装/更新/卸载（或 `dsh plugin --profile <profile> add specrune-dsh-host`），不走 npx 安装器。
@@ -87,14 +87,14 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 `specrune-dsh-host` 还带一个 DSH 工作区面板（`./panel` 子路径 + `./client`）：任务看板、任务详情（产物/上下文/调研）、项目接入（初始化/导入/克隆/新建/登记）与 worktree 管理。面板与宿主桥同一个包（不是独立 npm 包），随标准组合包经由 DSH 插件管理器一起安装，不需要单独安装。
 
-### project 模式（默认）
+### project 模式
 
 ```bash
 cd <项目>
 npx specrune-opencode install --developer 你的名字
 ```
 
-安装器默认按 project 安装并自动完成初始化；安装后项目里会有 `.specrune/`、`.agents/skills/` 与宿主目录。
+OpenCode 安装器默认按 project 安装并自动完成初始化。安装后项目里会有 `.specrune/`、`.agents/skills/` 与宿主目录。
 
 升级时安装器只覆盖「上次由本工具写入且没被改过」的文件；内容对不上的文件默认
 保留，并在结果里列出来。确认不需要这些内容后加 `--force`，覆盖前会把原文件
@@ -112,7 +112,11 @@ npx specrune-opencode install -g   # -g 等价 --scope global
 之类的插件包只放宿主 glue 与安装器。
 
 `-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
-`npx specrune-pi install -g`、`npx specrune-claude install -g`；DSH 是标准组合包，在 DSH 的 Plugins 页安装（或 `dsh plugin --profile <profile> add specrune-dsh-host`，只有 global）。
+`npx specrune-pi install -g`、`npx specrune-claude install -g`、`npx specrune-codex install -g`。DSH 是标准组合包，在 DSH 的 Plugins 页安装（或 `dsh plugin --profile <profile> add specrune-dsh-host`，只有 global）。
+
+首次运行 `npx specrune-codex install` 时，Codex 默认使用原生插件管理 Hooks，需要支持本地插件市场的 Codex CLI。
+已有安装沿用原方式。需要直接写入 `hooks.json` 时，全局安装用 `install -g --hooks file`，项目安装用 `install --scope project`。
+切换前先[卸载原有安装](plugins/codex/README.md#切换安装方式)，避免重复注入。
 
 ## 快速开始
 
@@ -123,8 +127,7 @@ specrune task start do-something
 ```
 
 只想建核心、不装宿主插件（CI / core-only）时，单独运行
-`specrune init --developer 你的名字`。之后在 Pi / OpenCode / Claude Code / Codex / DSH
-里正常对话，注入自动发生。
+`specrune init --developer 你的名字`。自动注入还需要安装并启用相应宿主的 Hooks 或插件。
 
 ## 宿主内入口
 

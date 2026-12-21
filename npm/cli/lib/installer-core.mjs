@@ -10,8 +10,14 @@
 //   version               宿主安装器包版本，写进状态文件与输出
 //   protocol              后端钩子帧协议版本，写进状态文件
 //   defaultScope          默认安装 scope，缺省 project；只支持单 scope 的适配器
-//                         用 actualScope 纠正（codex → project，dsh → global）
+//                         用 actualScope 纠正（如 dsh → global）
+//   freshScope(opts)                    两处都没有清单时按参数选择范围，缺省 defaultScope
+//   validateOptions(opts)               校验宿主的额外旗标，不合法时抛 UsageError
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
+//                                        initProject=false 可跳过沿用 global 时的项目初始化
+//   beforeInstall/beforeUninstall(targets, binary, opts, ctx)
+//                                        在修改模板和技能前处理宿主登记，需遵守 opts.dryRun
+//   probeInstall(opts, ctx)             → { root, statePath, installed }，只探测范围，失败中止
 //   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
 //                                        调用前 ctx.targets 已解析；project scope 的文件
 //                                        通常随仓库提交，adapter 不应写入本机绝对路径
@@ -132,7 +138,7 @@ export function resolveWithin(root, rel) {
 //
 // Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
 // 个参数是 offset/length，不是编码），否则写出的不是原字节。
-export function atomicWriteFile(path, content) {
+export function atomicWriteFile(path, content, mode) {
   const binary = Buffer.isBuffer(content);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(
@@ -141,7 +147,7 @@ export function atomicWriteFile(path, content) {
   );
   let fd;
   try {
-    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
+    fd = openSync(tmp, "w", binary ? 0o755 : (mode ?? 0o644));
     if (binary) writeSync(fd, content);
     else writeSync(fd, content, null, "utf8");
     fsyncSync(fd);
@@ -1061,6 +1067,7 @@ function parseArgs(adapter, argv) {
   if (opts.help) return opts;
 
   validateTrackerOptions(opts);
+  adapter.validateOptions?.(opts);
 
   // 追踪旗标只在会初始化项目核心的运行里才有落点。两类情况必须报错而不是静默接受：
   // 显式 --scope global（用户就是要装宿主，不碰项目），以及根本不支持 project 的适配器
@@ -1187,6 +1194,12 @@ function probeInstall(adapter, scope, probeOpts, ctx) {
   if (!scopeSupported(adapter, scope)) {
     return { scope, supported: false, installed: false, root: null, statePath: null };
   }
+  // 能独立定位清单的适配器在选定范围后才校验目标。探测异常不能当成
+  // “未安装”吞掉，否则卸载可能静默改选另一处。
+  if (typeof adapter.probeInstall === "function") {
+    const { root, statePath, installed } = adapter.probeInstall({ ...probeOpts, scope }, ctx);
+    return { scope, supported: true, root, statePath, installed, dir: probeOpts.dir || "" };
+  }
   const probeCtx = {
     ...ctx,
     command: "status",
@@ -1239,7 +1252,7 @@ function probeGlobalInstall(adapter, opts, ctx) {
 }
 
 // resolveAutoMode 只在用户没给 -g / --scope 时运行：
-//   install: project 已装 → project；否则 global 已装 → global；否则 project。
+//   install: project 已装 → project；否则 global 已装 → global；否则使用新装范围。
 //   status/uninstall: 两处都装 → 冲突；否则优先 project，其次 global。
 function resolveAutoMode(adapter, opts, ctx, command) {
   const projectRoot = detectProjectRoot(ctx.cwd || process.cwd(), opts, ctx);
@@ -1250,7 +1263,7 @@ function resolveAutoMode(adapter, opts, ctx, command) {
     ctx,
   );
   const global = probeGlobalInstall(adapter, opts, ctx);
-  const preferred = adapter.defaultScope || "project";
+  const preferred = adapter.freshScope?.(opts) ?? adapter.defaultScope ?? "project";
   const fallback = scopeSupported(adapter, preferred)
     ? preferred
     : project.supported
@@ -1810,7 +1823,7 @@ function makeContext(adapter, overrides, opts) {
     locateBinary: () =>
       overrides.locateBinary
         ? overrides.locateBinary()
-        : resolveGlobalCli({ env, platform, arch, spawnSync: overrides.spawnSync })?.path ||
+        : resolveGlobalCli({ env: ctx.env, platform, arch, spawnSync: overrides.spawnSync })?.path ||
           locateBundledBinary({ anchor: adapter.moduleUrl }),
     // 安装期才用：缺了或过旧就补装，装不出来直接抛错（由 install() 转成退出码 1）。
     ensureSharedCli: () =>
@@ -1838,7 +1851,9 @@ function applyProjectDir(opts, scope, mode, ctx) {
 function applyAutoDir(opts, scope, mode) {
   if (!mode || mode.inherited !== "global" || scope !== "global") return opts;
   const matched = mode.global?.dir || "";
-  return { ...opts, dir: matched, dirExplicit: matched !== "" };
+  // 目标仍是用户目录，但宿主的冲突检查需要知道本次显式指定的项目。
+  const projectDir = !matched && opts.dirExplicit ? mode.projectRoot : "";
+  return { ...opts, dir: matched, dirExplicit: matched !== "", projectDir };
 }
 
 function rerunInstallCommand(adapter, targets, opts, ctx) {
@@ -2099,7 +2114,7 @@ export function createInstaller(adapter, overrides = {}) {
       ctx.stdout.write(
         `${commandName(adapter)}: 检测到已有 global 安装，本次沿用 global，` +
           `不写项目宿主文件与项目技能。\n` +
-          `  要改为项目级安装：先 ${ctx.selfCommand()} uninstall -g，再 ${ctx.selfCommand()} install。\n`,
+          `  要改为项目级安装：先 ${ctx.selfCommand()} uninstall -g，再 ${ctx.selfCommand()} install${adapter.defaultScope === "global" ? " --scope project" : ""}。\n`,
       );
     }
 
@@ -2150,7 +2165,7 @@ export function createInstaller(adapter, overrides = {}) {
     let coreInit = null;
     if (targets.scope === "project" && targets.projectRoot) {
       coreInit = ensureProjectCore(targets.projectRoot, opts, ctx);
-    } else if (mode && mode.inherited === "global" && scopeSupported(adapter, "project")) {
+    } else if (mode?.inherited === "global" && scopeSupported(adapter, "project") && targets.initProject !== false) {
       // --dir 命中 global 时它是宿主根，不是项目根；此时按 cwd 识别当前项目。
       // 只支持 global 的适配器（dsh）没有项目级安装，不补 .specrune/。
       const coreRoot = mode.global?.dir
@@ -2211,6 +2226,8 @@ export function createInstaller(adapter, overrides = {}) {
       );
     }
 
+    // 外部宿主操作可以失败。先由适配器验证或完成登记，再变动受管文件与共享技能。
+    adapter.beforeInstall?.(targets, bundledBinary, opts, ctx);
     const stats = reconcileFiles(
       adapter,
       targets,
@@ -2343,6 +2360,7 @@ export function createInstaller(adapter, overrides = {}) {
       ctx.warnings.push(`${error}；按无状态处理，只删与当前模板一致的文件。`);
     }
 
+    adapter.beforeUninstall?.(targets, bundledBinary, opts, ctx);
     // 先摘技能再删插件文件：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
     const skill = runSkills(ctx, "remove", targets, bundledBinary, opts);
     ctx.warnings.push(...skill.warnings);

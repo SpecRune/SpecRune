@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 只有显式的 plugin 子命令会调用 Codex 管理个人插件。
+// 项目级和用户级安装均由显式命令触发，不修改 Codex 的信任配置。
 try {
   // 装包时偷偷改用户全局配置既不可见也不可控，pnpm 10 也会拦截依赖的生命周期脚本。
   const { main } = await import("../src/install.mjs");
