@@ -2,45 +2,52 @@
 
 ## 范围与资产 {#codex-scope-assets}
 
-Codex 适配由独立 npm 包 `plugins/codex` 安装：经 `npx specrune-codex install`（或先 `npm i -g specrune-codex` 再在项目里
-执行 `specrune-codex install`），它写项目级 `.codex/hooks.json`、
-`.codex/agents/specrune-{implement,check,research}.toml` 与
-`.codex/specrune/bin/specrune[.exe]`（依赖里的平台二进制；解析不到时不复制该文件，
-hook 回退 PATH）。想把安装器常驻时才用 `npm i -g specrune-codex`。
+由独立 npm 包 `specrune-codex` 的 install、status、uninstall 管理两个范围，遵循共享安装器的范围选择与冲突保护。
+
+- 首次运行 `specrune-codex` 或 `specrune-codex install` 默认使用用户级原生插件。`-g` / `--scope global` 显式指定用户级。全局宿主根依次取显式 `--dir`、绝对路径 `CODEX_HOME`、`~/.codex`。清单位于宿主根下的 `specrune-install.json`。
+- `--scope project` 安装项目宿主。全新安装未指定范围但给出 `--dir`、`--developer` 或追踪参数时仍按项目处理，`--dir` 指项目根。宿主根为项目下的 `.codex/`，清单位于 `.specrune/.state/plugins/codex.json`。
+- `--hooks plugin` 仅支持 global。`-g --hooks file` 和项目安装按条目合并宿主根的 `hooks.json`。每次安装只选择一个来源。两种范围都在宿主根安装 `agents/specrune-{implement,check,research}.toml`，技能随安装范围落到项目或用户的 `.agents/skills/`。
+- 自动选择范围时安装优先沿用项目，其次全局。重装、查询和卸载按清单的 `hookMode` 选择 `plugin` 或 `file`，缺少该字段的旧清单按 `file` 处理。切换来源前须先卸载。显式全局安装不初始化项目，无参数重装全局插件也不初始化项目。自动沿用全局文件模式时保留原有项目初始化行为。
+- `status --json` 返回 `hookMode` 和 `hooks.hook`，插件模式还报告 `hooks.incomplete`。这些字段只描述安装与配置，不推断宿主信任。
+- 全局清单以 `host: codex`、协议版本与受管子代理路径、哈希确认归属。不得跨宿主认领清单，也不得通过目录链接跨范围清理同一组资产。合并或擦除 Hook 不得放宽已有文件权限。
+- 自动选取范围只看清单是否存在，选定后再校验。两处都有清单时，即使一侧清单损坏或配置是链接，未指定范围的查询和卸载也必须停止并提示选择范围，不能改动文件和技能。
+
 CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `specrune_*.toml`
 需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
-技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
 Codex 子代理继承当前模型与权限，不在模板里锁定模型或放宽沙箱。
 
-`hooks.json` 只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
+两种模式共用包内 `hooks.json` 模板，只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
 `specrune codex-hook` 原生事件适配入口。它直接调用共享 Go 业务，不经
 Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令写成
-`"<项目>/.codex/specrune/bin/specrune[.exe]" codex-hook`（带引号，路径含空格仍可执行）；
-解析不到二进制时保留裸 `specrune codex-hook`，运行时从 PATH 寻找当前单二进制。安装结果须
-明确提示用户在 Codex `/hooks` 审阅并信任项目 Hook。Codex 的信任门禁由宿主
+`"<全局 CLI>" codex-hook`（带引号，路径含空格仍可执行）；
+文件模式保留裸 `specrune codex-hook` 的兼容路径，原生插件必须使用共享 CLI 绝对路径。安装结果须
+明确提示用户在 Codex `/hooks` 审阅并信任对应范围的 Hook。Codex 的信任门禁由宿主
 执行，SpecRune 不代替用户修改信任状态。已有的 `hooks.json` 只增补自有 Hook，
-更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除裸命令与
-`<项目>/.codex/specrune/bin/` 下的绝对命令，并删除 `.codex/specrune/`，保留
+更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除裸命令和自有 CLI 命令。
+仅项目级兼容旧 `.codex/specrune/bin/` 命令。卸载只清理旧版二进制及空目录，不递归删除、不跟随链接，保留嵌套用户配置。保留
 同组用户 Hook 及其组属性；更新将自有命令移至当前模板组，避免重复注册。已有自有 Hook 即使安装时无需改写，也须记入清单；无法解析且未装入
 自有 Hook 的用户配置不认领，也不得通过 update 的哈希修复间接认领。安装幂等性按事件和模板 matcher 判定；缺少预期 matcher 时迁移自有命令，保留同组用户命令及属性，避免重复触发。
 已有 agent 文件跳过写入时，仅对已有清单记录或内容与当前模板一致的文件恢复登记；同名用户文件不认领。
 `codex-hook help/-h/--help` 在读取 stdin 前输出帮助并退出 0，其余非空参数仍属用法错误。
-项目级文件只按模板清单认领；
+两种范围的文件均只按模板清单认领；
 `update`、`uninstall`、`ablate/restore` 不得误管 `.codex/` 下其它用户文件。
 
-## 可选的原生插件 {#codex-native-plugin}
+## 原生 Hooks 插件 {#codex-native-plugin}
 
-`specrune-codex plugin install|status|uninstall` 只管理当前用户本地市场的
-`specrune@specrune-local`。用已安装的共享 CLI 绝对路径和包内同一份
-`hooks.json` 生成三个事件，保留原 matcher 和超时。插件不分发技能、子代理或二进制，
-不初始化项目。用户从 Codex 审阅并信任插件 Hooks，安装器不写信任记录。
+全局宿主默认通过 Codex CLI 注册和移除 `specrune@specrune-local`。市场源位于
+`<Codex 根>/specrune-marketplace`，三个事件保留模板的 matcher 和超时，不向宿主根
+`hooks.json` 写入相同命令。技能与子代理由宿主安装器管理，不随插件包分发。
+独立的 `specrune-codex plugin install|status|uninstall` 只管理此插件，
+不初始化项目，也不操作技能或子代理。安装器不得替用户信任 Hooks。
 
-通过 Codex CLI 注册或移除。市场源位于 `$CODEX_HOME/specrune-marketplace`，
-未设置时使用 `~/.codex` 为用户根。安装、卸载支持 `--dry-run`，状态支持
-`--json`，查询与预览不写配置。安装前检查当前项目及用户的同名事件和其他来源的
-SpecRune 插件。项目宿主安装也拒绝和已登记的原生插件并存。检查范围不包括其他项目。
+安装、卸载支持 `--dry-run`，状态支持 `--json`。查询与预览不写配置。
+安装前检查用户和可见项目配置中的其他 SpecRune 插件、内联 Hooks 与 `hooks.json` 命令。
+以目标项目目录或实际调用目录为起点检查到 Git 根，避免嵌套的 `.specrune/` 遮住父层配置。
+文件模式同样拒绝与已登记的原生插件并存。即使指定 `--force`，也须在初始化项目或
+改写宿主资产之前阻止重复注入。检查范围不包括其他项目。
 重复安装不叠加，插件停用或受管文件缺失时可显式重装。检测到目录归属不明或文件被改写时
-停止覆盖。注册失败应回退本次写入，遇到并发编辑保留现场并指出需要核对的文件。
+停止覆盖。先执行插件操作，再改子代理和技能，防止插件操作失败留下部分变更。
+注册失败应回退本次写入，遇到并发编辑保留现场并指出需要核对的文件。
 
 ## 安装静态预检 {#codex-install-preflight}
 
@@ -179,7 +186,7 @@ check 默认只报告，只有父代理明确要求修复才编辑。Codex resea
 模板不设置 `additionalContextLimit`，沿用宿主默认溢出处理，避免替宿主制定高注入量。
 Go 编译器 `max_total_bytes` 与宿主按 token 估算的交付阈值是两层独立限制。
 宿主版本、信任状态、溢出提示及模型是否遵循恢复步骤须做真实宿主验收；
-CLI/模板测试不能代替该验收。不生成全局 `config.toml` 或强制代理深度、模型及权限。
+CLI/模板测试不能代替该验收。子代理模板不要求全局 `config.toml`，不强制代理深度、模型及权限。
 
 research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md`**（每个主题一个
 `<slug>.md`）：不建子目录（如 `_refs/`）、不把引用到的源码复制进任务目录，参考一律用

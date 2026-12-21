@@ -8,8 +8,9 @@
 ### 两种模式 {#skills-two-modes}
 
 `specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
-`specrune skills`；安装模式只有一个决策点（`--scope`）。宿主安装器裸跑时默认
-project（dsh 仍 global），缺 `.specrune/workflow.md` 会先自动调用
+`specrune skills`，技能与宿主遵循相同的 `--scope`。首次无参数安装时
+Codex 默认 global，OpenCode / Pi / Claude 默认 project，DSH 仅 global。
+项目安装缺 `.specrune/workflow.md` 时会先自动调用
 `specrune init --dir <项目根> [--developer <名字>]`；`-g` 等价 `--scope global`
 且与 `--scope` 互斥。`specrune skills` 子命令的 `--scope` 默认值仍是 global，
 project 仍要求目标目录已初始化。
@@ -21,9 +22,8 @@ project 仍要求目标目录已初始化。
 
 - `--adapter` 取 `opencode` / `pi` / `claude` / `codex` / `dsh`，是**宿主适配器标识**，
   不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Claude / Codex 双 scope；
-  DSH 只 global（project 自动纠正）。插件安装器的能力另算：Codex 插件只有 project、
-  DSH 插件只有 global；技能 scope 不受插件 scope 限制（Codex 技能可全局共享）。
-  纠正发生在插件安装器层，必须输出实际 scope。
+  DSH 只 global（project 自动纠正）。纠正发生在插件安装器层，必须输出实际 scope。
+  独立的 `specrune-codex plugin` 命令只管理 Hooks（req:codex-host#codex-native-plugin）。
 - project scope 要求目标目录已有 `.specrune/`；缺失时 fail-closed 并提示
   `specrune init`，不落任何技能文件。
 - 同一宿主 global / project 互斥：两处同时启用会重复注入；`init` / `update` 检测到

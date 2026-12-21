@@ -250,9 +250,8 @@ func (a *App) skillsHelp() {
   global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
   project         技能落 <项目>/.agents/skills；宿主文件与 .specrune/ 都在项目内
 
-  技能 scope 能力：opencode / pi / claude / codex 支持两种；dsh 只有 global
-  （project 纠正为 global）。宿主安装器的能力另算：codex 插件只能 project，
-  dsh 插件只能 global；技能本身不受插件 scope 限制。
+  opencode / pi / claude / codex 的插件和技能都支持两种范围。
+  宿主安装器新装默认 project，技能随插件安装。dsh 仅支持 global（project 纠正为 global）。
 
 落点:
   opencode / pi / codex    共享根（global: ~/.agents/skills；project: <dir>/.agents/skills）
