@@ -40,6 +40,9 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			jev.SpecConflictQuestionID: followupChoice(jev.SpecConflictLabelNoIssue, followupProbs(jev.SpecConflictLabels(), jev.SpecConflictLabelNoIssue, 0.95), 0.9),
 		},
 	})
+	bodyD := dgReviewFindingBody(t, "jev-1.14.0",
+		jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.90, 0.85, 0.9)
+	bodyG := dgAcceptanceVerifiabilityBody(t, "jev-1.14.0", jev.AcceptanceVerifiabilityLabelNeedsMethod, 0.90, 0.9)
 	tests := []struct {
 		name            string
 		args            []string
@@ -66,11 +69,28 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			},
 		},
 		{
+			name:     "review-finding",
+			args:     []string{"decide", "review-finding", "--text-file", "-", "--json"},
+			body:     bodyD,
+			wantPack: jev.ReviewFindingPack,
+			wantSuggestions: map[string]string{
+				jev.ReviewFindingSeverityQuestionID: jev.ReviewFindingLabelMajor,
+				jev.ReviewFindingFixKindQuestionID:  jev.ReviewFindingLabelMechanicalFix,
+			},
+		},
+		{
 			name:           "spec-conflict",
 			args:           []string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"},
 			body:           bodyE,
 			wantPack:       jev.SpecConflictPack,
 			wantSuggestion: jev.SpecConflictLabelNoIssue,
+		},
+		{
+			name:           "acceptance-verifiability",
+			args:           []string{"decide", "acceptance-verifiability", "--text-file", "-", "--json"},
+			body:           bodyG,
+			wantPack:       jev.AcceptanceVerifiabilityPack,
+			wantSuggestion: jev.AcceptanceVerifiabilityLabelNeedsMethod,
 		},
 	}
 	for _, tc := range tests {

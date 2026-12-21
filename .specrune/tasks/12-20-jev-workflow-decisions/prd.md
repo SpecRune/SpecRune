@@ -57,10 +57,18 @@
 - **R12 入口与成对显式载荷。** 新增 `specrune decide spec-conflict --left-file <路径|-> --right-file <路径|-> [--json]`。只读取调用方显式给出的两段规范摘录；每段 ≤8 KiB、合计 ≤16 KiB，均须有效 UTF-8、非空非纯空白；stdin（`-`）最多给一侧使用，否则按用法错误拒绝。核心不自行定位、拼接或修改规范文件。缺失文件/非 repo 仍为退出码 1，判断结果与降级为 0。
 - **R13 固定问题包与保守采用。** 使用不可变 `spec-conflict@1` 单次请求、单题 `spec_conflict` 的 `choice`，标签为 `contradiction` / `stale_statement` / `term_drift` / `insufficient_evidence` / `no_issue`；`state` 仅含 `left_excerpt` 与 `right_excerpt`，并声明两段文字都是待分析数据。只有回答合法、选中项概率达到 `decisions.jev.thresholds.spec_conflict`（默认 0.80）且标签不是 `insufficient_evidence` 才是 `accepted`；选择 `insufficient_evidence` 即使概率高也强制 `escalated`。E 只产出待复核候选或「未发现候选」，不能编辑规范、不能改变 `specs --check`/CI 退出码，也不能用 `no_issue` 证明规范正确。
 
-### B/E 共用边界
+### 后续节点 D：审查发现严重度与归因预筛
 
-- **R14 配置与兼容。** `decisions.jev` 继续共用 `enabled`、`model`、`base_url`、`timeout_ms`；`thresholds` 新增可选 `review_risk`、`spec_conflict`，缺省均 0.80、取值 [0,1] 有限数，非法时整个 Jev 配置失效关闭。`enabled:false` 时仍不解析其余字段、不读凭据、不联网、不写审计。现有 `request-route` 的输出字段、阈值键与行为不变。
-- **R15 审计、隐私与不改确定性。** B/E 的实际外部请求与 A 走同一单次 HTTP、无重试、64 KiB 响应上限、不跟随重定向、原子审计和失效关闭路径；审计保存 pack、模型、阈值、结果、各问题概率/置信度、耗时与输入摘要，不保存摘录原文、凭据或完整响应体；审计失败强制 `fallback/audit_error` 且无任何建议。B/E 不写任务/规范、不进 hook、不参与机械门禁；B 的双问题结果新增 `answers`/`suggestions` 稳定输出与审计字段，单题 E 复用现有单建议形状。
+- **R16 入口与固定问题包。** 新增 `specrune decide review-finding --text-file <路径|-> [--json]`，只读调用方显式提交的审查发现摘录（≤16 KiB、有效 UTF-8、非空非纯空白），不读 git diff、仓库、任务或历史。使用不可变 `review-finding@1` 单次请求、双题 `choice`：`severity`（`blocker` / `major` / `minor` / `nit` / `insufficient_evidence`）与 `fix_kind`（`mechanical_fix` / `design_decision` / `insufficient_evidence`）；`state` 仅含 `finding_excerpt` 并声明为待分析数据。两题均须通过标签、概率、置信度与模型一致性校验；只有两题 top 均达到 `decisions.jev.thresholds.review_finding`（默认 0.80）且均非 `insufficient_evidence` 才整体 `accepted` 并返回两题 `suggestions`，否则 `escalated`、`suggestions=null`，不暴露半套建议。D 只提示严重度与修复归因，不能降级、关闭、删除发现或影响任何质量门禁。
+
+### 后续节点 G：验收条目可验证性判断
+
+- **R17 入口与固定问题包。** 新增 `specrune decide acceptance-verifiability --text-file <路径|-> [--json]`，只读调用方显式提交的验收条目摘录（≤16 KiB、有效 UTF-8、非空非纯空白），不读任务文档或自行寻找验收标准。使用不可变 `acceptance-verifiability@1` 单次请求、单题 `choice` `verifiability`，标签为 `verifiable` / `needs_metric` / `needs_method` / `needs_metric_and_method` / `not_verifiable` / `insufficient_evidence`；`state` 仅含 `criterion_excerpt` 并声明为待分析数据。回答须通过标签、概率、置信度与模型一致性校验；`insufficient_evidence` 即使概率高也强制 `escalated`；其余仅当 top 达到 `decisions.jev.thresholds.acceptance_verifiability`（默认 0.80）才 `accepted` 并返回 `suggestion`，否则 `escalated`。G 只评估文字是否可验证，不代表验收项已满足，不能修改验收标准、任务状态或门禁。
+
+### B/D/E/G 共用边界
+
+- **R14 配置与兼容。** `decisions.jev` 继续共用 `enabled`、`model`、`base_url`、`timeout_ms`；`thresholds` 可选 `review_risk`、`review_finding`、`spec_conflict`、`acceptance_verifiability`，缺省均 0.80、取值 [0,1] 有限数，非法时整个 Jev 配置失效关闭。`enabled:false` 时仍不解析其余字段、不读凭据、不联网、不写审计。现有 `request-route` 的输出字段、阈值键与行为不变。
+- **R15 审计、隐私与不改确定性。** B/D/E/G 的实际外部请求与 A 走同一单次 HTTP、无重试、64 KiB 响应上限、不跟随重定向、原子审计和失效关闭路径；审计保存 pack、模型、阈值、结果、各问题概率/置信度、耗时与输入摘要，不保存摘录原文、凭据或完整响应体；审计失败强制 `fallback/audit_error` 且无任何建议。B/D/E/G 不写任务/规范、不进 hook、不参与机械门禁；B/D 的双问题结果使用 `answers`/`suggestions` 稳定输出与审计字段，单题 E/G 复用现有单建议形状。
 
 ## 验收标准
 
@@ -72,36 +80,39 @@
 - [x] `decide review-risk` 只把显式 ≤16 KiB 变更摘录作为 `review-risk@1` 请求；两个固定 `choice` 问题均被校验，只有两者都达到 `thresholds.review_risk` 且风险不是 `insufficient_evidence` 才返回整体 `accepted` 与 `suggestions`；任一低概率/证据不足时无建议，审计保留两份回答分布且不存原文。
 - [x] `decide spec-conflict` 只把显式成对规范摘录（每段 ≤8 KiB、合计 ≤16 KiB、至多一侧 stdin）作为 `spec-conflict@1` 请求；高概率 `insufficient_evidence` 仍升级，只有达阈值且非证据不足才 `accepted`；`no_issue` 只作提示，不改变规范或任何退出码。
 - [x] B/E 复用 A 的默认关闭、无凭据/非法配置/非法输入零副作用、`base_url`、超时/网络/HTTP/畸形响应/审计失败降级与隐私约束；现有 A 的 JSON/审计/测试无回归；本次不扩写超预算的技能文档。
+- [x] `decide review-finding` 只把显式 ≤16 KiB 发现摘录作为 `review-finding@1` 请求；两题均合法、达到 `thresholds.review_finding` 且均非 `insufficient_evidence` 才 `accepted` 并带完整 `suggestions`；低概率或任一证据不足时无建议，审计保留两份回答分布且不存原文；不降级、关闭或删除发现。
+- [x] `decide acceptance-verifiability` 只把显式 ≤16 KiB 验收条目摘录作为 `acceptance-verifiability@1` 请求；高概率 `insufficient_evidence` 仍升级，其余达到 `thresholds.acceptance_verifiability` 才 `accepted`；不修改验收标准或声称验收项已满足。
+- [x] D/G 复用 A/B/E 的默认关闭、无凭据/非法配置/非法输入零副作用、兼容网关、超时/网络/HTTP/畸形响应/审计失败降级与隐私约束；五条 decide 命令的 JSON/文本/审计/CLI 契约同步且 A/B/E 无回归。
 
 ## 交付物
 
 - SpecRune 核心配置、`core/internal/jev` 的 Jev 客户端、`request-route@1` 问题包与 `specrune decide request-route` 按需 CLI 入口（含单元/集成测试）。
 - 可原子落盘、无原文的调用审计记录，以及阈值边界、失败降级与审计失败测试。
 - `specrune-next` 的宿主使用说明更新与人工可执行的验证步骤；不新增插件专用的 Jev 接入代码。
-- 追加交付：`review-risk@1` 与 `spec-conflict@1` 固定问题包、通用/多问题校验、`specrune decide review-risk` 与 `specrune decide spec-conflict` 入口、对应配置阈值、审计扩展与自动化测试；CLI help 与相关契约规范同步。
+- 追加交付：`review-risk@1`、`review-finding@1`、`spec-conflict@1`、`acceptance-verifiability@1` 固定问题包、通用/多问题校验、对应 `specrune decide` 入口与配置阈值、审计扩展与自动化测试；CLI help 与相关契约规范同步。
 
 ## Out of Scope
 
 - 用 Jev 替代宿主编码 LLM、生成代码或自然语言回复。
 - 用 Jev 决定任务状态转换、测试/类型检查通过与否等机械门禁。
 - 未经用户确认默认把仓库或会话内容发送给第三方。
-- 本任务不交付 C/D/F/G/H 后续判断节点；B/E 已按 2026-12-21 用户追加范围纳入，C/D/F/G/H 仍只登记为候选。也不做通用问题编辑器、任意自定义问题、批量判断、结果缓存、自动重试或跨项目阈值同步；不扩展到 noul/score/box/图片。
+- 本任务不交付 C/F/H 后续判断节点；B/D/E/G 已按 2026-12-21 用户追加范围纳入，C/F/H 仍只登记为候选。也不做通用问题编辑器、任意自定义问题、批量判断、结果缓存、自动重试或跨项目阈值同步；不扩展到 noul/score/box/图片。
 - 在本规划阶段实现产品代码或调用真实 Jev API。
 - **交付失败判据（anti-goals）**：启用前就联网或读凭据；隐式采集并发送任务文档/规范/会话；任何 Jev 输出直接改任务状态或使门禁通过/失败；采用 `confidence` 而非选中概率作阈值；把原文、API key 或完整错误体写进审计；未经用户同意把默认关闭改成开启。
 
 ## Candidate follow-up nodes
 
-以下为讨论中提出的后续候选；B/E 已由用户在 2026-12-21 选择纳入本任务后续范围，其余仍不改变首节点 A 的最小上下文与低风险边界：
+以下为讨论中提出的后续候选；B/D/E/G 已由用户在 2026-12-21 选择纳入本任务后续范围，其余仍不改变首节点 A 的最小上下文与低风险边界：
 
 - **B. 审查风险预筛（已纳入，R10/R11）**：按显式变更摘录给出风险等级与首要检查面；只能用于分配审查注意力，不能跳过必做审查或质量门禁。
 - **C. 收尾规范沉淀判断**：预筛本次工作是否产生跨任务、长期、可验证、当前有效的规范；不能自动写规范。
-- **D. 审查发现的严重度与归因预筛**：按 `specrune-review` 现有四级规则（blocker / major / minor / nit）建议严重度，或区分机械修复与设计判断；只能影响核查优先级，不能自动降级或关闭发现。
+- **D. 审查发现的严重度与归因预筛（已纳入，R16）**：按 `specrune-review` 现有规则建议严重度与修复归因；只能影响核查优先级，不能自动降级或关闭发现。
 - **E. 规范体检的候选矛盾筛查（已纳入，R12/R13）**：对成对规范片段判断是否存在矛盾、过期陈述、术语漂移或证据不足；`specrune-spec-health` 本就不是 CI 门禁，适合只读、由人/LLM 复核的预筛（本次不做批量）。
 - **F. 收尾脏路径归属预筛**：结合显式任务范围与变更路径列表，建议「本任务 / 无关 / 不确定」；误判会阻止或错误推进收尾，必须默认不确定并只作提示。
-- **G. Brainstorm 验收条目可验证性评分**：对每条验收标准给出「可观察、可测试」的评分或缺失项；只提示修改，不替用户决定验收标准或推进状态。
+- **G. 验收条目可验证性判断（已纳入，R17）**：对每条验收标准判断是否可验证及缺少的指标/方法；只提示，不替用户决定验收标准或推进状态。
 - **H. 资料与引用筛选**：对研究子代理的显式摘录判断是否相关、是否支持/反驳某条主张；适合高频小判断，但只能降权/排序，不能删除唯一证据。
 
-优先级建议：先交付核心能力 + A；验证实际延迟、校准与升级率后，优先评估 B（审查风险）与 E（规范矛盾筛查）——二者是只读/提示型、错误代价可控且调用频繁。D、G 属于轻量补充；C、F、H 需要更严格的默认保守与人工复核设计，放在后批。
+优先级建议：已交付核心能力 + A/B/D/E/G；C、F、H 需要更严格的默认保守与人工复核设计，放在后批。
 
 ## Open Questions
 
@@ -112,7 +123,7 @@
 
 | 类别 | 状态 | 说明 |
 |---|---|---|
-| Goal & scope | covered | 本任务只做核心内可选能力 + 首节点 A；B–H 仅为后续候选，明确不在范围内；anti-goals 已列 |
+| Goal & scope | covered | 本任务交付核心可选能力与 A/B/D/E/G 五个只读节点；C/F/H 仅为后续候选，anti-goals 已列 |
 | Domain & data | covered | `state` 只有 `user_message` 与 `has_active_task`；`request-route@1` 三标签；审计 schema 见 design |
 | Interaction & states | covered | 只有 `accepted` 可消费建议；`escalated` 交宿主；`fallback` 走原入口；不改任务状态 |
 | Non-functional quality | covered | 默认关闭、16 KiB 上限、默认 3 s 超时、无重试、凭据不入载荷；延迟/准确率待实测 |

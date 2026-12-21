@@ -11,14 +11,16 @@ import (
 
 // Jev 配置默认值与边界（decisions.jev）。
 const (
-	DefaultJevEnabled               = false
-	DefaultJevModel                 = "jev-1.16.0"
-	DefaultJevBaseURL               = "https://api.typesafe.ai"
-	DefaultJevAPIKeyRequired        = true
-	DefaultJevTimeoutMS             = 3000
-	DefaultJevRequestRouteThreshold = 0.80
-	DefaultJevReviewRiskThreshold   = 0.80
-	DefaultJevSpecConflictThreshold = 0.80
+	DefaultJevEnabled                          = false
+	DefaultJevModel                            = "jev-1.16.0"
+	DefaultJevBaseURL                          = "https://api.typesafe.ai"
+	DefaultJevAPIKeyRequired                   = true
+	DefaultJevTimeoutMS                        = 3000
+	DefaultJevRequestRouteThreshold            = 0.80
+	DefaultJevReviewRiskThreshold              = 0.80
+	DefaultJevReviewFindingThreshold           = 0.80
+	DefaultJevSpecConflictThreshold            = 0.80
+	DefaultJevAcceptanceVerifiabilityThreshold = 0.80
 
 	MinJevTimeoutMS = 100
 	MaxJevTimeoutMS = 30000
@@ -26,14 +28,16 @@ const (
 
 // JevSettings 是 decisions.jev 的有效配置。只有 Enabled 为 true 时才可能联网。
 type JevSettings struct {
-	Enabled               bool
-	Model                 string
-	BaseURL               string
-	APIKeyRequired        bool
-	TimeoutMS             int
-	RequestRouteThreshold float64
-	ReviewRiskThreshold   float64
-	SpecConflictThreshold float64
+	Enabled                          bool
+	Model                            string
+	BaseURL                          string
+	APIKeyRequired                   bool
+	TimeoutMS                        int
+	RequestRouteThreshold            float64
+	ReviewRiskThreshold              float64
+	ReviewFindingThreshold           float64
+	SpecConflictThreshold            float64
+	AcceptanceVerifiabilityThreshold float64
 }
 
 // JevConfigError 说明 decisions.jev 的哪一项不合法；不携带原始值。
@@ -70,14 +74,16 @@ func validJevModelID(model string) bool {
 // *JevConfigError（不泄漏值），调用方应以 fallback/invalid_config 失效关闭。
 func (c *Config) JevSettings() (JevSettings, error) {
 	out := JevSettings{
-		Enabled:               DefaultJevEnabled,
-		Model:                 DefaultJevModel,
-		BaseURL:               DefaultJevBaseURL,
-		APIKeyRequired:        DefaultJevAPIKeyRequired,
-		TimeoutMS:             DefaultJevTimeoutMS,
-		RequestRouteThreshold: DefaultJevRequestRouteThreshold,
-		ReviewRiskThreshold:   DefaultJevReviewRiskThreshold,
-		SpecConflictThreshold: DefaultJevSpecConflictThreshold,
+		Enabled:                          DefaultJevEnabled,
+		Model:                            DefaultJevModel,
+		BaseURL:                          DefaultJevBaseURL,
+		APIKeyRequired:                   DefaultJevAPIKeyRequired,
+		TimeoutMS:                        DefaultJevTimeoutMS,
+		RequestRouteThreshold:            DefaultJevRequestRouteThreshold,
+		ReviewRiskThreshold:              DefaultJevReviewRiskThreshold,
+		ReviewFindingThreshold:           DefaultJevReviewFindingThreshold,
+		SpecConflictThreshold:            DefaultJevSpecConflictThreshold,
+		AcceptanceVerifiabilityThreshold: DefaultJevAcceptanceVerifiabilityThreshold,
 	}
 	if c == nil {
 		return out, nil
@@ -152,7 +158,9 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		}{
 			{"request_route", &out.RequestRouteThreshold},
 			{"review_risk", &out.ReviewRiskThreshold},
+			{"review_finding", &out.ReviewFindingThreshold},
 			{"spec_conflict", &out.SpecConflictThreshold},
+			{"acceptance_verifiability", &out.AcceptanceVerifiabilityThreshold},
 		}
 		for _, entry := range entries {
 			raw, exists := thresholds[entry.name]

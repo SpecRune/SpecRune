@@ -232,6 +232,10 @@ func EvaluateSpecConflictResponse(raw []byte, requestedModel string, threshold f
 		threshold:    threshold,
 		insufficient: SpecConflictLabelInsufficientEvidence,
 	}
+	return evaluateSingleSuggestionResponse(raw, requestedModel, spec)
+}
+
+func evaluateSingleSuggestionResponse(raw []byte, requestedModel string, spec choiceSpec) Evaluation {
 	out, choice := evaluateSingleResponse(raw, requestedModel, spec)
 	if choice != "" && out.Outcome == OutcomeAccepted {
 		suggestion := choice
@@ -240,19 +244,21 @@ func EvaluateSpecConflictResponse(raw []byte, requestedModel string, threshold f
 	return out
 }
 
+// EvaluateAcceptanceVerifiabilityResponse 校验 acceptance-verifiability@1 的单题回答。
+// 高概率的 insufficient_evidence 仍然升级；其他 accepted 标签都只是改写建议。
+func EvaluateAcceptanceVerifiabilityResponse(raw []byte, requestedModel string, threshold float64) Evaluation {
+	spec := choiceSpec{
+		id:           AcceptanceVerifiabilityQuestionID,
+		labels:       acceptanceVerifiabilityLabels[:],
+		threshold:    threshold,
+		insufficient: AcceptanceVerifiabilityLabelInsufficientEvidence,
+	}
+	return evaluateSingleSuggestionResponse(raw, requestedModel, spec)
+}
+
 // EvaluateReviewRiskResponse 校验 review-risk@1 的两个回答，只有全部通过且风险不是证据不足时才整体采用。
 // Answers 保留每个合法回答的诊断；Suggestions 只在整体 accepted 时非空。
 func EvaluateReviewRiskResponse(raw []byte, requestedModel string, threshold float64) Evaluation {
-	out := fallbackEvaluation(ReasonInvalidResponse)
-	env, ok := decodeResponseEnvelope(raw)
-	if !ok {
-		return out
-	}
-	out.ModelReturned = env.modelReturned
-	out.Usage = env.usage
-	if !modelMatches(requestedModel, out.ModelReturned) || !env.answersOK {
-		return out
-	}
 	specs := []choiceSpec{
 		{
 			id:           ReviewRiskQuestionID,
@@ -265,6 +271,40 @@ func EvaluateReviewRiskResponse(raw []byte, requestedModel string, threshold flo
 			labels:    reviewFocusLabels[:],
 			threshold: threshold,
 		},
+	}
+	return evaluateMultiChoiceResponse(raw, requestedModel, specs)
+}
+
+// EvaluateReviewFindingResponse 校验 review-finding@1 的严重度与归因两题。
+// 任一道题的 insufficient_evidence 都会让整次判断升级；只有两题都 accepted 才给出建议。
+func EvaluateReviewFindingResponse(raw []byte, requestedModel string, threshold float64) Evaluation {
+	specs := []choiceSpec{
+		{
+			id:           ReviewFindingSeverityQuestionID,
+			labels:       reviewFindingSeverityLabels[:],
+			threshold:    threshold,
+			insufficient: ReviewFindingLabelInsufficientEvidence,
+		},
+		{
+			id:           ReviewFindingFixKindQuestionID,
+			labels:       reviewFindingFixKindLabels[:],
+			threshold:    threshold,
+			insufficient: ReviewFindingLabelInsufficientEvidence,
+		},
+	}
+	return evaluateMultiChoiceResponse(raw, requestedModel, specs)
+}
+
+func evaluateMultiChoiceResponse(raw []byte, requestedModel string, specs []choiceSpec) Evaluation {
+	out := fallbackEvaluation(ReasonInvalidResponse)
+	env, ok := decodeResponseEnvelope(raw)
+	if !ok {
+		return out
+	}
+	out.ModelReturned = env.modelReturned
+	out.Usage = env.usage
+	if !modelMatches(requestedModel, out.ModelReturned) || !env.answersOK {
+		return out
 	}
 	answers := make(map[string]AnswerEvaluation, len(specs))
 	choices := make(map[string]string, len(specs))
@@ -280,10 +320,12 @@ func EvaluateReviewRiskResponse(raw []byte, requestedModel string, threshold flo
 		choices[spec.id] = choice
 	}
 	out.Answers = answers
-	if answers[ReviewRiskQuestionID].Reason == ReasonInsufficientEvidence {
-		out.Outcome = OutcomeEscalated
-		out.Reason = ReasonInsufficientEvidence
-		return out
+	for _, spec := range specs {
+		if answers[spec.id].Reason == ReasonInsufficientEvidence {
+			out.Outcome = OutcomeEscalated
+			out.Reason = ReasonInsufficientEvidence
+			return out
+		}
 	}
 	for _, spec := range specs {
 		if answers[spec.id].Outcome != OutcomeAccepted {
