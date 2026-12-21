@@ -53,6 +53,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:upgrade-contract#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:upgrade-contract#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
+| `TYPESAFE_API_KEY` | `internal/cli/decide.go` | propagate | 可选的 TypeSafe Jev API key：仅 `decisions.jev.enabled: true` 且配置合法时读取；隔离的 `specrune decide request-route` 子进程按用户环境透传，测试经依赖注入不读真值 |
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/specrune/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |

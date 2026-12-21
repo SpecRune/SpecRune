@@ -36,6 +36,7 @@ var helpGroups = []struct {
 	{"mem", memSubcommands, (*App).cmdMem},
 	{"snapshot", snapshotSubcommands, (*App).cmdSnapshot},
 	{"skills", skillsSubcommands, (*App).cmdSkills},
+	{"decide", decideSubcommands, (*App).cmdDecide},
 }
 
 // rootCommands 是根帮助必须覆盖的全部根命令名，人工对齐 cli.go Run 的分发
@@ -45,7 +46,7 @@ var helpGroups = []struct {
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
-	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
+	"init", "context", "decide", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "skills", "doctor", "dispatch", "workflow", "version", "help",
@@ -72,6 +73,7 @@ var rootSubcommandGroups = []struct {
 	{"mem", memSubcommands},
 	{"snapshot", snapshotSubcommands},
 	{"skills", skillsSubcommands},
+	{"decide", decideSubcommands},
 }
 
 // rootAliases 是根级别名 → 实际命令（req:cli-contract#root-help-contract）：别名未文档化，agent 就永远
@@ -308,6 +310,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 		want: []string{"specrune session record", "--title"}},
 	{name: "init", want: []string{"specrune init", "--developer", "--dir"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
+	{name: "decide", want: []string{"specrune decide", "request-route", "--text-file"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
 	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},

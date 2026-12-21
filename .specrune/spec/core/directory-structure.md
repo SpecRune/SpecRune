@@ -29,13 +29,15 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑不下沉到对应包 |
 | `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO | 任何 TCP；**DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处 |
 | `internal/specrune` | `.specrune/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析、平台注册表 | 引入任何上游代码 |
+| `internal/jev` | TypeSafe Jev System One 可选语义判断适配：请求包、响应评估、审计记录 | 默认联网；仅 `decisions.jev.enabled` 为 true 时发请求 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/tracker` | 外部任务追踪平台客户端（GitHub / GitLab / Azure DevOps）：issue 与 work item 的建/改/评与状态映射，纯 stdlib HTTP | 写本地任务状态（`status` 只由 `task set-status` 写，req:external-tracker#tracker-command-surface）；反向依赖 `cli` |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（req:cli-contract#cli-interaction-style） | 手写 ANSI 转义；在业务包自定义颜色 |
 
-导入方向（实测图：`cli→{fslock,ipc,jscompat,mem,specrune,tracker,ui}`、`mem→{jscompat,specrune}`、
-`specrune→{fslock,jscompat,tracker}`、`ipc→specrune`，`fslock`/`tracker`/`ui`/`jscompat` 无内部依赖）由
+导入方向（实测图：`cli→{fslock,ipc,jev,jscompat,mem,specrune,tracker,ui}`、`jev→specrune`、
+`mem→{jscompat,specrune}`、`specrune→{fslock,jscompat,tracker}`、`ipc→specrune`，
+`fslock`/`tracker`/`ui`/`jscompat` 无内部依赖）由
 `core/internal/specrune/dirstructure_test.go` 的 `TestInternalImportDirection` 锁死；新增内部包要在
 该测试的允许表里登记。`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**：终端判定
 只有一份（`core/internal/ui` 的 `IsTerminal`），`cli` 经 `ui` 调它，方向 `cli→ui` 已在允许表里
