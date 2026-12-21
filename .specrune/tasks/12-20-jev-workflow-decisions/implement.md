@@ -1,4 +1,4 @@
-# 实施清单：Jev 语义判断节点（首节点 A）
+# 实施清单：Jev 语义判断节点（A + B/E）
 
 ## 开始前检查
 
@@ -67,6 +67,41 @@
 - [x] `core/internal/jev/client.go` 增加 `EndpointForBaseURL` 与 `NewClientForBaseURL`，兼容 origin、路径前缀、`/v1` 结尾及完整 `/v1/systemone`；`core/internal/cli/decide.go` 把 `settings.BaseURL` 注入生产客户端，测试注入仍可覆盖。保留单次 POST、无重定向、64 KiB 上限和 Bearer 仅入 Authorization。
 - [x] 扩展 `jev_config_test.go`、`client_test.go`、`decide_test.go`：合法 HTTP(S) origin/路径/trailing slash/version/full endpoint，非法 scheme/相对地址/userinfo/query/fragment 无副作用，配置路径前缀后 CLI 实际请求目标路径且审计成功。
 
+## Follow-up（2026-12-21）：B 审查风险预筛 + E 规范体检候选筛查（已实施）
+
+### 1. 配置与兼容（先写测试）
+
+- [x] `core/internal/specrune/jev_config.go`：`JevSettings` 增加 `ReviewRiskThreshold`、`SpecConflictThreshold`，读取 `thresholds.review_risk`、`thresholds.spec_conflict`，缺省均 0.80、各自 [0,1] 有限数；错误归到对应字段的 `invalid_config` 且不泄漏值。`enabled:false` 仍忽略全部其他字段；现有 `request_route` 阈值与 base_url/model/timeout 行为不变。
+- [x] `jev_config_test.go` 表驱动覆盖：只配置旧 request_route 时两新阈值默认 0.80；分别显式覆盖；负数/>1/非数/字符串/布尔拒绝；disabled 下非法新阈值仍忽略；三个阈值互不影响；现有配置测试不回归。
+
+### 2. 评估重构与问题包
+
+- [x] `core/internal/jev/evaluate.go`：抽出可复用的单题回答校验/阈值评估纯函数，保持 A 的 `EvaluateRequestRoute` 行为、错误分类、边界（top==threshold 接受、confidence 不参与、概率和容差）不变。新增 B 的多回答评估与 E 的单题调用路径；模型一致性/结构非法仍 `fallback/invalid_response`，不 panic。
+- [x] `pack_review_risk.go`：不可变 `review-risk@1`，`state` 只含 `change_excerpt`；两题 `risk_level`（low/medium/high/insufficient_evidence）与 `review_focus`（correctness/tests/compatibility/security/performance/maintainability），criteria 与 design 一致，instructions 将摘录视为数据。`pack_spec_conflict.go`：不可变 `spec-conflict@1`，`state` 只含 `left_excerpt`/`right_excerpt`；单题 `spec_conflict`（contradiction/stale_statement/term_drift/insufficient_evidence/no_issue），两侧都视作数据。不接受调用方自定义问题/标签。
+- [x] 评估单测覆盖：B 两题均恰好等于阈值 accepted；任一低于阈值整体 escalated/below_threshold 且无 suggestions；risk_level=insufficient_evidence 即使概率高仍 escalated/insufficient_evidence；缺一题/多标签/概率非法/confidence 非法/model 不符 invalid_response；合法但低 confidence 且两题 top 高仍 accepted。E top==threshold 接受；低阈值升级；insufficient_evidence 高概率也升级；no_issue 达阈值 accepted；非法回答/标签全部拒绝。
+
+### 3. 审计与输出
+
+- [x] `core/internal/jev/audit.go`：`DecisionRecord` 增加向后兼容可选字段，B 记录保存 `suggestions`（整体 accepted 才有）与 `answers`（两题 outcome/reason/probabilities/confidence，无原文），`threshold` 为 review_risk；E 保存可选 `inputs.left/right` 两个独立 `{bytes,sha256}`（及 A 的单题旧字段），不写两侧正文/响应/凭据/错误体。A 旧审计 JSON 形状不变。更新序列化/失败注入测试，确保 B/E 的原文/key/Authorization 都不出现在审计。
+- [x] `core/internal/cli/decide.go` 输出：A 完全不变；B accepted 时顶层 `suggestions` 两标签，escalated/fallback 为 null，且任何情况都带合法 `answers` 诊断（无回答则省略/null）；E 复用 A 的 `suggestion`/`probabilities`/`confidence` 单题形状。`pack` 分别 `review-risk@1`/`spec-conflict@1`，audit_error 必须清空所有建议。文本与 `--json` 展示同结果。
+
+### 4. CLI 入口与测试
+
+- [x] `decide.go` 增加 `review-risk --text-file <path|-> [--json]`：原始字节校验 ≤16 KiB、有效 UTF-8、非空非纯空白；不接受阈值/model/base_url 命令行覆盖。`spec-conflict --left-file <path|-> --right-file <path|-> [--json]`：两侧必填，每侧 ≤8 KiB、总字节 ≤16 KiB、有效 UTF-8、非空非纯空白；两侧都为 `-` 用法错误 2，只有一侧 `-` 合法；缺文件/非 repo 退出 1，内容校验失败 fallback/invalid_input 退出 0。
+- [x] `decide_test.go` 用临时 repo + httptest 覆盖：B/E disabled、missing key、invalid config、invalid input（含 B 16 KiB+1、E 单侧 8 KiB+1/合计 16 KiB+1/空白/非法 UTF-8/双 stdin）零网络零审计；B accepted 输出两个 suggestions 且审计两回答无原文；B 一题低阈值/风险证据不足 escalated 无 suggestions；E contradiction/no_issue accepted，insufficient_evidence 高概率 escalated 无 suggestion；非法响应 fallback；超时/HTTP/审计失败；配置 base_url 路径前缀实际命中 `/prefix/v1/systemone`；文本/json/退出码。始终清理 `TYPESAFE_API_KEY`，不调用真实 Jev。
+
+### 5. 文档、帮助与契约
+
+- [x] 更新 `core/internal/cli/cli.go` 的 decide 帮助、`help_test.go`/`json_style_test.go` 相关 checkpoint（只加不删旧）；同步 `.specrune/spec/core/cli-command-surface.md`、`.specrune/spec/cli-contract.md` 中 decide 子命令/参数/退出码/JSON 形状与配置阈值示例；如目录/资产测试有登记再同步对应结构文档。
+- [x] **不改** `.agents/skills/**/SKILL.md` 正文（全局硬预算仅余 132 字节）且不删既有门禁规则；记录这是明确取舍。B/E 仍仅只读提示，不改 workflow/hook/task/specs，也不新增插件代码。
+- [x] 更新任务 `prd.md`/`design.md`/`implement.md` 勾选与验证记录；不要用真实 key 或把临时文件/`.state` 纳入提交。
+
+### 6. 验证与交付
+
+- [x] 在 `core` 运行 `gofmt -l ./internal/jev ./internal/cli ./internal/specrune` 无输出、`go vet ./...`、`go test ./internal/jev ./internal/cli ./internal/specrune`、最终 `go test ./... -count=1 -timeout 20m`；运行 `go run ./cmd/specrune specs --check` 与 `git diff --check`。
+- [x] 自查 PRD 新增 3 条验收及 A 旧行为均有自动化证据；确认技能文档总字节未变且一致性测试绿；检查 `git status` 只含本任务文件。
+- [x] 提交 B/E 与规划文档（中文 conventional commit），push `feat/12-20-jev-workflow-decisions`，更新 PR #204 描述（新增 B/E、验证、未真实调用与技能预算取舍），向用户报告；不合并 PR。
+
 ## 完成定义
 
-`prd.md` 的 5 条验收标准均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 skill 文案一致；没有 B–H、hook 网络、任务状态改动。交付物是代码、测试、技能说明和验证步骤，未提交的临时产物不存在。
+`prd.md` 的 8 条验收标准（A 的 5 条 + B/E 的 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 skill 文案一致；没有 C/D/F/G/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。

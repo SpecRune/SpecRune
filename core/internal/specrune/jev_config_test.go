@@ -21,7 +21,7 @@ func TestJevSettingsDefaults(t *testing.T) {
 			if got.Enabled {
 				t.Fatal("enabled should default to false")
 			}
-			if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
+			if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
 				t.Fatalf("unexpected defaults: %+v", got)
 			}
 		})
@@ -36,7 +36,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 				"model":      "jev-1.17.0",
 				"base_url":   "https://gateway.example.com/jev/",
 				"timeout_ms": 1200,
-				"thresholds": map[string]any{"request_route": 0.9},
+				"thresholds": map[string]any{"request_route": 0.9, "review_risk": 0.7, "spec_conflict": 0.6},
 			},
 		},
 	}}
@@ -44,7 +44,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !got.Enabled || got.Model != "jev-1.17.0" || got.BaseURL != "https://gateway.example.com/jev" || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 {
+	if !got.Enabled || got.Model != "jev-1.17.0" || got.BaseURL != "https://gateway.example.com/jev" || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 || got.ReviewRiskThreshold != 0.7 || got.SpecConflictThreshold != 0.6 {
 		t.Fatalf("unexpected settings: %+v", got)
 	}
 }
@@ -57,7 +57,7 @@ func TestJevSettingsEnabledOnlyUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
+	if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestJevSettingsBaseURL(t *testing.T) {
 }
 
 func TestJevSettingsYAMLDecimalIsAccepted(t *testing.T) {
-	tree, err := ParseYAMLSubset("decisions:\n  jev:\n    enabled: true\n    thresholds:\n      request_route: 0.80\n")
+	tree, err := ParseYAMLSubset("decisions:\n  jev:\n    enabled: true\n    thresholds:\n      request_route: 0.80\n      review_risk: 0.75\n      spec_conflict: 0.85\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +100,37 @@ func TestJevSettingsYAMLDecimalIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("0.80 should be accepted as a number: %v", err)
 	}
-	if got.RequestRouteThreshold != 0.80 {
-		t.Fatalf("threshold = %v", got.RequestRouteThreshold)
+	if got.RequestRouteThreshold != 0.80 || got.ReviewRiskThreshold != 0.75 || got.SpecConflictThreshold != 0.85 {
+		t.Fatalf("thresholds = %+v", got)
+	}
+}
+
+func TestJevSettingsNewThresholdsDefaultIndependently(t *testing.T) {
+	cfg := &Config{Raw: map[string]any{
+		"decisions": map[string]any{"jev": map[string]any{
+			"enabled":    true,
+			"thresholds": map[string]any{"request_route": 0.55},
+		}},
+	}}
+	got, err := cfg.JevSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RequestRouteThreshold != 0.55 || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
+		t.Fatalf("thresholds = %+v", got)
+	}
+	cfg = &Config{Raw: map[string]any{
+		"decisions": map[string]any{"jev": map[string]any{
+			"enabled":    true,
+			"thresholds": map[string]any{"review_risk": 0.66},
+		}},
+	}}
+	got, err = cfg.JevSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != 0.66 || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
+		t.Fatalf("thresholds = %+v", got)
 	}
 }
 
@@ -135,6 +164,16 @@ func TestJevSettingsInvalid(t *testing.T) {
 		{"threshold not number", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"request_route": "abc"}}}}, "thresholds.request_route"},
 		{"threshold NaN", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"request_route": math.NaN()}}}}, "thresholds.request_route"},
 		{"threshold inf", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"request_route": math.Inf(1)}}}}, "thresholds.request_route"},
+		{"review_risk negative", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"review_risk": -0.01}}}}, "thresholds.review_risk"},
+		{"review_risk above one", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"review_risk": 1.01}}}}, "thresholds.review_risk"},
+		{"review_risk not number", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"review_risk": "bad-review"}}}}, "thresholds.review_risk"},
+		{"review_risk bool", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"review_risk": true}}}}, "thresholds.review_risk"},
+		{"review_risk NaN", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"review_risk": math.NaN()}}}}, "thresholds.review_risk"},
+		{"spec_conflict negative", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"spec_conflict": -0.01}}}}, "thresholds.spec_conflict"},
+		{"spec_conflict above one", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"spec_conflict": 1.01}}}}, "thresholds.spec_conflict"},
+		{"spec_conflict not number", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"spec_conflict": "bad-conflict"}}}}, "thresholds.spec_conflict"},
+		{"spec_conflict bool", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"spec_conflict": false}}}}, "thresholds.spec_conflict"},
+		{"spec_conflict inf", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "thresholds": map[string]any{"spec_conflict": math.Inf(1)}}}}, "thresholds.spec_conflict"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,7 +195,7 @@ func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 	cfg := &Config{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled": false, "model": "jev-latest", "base_url": "not a url", "timeout_ms": -1,
-			"thresholds": map[string]any{"request_route": "bad"},
+			"thresholds": map[string]any{"request_route": "bad", "review_risk": true, "spec_conflict": -1},
 		}},
 	}}
 	got, err := cfg.JevSettings()
@@ -169,12 +208,14 @@ func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 }
 
 func TestJevSettingsAcceptBoundaryNumbers(t *testing.T) {
-	for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
-		cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
-			"enabled": true, "thresholds": map[string]any{"request_route": raw},
-		}}}}
-		if _, err := cfg.JevSettings(); err != nil {
-			t.Fatalf("threshold %#v should be accepted: %v", raw, err)
+	for _, key := range []string{"request_route", "review_risk", "spec_conflict"} {
+		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
+			cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+				"enabled": true, "thresholds": map[string]any{key: raw},
+			}}}}
+			if _, err := cfg.JevSettings(); err != nil {
+				t.Fatalf("threshold %s=%#v should be accepted: %v", key, raw, err)
+			}
 		}
 	}
 	for _, raw := range []any{100, 30000, int64(100), float64(30000)} {

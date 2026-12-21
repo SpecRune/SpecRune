@@ -16,12 +16,12 @@
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
-  "pr_url": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/204",
   "subtasks": [],
   "children": [],
   "parent": null,
   "decompose_reason": "先打通一个语义判断节点的端到端路径（配置、调用、阈值路由、降级与留痕），范围确认后再决定是否拆分为多判断点与多宿主接入。",
   "relatedFiles": [],
-  "notes": "- [2026-12-21] 实现并验证完成：新增 core/internal/jev（request-route@1 评估/客户端/审计）、core/internal/cli/decide.go 与 jev_config.go，并同步 specrune-next 三份技能副本与契约规范。最终 go test ./... 全绿（cli 237.923s、specrune 121.313s、jev 0.152s）；gofmt -l 无输出、go vet ./...、git diff --check、specrune specs --check 通过。implement.md 24/24 已勾选；未使用真实 TYPESAFE_API_KEY 调用 Jev，保持 in_progress 等待宿主流程。",
+  "notes": "- [2026-12-21] 实现并验证完成：新增 core/internal/jev（request-route@1 评估/客户端/审计）、core/internal/cli/decide.go 与 jev_config.go，并同步 specrune-next 三份技能副本与契约规范。最终 go test ./... 全绿（cli 237.923s、specrune 121.313s、jev 0.152s）；gofmt -l 无输出、go vet ./...、git diff --check、specrune specs --check 通过。implement.md 24/24 已勾选；未使用真实 TYPESAFE_API_KEY 调用 Jev，保持 in_progress 等待宿主流程。\n- [2026-12-21] 后续增强：decisions.jev.base_url 支持受信任的 System One 兼容部署；新增只读提示节点 review-risk（B，双题）与 spec-conflict（E，单题），默认阈值均为 0.80，审计保持最小化，技能文档因 54000 字节预算未扩写。PR #204 已创建并持续更新；未合并。",
   "meta": {}
 }
