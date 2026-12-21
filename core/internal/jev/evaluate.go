@@ -3,6 +3,7 @@ package jev
 import (
 	"encoding/json"
 	"math"
+	"slices"
 )
 
 // AnswerEvaluation 是单个问题的校验与阈值诊断。
@@ -71,12 +72,7 @@ func decodeResponseEnvelope(raw []byte) (responseEnvelope, bool) {
 }
 
 func containsChoiceLabel(labels []string, want string) bool {
-	for _, label := range labels {
-		if label == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(labels, want)
 }
 
 func evaluateChoiceAnswer(raw json.RawMessage, spec choiceSpec) (AnswerEvaluation, string, bool) {
