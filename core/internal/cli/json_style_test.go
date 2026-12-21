@@ -79,7 +79,7 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：44 处 gate
+// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：45 处 gate
 // 总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
@@ -383,6 +383,11 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "init", "--json", "--tracker", "online", "--tracker-type", "github",
 				"--tracker-owner", "o", "--tracker-project", "r", "--tracker-token-env", "TRACKER_TEST_TOKEN")
 		}},
+	{anchor: "decide.go:cmdDecide#1", kind: jsonGate, note: "decide request-route（默认配置关闭，返回 fallback/disabled）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "decide", "request-route", "--text-file", "-", "--json")
+		}},
 }
 
 // jsonFreshApp 造一个还没初始化过的项目 App（`init` 的前置）。
@@ -641,8 +646,8 @@ func TestJSONCheckpointCountsMatchSpec(t *testing.T) {
 			reads++
 		}
 	}
-	if gates != 44 || reads != 6 {
-		t.Errorf("--json 检查点计数：gate %d（spec 写 44）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
+	if gates != 45 || reads != 6 {
+		t.Errorf("--json 检查点计数：gate %d（spec 写 45）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
 	}
 }
 
@@ -682,7 +687,7 @@ func scanJSONCheckpoints(t *testing.T) map[string]jsonSite {
 // 检查点登记只会把问题藏进表里。
 func scanJSONFile(t *testing.T, fset *token.FileSet, file *ast.File, name string) []jsonSite {
 	// 绕过 boolFlag 直读 bools 的形态不是「另一种检查点」，是错误：记进表里
-	// 等于在 spec §3 的 50 处之外承认它合法，而它漏掉 `--json=true`。
+	// 等于在 spec §3 的 51 处之外承认它合法，而它漏掉 `--json=true`。
 	checkRawJSONBoolReads(t, fset, file, name)
 
 	// 先收集函数与 if，后面靠「谁最小且包含它」判断归属。
@@ -785,7 +790,7 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 // 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
 // 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
 // 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
-// spec §3 记的 50 处之外承认一种合法形态，而它不是。
+// spec §3 记的 51 处之外承认一种合法形态，而它不是。
 //
 // 读法与写进去（`bools["json"] = true`）都报，但**两条文案必须分开**：赋值左侧
 // 在 AST 里同样是 IndexExpr，两者的后果是**相反**的——读法是带值形态被静默忽略、

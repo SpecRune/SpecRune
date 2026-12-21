@@ -30,7 +30,7 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**50 处 `boolFlag("json")` = 44 处出口检查点 + 6 处非出口读法**，计数由 `TestJSONCheckpointCountsMatchSpec` 钉住 |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**51 处 `boolFlag("json")` = 45 处出口检查点 + 6 处非出口读法**，计数由 `TestJSONCheckpointCountsMatchSpec` 钉住 |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
 | **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 50**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
@@ -362,7 +362,7 @@ if flags.boolFlag("json") {
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异；带取值的旗标必须走 `raw` 双查，否则「漏写取值」会静默回退到另一条分支 |
 | 退出码与形态无关 | 凡有 `--json` 的命令，两侧退出码必须相同 |
 | 路径落点 | 断言「请求打到哪个端点」必须用 issue/PR **路径不同**的平台（GitLab 的 `issues/{n}/notes` vs `merge_requests/{n}/notes`）。GitHub 的 issue 与 PR 共用 `comments` 端点，号码对就绿——落点被翻转也断言不出来 |
-| `--json` 输出零 ANSI | 50 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
+| `--json` 输出零 ANSI | 51 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
 
 ---
 

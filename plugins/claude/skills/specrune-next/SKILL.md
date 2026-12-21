@@ -12,6 +12,17 @@ of `.specrune/workflow.md` instead of re-deriving the flow.
 This is the single definition of the routing table: the `/specrune-start` and
 `/specrune-next` commands point here instead of repeating it.
 
+## Optional Jev request routing
+
+When `.specrune/config.yaml` sets `decisions.jev.enabled: true`, you may ask Jev for a semantic first read of
+a new request. Pass only the user's message text (no repository, task, or
+session context): `specrune decide request-route --text-file - --json`, adding
+`--has-active-task` only when a task is bound. Use only `outcome: accepted`:
+`answer` → answer normally, `continue_task` → continue the bound task,
+`new_task_or_brainstorm` → start a new task or brainstorm. `escalated` leaves
+it to you; `fallback` or command failure uses the normal entry. It never
+changes task state or replaces `.specrune/workflow.md` as the routing authority.
+
 ## Step 1: Load current context
 
 ```bash

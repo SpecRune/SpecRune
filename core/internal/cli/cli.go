@@ -49,6 +49,8 @@ type App struct {
 	// 每次询问新建 bufio.Reader 会把它多读进来的行丢掉：管道里连续答两问时
 	// 第二问拿到 EOF（R1-05）。同一个 App 只允许一个 reader。
 	inputReader *bufio.Reader
+	// decideDeps 是 decide 命令的测试注入点；生产路径为 nil。
+	decideDeps *decideTestDeps
 }
 
 // ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。
@@ -117,6 +119,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdInit(rest)
 	case "context":
 		err = a.cmdContext(rest)
+	case "decide":
+		err = a.cmdDecide(rest)
 	case "inject":
 		err = a.cmdInject(rest)
 	case "hook-serve":
@@ -255,6 +259,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   context [--mode MODE]    输出会话上下文（default / current / stable / volatile / split /
                              record / packages / phase；default 缺省）
                              stable/volatile/split 是逐轮注入真正使用的三个
+  decide request-route --text-file <路径|-> [--has-active-task] [--json]
+                           可选的 Jev 新请求分流建议（默认关闭；不改状态）
   context compile          编译子代理上下文，输出单行 JSON
                              --role implement|check|research [--task <ref>]
                              [--context-key <key>]（供扩展派发前调用）

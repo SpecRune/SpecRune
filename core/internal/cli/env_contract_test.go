@@ -48,6 +48,8 @@ var envContract = map[string]string{
 	// propagate：upgrade 的可选 GitHub 令牌（req:upgrade-contract#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）
 	"GITHUB_TOKEN": "propagate",
 	"GH_TOKEN":     "propagate",
+	// propagate：可选的 TypeSafe Jev API key（仅 decisions.jev.enabled true 时读取）
+	"TYPESAFE_API_KEY": "propagate",
 	// host-native：宿主 / 第三方原生
 	"HOME":                        "host-native",
 	"APPDATA":                     "host-native",
