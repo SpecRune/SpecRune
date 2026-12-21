@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -45,7 +46,7 @@ after(() => {
 });
 
 function tempDir(prefix) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   createdTempDirs.push(dir);
   return dir;
 }
@@ -124,6 +125,7 @@ function run(args, opts = {}) {
     SPECRUNE_BIN: "",
     HOME: home,
     USERPROFILE: home,
+    CODEX_HOME: join(home, ".codex"),
     PATHEXT: FIXTURE_PATHEXT,
     ...opts.env,
   };
@@ -582,6 +584,26 @@ test("status --json 报告已安装文件与 hooks 挂载", () => {
   assert.deepEqual(payload.files.map((f) => f.path).sort(), expectedRels());
   assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
   assert.equal(payload.hooks.hook, true);
+});
+
+test("原生插件已登记时仍可查询项目状态，但默认安装在初始化前拒绝重复注入", () => {
+  const cwd = tempDir("specrune-codex-native-status-");
+  const home = tempDir("specrune-codex-native-home-");
+  const inspect = () => run(["status", "--json"], { cwd, home });
+  const before = inspect();
+  assert.equal(before.status, 0, before.stderr);
+  const config = join(home, ".codex", "config.toml");
+  const registration = '[plugins."specrune@specrune-local"]\nenabled = true\n';
+  write(config, registration);
+  const after = inspect();
+  assert.equal(after.status, 0, after.stderr);
+  assert.deepEqual(JSON.parse(after.stdout), JSON.parse(before.stdout));
+
+  const blocked = run([], { cwd, home });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /specrune-local/);
+  assert.deepEqual(readdirSync(cwd), []);
+  assert.equal(readFileSync(config, "utf8"), registration);
 });
 
 test("status 无状态时 installed=false", () => {
