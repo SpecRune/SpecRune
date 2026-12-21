@@ -67,6 +67,34 @@ func TestClientJudgeRequestShapeAndHeaders(t *testing.T) {
 	}
 }
 
+func TestClientJudgeOmitsAuthorizationWhenKeyEmpty(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if values := r.Header.Values("Authorization"); len(values) != 0 {
+			t.Errorf("Authorization = %v, want omitted", values)
+		}
+		if r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("content-type = %q", r.Header.Get("Content-Type"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"jev-1.14.0","answers":{}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClientForBaseURL(srv.URL)
+	raw, err := c.Judge(context.Background(), "", NewRequestRouteRequest("hi", false, "typesafe/jev-latest"))
+	if err != nil {
+		t.Fatalf("Judge: %v", err)
+	}
+	if !strings.Contains(string(raw), `"jev-1.14.0"`) {
+		t.Fatalf("raw response = %s", raw)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+}
+
 func TestClientJudgeHTTPErrorsNoRetry(t *testing.T) {
 	for _, status := range []int{401, 429, 500, 302} {
 		var calls atomic.Int32

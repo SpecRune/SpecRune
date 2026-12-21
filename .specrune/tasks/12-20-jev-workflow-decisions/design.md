@@ -28,11 +28,11 @@
 
 1. 宿主动手把**本轮用户消息的显式摘录**写入 stdin（或 `--text-file <path>`）并调用 `specrune decide request-route --text-file - [--has-active-task] [--json]`。入口不扫仓库、不读 `.specrune/tasks/**`、不读会话记录、不读 PRD/规范；`--has-active-task` 是调用方提供的布尔事实，核心不据此读或改任务。
 2. 入口先读配置。`decisions.jev.enabled` 缺省为 `false`：直接输出 `fallback` / `disabled`，**不读取凭据、不开网络、不写审计**。配置存在但非法：`fallback` / `invalid_config`，同样不开网络。
-3. 仅在启用且配置合法时，读环境变量 `TYPESAFE_API_KEY`。空或缺失：`fallback` / `missing_credentials`，不开网络；凭据不写入配置文件、载荷、日志、审计或 stdout。
+3. 仅在启用且配置合法时，读环境变量 `TYPESAFE_API_KEY`。默认 `api_key_required: true`：空或缺失即 `fallback` / `missing_credentials`，不开网络。显式设为 `false` 时允许无凭据连接不鉴权的兼容网关；若凭据非空仍作为 `Authorization: Bearer` 发送。凭据不写入配置文件、载荷、日志、审计或 stdout。
 4. 校验显式文本：按原始 UTF-8 字节计，非空且 ≤ 16 KiB（含边界）；空、纯空白、非法 UTF-8、超限：`fallback` / `invalid_input`，不开网络。文本不做任何自动拼接或截断。
-5. 构造单题请求：`state = {"user_message": <原文>, "has_active_task": <bool>}`，`model = 配置的固定版本（默认 jev-1.16.0）`，`questions = request-route@1` 的固定问题。除此之外不发送任何字段。
+5. 构造单题请求：`state = {"user_message": <原文>, "has_active_task": <bool>}`，`model = 配置的固定版本或 provider 限定的别名（默认 jev-1.16.0）`，`questions = request-route@1` 的固定问题。除此之外不发送任何字段。
 6. 向 `base_url` 对应的 System One endpoint 发一次 POST（默认 `https://api.typesafe.ai/v1/systemone`）。默认总超时 3000 ms（配置可调 100–30000 ms），不自动重试；HTTP 非 2xx、超时、网络错误、响应 > 64 KiB、非 JSON 或结构不合法都是 `fallback`，分别用可区分的 `reason`。不跟随重定向，避免把 Authorization 带离目标站点。
-7. 校验 `answers.request_route`：`choice` 只能是三个标签之一；`probabilities` 恰含三标签、每个为 [0,1] 的有限数、总和在 1±0.01；`choice` 是概率最大的标签；`confidence` 为 [0,1] 有限数；返回的 `model` 必须等于请求的版本。任一不满足：`fallback` / `invalid_response`。`confidence` 只记录，**不用于路由**。
+7. 校验 `answers.request_route`：`choice` 只能是三个标签之一；`probabilities` 恰含三标签、每个为 [0,1] 的有限数、总和在 1±0.01；`choice` 是概率最大的标签；`confidence` 为 [0,1] 有限数；返回的 `model` 必须与请求模型一致：固定版本与响应的裸版本相同，`provider/jev-latest` 等最新别名必须返回具体的 `jev-x.y.z` 版本（不能回显别名、预览版或错误版本）。任一不满足：`fallback` / `invalid_response`。`confidence` 只记录，**不用于路由**。
 8. 用 `top = probabilities[choice]` 与阈值比较（默认 0.80，见配置）：`top >= threshold` 且上下文不矛盾 → `accepted` 并带 `suggestion=choice`；`top < threshold` → `escalated` / `below_threshold`；`suggestion=continue_task` 但 `has_active_task=false` → `escalated` / `context_conflict`。只有 `accepted` 有非 null 的 `suggestion`。
 9. 对**实际发出请求**的每条路径（含 `accepted`、`escalated`、各网络/解析失败），先原子写一条审计记录，再输出结果。审计写不成：输出改为 `fallback` / `audit_error`、`suggestion=null`、`audited=false`，不采用任何自动路由。
 10. 打印结果后退出 0。`--json` 只影响 stdout 编码（单行 JSON，schema 见下），不改变退出码；无 `--json` 输出同信息的可读文本。用法错误（缺子命令、缺 `--text-file`）沿用 CLI 约定退出 2；不在 repo 或输入文件读不了退出 1。这些错误不调用 Jev。
@@ -45,8 +45,9 @@
 decisions:
   jev:
     enabled: true              # 缺省 false；只有显式 true 才可能联网
-    model: jev-1.16.0          # 缺省；必须是带版本号的 ID，拒绝 jev-latest / jev-preview 等别名
+    model: jev-1.16.0          # 缺省；裸 ID 必须是 jev-x.y.z；兼容网关可写 provider/jev-x.y.z 或 provider/jev-latest
     base_url: https://api.typesafe.ai  # 缺省官方地址；可填第三方 System One 兼容部署的根地址
+    api_key_required: true     # 缺省 true；false 时允许无 TYPESAFE_API_KEY 访问不鉴权的兼容网关
     timeout_ms: 3000           # 缺省 3000；100–30000
     thresholds:
       request_route: 0.80      # 缺省 0.80；[0,1] 有限数，仅此项目生效
@@ -54,9 +55,10 @@ decisions:
       spec_conflict: 0.80      # 缺省 0.80；E 单题使用
 ```
 
-- 默认模型选 `jev-1.16.0`：研究时（2026-12-20）官方 Models 页把它列为 1.16 LTSafe（自 2026-12-16 起 24 个月），并建议生产固定版本 ID（<https://docs.typesafe.ai/models>）。文档会变，实现前由测试只约束「拒绝别名、返回模型必须等于请求模型」，不依赖价格表。
+- 默认模型选 `jev-1.16.0`：研究时（2026-12-20）官方 Models 页把它列为 1.16 LTSafe（自 2026-12-16 起 24 个月），并建议生产固定版本 ID（<https://docs.typesafe.ai/models>）。官方默认仍固定版本；面向兼容网关额外接受 provider 限定的固定版本或 `provider/jev-latest`（如本地 Magpie 的 `typesafe/jev-latest`）。裸 `jev-latest` / `jev-preview`、多斜杠或大写 provider 均非法。最新别名请求的实际响应必须解析为具体 `jev-x.y.z`，不能只是回显别名。
 - 缺省值是安全默认：整块缺失即关闭；`enabled: false` 时不解析其余字段也不联网。非法类型、越界数值、非法模型格式、`enabled` 非 bool 均为 `invalid_config` 回退，不开网络。
 - `base_url` 必须是不含用户名/密码、query 或 fragment 的 `http(s)` 绝对 URL；允许自托管的 `http`。可传 origin、路径前缀、以 `/v1` 结尾的版本前缀，或已包含 `/v1/systemone` 的完整 endpoint；客户端会归一化到唯一一次 `POST …/v1/systemone`。`TYPESAFE_API_KEY` 会发送到配置的地址，因此只能填写受信任的部署；内嵌凭据不得写入 URL。
+- `api_key_required` 缺省 `true`，保持官方服务的安全默认。仅对受信任、明确不鉴权的本地/内网网关设为 `false`；环境变量缺失或空白时不发送 `Authorization`，非空时仍发送（去首尾空白），因此配置错误地允许无 key 不会意外丢弃已提供的凭据。
 - 阈值只从项目配置读，不接受本轮命令行/环境变量覆盖；同一项目内一致，首版不做跨项目同步。阈值只用于选择概率，不用于 `confidence`。三个阈值键彼此独立；缺省均 0.80，任一存在但类型/范围非法仍使整个 Jev 配置 `invalid_config`。
 
 ## `request-route@1` 问题包

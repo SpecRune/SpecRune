@@ -83,6 +83,7 @@ func (a *App) decideHelp() {
                  两侧合计 ≤16384 UTF-8 字节；stdin 最多给一侧使用
   --json                                输出稳定 JSON 字段
 
+兼容网关可在 decisions.jev 配置 provider/jev-latest 等模型别名；api_key_required:false 允许缺少 TYPESAFE_API_KEY。
 配置关闭时绝不出网；不读取仓库/任务/历史来补充上下文。
 `)
 }
@@ -364,7 +365,7 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
 	}
 	apiKey := a.decideAPIKey()
-	if apiKey == "" {
+	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
@@ -444,7 +445,7 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonDisabled))
 	}
 	apiKey := a.decideAPIKey()
-	if apiKey == "" {
+	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
@@ -522,7 +523,7 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
 	}
 	apiKey := a.decideAPIKey()
-	if apiKey == "" {
+	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
 	}
 	left, err := a.readDecideInput("left-file", leftFile, decideMaxSpecSideBytes)

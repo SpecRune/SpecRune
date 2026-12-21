@@ -102,6 +102,14 @@
 - [x] 自查 PRD 新增 3 条验收及 A 旧行为均有自动化证据；确认技能文档总字节未变且一致性测试绿；检查 `git status` 只含本任务文件。
 - [x] 提交 B/E 与规划文档（中文 conventional commit），push `feat/12-20-jev-workflow-decisions`，更新 PR #204 描述（新增 B/E、验证、未真实调用与技能预算取舍），向用户报告；不合并 PR。
 
+## 后续：本地 Magpie 兼容性修复（2026-12-21）
+
+- [x] 复现并定位本地 Magpie 实测阻塞：网关不接受默认裸版本 `jev-1.16.0`，只接受 provider 限定的 `typesafe/jev-latest` 并返回具体 `jev-1.14.0`；原配置正则拒绝别名、原评估器要求返回模型与请求字面相同、原 CLI 在无 key 时提前回退。
+- [x] `decisions.jev` 新增 `api_key_required`（缺省 `true`，保持官方服务安全默认）；仅显式 `false` 时允许缺少/空白 `TYPESAFE_API_KEY`，此时不发送 `Authorization`，非空凭据仍发送 Bearer。模型接受裸固定版本及 provider 限定的固定版本或 `latest` 别名；最新别名必须由响应解析为具体 `jev-x.y.z`，固定版本仍须同版本，错误版本、别名回显、预览版或畸形模型名回退 `invalid_response`。审计同时记录请求别名与实际返回版本。
+- [x] 增补配置、客户端无凭据请求、A/B/E 模型匹配与 CLI 三子命令兼容测试；同步 `decide` 帮助、Jev 配置契约、环境变量契约、`design.md` 与本记录。未改技能文档，未新增依赖。
+- [x] 验证：gofmt 无输出、`go vet ./...`、`golangci-lint run ./...` 0 issues、`go run ./cmd/specrune specs --check`（57 文件 / 789.1 KB / 87 示例）、`git diff --check`、`go test ./... -count=1 -timeout 20m`（3045 passed / 11 packages）。
+- [x] 构建临时二进制对本地 Magpie（`http://127.0.0.1:3425/v1`，`model: typesafe/jev-latest`，`api_key_required: false`，未设置 `TYPESAFE_API_KEY`）实测：A 三例均 accepted（answer / continue_task / new_task_or_brainstorm）；B 高风险变更 accepted（high + security），低风险文案 accepted（low + maintainability）；E 认证矛盾 accepted（contradiction 0.87），一致文本为 escalated/below_threshold（no_issue 0.74，保守不采用）。7 次调用全部 exit 0、audited=true，审计请求模型为 `typesafe/jev-latest`、实际返回 `jev-1.14.0`。临时目录已清理，未调用需付费的真实 key。
+
 ## 完成定义
 
 `prd.md` 的 8 条验收标准（A 的 5 条 + B/E 的 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 skill 文案一致；没有 C/D/F/G/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。
