@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkProjectInstall, pluginCommand, pluginUsage } from "./native-command.mjs";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
 // 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
@@ -105,8 +106,10 @@ project 模式缺 .specrune/workflow.md 时先自动运行 specrune init
 --dir <项目根>；初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install
 退出非 0 并给出重跑命令。
 
-安装器不写 ~/.codex/config.toml，也不判断 hooks 是否已被信任；首次运行请在
+项目安装不写 ~/.codex/config.toml，也不判断 hooks 是否已被信任；首次运行请在
 Codex 的 /hooks 中审阅并信任。
+
+${pluginUsage}
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -537,6 +540,8 @@ function actualScope(requested) {
 // 互斥检测的另一 scope：Codex 没有全局安装，但用户可能手工留过 ~/.codex
 // 的 agents/hooks；两处都在会让 Codex 看到重复子代理与 hook。
 function detectOtherScope(targets, ctx) {
+  // status 也会探测另一 scope，只在安装前阻止重复注入。
+  if (ctx?.command === "install") checkProjectInstall(targets.root);
   const bundledBinary = ctx?.locateBinary ? ctx.locateBinary() : locateBundledBinary();
   const ownedPaths = ownedCliPaths(bundledBinary, loadState(targets.statePath).state);
   const root = join(homedir(), ".codex");
@@ -899,5 +904,21 @@ const adapter = {
   legacyWarnings,
 };
 
-export const { install, uninstall, status, parse, main } = createInstaller(adapter);
+const installer = createInstaller(adapter);
+export const { uninstall, status, parse } = installer;
+
+// 编程调用可跳过命令行解析，仍须走安装互斥检测。
+export function install(opts) {
+  return installer.install({ ...opts, command: "install" });
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  if (argv[0] !== "plugin") return installer.main(argv);
+  return pluginCommand(argv.slice(1), {
+    core,
+    version: PKG.version,
+    defaultHooks,
+    hookCommandForBinary,
+  });
+}
 export { adapter };

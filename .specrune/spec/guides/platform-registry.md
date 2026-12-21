@@ -13,7 +13,7 @@
 | CLI（`core/`） | `.specrune/` 骨架、`.agents/skills`、workflow、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`（仅核心资产） |
 | 运行时身份（仍在 CLI） | `DetectPlatform` / `ResolveSession` / `platformProjectEnv` / `platformFromContextKey`：从环境变量、shell 票据与可执行路径推断「当前运行在哪个宿主里」 |
 | 安装器共享核心（源在 `npm/cli/lib/installer-core.mjs` + `platforms.cjs`，stage 时复制进每个安装器包的 `lib` 目录） | 四个安装器宿主共用的参数解析、CLI 定位（含"整机那份找不到就补装"）、状态/哈希/原子写、scope 纠正、互斥检测、`skills` 调用与 install/uninstall/status 编排 |
-| 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
+| 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 宿主的 install 只支持 project（独立的 plugin 入口见 req:codex-host#codex-native-plugin），DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
 平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。升级链里 adapter → 插件包名的白名单

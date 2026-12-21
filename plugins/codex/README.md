@@ -1,12 +1,26 @@
 # specrune-codex
 
-SpecRune 的 Codex 宿主适配与项目级安装器。
+默认的 `install` 在项目内安装 Hooks、子代理和技能。已经管理好共享技能和子代理的用户，可以用 `plugin install` 单独安装三个 Hooks，在 Codex 插件页统一启停。两个入口只能选一个。
 
-Codex 的 hooks 与 agents 都从项目内 `.codex/` 发现，所以本包**只支持项目级
-安装**，也不写全局 `~/.codex/config.toml`。安装器不判断 hooks 的信任状态：
-首次运行仍需在 Codex 的 `/hooks` 中审阅并信任。
+## 只安装原生 Hooks 插件
 
-## 安装
+需要支持本地插件市场的 Codex CLI 和可执行的共享 `specrune`。先在目标项目中预览。
+
+```bash
+npx specrune-codex plugin install --dry-run
+npx specrune-codex plugin install
+npx specrune-codex plugin status --json
+npx specrune-codex plugin uninstall --dry-run
+npx specrune-codex plugin uninstall
+```
+
+1. 确认预览中的 CLI 路径。若当前项目或用户配置已有 SpecRune Hooks，请先核对并移除重复来源。安装器不会扫描其他项目，其他项目中的旧注册也可能重复触发。
+2. 安装后，在 Codex 的 `/hooks` 中审阅并信任 `SessionStart`、`UserPromptSubmit` 和 `SubagentStart`。再新开会话。插件列表未刷新时重启客户端。
+3. 在 Codex 中停用 `specrune@specrune-local` 可暂停注入。重新执行 `plugin install` 会启用插件并修复缺失的受管文件。状态中的 `installed` 和 `incomplete` 反映安装和配置完整性，信任状态以 Codex 为准。
+
+插件通过 Codex CLI 注册个人市场。源文件位于 `$CODEX_HOME/specrune-marketplace`，用户根目录默认为 `~/.codex`。插件不初始化项目，不安装或卸载 Skills、子代理。项目缺少 `.specrune/` 或有 `.specrune-disabled` 时跳过注入。
+
+## 安装项目宿主
 
 ```bash
 cd <项目>
@@ -15,7 +29,7 @@ npx specrune-codex install --developer 你的名字
 
 不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
 
-Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动调用
+项目安装时，缺 `.specrune/workflow.md` 时安装器会先自动调用
 `specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。
 
 插件不带 CLI：整台机器共用**一份**全局 `specrune`，安装器把 `hooks.json` 里的
@@ -35,7 +49,7 @@ Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动�
 
 ### 安装模式与五宿主矩阵
 
-同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，默认宿主安装使用 project；DSH 技能与插件都只有 global）。
 
 | 适配器 | npm 包 | global | project |
 |---|---|---|---|
@@ -45,9 +59,7 @@ Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动�
 | `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
 | `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
 
-本适配器的**插件安装**只支持 project：Codex 的 hooks 与 agents 都从项目内
-`.codex/` 发现，传 `--scope global` 会被纠正为 project 并打印提示。技能与插件
-都在项目内：`.specrune/`、`.agents/skills/`、`.codex/`。
+上表适用于宿主安装命令 `install`。对 Codex 传 `--scope global` 会被纠正为 project 并打印提示。独立的 `plugin` 子命令不接受 scope 参数。
 
 Windows 完整示例（PowerShell）：
 
@@ -57,8 +69,7 @@ npx specrune-codex install --developer "你的名字"   # 只能 project；缺 .
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter codex --scope project`；
-`specrune skills migrate --scope project` 可把全局技能收拢到当前项目。Codex
-插件只有 project 安装，但技能本身仍可用 `--scope global` 共享（插件留在项目内）。
+`specrune skills migrate --scope project` 可把全局技能收拢到当前项目。技能本身可用 `--scope global` 共享。
 项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由
 用户显式调用（`agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`）。
 
@@ -110,7 +121,7 @@ specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--js
 specrune-codex --version
 ```
 
-- `--scope` 默认 `project`；`-g` / `--scope global` 会纠正为 `project` 并打印提示（Codex 只有项目级 hooks / agents）。
+- `--scope` 默认 `project`；`-g` / `--scope global` 会纠正为 `project` 并打印提示（适用于项目宿主安装）。
 - `--dir` 指定项目根；缺省按最近的 `.specrune/` 祖先 → git worktree 根 → 当前目录识别。
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。

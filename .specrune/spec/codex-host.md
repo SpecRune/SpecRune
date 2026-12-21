@@ -28,6 +28,20 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 项目级文件只按模板清单认领；
 `update`、`uninstall`、`ablate/restore` 不得误管 `.codex/` 下其它用户文件。
 
+## 可选的原生插件 {#codex-native-plugin}
+
+`specrune-codex plugin install|status|uninstall` 只管理当前用户本地市场的
+`specrune@specrune-local`。用已安装的共享 CLI 绝对路径和包内同一份
+`hooks.json` 生成三个事件，保留原 matcher 和超时。插件不分发技能、子代理或二进制，
+不初始化项目。用户从 Codex 审阅并信任插件 Hooks，安装器不写信任记录。
+
+通过 Codex CLI 注册或移除。市场源位于 `$CODEX_HOME/specrune-marketplace`，
+未设置时使用 `~/.codex` 为用户根。安装、卸载支持 `--dry-run`，状态支持
+`--json`，查询与预览不写配置。安装前检查当前项目及用户的同名事件和其他来源的
+SpecRune 插件。项目宿主安装也拒绝和已登记的原生插件并存。检查范围不包括其他项目。
+重复安装不叠加，插件停用或受管文件缺失时可显式重装。检测到目录归属不明或文件被改写时
+停止覆盖。注册失败应回退本次写入，遇到并发编辑保留现场并指出需要核对的文件。
+
 ## 安装静态预检 {#codex-install-preflight}
 
 `specrune doctor` 在清单标记已配置 Codex，或项目 hooks 文件含自有命令时，
