@@ -102,11 +102,16 @@
 `specrune decide request-route|review-risk|spec-conflict` 仅提供默认关闭、只读的 Jev
 提示；不改任务、规范、门禁或 `workflow.md`，不在 hook 联网。配置 `decisions.jev`
 默认 `enabled:false`、`model:jev-1.16.0`、`base_url:https://api.typesafe.ai`、
+`api_key_required:true`、
 `timeout_ms:3000`，`thresholds.{request_route,review_risk,spec_conflict}` 均 `0.80`。
 关闭时不解析其他字段、不读 `TYPESAFE_API_KEY`、不联网不审计，返回
 `fallback` / `disabled`；启用后非法配置为 `fallback` / `invalid_config` 且不回显值。
 `base_url` 只接受不含 userinfo、query、fragment 的绝对 `http(s)` URL，兼容 origin、
 路径前缀、v1 前缀或完整 System One 入口，归一化为单次 `POST …/v1/systemone`。
+`api_key_required` 缺省 `true`（缺失/空白 key 回退 `missing_credentials`）；显式
+`false` 时不发 `Authorization`，非空 key 仍发 Bearer。`model` 也接受 provider
+限定的固定版本或最新别名（如 typesafe/jev-latest）；最新别名须解析为具体
+`jev-x.y.z`，否则为 `invalid_response`。
 
 - `request-route --text-file <路径|-> [--has-active-task] [--json]`：单段≤16 KiB，
   `request-route@1` 单题；top≥`thresholds.request_route` 且非无活跃任务的
@@ -120,14 +125,13 @@
   即使高概率也 `escalated`，top≥`thresholds.spec_conflict` 且非证据不足才
   `accepted` 并带 `suggestion`。
 
-输入均须非空非纯空白、有效 UTF-8；`confidence` 只记录，不参与阈值。缺必填项、未知
-选项、位置参数、未知子命令或双 stdin 为用法错误（退出 2）；帮助在仓库定位前短路
-（退出 0）；非仓库或文件读失败退出 1；判断及所有降级退出 0。`--json` 稳定字段含
-`schema_version`、`outcome`、`reason`、`threshold`、`model`、`pack`、`latency_ms`、
-`audit_id`、`audited` 及单题字段或 `suggestions`/`answers`，文本表达同一结果；三条
-命令各自直接走 `a.printJSON` 并计入上方 `jsonCheckpoints` 检查点。实际调用先原子写
+输入须非空非纯空白且为有效 UTF-8；`confidence` 不参与阈值。用法错误退出 2（帮助在
+定位仓库前短路退出 0），非仓库/读文件失败退出 1，其余判断与降级退出 0。`--json`
+含 `schema_version`、`outcome`、`reason`、`threshold`、`model`、`pack`、`latency_ms`、
+`audit_id`、`audited` 及单题字段或 `suggestions`/`answers`，文本同义；三条命令直接走
+`a.printJSON` 并计入 `jsonCheckpoints`。实际调用先原子写
 `.specrune/.state/decisions/<UTC>-<16hex>.json`（输入长度/SHA-256、模型、阈值、结果与
-概率/回答诊断，无原文、凭据或响应体）；审计失败清空建议并返回
+概率/回答诊断，无原文/凭据/响应体）；审计失败清空建议并返回
 `fallback` / `audit_error`、`audited:false`。
 
 ---

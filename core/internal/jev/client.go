@@ -80,7 +80,9 @@ func (c *Client) Judge(ctx context.Context, apiKey string, req any) ([]byte, err
 	if err != nil {
 		return nil, &CallError{Reason: ReasonNetworkError}
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+	if apiKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.client().Do(httpReq)

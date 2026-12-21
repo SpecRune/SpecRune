@@ -3,8 +3,46 @@ package jev
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"slices"
+	"strings"
 )
+
+var (
+	jevReturnedModelVersionPattern = regexp.MustCompile(`^jev-[0-9]+\.[0-9]+\.[0-9]+$`)
+	jevModelProviderPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+)
+
+// canonicalModelName 去掉网关路由用的 provider 前缀，返回 Jev 模型名。
+func canonicalModelName(model string) (string, bool) {
+	if model == "jev-latest" || jevReturnedModelVersionPattern.MatchString(model) {
+		return model, true
+	}
+	provider, base, ok := strings.Cut(model, "/")
+	if !ok || !jevModelProviderPattern.MatchString(provider) {
+		return "", false
+	}
+	if base == "jev-latest" || jevReturnedModelVersionPattern.MatchString(base) {
+		return base, true
+	}
+	return "", false
+}
+
+// modelMatches 允许 provider 前缀和最新版别名解析为实际版本，但固定版本之间仍须一致。
+func modelMatches(requestedModel, returnedModel string) bool {
+	requested, ok := canonicalModelName(requestedModel)
+	if !ok {
+		return false
+	}
+	returned, ok := canonicalModelName(returnedModel)
+	if !ok {
+		return false
+	}
+	if requested == "jev-latest" {
+		return jevReturnedModelVersionPattern.MatchString(returned)
+	}
+	return requested == returned
+}
 
 // AnswerEvaluation 是单个问题的校验与阈值诊断。
 // 它仅供宿主理解分布；只有顶层 outcome=accepted 才可消费建议。
@@ -146,7 +184,7 @@ func evaluateSingleResponse(raw []byte, requestedModel string, spec choiceSpec) 
 	}
 	out.ModelReturned = env.modelReturned
 	out.Usage = env.usage
-	if out.ModelReturned != requestedModel || !env.answersOK {
+	if !modelMatches(requestedModel, out.ModelReturned) || !env.answersOK {
 		return out, ""
 	}
 	answer, choice, ok := evaluateChoiceAnswer(env.answers[spec.id], spec)
@@ -212,7 +250,7 @@ func EvaluateReviewRiskResponse(raw []byte, requestedModel string, threshold flo
 	}
 	out.ModelReturned = env.modelReturned
 	out.Usage = env.usage
-	if out.ModelReturned != requestedModel || !env.answersOK {
+	if !modelMatches(requestedModel, out.ModelReturned) || !env.answersOK {
 		return out
 	}
 	specs := []choiceSpec{

@@ -14,6 +14,7 @@ const (
 	DefaultJevEnabled               = false
 	DefaultJevModel                 = "jev-1.16.0"
 	DefaultJevBaseURL               = "https://api.typesafe.ai"
+	DefaultJevAPIKeyRequired        = true
 	DefaultJevTimeoutMS             = 3000
 	DefaultJevRequestRouteThreshold = 0.80
 	DefaultJevReviewRiskThreshold   = 0.80
@@ -28,6 +29,7 @@ type JevSettings struct {
 	Enabled               bool
 	Model                 string
 	BaseURL               string
+	APIKeyRequired        bool
 	TimeoutMS             int
 	RequestRouteThreshold float64
 	ReviewRiskThreshold   float64
@@ -44,7 +46,23 @@ func (e *JevConfigError) Error() string {
 	return "decisions.jev." + e.Field + " 无效：" + e.Problem
 }
 
-var jevModelIDPattern = regexp.MustCompile(`^jev-[0-9]+\.[0-9]+\.[0-9]+$`)
+var (
+	jevFixedModelIDPattern   = regexp.MustCompile(`^jev-[0-9]+\.[0-9]+\.[0-9]+$`)
+	jevProviderPrefixPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+)
+
+// validJevModelID 接受固定版本，以及网关路由用的 provider/固定版本 或 provider/最新版别名。
+// 裸别名不稳定，仍拒绝；provider 与模型之间只允许一个斜杠。
+func validJevModelID(model string) bool {
+	if jevFixedModelIDPattern.MatchString(model) {
+		return true
+	}
+	provider, base, ok := strings.Cut(model, "/")
+	if !ok || !jevProviderPrefixPattern.MatchString(provider) {
+		return false
+	}
+	return base == "jev-latest" || jevFixedModelIDPattern.MatchString(base)
+}
 
 // JevSettings 读取 decisions.jev 配置并应用缺省值。
 //
@@ -55,6 +73,7 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		Enabled:               DefaultJevEnabled,
 		Model:                 DefaultJevModel,
 		BaseURL:               DefaultJevBaseURL,
+		APIKeyRequired:        DefaultJevAPIKeyRequired,
 		TimeoutMS:             DefaultJevTimeoutMS,
 		RequestRouteThreshold: DefaultJevRequestRouteThreshold,
 		ReviewRiskThreshold:   DefaultJevReviewRiskThreshold,
@@ -92,8 +111,8 @@ func (c *Config) JevSettings() (JevSettings, error) {
 
 	if raw, exists := jevMap["model"]; exists {
 		s, ok := raw.(string)
-		if !ok || !jevModelIDPattern.MatchString(s) {
-			return out, &JevConfigError{Field: "model", Problem: "必须是 jev-x.y.z 形式的固定版本 ID"}
+		if !ok || !validJevModelID(s) {
+			return out, &JevConfigError{Field: "model", Problem: "必须是固定版本 ID，或带 provider 前缀的固定版本/最新版别名"}
 		}
 		out.Model = s
 	}
@@ -107,6 +126,13 @@ func (c *Config) JevSettings() (JevSettings, error) {
 			return out, &JevConfigError{Field: "base_url", Problem: "必须是无凭据、query 或 fragment 的 http(s) 绝对 URL"}
 		}
 		out.BaseURL = normalized
+	}
+	if raw, exists := jevMap["api_key_required"]; exists {
+		b, ok := raw.(bool)
+		if !ok {
+			return out, &JevConfigError{Field: "api_key_required", Problem: "必须是布尔值"}
+		}
+		out.APIKeyRequired = b
 	}
 	if raw, exists := jevMap["timeout_ms"]; exists {
 		n, ok := jevConfigInt(raw)
