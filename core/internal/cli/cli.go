@@ -263,8 +263,12 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            可选的 Jev 新请求分流建议（默认关闭；不改状态）
   decide review-risk --text-file <路径|-> [--json]
                            可选的 Jev 变更风险预筛建议（默认关闭；不改状态）
+  decide review-finding --text-file <路径|-> [--json]
+                           可选的 Jev 审查发现严重度与归因建议（默认关闭；不改状态）
   decide spec-conflict --left-file <路径|-> --right-file <路径|-> [--json]
                            可选的 Jev 规范冲突筛查建议（默认关闭；不改状态）
+  decide acceptance-verifiability --text-file <路径|-> [--json]
+                           可选的 Jev 验收条目可验证性建议（默认关闭；不改状态）
   context compile          编译子代理上下文，输出单行 JSON
                              --role implement|check|research [--task <ref>]
                              [--context-key <key>]（供扩展派发前调用）

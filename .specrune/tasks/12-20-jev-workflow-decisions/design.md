@@ -15,10 +15,12 @@
 | `core/internal/jev/pack_request_route.go` | 不可变的 `request-route@1` 问题包：一个 `choice` 问题、三个固定标签与版本号。 |
 | `core/internal/jev/pack_review_risk.go` | 不可变的 `review-risk@1` 问题包：两个固定 `choice` 问题（风险等级、首要检查面）。 |
 | `core/internal/jev/pack_spec_conflict.go` | 不可变的 `spec-conflict@1` 问题包：单个固定 `choice` 问题（规范候选问题类别）。 |
+| `core/internal/jev/pack_review_finding.go` | 不可变的 `review-finding@1` 问题包：两个固定 `choice` 问题（严重度、修复归因）。 |
+| `core/internal/jev/pack_acceptance_verifiability.go` | 不可变的 `acceptance-verifiability@1` 问题包：单个固定 `choice` 问题（验收条目可验证性）。 |
 | `core/internal/jev/client.go` | `net/http` 客户端：默认官方 endpoint，可按配置指向 System One 兼容的第三方部署；Bearer 凭据只放请求头，单次超时、响应大小上限、无重试。 |
 | `core/internal/jev/evaluate.go` | 纯函数：抽出单题校验/阈值判断；A 单题包装保持原行为，B 校验两个回答并整体判定，E 复用单题路径。不读环境、不写盘。 |
 | `core/internal/jev/audit.go` | `DecisionRecord` schema 与原子写 `.specrune/.state/decisions/<id>.json`；B 增加可选多回答字段，E 增加双侧输入摘要，旧 A 字段不变。 |
-| `core/internal/cli/decide.go` | `specrune decide request-route|review-risk|spec-conflict` 入口：读显式文本、读配置、查环境凭据、调用、写审计、输出 JSON/文本。 |
+| `core/internal/cli/decide.go` | `specrune decide request-route|review-risk|review-finding|spec-conflict|acceptance-verifiability` 入口：读显式文本、读配置、查环境凭据、调用、写审计、输出 JSON/文本。 |
 | `core/internal/specrune/config.go` | 新增读取 `decisions.jev` 的配置访问器与默认值；不改既有访问器行为。 |
 | `core/internal/specrune/assets/skills/specrune-next/SKILL.md` | 增加可选使用说明；同批同步安装副本 `.agents/skills/specrune-next/SKILL.md`。 |
 
@@ -59,7 +61,7 @@ decisions:
 - 缺省值是安全默认：整块缺失即关闭；`enabled: false` 时不解析其余字段也不联网。非法类型、越界数值、非法模型格式、`enabled` 非 bool 均为 `invalid_config` 回退，不开网络。
 - `base_url` 必须是不含用户名/密码、query 或 fragment 的 `http(s)` 绝对 URL；允许自托管的 `http`。可传 origin、路径前缀、以 `/v1` 结尾的版本前缀，或已包含 `/v1/systemone` 的完整 endpoint；客户端会归一化到唯一一次 `POST …/v1/systemone`。`TYPESAFE_API_KEY` 会发送到配置的地址，因此只能填写受信任的部署；内嵌凭据不得写入 URL。
 - `api_key_required` 缺省 `true`，保持官方服务的安全默认。仅对受信任、明确不鉴权的本地/内网网关设为 `false`；环境变量缺失或空白时不发送 `Authorization`，非空时仍发送（去首尾空白），因此配置错误地允许无 key 不会意外丢弃已提供的凭据。
-- 阈值只从项目配置读，不接受本轮命令行/环境变量覆盖；同一项目内一致，首版不做跨项目同步。阈值只用于选择概率，不用于 `confidence`。三个阈值键彼此独立；缺省均 0.80，任一存在但类型/范围非法仍使整个 Jev 配置 `invalid_config`。
+- 阈值只从项目配置读，不接受本轮命令行/环境变量覆盖；同一项目内一致，首版不做跨项目同步。阈值只用于选择概率，不用于 `confidence`。五个阈值键彼此独立；缺省均 0.80，任一存在但类型/范围非法仍使整个 Jev 配置 `invalid_config`。
 
 ## `request-route@1` 问题包
 
@@ -127,14 +129,35 @@ decisions:
   - `no_issue`：仅凭这两段摘录未发现上述候选问题；不是“规范正确”的证明。
 - **判定**：回答不合法 → `fallback/invalid_response`；`choice == insufficient_evidence` → 即使 top≥阈值也 `escalated/insufficient_evidence`；否则 `top >= thresholds.spec_conflict`（默认 0.80）→ `accepted/threshold_met` 且 `suggestion=choice`；低于 → `escalated/below_threshold`、`suggestion=null`。输出复用 A 单题字段形状，`pack="spec-conflict@1"`。E 不写规范、不改 `specs --check`/CI、不成为必做步骤；`no_issue` 仅提示暂不排队，不能据此删规范、关 finding 或宣称无矛盾。
 
+### D：`review-finding@1`
+
+- **入口**：`specrune decide review-finding --text-file <路径|-> [--json]`。显式审查发现摘录最多 16 KiB，有效 UTF-8、非空非纯空白；不读 git diff、仓库、任务或历史。用法错误 2，文件/仓库错误 1，判断与降级 0。
+- **state 与问题**：`state = {"finding_excerpt": <原文>}`，instructions 把摘录当数据。两个 `choice`：
+  - `severity`：`blocker`（安全/数据丢失/核心功能不可用等阻断项）、`major`（重要正确性、契约或回归风险，应在合并前修复）、`minor`（局部质量/边界问题，不阻断主流程）、`nit`（措辞、格式或极低影响改进）、`insufficient_evidence`（摘录不足以负责任定级，不得猜低）。
+  - `fix_kind`：`mechanical_fix`（局部、明确、低设计歧义的修正）、`design_decision`（需要维护者选择契约/架构/取舍）、`insufficient_evidence`（无法判断归因）。
+- **判定**：任一题不合法 → `fallback/invalid_response`。合法后调用与 B 相同的多题评估：①任一题 `choice == insufficient_evidence` → `escalated/insufficient_evidence`；②否则任一题 `top < thresholds.review_finding` → `escalated/below_threshold`；③否则 `accepted/threshold_met`。阈值默认 0.80，两题共用该值。
+- **输出与边界**：`accepted` 时顶层 `suggestions={"severity":<label>,"fix_kind":<label>}`，其余 `suggestions:null`；`answers` 始终给出两题合法回答的诊断，禁止绕过顶层 `outcome` 消费半套建议；`pack="review-finding@1"`，其余字段复用 B。D 只提示严重度和修复归因，不降级、关闭或删除 `specrune-review` 的发现，不改变 review 的 green 判定。
+
+### G：`acceptance-verifiability@1`
+
+- **入口**：`specrune decide acceptance-verifiability --text-file <路径|-> [--json]`。显式验收条目摘录最多 16 KiB，有效 UTF-8、非空非纯空白；不读任务文档、规范或自行寻找验收标准。用法错误 2，文件/仓库错误 1，判断与降级 0。
+- **state 与问题**：`state = {"criterion_excerpt": <原文>}`，instructions 把摘录当数据。单题 `verifiability` 的 `choice`：
+  - `verifiable`：目标与判定方式已足够清楚，可由具备相应权限的人按文字验证；
+  - `needs_metric`：缺少可观察的指标、阈值或期望结果显示；
+  - `needs_method`：缺少如何验证/复现/取证的方法或步骤；
+  - `needs_metric_and_method`：指标与验证方法都缺失；
+  - `not_verifiable`：表述主观、范围不确定或无法从外部观察结果，不能直接转成检查；
+  - `insufficient_evidence`：摘录不足，无法判断。
+- **判定**：不合法 → `fallback/invalid_response`；`choice == insufficient_evidence` → 即使 top≥阈值也 `escalated/insufficient_evidence`；否则 `top >= thresholds.acceptance_verifiability`（默认 0.80）→ `accepted/threshold_met` 且 `suggestion=choice`；低于 → `escalated/below_threshold`、`suggestion=null`。输出复用 A/E 单题形状，`pack="acceptance-verifiability@1"`。G 只评估验收文字是否可验证，不代表条目已满足；不改验收标准、任务状态或门禁。
+
 ### 审计与隐私扩展
 
-- B 的审计记录 `input` 仍是整段摘录的 `{bytes, sha256}`，新增 `suggestions`（可空）与 `answers`（两题的固定枚举、概率、置信度、各题结果）；`threshold` 记 `review_risk` 值，`suggestion`/顶层 `probabilities`/`confidence` 可省略。E 复用 A 的单题审计字段，另以 `inputs` 保存 `left`/`right` 两个独立的 `{bytes, sha256}`（没有 `inputs` 时仍是 A/B 旧 `input`）；不保存任一侧原文或拼接后的正文。所有记录仍含 id、UTC、pack、model_requested/returned（可得时）、outcome、reason、latency_ms；失败路径按现有规则保留可用字段。
+- B/D 的审计记录 `input` 仍是整段摘录的 `{bytes, sha256}`，新增 `suggestions`（可空）与 `answers`（两题的固定枚举、概率、置信度、各题结果）；`threshold` 分别记 `review_risk`/`review_finding` 值，`suggestion`/顶层 `probabilities`/`confidence` 可省略。E/G 复用 A 的单题审计字段；E 另以 `inputs` 保存 `left`/`right` 两个独立的 `{bytes, sha256}`（没有 `inputs` 时仍是 A/B/D 的 `input`）；不保存任一侧原文或拼接后的正文。所有记录仍含 id、UTC、pack、model_requested/returned（可得时）、outcome、reason、latency_ms；失败路径按现有规则保留可用字段。
 - 审计目录、文件命名、权限、原子写和失败降级不变。实际请求后的任何结果（accepted/escalated/fallback）都必须先落审计；写失败最终结果 `fallback/audit_error` 且无 suggestions/suggestion。未发请求的 disabled/invalid_config/missing_credentials/invalid_input 仍不写审计、不联网。
 
 ### 宿主说明与预算
 
-- 本次更新 `specrune decide` 帮助、相关 CLI 契约与任务文档，让宿主/用户可发现三个子命令及其输入约束；不把 B/E 接入 `workflow.md`、hook、review/spec-health 的强制步骤或测试门禁。
+- 本次更新 `specrune decide` 帮助、相关 CLI 契约与任务文档，让宿主/用户可发现五个子命令及其输入约束；不把 B/D/E/G 接入 `workflow.md`、hook、review/spec-health 的强制步骤或测试门禁。
 - `.agents/skills/**/SKILL.md` 总计只剩 132 字节，无法诚实容纳 B/E 的调用说明与边界。本次**不扩写技能正文**，也不为腾空间删改既有门禁措辞；若后续确需把提示写进 `specrune-review`/`specrune-spec-health`，应单独做文档预算整理并重新跑技能一致性测试。宿主当前通过 CLI help/规范与任务 PRD 发现这些可选命令。
 
 ## 备选方案
@@ -179,6 +202,14 @@ decisions:
 - **代价/权衡**：B 两个问题都需 ≥0.80，升级率会高于单题；E 的 `insufficient_evidence` 即使概率高也不能自动采用，可能增加人工量。换来不会因半套/证据不足提示自动改变审查或规范行为。
 - **影响范围**：`core/internal/jev` 新包与评估/审计扩展、`core/internal/cli/decide.go`、配置阈值、测试与 CLI 规范/帮助；不改任务状态机、hook、review/spec-health 技能正文、质量门禁或规范文件。
 - **重新评估条件**：真实样本显示升级率/成本不可接受，或模型无法区分 `review_focus`/E 标签时，再按数据修订问题包并升版本；不通过放宽到证据不足也自动采用来解决。
+
+**决策（追加 D+G）— 严重度/归因与验收条目可验证性只做提示**
+
+- **选择**：新增 `decide review-finding`（`review-finding@1`，两个固定 choice，全部达阈值且均非证据不足才整体 accepted）与 `decide acceptance-verifiability`（`acceptance-verifiability@1`，单 choice，证据不足强制升级）；阈值 `thresholds.review_finding`/`acceptance_verifiability` 默认 0.80，复用 A/B/E 的客户端与审计路径。
+- **原因**：用户明确追加 D 与 G。D 帮助审查者排序和判断修复成本，G 帮助作者发现问题条目的指标/方法缺口；两者都是读显式摘录后给出可升级提示，错误代价可由原审查/验收流程兜底。
+- **代价/权衡**：D 双题均需达阈值会提高升级率；G 的保守升级可能增加人工补全量。换来不暴露半套建议、不把证据不足当结论，也不让模型自动降级 finding 或改写验收标准。
+- **影响范围**：`core/internal/jev` 两个新 pack 与 D/G 评估函数、`core/internal/cli/decide.go`、配置阈值、CLI help/规范/测试；不改变 A/B/E 输出，不改任务状态、hook、技能正文或门禁。
+- **重新评估条件**：真实样本显示某类标签长期难以区分、升级率过高或摘录格式不稳定时，按数据修订问题包并升版本；不放宽到证据不足也自动采用。
 
 ## 未验证与风险
 

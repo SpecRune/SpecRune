@@ -110,6 +110,32 @@
 - [x] 验证：gofmt 无输出、`go vet ./...`、`golangci-lint run ./...` 0 issues、`go run ./cmd/specrune specs --check`（57 文件 / 789.1 KB / 87 示例）、`git diff --check`、`go test ./... -count=1 -timeout 20m`（3045 passed / 11 packages）。
 - [x] 构建临时二进制对本地 Magpie（`http://127.0.0.1:3425/v1`，`model: typesafe/jev-latest`，`api_key_required: false`，未设置 `TYPESAFE_API_KEY`）实测：A 三例均 accepted（answer / continue_task / new_task_or_brainstorm）；B 高风险变更 accepted（high + security），低风险文案 accepted（low + maintainability）；E 认证矛盾 accepted（contradiction 0.87），一致文本为 escalated/below_threshold（no_issue 0.74，保守不采用）。7 次调用全部 exit 0、audited=true，审计请求模型为 `typesafe/jev-latest`、实际返回 `jev-1.14.0`。临时目录已清理，未调用需付费的真实 key。
 
+## Follow-up（2026-12-21）：D 审查发现严重度/归因 + G 验收条目可验证性（已实施）
+
+### 1. 配置、问题包与评估
+
+- [x] `core/internal/specrune/jev_config.go`：新增 `DefaultJevReviewFindingThreshold`/`DefaultJevAcceptanceVerifiabilityThreshold=0.80`，`JevSettings` 增加 `ReviewFindingThreshold`/`AcceptanceVerifiabilityThreshold`，解析独立可选阈值 `thresholds.review_finding`/`thresholds.acceptance_verifiability`（[0,1] 有限数，非法使配置失效且不回显值，disabled 下忽略）。`jev_config_dg_test.go` 覆盖默认、显式、独立、边界、非法与关闭状态。
+- [x] `core/internal/jev/pack_review_finding.go`：不可变 `review-finding@1`，`state` 仅 `finding_excerpt`，两个 `choice`：`severity`（blocker/major/minor/nit/insufficient_evidence）与 `fix_kind`（mechanical_fix/design_decision/insufficient_evidence）；instructions 将摘录视为数据。导出 `ReviewFindingSeverityLabels()`/`ReviewFindingFixKindLabels()`/`NewReviewFindingRequest`。
+- [x] `core/internal/jev/pack_acceptance_verifiability.go`：不可变 `acceptance-verifiability@1`，`state` 仅 `criterion_excerpt`，单题 `verifiability`（verifiable/needs_metric/needs_method/needs_metric_and_method/not_verifiable/insufficient_evidence）；只评估文字是否可验证。导出 `AcceptanceVerifiabilityLabels()`/`NewAcceptanceVerifiabilityRequest`。
+- [x] `core/internal/jev/evaluate.go`：抽 `evaluateMultiChoiceResponse`（B/D：任一题 `insufficient_evidence` → `escalated/insufficient_evidence`；否则任一题低于阈值 → `escalated/below_threshold`；全部通过 → `accepted/threshold_met` + `suggestions`）与 `evaluateSingleSuggestionResponse`（E/G）；新增 `EvaluateReviewFindingResponse`/`EvaluateAcceptanceVerifiabilityResponse`，保留 A/B/E 行为与 API。`evaluate_dg_test.go` 覆盖两题阈值边界、低置信、任一证据不足、provider 别名解析、非法响应与 G 全部标签。
+
+### 2. CLI、审计与文档
+
+- [x] `core/internal/cli/decide.go`：增加 `review-finding --text-file <path|-> [--json]` 与 `acceptance-verifiability --text-file <path|-> [--json]`；新增子命令注册、usage/help、switch 与 `cmdDecideReviewFinding`/`cmdDecideAcceptanceVerifiability`；复用原 runner 的不可用/输入/凭据/网络/审计降级与退出码。D 输出 `suggestions`（全部通过才非空）+ `answers` 诊断，按 pack 选择标签映射；G 输出单题 `suggestion`/`probabilities`/`confidence`；`decideProbabilityLabels` 增加 G。
+- [x] `core/internal/cli/cli.go` 根帮助与 `decide` 帮助同步五条命令；`json_style_test.go` 登记两个新 `--json` 分支并把 `jsonGate` 计数更新为 49、`jsonRead` 6、总 55；`help_test.go`/`decide_test.go` 增补 help 与用法错误断言。
+- [x] 测试：`core/internal/cli/decide_dg_test.go` 覆盖 D/G accepted 请求形状与审计、无原文无 key、低阈值/证据不足/非法响应/审计失败、disabled/missing-key/invalid-input 零网络零审计、文本输出；`decide_compat_test.go` 扩展 provider 别名无 key 场景到 D/G。始终用 httptest/假 server，不读取真实 `TYPESAFE_API_KEY`。
+- [x] 同步 `.specrune/spec/core/cli-command-surface.md`（在 24576 B 预算内，24571 B）、`.specrune/spec/cli-contract.md`、`core/internal/cli/cli.go` 帮助及任务 `prd.md`/`design.md`/`implement.md`；不改技能正文、workflow/hook/任务状态或机械门禁。
+
+### 3. 验证与交付
+
+- [x] 定向测试：`go test ./internal/jev ./internal/specrune ./internal/cli -run 'Test(JevSettings|Evaluate|Client|Decide|ReviewFinding|Acceptance|JSONCheckpoint|Every.*Help|Root)' -count=1`（524 passed in 3 packages）；`go test ./internal/specrune -count=1`（1330 passed）。
+- [x] 最终质量门禁（2026-12-21）：`gofmt -l` 无输出、`go vet ./...` 通过、`golangci-lint run ./...` 0 issues、`go test ./... -count=1 -timeout 20m` 全部 package ok、`specs --check` 通过（57 文件 / 789.1 KB / 11422 行 / 87 示例，无悬空引用）、`git diff --check` 无输出。
+- [x] 本地 Magpie（`http://127.0.0.1:3425/v1`，0.1.6157）无 `TYPESAFE_API_KEY`、配置 `enabled: true` / `model: typesafe/jev-latest` / `api_key_required: false` 的临时二进制真实调用 D/G（2026-12-21 16:59）：
+  - D `review-finding`：拼写错误摘录 → `accepted/threshold_met`，`severity=nit`（0.97）、`fix_kind=mechanical_fix`（1.00），CLI latency 1834 ms；JWT 签名绕过摘录 → `accepted`，`severity=blocker`（1.00）、`fix_kind=mechanical_fix`（0.88），latency 312 ms；信息不足摘录 → `escalated/insufficient_evidence`，`suggestions=null`，latency 366 ms。均退出 0。
+  - G `acceptance-verifiability`：可测量登录验收条目 → `accepted/threshold_met`，`verifiable`（0.98），latency 472 ms；模糊“fast and user-friendly” → `escalated/below_threshold`，最高 `not_verifiable` 0.52，latency 311 ms；“See the attached design document…” → `escalated/below_threshold`，最高 `not_verifiable` 0.46，latency 291 ms。均退出 0。
+  - 6 次调用均生成 `.specrune/.state/decisions/*.json` 审计（`model_requested=typesafe/jev-latest`、`model_returned=jev-1.14.0`，仅输入 bytes/sha256，不含原文或凭据）；Magpie `/v1/magpie/usage/requests` 对应 6 条 `provider=typesafe`、`req=typesafe/jev-latest`、`served=jev-1.14.0`、`status=200` 记录，证实请求经 Magpie 转发。临时目录在仓库外，测试后清理。
+- [ ] 提交并推送分支、更新 PR #204 描述，向用户报告；不合并 PR。
+
 ## 完成定义
 
-`prd.md` 的 8 条验收标准（A 的 5 条 + B/E 的 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 skill 文案一致；没有 C/D/F/G/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。
+`prd.md` 的 11 条验收标准（A 5 条 + B/E 3 条 + D/G 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 CLI 契约一致；没有 C/F/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。

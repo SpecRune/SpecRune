@@ -310,7 +310,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 		want: []string{"specrune session record", "--title"}},
 	{name: "init", want: []string{"specrune init", "--developer", "--dir"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
-	{name: "decide", want: []string{"specrune decide", "request-route", "review-risk", "spec-conflict", "--text-file", "--left-file", "--right-file"}},
+	{name: "decide", want: []string{"specrune decide", "request-route", "review-risk", "review-finding", "spec-conflict", "acceptance-verifiability", "--text-file", "--left-file", "--right-file"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
 	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},
