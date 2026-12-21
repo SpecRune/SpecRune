@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `core/internal/jev/pack_request_route.go` | 不可变的 `request-route@1` 问题包：一个 `choice` 问题、三个固定标签与版本号。 |
-| `core/internal/jev/client.go` | `net/http` 客户端：固定 endpoint，Bearer 凭据只放请求头，单次超时、响应大小上限、无重试。 |
+| `core/internal/jev/client.go` | `net/http` 客户端：默认官方 endpoint，可按配置指向 System One 兼容的第三方部署；Bearer 凭据只放请求头，单次超时、响应大小上限、无重试。 |
 | `core/internal/jev/evaluate.go` | 纯函数：校验回答、按概率判定 `accepted` / `escalated` / `fallback`，不读环境、不写盘。 |
 | `core/internal/jev/audit.go` | `DecisionRecord` schema 与原子写 `.specrune/.state/decisions/<id>.json`。 |
 | `core/internal/cli/decide.go` | `specrune decide request-route` 入口：读显式文本、读配置、查环境凭据、调用、写审计、输出 JSON/文本。 |
@@ -29,7 +29,7 @@
 3. 仅在启用且配置合法时，读环境变量 `TYPESAFE_API_KEY`。空或缺失：`fallback` / `missing_credentials`，不开网络；凭据不写入配置文件、载荷、日志、审计或 stdout。
 4. 校验显式文本：按原始 UTF-8 字节计，非空且 ≤ 16 KiB（含边界）；空、纯空白、非法 UTF-8、超限：`fallback` / `invalid_input`，不开网络。文本不做任何自动拼接或截断。
 5. 构造单题请求：`state = {"user_message": <原文>, "has_active_task": <bool>}`，`model = 配置的固定版本（默认 jev-1.16.0）`，`questions = request-route@1` 的固定问题。除此之外不发送任何字段。
-6. 向固定 `https://api.typesafe.ai/v1/systemone` 发一次 POST。默认总超时 3000 ms（配置可调 100–30000 ms），不自动重试；HTTP 非 2xx、超时、网络错误、响应 > 64 KiB、非 JSON 或结构不合法都是 `fallback`，分别用可区分的 `reason`。不跟随重定向，避免把 Authorization 带离目标站点。
+6. 向 `base_url` 对应的 System One endpoint 发一次 POST（默认 `https://api.typesafe.ai/v1/systemone`）。默认总超时 3000 ms（配置可调 100–30000 ms），不自动重试；HTTP 非 2xx、超时、网络错误、响应 > 64 KiB、非 JSON 或结构不合法都是 `fallback`，分别用可区分的 `reason`。不跟随重定向，避免把 Authorization 带离目标站点。
 7. 校验 `answers.request_route`：`choice` 只能是三个标签之一；`probabilities` 恰含三标签、每个为 [0,1] 的有限数、总和在 1±0.01；`choice` 是概率最大的标签；`confidence` 为 [0,1] 有限数；返回的 `model` 必须等于请求的版本。任一不满足：`fallback` / `invalid_response`。`confidence` 只记录，**不用于路由**。
 8. 用 `top = probabilities[choice]` 与阈值比较（默认 0.80，见配置）：`top >= threshold` 且上下文不矛盾 → `accepted` 并带 `suggestion=choice`；`top < threshold` → `escalated` / `below_threshold`；`suggestion=continue_task` 但 `has_active_task=false` → `escalated` / `context_conflict`。只有 `accepted` 有非 null 的 `suggestion`。
 9. 对**实际发出请求**的每条路径（含 `accepted`、`escalated`、各网络/解析失败），先原子写一条审计记录，再输出结果。审计写不成：输出改为 `fallback` / `audit_error`、`suggestion=null`、`audited=false`，不采用任何自动路由。
@@ -44,6 +44,7 @@ decisions:
   jev:
     enabled: true              # 缺省 false；只有显式 true 才可能联网
     model: jev-1.16.0          # 缺省；必须是带版本号的 ID，拒绝 jev-latest / jev-preview 等别名
+    base_url: https://api.typesafe.ai  # 缺省官方地址；可填第三方 System One 兼容部署的根地址
     timeout_ms: 3000           # 缺省 3000；100–30000
     thresholds:
       request_route: 0.80      # 缺省 0.80；[0,1] 有限数，仅此项目生效
@@ -51,6 +52,7 @@ decisions:
 
 - 默认模型选 `jev-1.16.0`：研究时（2026-12-20）官方 Models 页把它列为 1.16 LTSafe（自 2026-12-16 起 24 个月），并建议生产固定版本 ID（<https://docs.typesafe.ai/models>）。文档会变，实现前由测试只约束「拒绝别名、返回模型必须等于请求模型」，不依赖价格表。
 - 缺省值是安全默认：整块缺失即关闭；`enabled: false` 时不解析其余字段也不联网。非法类型、越界数值、非法模型格式、`enabled` 非 bool 均为 `invalid_config` 回退，不开网络。
+- `base_url` 必须是不含用户名/密码、query 或 fragment 的 `http(s)` 绝对 URL；允许自托管的 `http`。可传 origin、路径前缀、以 `/v1` 结尾的版本前缀，或已包含 `/v1/systemone` 的完整 endpoint；客户端会归一化到唯一一次 `POST …/v1/systemone`。`TYPESAFE_API_KEY` 会发送到配置的地址，因此只能填写受信任的部署；内嵌凭据不得写入 URL。
 - 阈值只从项目配置读，不接受本轮命令行/环境变量覆盖；同一项目内一致，首版不做跨项目同步。阈值只用于选择概率，不用于 `confidence`。
 
 ## `request-route@1` 问题包

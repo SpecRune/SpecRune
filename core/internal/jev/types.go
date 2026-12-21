@@ -25,8 +25,10 @@ const (
 )
 
 const (
+	// DefaultBaseURL 是 TypeSafe 托管服务的根地址；兼容部署可配置自己的根地址。
+	DefaultBaseURL = "https://api.typesafe.ai"
 	// DefaultEndpoint 是 TypeSafe System One 的固定 HTTP 入口。
-	DefaultEndpoint = "https://api.typesafe.ai/v1/systemone"
+	DefaultEndpoint = DefaultBaseURL + "/v1/systemone"
 	// MaxResponseBytes 是允许读取的响应体上限（含等于）。
 	MaxResponseBytes = 64 * 1024
 )

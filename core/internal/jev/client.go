@@ -8,11 +8,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 )
 
-// Client 是 System One 的最小 HTTP 客户端：固定 endpoint、一次 POST、无重试。
+// Client 是 System One 的最小 HTTP 客户端：默认官方 endpoint、可配置兼容部署、一次 POST、无重试。
 type Client struct {
-	// HTTPClient / Endpoint 可注入用于测试；生产用 NewClient 的默认值。
+	// HTTPClient / Endpoint 可注入用于测试；生产用 NewClientForBaseURL。
 	HTTPClient *http.Client
 	Endpoint   string
 }
@@ -27,6 +28,30 @@ func NewClient() *Client {
 	return &Client{HTTPClient: &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}}
+}
+
+// NewClientForBaseURL 返回指向指定 Jev 兼容部署根地址的客户端。
+func NewClientForBaseURL(baseURL string) *Client {
+	c := NewClient()
+	c.Endpoint = EndpointForBaseURL(baseURL)
+	return c
+}
+
+// EndpointForBaseURL 把兼容部署的根地址归一化为 System One endpoint。
+// 支持纯 origin、带路径前缀的 base、以 /v1 结尾的 base，以及完整 endpoint。
+func EndpointForBaseURL(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		return DefaultEndpoint
+	}
+	switch {
+	case strings.HasSuffix(base, "/v1/systemone"):
+		return base
+	case strings.HasSuffix(base, "/v1"):
+		return base + "/systemone"
+	default:
+		return base + "/v1/systemone"
+	}
 }
 
 func (c *Client) client() *http.Client {
