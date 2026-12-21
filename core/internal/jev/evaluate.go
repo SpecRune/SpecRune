@@ -5,124 +5,263 @@ import (
 	"math"
 )
 
+// AnswerEvaluation 是单个问题的校验与阈值诊断。
+// 它仅供宿主理解分布；只有顶层 outcome=accepted 才可消费建议。
+type AnswerEvaluation struct {
+	Outcome       string             `json:"outcome"`
+	Reason        string             `json:"reason"`
+	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	Confidence    *float64           `json:"confidence,omitempty"`
+}
+
 // Evaluation 是一次回答校验与阈值判断的结果。
 type Evaluation struct {
 	Outcome       string
 	Reason        string
 	Suggestion    *string
+	Suggestions   map[string]string
+	Answers       map[string]AnswerEvaluation
 	Probabilities map[string]float64
 	Confidence    *float64
 	ModelReturned string
 	Usage         json.RawMessage
 }
 
+type responseEnvelope struct {
+	modelReturned string
+	usage         json.RawMessage
+	answers       map[string]json.RawMessage
+	answersOK     bool
+}
+
+type choiceSpec struct {
+	id           string
+	labels       []string
+	threshold    float64
+	insufficient string
+}
+
 func fallbackEvaluation(reason string) Evaluation {
 	return Evaluation{Outcome: OutcomeFallback, Reason: reason}
 }
 
-// EvaluateResponse 校验 System One 的原始 JSON 响应并给出 accepted / escalated / fallback。
-//
-// 这是纯函数：不读环境、不写盘、不发请求。confidence 只记录，绝不参与阈值判断。
-func EvaluateResponse(raw []byte, requestedModel string, threshold float64, hasActiveTask bool) Evaluation {
-	out := fallbackEvaluation(ReasonInvalidResponse)
+func decodeResponseEnvelope(raw []byte) (responseEnvelope, bool) {
+	var out responseEnvelope
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope == nil {
-		return out
+		return out, false
 	}
 	if mraw, ok := envelope["model"]; ok {
 		var model string
 		if json.Unmarshal(mraw, &model) == nil {
-			out.ModelReturned = model
+			out.modelReturned = model
 		}
 	}
 	if uraw, ok := envelope["usage"]; ok && len(uraw) > 0 && string(uraw) != "null" {
-		out.Usage = append(json.RawMessage(nil), uraw...)
+		out.usage = append(json.RawMessage(nil), uraw...)
 	}
-	if out.ModelReturned != requestedModel {
-		return out
+	if araw, ok := envelope["answers"]; ok {
+		var answers map[string]json.RawMessage
+		if err := json.Unmarshal(araw, &answers); err == nil && answers != nil {
+			out.answers = answers
+			out.answersOK = true
+		}
 	}
-	answersRaw, ok := envelope["answers"]
-	if !ok {
-		return out
+	return out, true
+}
+
+func containsChoiceLabel(labels []string, want string) bool {
+	for _, label := range labels {
+		if label == want {
+			return true
+		}
 	}
-	var answers map[string]json.RawMessage
-	if err := json.Unmarshal(answersRaw, &answers); err != nil || answers == nil {
-		return out
-	}
-	answerRaw, ok := answers[RequestRouteQuestionID]
-	if !ok {
-		return out
-	}
+	return false
+}
+
+func evaluateChoiceAnswer(raw json.RawMessage, spec choiceSpec) (AnswerEvaluation, string, bool) {
+	var out AnswerEvaluation
 	var answer struct {
 		Type          string          `json:"type"`
 		Choice        string          `json:"choice"`
 		Confidence    json.RawMessage `json:"confidence"`
 		Probabilities json.RawMessage `json:"probabilities"`
 	}
-	if err := json.Unmarshal(answerRaw, &answer); err != nil {
-		return out
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return out, "", false
 	}
-	if answer.Type != RequestRouteType || !validRequestRouteLabel(answer.Choice) {
-		return out
+	if answer.Type != "choice" || !containsChoiceLabel(spec.labels, answer.Choice) {
+		return out, "", false
 	}
 	confidence, ok := decodeFiniteNumber(answer.Confidence)
 	if !ok || confidence < 0 || confidence > 1 {
-		return out
+		return out, "", false
 	}
 	var probRaw map[string]json.RawMessage
-	if err := json.Unmarshal(answer.Probabilities, &probRaw); err != nil || len(probRaw) != len(requestRouteLabels) {
-		return out
+	if err := json.Unmarshal(answer.Probabilities, &probRaw); err != nil || len(probRaw) != len(spec.labels) {
+		return out, "", false
 	}
-	probs := make(map[string]float64, len(requestRouteLabels))
+	probs := make(map[string]float64, len(spec.labels))
 	sum := 0.0
-	for _, label := range requestRouteLabels {
+	for _, label := range spec.labels {
 		rawValue, ok := probRaw[label]
 		if !ok {
-			return out
+			return out, "", false
 		}
 		p, ok := decodeFiniteNumber(rawValue)
 		if !ok || p < 0 || p > 1 {
-			return out
+			return out, "", false
 		}
 		probs[label] = p
 		sum += p
 	}
 	if math.Abs(sum-1) > 0.01+1e-9 {
-		return out
+		return out, "", false
 	}
 	top := probs[answer.Choice]
-	for _, label := range requestRouteLabels {
+	for _, label := range spec.labels {
 		if probs[label] > top {
-			return out
+			return out, "", false
 		}
 	}
 
 	out.Probabilities = probs
 	out.Confidence = &confidence
-	if top < threshold {
+	if spec.insufficient != "" && answer.Choice == spec.insufficient {
+		out.Outcome = OutcomeEscalated
+		out.Reason = ReasonInsufficientEvidence
+		return out, answer.Choice, true
+	}
+	if top < spec.threshold {
 		out.Outcome = OutcomeEscalated
 		out.Reason = ReasonBelowThreshold
+		return out, answer.Choice, true
+	}
+	out.Outcome = OutcomeAccepted
+	out.Reason = ReasonThresholdMet
+	return out, answer.Choice, true
+}
+
+func evaluateSingleResponse(raw []byte, requestedModel string, spec choiceSpec) (Evaluation, string) {
+	out := fallbackEvaluation(ReasonInvalidResponse)
+	env, ok := decodeResponseEnvelope(raw)
+	if !ok {
+		return out, ""
+	}
+	out.ModelReturned = env.modelReturned
+	out.Usage = env.usage
+	if out.ModelReturned != requestedModel || !env.answersOK {
+		return out, ""
+	}
+	answer, choice, ok := evaluateChoiceAnswer(env.answers[spec.id], spec)
+	if !ok {
+		return out, ""
+	}
+	out.Probabilities = answer.Probabilities
+	out.Confidence = answer.Confidence
+	out.Outcome = answer.Outcome
+	out.Reason = answer.Reason
+	return out, choice
+}
+
+// EvaluateResponse 校验 request-route@1 的原始 JSON 响应并给出 accepted / escalated / fallback。
+//
+// 这是纯函数：不读环境、不写盘、不发请求。confidence 只记录，绝不参与阈值判断。
+func EvaluateResponse(raw []byte, requestedModel string, threshold float64, hasActiveTask bool) Evaluation {
+	spec := choiceSpec{
+		id:        RequestRouteQuestionID,
+		labels:    requestRouteLabels[:],
+		threshold: threshold,
+	}
+	out, choice := evaluateSingleResponse(raw, requestedModel, spec)
+	if choice == "" {
 		return out
 	}
-	if answer.Choice == RequestRouteLabelContinueTask && !hasActiveTask {
+	if out.Outcome == OutcomeAccepted && choice == RequestRouteLabelContinueTask && !hasActiveTask {
 		out.Outcome = OutcomeEscalated
 		out.Reason = ReasonContextConflict
 		return out
 	}
-	suggestion := answer.Choice
-	out.Outcome = OutcomeAccepted
-	out.Reason = ReasonThresholdMet
-	out.Suggestion = &suggestion
+	if out.Outcome == OutcomeAccepted {
+		suggestion := choice
+		out.Suggestion = &suggestion
+	}
 	return out
 }
 
-func validRequestRouteLabel(s string) bool {
-	for _, label := range requestRouteLabels {
-		if s == label {
-			return true
+// EvaluateSpecConflictResponse 校验 spec-conflict@1 的单题回答。
+// 高概率的 insufficient_evidence 仍然升级，不产生建议。
+func EvaluateSpecConflictResponse(raw []byte, requestedModel string, threshold float64) Evaluation {
+	spec := choiceSpec{
+		id:           SpecConflictQuestionID,
+		labels:       specConflictLabels[:],
+		threshold:    threshold,
+		insufficient: SpecConflictLabelInsufficientEvidence,
+	}
+	out, choice := evaluateSingleResponse(raw, requestedModel, spec)
+	if choice != "" && out.Outcome == OutcomeAccepted {
+		suggestion := choice
+		out.Suggestion = &suggestion
+	}
+	return out
+}
+
+// EvaluateReviewRiskResponse 校验 review-risk@1 的两个回答，只有全部通过且风险不是证据不足时才整体采用。
+// Answers 保留每个合法回答的诊断；Suggestions 只在整体 accepted 时非空。
+func EvaluateReviewRiskResponse(raw []byte, requestedModel string, threshold float64) Evaluation {
+	out := fallbackEvaluation(ReasonInvalidResponse)
+	env, ok := decodeResponseEnvelope(raw)
+	if !ok {
+		return out
+	}
+	out.ModelReturned = env.modelReturned
+	out.Usage = env.usage
+	if out.ModelReturned != requestedModel || !env.answersOK {
+		return out
+	}
+	specs := []choiceSpec{
+		{
+			id:           ReviewRiskQuestionID,
+			labels:       reviewRiskLabels[:],
+			threshold:    threshold,
+			insufficient: ReviewRiskLabelInsufficientEvidence,
+		},
+		{
+			id:        ReviewFocusQuestionID,
+			labels:    reviewFocusLabels[:],
+			threshold: threshold,
+		},
+	}
+	answers := make(map[string]AnswerEvaluation, len(specs))
+	choices := make(map[string]string, len(specs))
+	for _, spec := range specs {
+		answer, choice, ok := evaluateChoiceAnswer(env.answers[spec.id], spec)
+		if !ok {
+			if len(answers) > 0 {
+				out.Answers = answers
+			}
+			return out
+		}
+		answers[spec.id] = answer
+		choices[spec.id] = choice
+	}
+	out.Answers = answers
+	if answers[ReviewRiskQuestionID].Reason == ReasonInsufficientEvidence {
+		out.Outcome = OutcomeEscalated
+		out.Reason = ReasonInsufficientEvidence
+		return out
+	}
+	for _, spec := range specs {
+		if answers[spec.id].Outcome != OutcomeAccepted {
+			out.Outcome = OutcomeEscalated
+			out.Reason = ReasonBelowThreshold
+			return out
 		}
 	}
-	return false
+	out.Outcome = OutcomeAccepted
+	out.Reason = ReasonThresholdMet
+	out.Suggestions = choices
+	return out
 }
 
 // decodeFiniteNumber 只接受 JSON number（含整数）；null、字符串、布尔、NaN/Inf 都拒绝。

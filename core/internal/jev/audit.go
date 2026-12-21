@@ -20,23 +20,32 @@ type DecisionInput struct {
 	SHA256 string `json:"sha256"`
 }
 
+// DecisionInputs 保存成对输入的独立摘要；不保存任一侧原文或拼接正文。
+type DecisionInputs struct {
+	Left  DecisionInput `json:"left"`
+	Right DecisionInput `json:"right"`
+}
+
 // DecisionRecord 是 .specrune/.state/decisions/<id>.json 的审计结构。
 type DecisionRecord struct {
-	SchemaVersion  int                `json:"schema_version"`
-	ID             string             `json:"id"`
-	At             string             `json:"at"`
-	Pack           string             `json:"pack"`
-	ModelRequested string             `json:"model_requested"`
-	ModelReturned  string             `json:"model_returned,omitempty"`
-	Threshold      float64            `json:"threshold"`
-	Outcome        string             `json:"outcome"`
-	Reason         string             `json:"reason"`
-	Suggestion     *string            `json:"suggestion"`
-	Probabilities  map[string]float64 `json:"probabilities,omitempty"`
-	Confidence     *float64           `json:"confidence,omitempty"`
-	LatencyMS      int64              `json:"latency_ms"`
-	Usage          json.RawMessage    `json:"usage,omitempty"`
-	Input          DecisionInput      `json:"input"`
+	SchemaVersion  int                         `json:"schema_version"`
+	ID             string                      `json:"id"`
+	At             string                      `json:"at"`
+	Pack           string                      `json:"pack"`
+	ModelRequested string                      `json:"model_requested"`
+	ModelReturned  string                      `json:"model_returned,omitempty"`
+	Threshold      float64                     `json:"threshold"`
+	Outcome        string                      `json:"outcome"`
+	Reason         string                      `json:"reason"`
+	Suggestion     *string                     `json:"suggestion"`
+	Suggestions    map[string]string           `json:"suggestions,omitempty"`
+	Answers        map[string]AnswerEvaluation `json:"answers,omitempty"`
+	Probabilities  map[string]float64          `json:"probabilities,omitempty"`
+	Confidence     *float64                    `json:"confidence,omitempty"`
+	LatencyMS      int64                       `json:"latency_ms"`
+	Usage          json.RawMessage             `json:"usage,omitempty"`
+	Input          DecisionInput               `json:"input,omitzero"`
+	Inputs         *DecisionInputs             `json:"inputs,omitempty"`
 }
 
 // InputDigest 生成审计用的输入摘要（不保留原文）。

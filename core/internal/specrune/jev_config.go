@@ -16,6 +16,8 @@ const (
 	DefaultJevBaseURL               = "https://api.typesafe.ai"
 	DefaultJevTimeoutMS             = 3000
 	DefaultJevRequestRouteThreshold = 0.80
+	DefaultJevReviewRiskThreshold   = 0.80
+	DefaultJevSpecConflictThreshold = 0.80
 
 	MinJevTimeoutMS = 100
 	MaxJevTimeoutMS = 30000
@@ -28,6 +30,8 @@ type JevSettings struct {
 	BaseURL               string
 	TimeoutMS             int
 	RequestRouteThreshold float64
+	ReviewRiskThreshold   float64
+	SpecConflictThreshold float64
 }
 
 // JevConfigError 说明 decisions.jev 的哪一项不合法；不携带原始值。
@@ -53,6 +57,8 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		BaseURL:               DefaultJevBaseURL,
 		TimeoutMS:             DefaultJevTimeoutMS,
 		RequestRouteThreshold: DefaultJevRequestRouteThreshold,
+		ReviewRiskThreshold:   DefaultJevReviewRiskThreshold,
+		SpecConflictThreshold: DefaultJevSpecConflictThreshold,
 	}
 	if c == nil {
 		return out, nil
@@ -114,12 +120,24 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		if !ok {
 			return out, &JevConfigError{Field: "thresholds", Problem: "必须是映射"}
 		}
-		if raw, exists := thresholds["request_route"]; exists {
+		entries := []struct {
+			name string
+			dst  *float64
+		}{
+			{"request_route", &out.RequestRouteThreshold},
+			{"review_risk", &out.ReviewRiskThreshold},
+			{"spec_conflict", &out.SpecConflictThreshold},
+		}
+		for _, entry := range entries {
+			raw, exists := thresholds[entry.name]
+			if !exists {
+				continue
+			}
 			n, ok := jevConfigNumber(raw)
 			if !ok || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 1 {
-				return out, &JevConfigError{Field: "thresholds.request_route", Problem: "必须是 [0,1] 的有限数"}
+				return out, &JevConfigError{Field: "thresholds." + entry.name, Problem: "必须是 [0,1] 的有限数"}
 			}
-			out.RequestRouteThreshold = n
+			*entry.dst = n
 		}
 	}
 	return out, nil

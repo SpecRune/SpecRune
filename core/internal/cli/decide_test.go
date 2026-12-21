@@ -521,6 +521,11 @@ func TestDecideUsageErrorsExit2(t *testing.T) {
 		{"decide", "request-route"},
 		{"decide", "bogus", "--text-file", "-"},
 		{"decide", "request-route", "--text-file", "-", "--nope"},
+		{"decide", "review-risk"},
+		{"decide", "review-risk", "--text-file", "-", "--has-active-task"},
+		{"decide", "spec-conflict", "--left-file", "-"},
+		{"decide", "spec-conflict", "--left-file", "-", "--right-file", "-"},
+		{"decide", "spec-conflict", "--left-file", "-", "--right-file", "-", "--nope"},
 	}
 	for _, args := range cases {
 		app := newHelpApp(t)

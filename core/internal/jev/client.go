@@ -71,7 +71,7 @@ func (c *Client) endpoint() string {
 // Judge 发出唯一一次 System One 请求并返回原始响应体。
 //
 // 失败只返回 *CallError，带可区分的 reason；不会包含响应正文或凭据。
-func (c *Client) Judge(ctx context.Context, apiKey string, req RequestRouteRequest) ([]byte, error) {
+func (c *Client) Judge(ctx context.Context, apiKey string, req any) ([]byte, error) {
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return nil, &CallError{Reason: ReasonNetworkError}
