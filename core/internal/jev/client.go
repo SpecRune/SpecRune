@@ -87,7 +87,7 @@ func (c *Client) Judge(ctx context.Context, apiKey string, req RequestRouteReque
 	if err != nil {
 		return nil, &CallError{Reason: callErrorReason(err)}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, &CallError{Reason: ReasonHTTPError}
