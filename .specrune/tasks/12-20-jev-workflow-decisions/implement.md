@@ -61,6 +61,12 @@
 - 网络测试：永远注入假 server/transport，禁止测试读取真实环境变量 `TYPESAFE_API_KEY`；超时测试用 context/阻塞 channel，不用长 sleep。若 env 污染导致间歇失败，测试显式清空 env。
 - 回滚：整体 revert 上述新增文件与两处文本改动即可，无数据迁移、无 schema 变更。运行后回滚只需把 `decisions.jev.enabled` 置 false 或删该块；`.specrune/.state/decisions/` 可安全删除，不影响任务。
 
+## Follow-up（2026-12-21）：第三方 System One 兼容部署
+
+- [x] `core/internal/specrune/jev_config.go` 的 `JevSettings` 增加 `BaseURL`，读取可选 `decisions.jev.base_url`，默认 `https://api.typesafe.ai`；只接受不含 userinfo/query/fragment 的 `http(s)` 绝对 URL，统一去掉末尾 `/`。`enabled:false` 时仍忽略其余字段，非法值返回 `invalid_config` 且不泄漏原值。
+- [x] `core/internal/jev/client.go` 增加 `EndpointForBaseURL` 与 `NewClientForBaseURL`，兼容 origin、路径前缀、`/v1` 结尾及完整 `/v1/systemone`；`core/internal/cli/decide.go` 把 `settings.BaseURL` 注入生产客户端，测试注入仍可覆盖。保留单次 POST、无重定向、64 KiB 上限和 Bearer 仅入 Authorization。
+- [x] 扩展 `jev_config_test.go`、`client_test.go`、`decide_test.go`：合法 HTTP(S) origin/路径/trailing slash/version/full endpoint，非法 scheme/相对地址/userinfo/query/fragment 无副作用，配置路径前缀后 CLI 实际请求目标路径且审计成功。
+
 ## 完成定义
 
 `prd.md` 的 5 条验收标准均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 skill 文案一致；没有 B–H、hook 网络、任务状态改动。交付物是代码、测试、技能说明和验证步骤，未提交的临时产物不存在。

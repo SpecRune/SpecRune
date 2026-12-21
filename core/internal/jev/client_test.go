@@ -188,3 +188,39 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestEndpointForBaseURL(t *testing.T) {
+	tests := []struct {
+		name string
+		base string
+		want string
+	}{
+		{"empty uses official", "", DefaultEndpoint},
+		{"official origin", DefaultBaseURL, DefaultEndpoint},
+		{"trailing slash", "https://gateway.example.com/", "https://gateway.example.com/v1/systemone"},
+		{"path prefix", "https://gateway.example.com/company/jev/", "https://gateway.example.com/company/jev/v1/systemone"},
+		{"versioned base", "https://gateway.example.com/company/v1/", "https://gateway.example.com/company/v1/systemone"},
+		{"full endpoint", "https://gateway.example.com/company/v1/systemone/", "https://gateway.example.com/company/v1/systemone"},
+		{"self hosted http", "http://127.0.0.1:8080", "http://127.0.0.1:8080/v1/systemone"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := EndpointForBaseURL(tc.base); got != tc.want {
+				t.Fatalf("EndpointForBaseURL(%q) = %q, want %q", tc.base, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewClientForBaseURLPreservesNoRedirectPolicy(t *testing.T) {
+	c := NewClientForBaseURL("https://gateway.example.com/proxy/")
+	if c.Endpoint != "https://gateway.example.com/proxy/v1/systemone" {
+		t.Fatalf("Endpoint = %q", c.Endpoint)
+	}
+	if c.HTTPClient == nil || c.HTTPClient.CheckRedirect == nil {
+		t.Fatal("client must keep redirect policy")
+	}
+	if err := c.HTTPClient.CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("CheckRedirect = %v, want http.ErrUseLastResponse", err)
+	}
+}

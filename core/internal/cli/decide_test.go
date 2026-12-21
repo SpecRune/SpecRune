@@ -543,3 +543,60 @@ func TestDecideNonRepoAndMissingTextFileExit1(t *testing.T) {
 		t.Fatalf("missing text file exit=%d want 1", code)
 	}
 }
+
+func TestDecideUsesConfiguredBaseURL(t *testing.T) {
+	body := decideTestResponse("jev-1.16.0", "answer",
+		map[string]float64{"answer": 0.90, "continue_task": 0.07, "new_task_or_brainstorm": 0.03}, 0.8)
+	var requests atomic.Int32
+	var gotPath, gotQuery, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		gotPath, gotQuery, gotAuth = r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "/gateway/jev/\n    timeout_ms: 500\n"
+	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
+	app.decideDeps.getenv = func(name string) string {
+		if name != "TYPESAFE_API_KEY" {
+			t.Errorf("unexpected env %q", name)
+		}
+		return "third-party-key"
+	}
+	app.decideDeps.now = func() time.Time { return time.Date(2026, 12, 21, 1, 2, 3, 4, time.UTC) }
+	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
+	}
+	got := decodeDecideJSON(t, stdout)
+	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited {
+		t.Fatalf("got %+v", got)
+	}
+	if requests.Load() != 1 || gotPath != "/gateway/jev/v1/systemone" || gotQuery != "" || gotAuth != "Bearer third-party-key" {
+		t.Fatalf("request = calls %d path %q query %q auth %q", requests.Load(), gotPath, gotQuery, gotAuth)
+	}
+	if len(decideAuditFiles(t, root)) != 1 {
+		t.Fatal("configured endpoint call should be audited")
+	}
+}
+
+func TestDecideInvalidBaseURLHasNoSideEffects(t *testing.T) {
+	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: ftp://gateway.example.com\n"
+	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
+	var envCalls atomic.Int32
+	app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "key" }
+	srv, calls := decideTestServer(t, 200, nil)
+	decideUseServer(app, srv)
+
+	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
+		t.Fatalf("exit=%d", code)
+	}
+	got := decodeDecideJSON(t, stdout)
+	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidConfig {
+		t.Fatalf("got %q/%q, want fallback/invalid_config", got.Outcome, got.Reason)
+	}
+	if envCalls.Load() != 0 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+		t.Fatal("invalid base_url touched credential/network/audit")
+	}
+}

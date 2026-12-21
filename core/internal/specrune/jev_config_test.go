@@ -21,7 +21,7 @@ func TestJevSettingsDefaults(t *testing.T) {
 			if got.Enabled {
 				t.Fatal("enabled should default to false")
 			}
-			if got.Model != DefaultJevModel || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
+			if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
 				t.Fatalf("unexpected defaults: %+v", got)
 			}
 		})
@@ -34,6 +34,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 			"jev": map[string]any{
 				"enabled":    true,
 				"model":      "jev-1.17.0",
+				"base_url":   "https://gateway.example.com/jev/",
 				"timeout_ms": 1200,
 				"thresholds": map[string]any{"request_route": 0.9},
 			},
@@ -43,7 +44,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !got.Enabled || got.Model != "jev-1.17.0" || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 {
+	if !got.Enabled || got.Model != "jev-1.17.0" || got.BaseURL != "https://gateway.example.com/jev" || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 {
 		t.Fatalf("unexpected settings: %+v", got)
 	}
 }
@@ -56,8 +57,37 @@ func TestJevSettingsEnabledOnlyUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Model != DefaultJevModel || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
+	if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
 		t.Fatalf("unexpected defaults: %+v", got)
+	}
+}
+
+func TestJevSettingsBaseURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  any
+		want string
+	}{
+		{"https origin", "https://gateway.example.com", "https://gateway.example.com"},
+		{"trailing slash", "https://gateway.example.com/", "https://gateway.example.com"},
+		{"path prefix", "https://gateway.example.com/proxy/jev/", "https://gateway.example.com/proxy/jev"},
+		{"local http and port", "http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1"},
+		{"full endpoint", "https://gateway.example.com/v1/systemone/", "https://gateway.example.com/v1/systemone"},
+		{"surrounding whitespace", "  https://gateway.example.com/prefix  ", "https://gateway.example.com/prefix"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+				"enabled": true, "base_url": tc.raw,
+			}}}}
+			got, err := cfg.JevSettings()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.BaseURL != tc.want {
+				t.Fatalf("BaseURL = %q, want %q", got.BaseURL, tc.want)
+			}
+		})
 	}
 }
 
@@ -88,6 +118,14 @@ func TestJevSettingsInvalid(t *testing.T) {
 		{"model alias latest", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "model": "jev-latest"}}}, "model"},
 		{"model alias preview", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "model": "jev-preview"}}}, "model"},
 		{"model missing patch", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "model": "jev-1.16"}}}, "model"},
+		{"base_url not string", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": 42}}}, "base_url"},
+		{"base_url empty", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": ""}}}, "base_url"},
+		{"base_url relative", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "gateway.example.com"}}}, "base_url"},
+		{"base_url unsupported scheme", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "ftp://gateway.example.com"}}}, "base_url"},
+		{"base_url missing host", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https:///v1"}}}, "base_url"},
+		{"base_url credentials", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://user:hunter2@gateway.example.com"}}}, "base_url"},
+		{"base_url query", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://gateway.example.com/?tenant=secret"}}}, "base_url"},
+		{"base_url fragment", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://gateway.example.com/#secret"}}}, "base_url"},
 		{"timeout too low", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "timeout_ms": 99}}}, "timeout_ms"},
 		{"timeout too high", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "timeout_ms": 30001}}}, "timeout_ms"},
 		{"timeout string", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "timeout_ms": "3000"}}}, "timeout_ms"},
@@ -107,7 +145,7 @@ func TestJevSettingsInvalid(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error %q should name %q", err, tc.want)
 			}
-			if strings.Contains(err.Error(), "jev-latest") || strings.Contains(err.Error(), "abc") || strings.Contains(err.Error(), "30001") {
+			if strings.Contains(err.Error(), "jev-latest") || strings.Contains(err.Error(), "abc") || strings.Contains(err.Error(), "30001") || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "hunter2") {
 				t.Fatalf("error must not leak the invalid value: %q", err)
 			}
 		})
@@ -117,7 +155,7 @@ func TestJevSettingsInvalid(t *testing.T) {
 func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 	cfg := &Config{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
-			"enabled": false, "model": "jev-latest", "timeout_ms": -1,
+			"enabled": false, "model": "jev-latest", "base_url": "not a url", "timeout_ms": -1,
 			"thresholds": map[string]any{"request_route": "bad"},
 		}},
 	}}

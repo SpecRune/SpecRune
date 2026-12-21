@@ -3,6 +3,7 @@ package specrune
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 const (
 	DefaultJevEnabled               = false
 	DefaultJevModel                 = "jev-1.16.0"
+	DefaultJevBaseURL               = "https://api.typesafe.ai"
 	DefaultJevTimeoutMS             = 3000
 	DefaultJevRequestRouteThreshold = 0.80
 
@@ -23,6 +25,7 @@ const (
 type JevSettings struct {
 	Enabled               bool
 	Model                 string
+	BaseURL               string
 	TimeoutMS             int
 	RequestRouteThreshold float64
 }
@@ -47,6 +50,7 @@ func (c *Config) JevSettings() (JevSettings, error) {
 	out := JevSettings{
 		Enabled:               DefaultJevEnabled,
 		Model:                 DefaultJevModel,
+		BaseURL:               DefaultJevBaseURL,
 		TimeoutMS:             DefaultJevTimeoutMS,
 		RequestRouteThreshold: DefaultJevRequestRouteThreshold,
 	}
@@ -87,6 +91,17 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		}
 		out.Model = s
 	}
+	if raw, exists := jevMap["base_url"]; exists {
+		s, ok := raw.(string)
+		if !ok {
+			return out, &JevConfigError{Field: "base_url", Problem: "必须是 http(s) 绝对 URL"}
+		}
+		normalized, ok := normalizeJevBaseURL(s)
+		if !ok {
+			return out, &JevConfigError{Field: "base_url", Problem: "必须是无凭据、query 或 fragment 的 http(s) 绝对 URL"}
+		}
+		out.BaseURL = normalized
+	}
 	if raw, exists := jevMap["timeout_ms"]; exists {
 		n, ok := jevConfigInt(raw)
 		if !ok || n < MinJevTimeoutMS || n > MaxJevTimeoutMS {
@@ -108,6 +123,25 @@ func (c *Config) JevSettings() (JevSettings, error) {
 		}
 	}
 	return out, nil
+}
+
+// normalizeJevBaseURL 接受带路径前缀的部署地址，并去掉末尾斜杠；
+// 不接受内嵌凭据、query、fragment 或非 http(s) 的 scheme。
+func normalizeJevBaseURL(raw string) (string, bool) {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if s == "" {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // jevConfigInt 只接受明确的整数（含整数值的 JSON number），不接受布尔或数字字符串。

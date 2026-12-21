@@ -164,11 +164,11 @@ func (a *App) decideAPIKey() string {
 	return strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
 }
 
-func (a *App) decideHTTPClient() *jev.Client {
+func (a *App) decideHTTPClient(baseURL string) *jev.Client {
 	if a.decideDeps != nil && a.decideDeps.client != nil {
 		return a.decideDeps.client
 	}
-	return jev.NewClient()
+	return jev.NewClientForBaseURL(baseURL)
 }
 
 func (a *App) decideWriteRecord(repoRoot string, rec jev.DecisionRecord) error {
@@ -241,7 +241,7 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 	request := jev.NewRequestRouteRequest(string(raw), hasActiveTask, settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	response, callErr := a.decideHTTPClient().Judge(ctx, apiKey, request)
+	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
 	var ev jev.Evaluation
 	if callErr != nil {
 		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
