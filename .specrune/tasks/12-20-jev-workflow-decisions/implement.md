@@ -134,7 +134,7 @@
   - D `review-finding`：拼写错误摘录 → `accepted/threshold_met`，`severity=nit`（0.97）、`fix_kind=mechanical_fix`（1.00），CLI latency 1834 ms；JWT 签名绕过摘录 → `accepted`，`severity=blocker`（1.00）、`fix_kind=mechanical_fix`（0.88），latency 312 ms；信息不足摘录 → `escalated/insufficient_evidence`，`suggestions=null`，latency 366 ms。均退出 0。
   - G `acceptance-verifiability`：可测量登录验收条目 → `accepted/threshold_met`，`verifiable`（0.98），latency 472 ms；模糊“fast and user-friendly” → `escalated/below_threshold`，最高 `not_verifiable` 0.52，latency 311 ms；“See the attached design document…” → `escalated/below_threshold`，最高 `not_verifiable` 0.46，latency 291 ms。均退出 0。
   - 6 次调用均生成 `.specrune/.state/decisions/*.json` 审计（`model_requested=typesafe/jev-latest`、`model_returned=jev-1.14.0`，仅输入 bytes/sha256，不含原文或凭据）；Magpie `/v1/magpie/usage/requests` 对应 6 条 `provider=typesafe`、`req=typesafe/jev-latest`、`served=jev-1.14.0`、`status=200` 记录，证实请求经 Magpie 转发。临时目录在仓库外，测试后清理。
-- [ ] 提交并推送分支、更新 PR #204 描述，向用户报告；不合并 PR。
+- [x] 已提交并推送实现（`48e0b9a1`），更新 PR #204 描述，向用户报告；不合并 PR。
 
 ## 完成定义
 
