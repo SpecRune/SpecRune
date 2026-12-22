@@ -26,7 +26,7 @@ const (
 	MaxJevTimeoutMS = 30000
 )
 
-// JevSettings 是 decisions.jev 的有效配置。只有 Enabled 为 true 时才可能联网。
+// JevSettings 是用户级 decisions.jev 的有效配置。只有 Enabled 为 true 时才可能联网。
 type JevSettings struct {
 	Enabled                          bool
 	Model                            string
@@ -68,11 +68,11 @@ func validJevModelID(model string) bool {
 	return base == "jev-latest" || jevFixedModelIDPattern.MatchString(base)
 }
 
-// JevSettings 读取 decisions.jev 配置并应用缺省值。
+// JevSettings 读取用户级 decisions.jev 配置并应用缺省值。
 //
 // 整块缺失即默认关闭；enabled 不为 true 时不解析其余字段。配置非法时返回
 // *JevConfigError（不泄漏值），调用方应以 fallback/invalid_config 失效关闭。
-func (c *Config) JevSettings() (JevSettings, error) {
+func (c *UserConfig) JevSettings() (JevSettings, error) {
 	out := JevSettings{
 		Enabled:                          DefaultJevEnabled,
 		Model:                            DefaultJevModel,
@@ -88,7 +88,7 @@ func (c *Config) JevSettings() (JevSettings, error) {
 	if c == nil {
 		return out, nil
 	}
-	v, ok := c.lookup("decisions")
+	v, ok := c.Raw["decisions"]
 	if !ok || v == nil {
 		return out, nil
 	}

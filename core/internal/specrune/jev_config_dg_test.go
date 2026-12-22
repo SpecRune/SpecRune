@@ -7,7 +7,7 @@ import (
 )
 
 func TestJevSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled": true,
 			"thresholds": map[string]any{
@@ -31,7 +31,7 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
 }
 
 func TestJevSettingsReviewFindingAndAcceptanceThresholdsDefaultIndependently(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"request_route": 0.5},
@@ -66,7 +66,7 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.key+"="+tc.leak, func(t *testing.T) {
-			cfg := &Config{Raw: map[string]any{
+			cfg := &UserConfig{Raw: map[string]any{
 				"decisions": map[string]any{"jev": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{tc.key: tc.raw},
@@ -88,7 +88,7 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
 }
 
 func TestJevSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled":    false,
 			"thresholds": map[string]any{"review_finding": "bad", "acceptance_verifiability": -1},
@@ -106,7 +106,7 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
 func TestJevSettingsReviewFindingAndAcceptanceThresholdsBoundaries(t *testing.T) {
 	for _, key := range []string{"review_finding", "acceptance_verifiability"} {
 		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
-			cfg := &Config{Raw: map[string]any{
+			cfg := &UserConfig{Raw: map[string]any{
 				"decisions": map[string]any{"jev": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{key: raw},

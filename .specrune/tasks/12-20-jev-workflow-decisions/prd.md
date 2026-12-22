@@ -19,7 +19,7 @@
 - 范围决策：用户选择 **A. 核心内可选能力**——在 SpecRune 核心中提供默认关闭、独立按需调用的语义判断入口，先打通一个判断节点，包含阈值路由、降级与审计记录，之后可由不同宿主调用；不做单宿主试点，也不止步于离线评测工具。
 - 数据边界决策：用户选择 **A. 显式最小载荷**——调用方只提交本次判断所需的文本摘录与结构化问题；核心不自动收集或附带仓库文件、PRD、规范或会话历史。
 - 首节点与范围决策：用户选择 **A. 新请求分流**作为首个要打通的语义判断节点，并明确「先做 A，其他保留候选」。审查风险预筛（B）与收尾规范沉淀判断（C）等后续候选当时只保留在候选清单中。
-- 阈值决策：用户选择「保守：≥ 0.80（推荐）」——仅当所选选项的概率达到 0.80 才自动采用建议；阈值在项目 `.specrune/config.yaml` 的 `decisions.jev.thresholds.request_route` 配置，首版不做跨项目同步。低于阈值交宿主 LLM/用户，不自动路由。
+- 阈值决策：用户选择「保守：≥ 0.80（推荐）」——仅当所选选项的概率达到 0.80 才自动采用建议；阈值在用户级 `~/.specrune/config.yaml` 的 `decisions.jev.thresholds.request_route` 配置，对当前用户的所有仓库生效。低于阈值交宿主 LLM/用户，不自动路由。
 - 首节点 A 已实现、验证并推送为 PR #204；之后按用户追加需求支持了 `decisions.jev.base_url`，默认仍为官方地址，第三方兼容部署必须显式配置。没有真实 Jev API 凭据，未做线上调用验证。
 - **后续范围决策（2026-12-21）**：用户提出「继续增加其他Jev支持」。在明确区分「B + E」「B–H 全部」「仅扩展 noul/score/box 问题类型」后，用户选择 **先做 B + E**：B 审查风险预筛、E 规范体检候选矛盾筛查；C/D/F/G/H 仍为后续候选，不在本次交付。
 - B 的既有审查语义以 `specrune-review` 的只读核查清单为准：新增 Jev 只能提示审查注意力，不能替代 fresh check、不能降低/关闭发现、不能跳过必做步骤或门禁。（[specrune-review/SKILL.md](.agents/skills/specrune-review/SKILL.md)）
@@ -39,13 +39,13 @@
 
 - **R4 入口与输入。** 核心入口为 `specrune decide request-route --text-file <path|-> [--has-active-task] [--json]`。只读这一份显式文本（≤16 KiB，非空），不读其他文件；入口不接受自定义问题、阈值或模型参数。所有可正常给出的判断结果都以退出码 0 返回；用法错误按 CLI 契约退出 2。
 - **R5 固定问题包与模型。** 使用带版本的不可变 `request-route@1` 单题 `choice` 问题，标签固定为 `answer` / `continue_task` / `new_task_or_brainstorm`；默认固定版本模型 `jev-1.16.0`，并核对响应模型与请求模型一致。任何标签、问题或模型变更都要可追溯。
-- **R6 概率阈值与三步结果。** 输出 `outcome` 只能是 `accepted` / `escalated` / `fallback`。只有回答合法、`probabilities[choice] >= 阈值`（默认 0.80，按项目配置可调）且上下文不矛盾（`continue_task` 须 `has_active_task=true`）才是 `accepted`，也只有它带非空 `suggestion`。置信不足或上下文矛盾（`escalated`）交宿主 LLM/用户；未启用、无凭据、配置/输入非法、超时、网络/API/解析错误、审计写失败（`fallback`）完全沿用现有入口。`confidence` 只记录，不作为阈值。
+- **R6 概率阈值与三步结果。** 输出 `outcome` 只能是 `accepted` / `escalated` / `fallback`。只有回答合法、`probabilities[choice] >= 阈值`（默认 0.80，按用户级配置可调）且上下文不矛盾（`continue_task` 须 `has_active_task=true`）才是 `accepted`，也只有它带非空 `suggestion`。置信不足或上下文矛盾（`escalated`）交宿主 LLM/用户；未启用、无凭据、配置/输入非法、超时、网络/API/解析错误、审计写失败（`fallback`）完全沿用现有入口。`confidence` 只记录，不作为阈值。
 - **R7 失败可区分且不阻断。** 超时（默认 3000 ms，可配置）、网络/HTTP 错误、畸形/不合法响应均返回可区分 `reason` 的 `fallback`，不返回自动采用的路由；单次调用不自动重试，默认关闭时不联网。
 - **R8 审计先于采用。** 每次实际发出对外请求的调用都写一条本地审计记录（以唯一 id 关联）：模型版本、问题包版本、输入字节数与哈希（不存原文）、概率、`confidence`、阈值、结果、耗时。记录用原子写落在 `.specrune/.state/decisions/`，不写凭据或原文。审计写失败时输出改为 `fallback/audit_error` 且 `suggestion=null`。
 
 ### 宿主接入
 
-- **R9 `specrune-next` 可选说明。** 只在 `.specrune/config.yaml` 的 `decisions.jev.enabled: true` 时才尝试调用；只把本轮用户消息原文送入口；只消费 `outcome=accepted` 的 `suggestion` 映射到「普通回答 / 继续当前任务 / 新建任务或 brainstorm」；`escalated` 交宿主 LLM/用户，`fallback` 或命令失败沿用现有入口。入口自身不绑定任务、不改任务状态，不在 hook 路径联网。
+- **R9 `specrune-next` 可选说明。** 只在用户级 `~/.specrune/config.yaml` 的 `decisions.jev.enabled: true` 时才尝试调用；只把本轮用户消息原文送入口；只消费 `outcome=accepted` 的 `suggestion` 映射到「普通回答 / 继续当前任务 / 新建任务或 brainstorm」；`escalated` 交宿主 LLM/用户，`fallback` 或命令失败沿用现有入口。入口自身不绑定任务、不改任务状态，不在 hook 路径联网。
 
 ### 后续节点 B：审查风险预筛
 
@@ -99,6 +99,7 @@
 - 本任务不交付 C/F/H 后续判断节点；B/D/E/G 已按 2026-12-21 用户追加范围纳入，C/F/H 仍只登记为候选。也不做通用问题编辑器、任意自定义问题、批量判断、结果缓存、自动重试或跨项目阈值同步；不扩展到 noul/score/box/图片。
 - 在本规划阶段实现产品代码或调用真实 Jev API。
 - **交付失败判据（anti-goals）**：启用前就联网或读凭据；隐式采集并发送任务文档/规范/会话；任何 Jev 输出直接改任务状态或使门禁通过/失败；采用 `confidence` 而非选中概率作阈值；把原文、API key 或完整错误体写进审计；未经用户同意把默认关闭改成开启。
+- **配置归属修订（2026-12-22）**：用户确认 Jev 应只按用户全局配置，因为协作者的项目配置和环境可能不同。`decisions.jev` 全部字段只读 `~/.specrune/config.yaml`；项目 `.specrune/config.yaml` 中的同名块无效，不覆盖、不合并，也不影响其他配置项。
 
 ## Candidate follow-up nodes
 

@@ -136,6 +136,20 @@
   - 6 次调用均生成 `.specrune/.state/decisions/*.json` 审计（`model_requested=typesafe/jev-latest`、`model_returned=jev-1.14.0`，仅输入 bytes/sha256，不含原文或凭据）；Magpie `/v1/magpie/usage/requests` 对应 6 条 `provider=typesafe`、`req=typesafe/jev-latest`、`served=jev-1.14.0`、`status=200` 记录，证实请求经 Magpie 转发。临时目录在仓库外，测试后清理。
 - [x] 已提交并推送实现（`48e0b9a1`），更新 PR #204 描述，向用户报告；不合并 PR。
 
+### 4. Jev 配置改为仅用户全局（2026-12-22）
+
+- [x] `core/internal/specrune/user_config.go`：新增 `UserConfig`、`UserConfigPath`（`os.UserHomeDir()/.specrune/config.yaml`）和 `LoadUserConfig`（缺文件返回空配置，读取/解析失败返回含路径的错误）；不读取项目配置。
+- [x] `core/internal/specrune/jev_config.go`：`JevSettings` 改为 `*UserConfig` 方法，继续使用共享 YAML 子集和原有默认值/校验；项目 `Config` 不再解析或提供 Jev 设置。
+- [x] `core/internal/cli/decide.go`：五个 `decide` 入口统一通过 `App.decideSettings` 读取用户级配置；项目 `.specrune/config.yaml` 中的 `decisions.jev`（即使写成 `enabled: true`）不参与、不覆盖、不合并。帮助明确配置归属，审计仍写当前仓库 `.specrune/.state/decisions/`。
+- [x] 测试：`user_config_test.go` 覆盖用户主目录、缺文件默认关闭、坏 YAML；`decide_test.go` 覆盖五条子命令忽略项目 Jev 设置，以及全局配置优先且实际无凭据请求、低阈值生效；既有 Jev/decide 测试夹具改用隔离的临时用户主目录。
+- [x] 同步 `specrune-next` 技能的生成源与 `plugins/claude` 副本、CLI/目录规范及任务 PRD/design/implement；技能总字节预算不超限。
+- [x] 最终质量门禁（2026-12-22）：`gofmt -l ./internal/jev ./internal/cli ./internal/specrune ./cmd` 无输出；`go vet ./...`、`golangci-lint run ./...` 0 issues、`git diff --check` 无输出；`go test ./... -count=1 -timeout 20m` 3142 passed / 11 packages；`go run ./cmd/specrune specs --check` 通过（57 文件 / 789.1 KB / 11423 行 / 88 示例）。
+- [x] 重建临时二进制，在隔离 HOME/USERPROFILE 下只放用户级配置（`enabled: true` / `model: typesafe/jev-latest` / `base_url: http://127.0.0.1:3425/v1` / `api_key_required: false` / 五个阈值 0.80），项目 `.specrune/config.yaml` 故意放冲突的 Jev 设置（`enabled: false`、`model: jev-latest`、`base_url: http://127.0.0.1:9`、`api_key_required: true`、`timeout_ms: 1`、阈值 0.99），且不设 `TYPESAFE_API_KEY`。真实 CLI 10 次全部 exit 0、accepted 或 escalated、audited=true；输出 threshold=0.8、model=typesafe/jev-latest，证明项目配置被忽略且全局配置生效：
+  - A 三例 accepted/threshold_met：answer、continue_task（`--has-active-task`）、new_task_or_brainstorm，confidence 均为 1；B 高风险摘录 accepted（security + high 均 1）与低风险摘录 accepted（maintainability 0.83 + low 1）；D accepted（design_decision 0.98、blocker 0.99）；G 具体可测验收条目 accepted（verifiable 0.99），泛化条目 escalated/below_threshold（verifiable 0.62）。
+  - E 模糊的认证矛盾 escalated/below_threshold（contradiction 0.66、confidence 0.57），更直接的互斥陈述 accepted（contradiction 1、confidence 1）；低分保守回退符合设计。
+  - `.specrune/.state/decisions/` 生成 10 份审计，每个 `model_requested=typesafe/jev-latest`、`model_returned=jev-1.14.0`、`pack` 对应五类、`threshold=0.8`、仅输入 bytes/sha256 无原文或凭据。Magpie `/v1/magpie/usage/requests` 同时段 10 条 `provider=typesafe`、`req=typesafe/jev-latest`、`served=jev-1.14.0`、`status=200` 记录（Go-http-client）。临时目录在仓库外，验证后已清理。
+- [x] 提交并推送全局配置改动，更新 PR #204 描述与验证记录；向用户报告结果，不合并 PR。
+
 ## 完成定义
 
 `prd.md` 的 11 条验收标准（A 5 条 + B/E 3 条 + D/G 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 CLI 契约一致；没有 C/F/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。

@@ -14,7 +14,7 @@ This is the single definition of the routing table: the `/specrune-start` and
 
 ## Optional Jev request routing
 
-When `.specrune/config.yaml` sets `decisions.jev.enabled: true`, you may ask Jev for a semantic first read of
+When `~/.specrune/config.yaml` sets `decisions.jev.enabled: true`, you may ask Jev for a semantic first read of
 a new request. Pass only the user's message text (no repository, task, or
 session context): `specrune decide request-route --text-file - --json`, adding
 `--has-active-task` only when a task is bound. Use only `outcome: accepted`:
