@@ -118,14 +118,7 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right excerpt"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			var envCalls atomic.Int32
-			app.decideDeps.getenv = func(name string) string {
-				envCalls.Add(1)
-				if name != "TYPESAFE_API_KEY" {
-					t.Errorf("unexpected env %q", name)
-				}
-				return ""
-			}
+			t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 
 			if code := app.Run(tc.args); code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -152,8 +145,8 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			} else if got.Suggestion == nil || *got.Suggestion != tc.wantSuggestion {
 				t.Fatalf("suggestion = %v, want %q", got.Suggestion, tc.wantSuggestion)
 			}
-			if calls.Load() != 1 || envCalls.Load() != 1 {
-				t.Fatalf("calls=%d envCalls=%d, want 1/1", calls.Load(), envCalls.Load())
+			if calls.Load() != 1 {
+				t.Fatalf("calls=%d, want 1", calls.Load())
 			}
 			if gotPath != "/v1/systemone" || gotAuth != "" || gotModel != "typesafe/jev-latest" {
 				t.Fatalf("request path=%q auth=%q model=%q", gotPath, gotAuth, gotModel)
@@ -166,7 +159,7 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 	}
 }
 
-func TestDecideOptionalAPIKeyStillSendsWhenPresent(t *testing.T) {
+func TestDecideOptionalAPIKeyFromConfigStillSendsWhenPresent(t *testing.T) {
 	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	var calls atomic.Int32
@@ -179,9 +172,9 @@ func TestDecideOptionalAPIKeyStillSendsWhenPresent(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "\n    api_key_required: false\n"
+	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "\n    api_key: optional-key\n    api_key_required: false\n"
 	app, stdout, _, _ := newDecideTestApp(t, cfg, "hello")
-	app.decideDeps.getenv = func(string) string { return " optional-key " }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}

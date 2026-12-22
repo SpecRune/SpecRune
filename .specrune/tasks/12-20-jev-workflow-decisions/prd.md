@@ -21,6 +21,7 @@
 - 首节点与范围决策：用户选择 **A. 新请求分流**作为首个要打通的语义判断节点，并明确「先做 A，其他保留候选」。审查风险预筛（B）与收尾规范沉淀判断（C）等后续候选当时只保留在候选清单中。
 - 阈值决策：用户选择「保守：≥ 0.80（推荐）」——仅当所选选项的概率达到 0.80 才自动采用建议；阈值在用户级 `~/.specrune/config.yaml` 的 `decisions.jev.thresholds.request_route` 配置，对当前用户的所有仓库生效。低于阈值交宿主 LLM/用户，不自动路由。
 - 首节点 A 已实现、验证并推送为 PR #204；之后按用户追加需求支持了 `decisions.jev.base_url`，默认仍为官方地址，第三方兼容部署必须显式配置。没有真实 Jev API 凭据，未做线上调用验证。
+- **配置归属与凭据决策（2026-12-22）**：`decisions.jev` 全部移到用户级 `~/.specrune/config.yaml`（项目同名块忽略）；用户进一步要求 API key 也放在同一全局配置块，不再从环境变量读取，避免用户配置两处。新增 `api_key` 字符串字段；默认 `api_key_required: true` 仍要求非空凭据，显式 `false` 仅用于受信任的无鉴权兼容网关。
 - **后续范围决策（2026-12-21）**：用户提出「继续增加其他Jev支持」。在明确区分「B + E」「B–H 全部」「仅扩展 noul/score/box 问题类型」后，用户选择 **先做 B + E**：B 审查风险预筛、E 规范体检候选矛盾筛查；C/D/F/G/H 仍为后续候选，不在本次交付。
 - B 的既有审查语义以 `specrune-review` 的只读核查清单为准：新增 Jev 只能提示审查注意力，不能替代 fresh check、不能降低/关闭发现、不能跳过必做步骤或门禁。（[specrune-review/SKILL.md](.agents/skills/specrune-review/SKILL.md)）
 - E 的既有健康语义以 `specrune-spec-health` 为准：规范体检不是 CI 门禁，报告的是需要人/LLM 复核的候选信号（矛盾、过期断言、术语漂移、证据不足等）；Jev 不能编辑规范、不能改变退出码、不能把「未发现问题」当成证明。（[specrune-spec-health/SKILL.md](.agents/skills/specrune-spec-health/SKILL.md)）
@@ -32,7 +33,7 @@
 ### 能力边界
 
 - **R1 默认关闭、核心所有、跨宿主复用。** SpecRune 核心提供独立可调用的入口，默认关闭；宿主通过同一核心入口按需调用，不把 Jev 逻辑写死在某个宿主里。未启用或未配置时不读凭据、不联网、不建审计目录，现有工作流行为不变。
-- **R2 显式最小载荷。** 调用方只提交本轮判断所需的文本摘录与结构化问题（含一个调用方提供的 `has_active_task` 布尔）；核心不得隐式读取仓库、任务文档、规范、PRD 或会话记录来扩充发给 TypeSafe 的载荷。凭据只经环境变量提供，不进入载荷。
+- **R2 显式最小载荷。** 调用方只提交本轮判断所需的文本摘录与结构化问题（含一个调用方提供的 `has_active_task` 布尔）；核心不得隐式读取仓库、任务文档、规范、PRD 或会话记录来扩充发给 TypeSafe 的载荷。凭据只从用户级 `decisions.jev.api_key` 提供，不从环境变量读取，不进入载荷。
 - **R3 只给建议，不改确定性。** 只允许在明确的语义判断节点调用。任务状态、`workflow.md` 路由权威、必做步骤与编译/测试等硬门禁都不因 Jev 改变；不修改 `task.json`，不在 hook 注入路径发起网络请求。
 
 ### 首节点 A：新请求分流
@@ -67,7 +68,7 @@
 
 ### B/D/E/G 共用边界
 
-- **R14 配置与兼容。** `decisions.jev` 继续共用 `enabled`、`model`、`base_url`、`timeout_ms`；`thresholds` 可选 `review_risk`、`review_finding`、`spec_conflict`、`acceptance_verifiability`，缺省均 0.80、取值 [0,1] 有限数，非法时整个 Jev 配置失效关闭。`enabled:false` 时仍不解析其余字段、不读凭据、不联网、不写审计。现有 `request-route` 的输出字段、阈值键与行为不变。
+- **R14 配置与兼容。** `decisions.jev` 继续共用 `enabled`、`model`、`base_url`、`api_key`、`api_key_required`、`timeout_ms`；`thresholds` 可选 `review_risk`、`review_finding`、`spec_conflict`、`acceptance_verifiability`，缺省均 0.80、取值 [0,1] 有限数，非法时整个 Jev 配置失效关闭。`enabled:false` 时仍不解析其余字段、不读凭据、不联网、不写审计。现有 `request-route` 的输出字段、阈值键与行为不变。
 - **R15 审计、隐私与不改确定性。** B/D/E/G 的实际外部请求与 A 走同一单次 HTTP、无重试、64 KiB 响应上限、不跟随重定向、原子审计和失效关闭路径；审计保存 pack、模型、阈值、结果、各问题概率/置信度、耗时与输入摘要，不保存摘录原文、凭据或完整响应体；审计失败强制 `fallback/audit_error` 且无任何建议。B/D/E/G 不写任务/规范、不进 hook、不参与机械门禁；B/D 的双问题结果使用 `answers`/`suggestions` 稳定输出与审计字段，单题 E/G 复用现有单建议形状。
 
 ## 验收标准
@@ -139,7 +140,7 @@
 |---|---|
 | 必须无丢失/重复地跨崩溃保存的数据 | applied：没有必须跨崩溃保留的业务数据；审计是 `.state` 可丢失的观测记录，采用原子写一调用一文件、先写后输出，写失败不自动采用 |
 | 敏感/个人数据处理规则 | applied：只发调用方显式提供的最小摘录与结构化问题；核心不自动收集；审计仅存字节数与哈希，不存原文或凭据 |
-| 权限与调用授权 | applied：默认关闭；`TYPESAFE_API_KEY` 只从环境变量读，不入库、不入载荷/审计；只有显式 enabled 才可能联网 |
+| 权限与调用授权 | applied：默认关闭；API key 只从用户级配置 `decisions.jev.api_key` 读取，不从环境变量读取，不入库、不入载荷/审计；只有显式 enabled 才可能联网 |
 | 审计记录 | applied：模型版本、问题包版本、输入摘要、概率、阈值、结果、耗时；原子写 `.specrune/.state/decisions/`；审计失败降级 |
 | 失败时用户看到什么 | applied：返回可区分 reason 的 escalated/fallback 且 suggestion 为空，宿主沿用现有入口或交用户，不阻断 |
 | 依赖当前行为的调用方 | applied：默认关闭不改现有行为；新增命令不改旧命令；workflow 路由权威与状态机不变 |

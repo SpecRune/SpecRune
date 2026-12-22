@@ -23,7 +23,6 @@ const (
 
 // decideTestDeps 是 decide 命令的测试注入点；生产路径为 nil。
 type decideTestDeps struct {
-	getenv      func(string) string
 	now         func() time.Time
 	client      *jev.Client
 	writeRecord func(string, jev.DecisionRecord) error
@@ -91,7 +90,8 @@ func (a *App) decideHelp() {
   --json                                输出稳定 JSON 字段
 
 配置对当前用户的所有仓库生效；兼容网关可配置 provider/jev-latest 等模型别名；
-api_key_required:false 允许缺少 TYPESAFE_API_KEY。
+凭据只从同一配置块的 api_key 读取，不从环境变量读取；默认缺少即回退，
+仅 api_key_required:false 的无鉴权网关可省略。
 配置关闭时绝不出网；不读取仓库/任务/历史来补充上下文。
 `)
 }
@@ -361,13 +361,6 @@ func (a *App) decideNow() time.Time {
 	return time.Now()
 }
 
-func (a *App) decideAPIKey() string {
-	if a.decideDeps != nil && a.decideDeps.getenv != nil {
-		return strings.TrimSpace(a.decideDeps.getenv("TYPESAFE_API_KEY"))
-	}
-	return strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
-}
-
 func (a *App) decideSettings() (specrune.JevSettings, error) {
 	cfg, err := specrune.LoadUserConfig()
 	if err != nil {
@@ -442,7 +435,7 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 	if !settings.Enabled {
 		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
 	}
-	apiKey := a.decideAPIKey()
+	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
 	}
@@ -518,7 +511,7 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 	if !settings.Enabled {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonDisabled))
 	}
-	apiKey := a.decideAPIKey()
+	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonMissingCredentials))
 	}
@@ -592,7 +585,7 @@ func (a *App) runDecideReviewFinding(repoRoot, textFile string) (decideReviewRis
 	if !settings.Enabled {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonDisabled))
 	}
-	apiKey := a.decideAPIKey()
+	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonMissingCredentials))
 	}
@@ -666,7 +659,7 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 	if !settings.Enabled {
 		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
 	}
-	apiKey := a.decideAPIKey()
+	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
 	}
@@ -750,7 +743,7 @@ func (a *App) runDecideAcceptanceVerifiability(repoRoot, textFile string) (decid
 	if !settings.Enabled {
 		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
 	}
-	apiKey := a.decideAPIKey()
+	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
 		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
 	}

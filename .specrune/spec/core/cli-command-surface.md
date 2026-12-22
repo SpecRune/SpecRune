@@ -99,18 +99,18 @@
 
 ### Jev 可选语义判断入口契约 {#jev-decide-contract}
 
-`specrune decide` 提供默认关闭、只读 Jev 提示：`request-route`/`review-risk`/
+`specrune decide` 默认关闭、只读提示：`request-route`/`review-risk`/
 `review-finding`/`spec-conflict`/`acceptance-verifiability`；不改任务/规范/门禁/
-`workflow.md`，不在 hook 联网。`decisions.jev` 仅读 `~/.specrune/config.yaml`
-（项目同名块忽略）。默认 `enabled:false`/`model:jev-1.16.0`/
+`workflow.md`，不进 hook 联网。`decisions.jev` 仅读 `~/.specrune/config.yaml`
+（项目块忽略）。默认 `enabled:false`/`model:jev-1.16.0`/
 `base_url:https://api.typesafe.ai`/`api_key_required:true`/`timeout_ms:3000`；
-阈值取 `thresholds` 同名键（`-`→`_`），均 `0.80`。关闭不解析其余字段、不读 key、
-不联网审计，返回 `fallback`/`disabled`；非法配置为 `invalid_config` 且不回显值。
-`base_url` 收无 userinfo/query/fragment 的绝对 `http(s)` URL（路径/v1/完整），
-归一 `POST …/v1/systemone`。`api_key_required` 缺省 `true`；
-缺/空白 key 为 `missing_credentials`，`false` 不发 `Authorization`，非空
-仍发 Bearer。`model` 可带 provider 前缀或取 `jev-latest`；最新别名须解析为
-`jev-x.y.z`，否则 `invalid_response`。
+阈值取 `thresholds` 同名键，缺省 `0.80`。关闭不解析余项、不读凭据、不联网审计，
+→`fallback`/`disabled`；非法配置 → `invalid_config`。`base_url` 为绝对
+`http(s)` URL（无 userinfo/query/fragment；路径/v1/完整），归一 `POST …/v1/systemone`。
+`api_key` 只取本配置（trim；非字符串 `invalid_config`），不读 env；缺/空白且
+`api_key_required:true` → `missing_credentials`，`false` 无 `Authorization`，非空发
+Bearer。`model` 可带 provider 前缀或 `jev-latest`；latest 须解析为 `jev-x.y.z`，
+否则 `invalid_response`。
 
 命令支持 `--json`；`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 用
 `--left-file`/`--right-file`（各≤8 KiB、合计≤16 KiB，stdin 最多一侧）。pack 为同名
