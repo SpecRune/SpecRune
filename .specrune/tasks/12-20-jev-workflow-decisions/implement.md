@@ -150,6 +150,12 @@
   - `.specrune/.state/decisions/` 生成 10 份审计，每个 `model_requested=typesafe/jev-latest`、`model_returned=jev-1.14.0`、`pack` 对应五类、`threshold=0.8`、仅输入 bytes/sha256 无原文或凭据。Magpie `/v1/magpie/usage/requests` 同时段 10 条 `provider=typesafe`、`req=typesafe/jev-latest`、`served=jev-1.14.0`、`status=200` 记录（Go-http-client）。临时目录在仓库外，验证后已清理。
 - [x] 提交并推送全局配置改动，更新 PR #204 描述与验证记录；向用户报告结果，不合并 PR。
 
+### 5. rebase 到 origin/master（2026-12-22）
+
+- [x] 将分支 rebase 到 `origin/master`（`f961879f`）；9 个分支提交全部保留，无冲突。上游把 `.agents/skills/**/SKILL.md` 总占用提高到 106404/106496 字节，本分支原来的 11 行技能小节使总计达到 107089，`TestAgentTextBudgets` 报超限 593 字节。
+- [x] 三份 `specrune-next/SKILL.md` 副本统一压成一行 `If Jev is enabled: \`specrune decide request-route --help\`; use only \`accepted\`.`；三份 SHA256 相同，当前总占用 106485 字节（余 11 字节）。详细语义仍在 CLI help/规范和任务文档，不放宽预算测试。
+- [x] 重跑 rebase 后的门禁：`gofmt -l ./internal/jev ./internal/cli ./internal/specrune ./cmd` 无输出；`go vet ./...` 通过；`golangci-lint run ./...` 0 issues；`go run ./cmd/specrune specs --check` 通过（57 文件 / 792.1 KB / 11444 行 / 87 示例）；修复后 `go test ./... -count=1 -timeout 20m` 3142 passed / 11 packages。
+
 ## 完成定义
 
 `prd.md` 的 11 条验收标准（A 5 条 + B/E 3 条 + D/G 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 CLI 契约一致；没有 C/F/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。

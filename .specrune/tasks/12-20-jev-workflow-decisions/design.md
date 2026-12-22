@@ -158,7 +158,7 @@ decisions:
 ### 宿主说明与预算
 
 - 本次更新 `specrune decide` 帮助、相关 CLI 契约与任务文档，让宿主/用户可发现五个子命令及其输入约束；不把 B/D/E/G 接入 `workflow.md`、hook、review/spec-health 的强制步骤或测试门禁。
-- `.agents/skills/**/SKILL.md` 总计只剩 132 字节，无法诚实容纳 B/E 的调用说明与边界。本次**不扩写技能正文**，也不为腾空间删改既有门禁措辞；若后续确需把提示写进 `specrune-review`/`specrune-spec-health`，应单独做文档预算整理并重新跑技能一致性测试。宿主当前通过 CLI help/规范与任务 PRD 发现这些可选命令。
+- rebase 到 `origin/master`（`f961879f`）后，上游技能占用增至 106404/106496 字节，只剩 92 字节。最终在 `specrune-next` 三份副本中各加一行 `If Jev is enabled: ... --help; use only accepted.`（增长 81 字节，合计 106485/106496），只保留启用条件、帮助入口与 `accepted` 门槛；详细参数与行为以 CLI help、规范及任务文档为准。B/E 仍不改 `specrune-review`/`specrune-spec-health` 正文，也不为腾空间删改既有门禁措辞或削弱预算测试。
 
 ## 备选方案
 

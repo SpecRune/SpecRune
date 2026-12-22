@@ -25,7 +25,7 @@
 - B 的既有审查语义以 `specrune-review` 的只读核查清单为准：新增 Jev 只能提示审查注意力，不能替代 fresh check、不能降低/关闭发现、不能跳过必做步骤或门禁。（[specrune-review/SKILL.md](.agents/skills/specrune-review/SKILL.md)）
 - E 的既有健康语义以 `specrune-spec-health` 为准：规范体检不是 CI 门禁，报告的是需要人/LLM 复核的候选信号（矛盾、过期断言、术语漂移、证据不足等）；Jev 不能编辑规范、不能改变退出码、不能把「未发现问题」当成证明。（[specrune-spec-health/SKILL.md](.agents/skills/specrune-spec-health/SKILL.md)）
 - 官方 System One 的问题类型包括 `choice`、`score`、`noul`、`box`；`box` 面向图片且官方标记为尚不宜生产使用。本次 B/E 只使用固定选项的 `choice`，不扩展到图片、自定义问题、评分/noul 输出契约。（[choice](https://docs.typesafe.ai/primitives/choice)、[score](https://docs.typesafe.ai/primitives/score)、[box](https://docs.typesafe.ai/primitives/box)）
-- 仓库技能主文档硬预算为 54000 字节，当前 `.agents/skills/**/SKILL.md` 合计 53868 字节，仅余 132 字节。本次不能默认扩写技能文档；宿主说明若无法在预算内放下，只能更新 CLI help/规范/任务文档，并在交付中如实说明，不得悄悄挤破预算或削弱既有门禁测试。
+- 仓库技能主文档硬预算为 54000 字节；rebase 到 `origin/master`（`f961879f`）后，上游 `.agents/skills/**/SKILL.md` 合计 106404 字节，仅余 92 字节。最终只在 `specrune-next` 三份副本加一行 81 字节的 Jev 提示（合计 106485 字节），详细用法放 CLI help/规范/任务文档；不为腾空间删改既有门禁措辞，也不削弱预算测试。
 
 ## Requirements
 
