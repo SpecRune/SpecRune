@@ -1,0 +1,3 @@
+{"file":".specrune/spec/codex-host.md","reason":"Codex 范围边界与清单归属"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"共享安装器生命周期"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"隔离回归与修复证明"}
