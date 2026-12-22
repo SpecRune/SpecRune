@@ -57,15 +57,26 @@ const BRIDGE_FALLBACK_MS = 1_500;
 //
 // 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s，
 // 那个节省从不发生。per-call 之下新进程没有状态。
-class HookBridge {
-  constructor() {
+export class HookBridge {
+  constructor({
+    spawnImpl = spawn,
+    locate = locateSpecruneBinary,
+    fallbackMs = BRIDGE_FALLBACK_MS,
+    warning = (text) => process.stderr.write(text),
+    now = () => Date.now(),
+  } = {}) {
     this.failures = 0;
     this.cooldownUntil = 0;
     this.lastFailure = "";
+    this.spawnImpl = spawnImpl;
+    this.locate = locate;
+    this.fallbackMs = fallbackMs;
+    this.warning = warning;
+    this.now = now;
   }
 
   call(method, params, root) {
-    if (Date.now() < this.cooldownUntil) {
+    if (this.now() < this.cooldownUntil) {
       return Promise.resolve({ ok: false, reason: "dead", message: this.lastFailure });
     }
     return this.exchange(method, params, root);
@@ -74,13 +85,14 @@ class HookBridge {
   exchange(method, params, root) {
     return new Promise((resolveCall) => {
       let child;
-      const viaCmd = isCmdShim(locateSpecruneBinary());
+      const binary = this.locate();
+      const viaCmd = isCmdShim(binary);
       try {
         // 定位结果可能是 Windows 上的 npm shim（.cmd），Node 不能直接 spawn，
         // 得经 cmd.exe —— 计划由 locate.js 统一给出，与面板/其它宿主同一契约。
-        const plan = specruneSpawnPlan(locateSpecruneBinary(), ["hook-serve"]);
+        const plan = specruneSpawnPlan(binary, ["hook-serve"]);
         // detached: false —— 父子同生共死，不做后台进程。
-        child = spawn(plan.command, plan.args, {
+        child = this.spawnImpl(plan.command, plan.args, {
           cwd: root,
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
@@ -112,7 +124,8 @@ class HookBridge {
         }
         // .cmd 分支下 child.pid 是 cmd.exe：只 kill 它会留下真正的 CLI 子进程
         // （正是卡死的那个），每轮 hook 就多一个孤儿。超时/异常路径杀整棵树。
-        if (viaCmd && (result.reason === "timeout" || result.reason === "dead")) killTree(child);        else {
+        if (viaCmd && (result.reason === "timeout" || result.reason === "dead")) killTree(child);
+        else {
           try {
             if (child.exitCode === null) child.kill();
           } catch {
@@ -121,28 +134,33 @@ class HookBridge {
         }
         resolveCall(result);
       };
+      // 所有异步失败入口都经过这里：finish 只能定案一次，已定案的流关闭/迟到事件
+      // 不能再增加连续失败计数。
+      const fail = (message, result) => {
+        if (settled) return;
+        this.noteFailure(message);
+        finish(result);
+      };
       // 超时**必须**计入熔断：这段预算防的是「桥还在但不回话」——卡死、死锁、git
       // 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却。
       const timer = setTimeout(() => {
-        this.noteFailure(`超时：${BRIDGE_FALLBACK_MS}ms 内没回话`);
-        finish({ ok: false, reason: "timeout" });
-      }, BRIDGE_FALLBACK_MS);
+        fail(`超时：${this.fallbackMs}ms 内没回话`, { ok: false, reason: "timeout" });
+      }, this.fallbackMs);
 
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成未捕获异常。
       child.on("error", (err) => {
-        this.noteFailure(`启动失败：${err?.message ?? String(err)}`);
-        finish({ ok: false, reason: "dead" });
+        fail(`启动失败：${err?.message ?? String(err)}`, { ok: false, reason: "dead" });
       });
       child.on("exit", (code) => {
         exitCode = code;
       });
       child.stdout?.on("data", (chunk) => {
+        if (settled) return;
         buf = Buffer.concat([buf, chunk]);
         const frame = decodeFrame(buf);
         if (frame === undefined) return; // 半截帧，等下一块
         if (frame === null) {
-          this.noteFailure("响应流解帧失败");
-          finish({ ok: false, reason: "dead" });
+          fail("响应流解帧失败", { ok: false, reason: "dead" });
           return;
         }
         // 桥的 error 是**裸字符串**（不是 JSON-RPC 的那个对象）：hook-serve
@@ -162,26 +180,29 @@ class HookBridge {
       // 监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于 stdout
       // 排空触发，那一刻判失败会把**已经写完、正在路上的**应答丢掉。
       child.stdout?.on("close", () => {
+        // 成功、解帧错误或超时已经由 finish 定案；随后收流只是正常清理，
+        // 不能再记一次失败（否则成功清零后 close 又把计数加回来）。
+        if (settled) return;
         if (exitCode === BUDGET_MISS_EXIT_CODE) {
           // Go 侧主动放弃：本轮无答案，但桥是健康的。不计熔断、不告警。
           finish({ ok: false, reason: "budget" });
           return;
         }
         if (exitCode !== null) {
-          this.noteFailure(`没有响应帧就退出（exit ${exitCode}）`);
-          finish({ ok: false, reason: "dead" });
+          fail(`没有响应帧就退出（exit ${exitCode}）`, { ok: false, reason: "dead" });
           return;
         }
         // 'close' 先于 'exit' 的正常情形：给 50ms 等退出码，再定案。
         const settledByExit = () => {
+          if (settled) return;
           if (exitCode === BUDGET_MISS_EXIT_CODE) {
             finish({ ok: false, reason: "budget" });
             return;
           }
-          this.noteFailure(
+          fail(
             exitCode === null ? "没有响应帧就结束了" : `没有响应帧就退出（exit ${exitCode}）`,
+            { ok: false, reason: "dead" },
           );
-          finish({ ok: false, reason: "dead" });
         };
         const graceTimer = setTimeout(settledByExit, 50);
         child.once("exit", () => {
@@ -195,8 +216,7 @@ class HookBridge {
         // id 恒为 1 —— 每进程只有一个请求，不用于配对。
         child.stdin?.write(encodeFrame({ id: 1, method, params }));
       } catch {
-        this.noteFailure("写入请求帧失败（stdin 已关）");
-        finish({ ok: false, reason: "dead" });
+        fail("写入请求帧失败（stdin 已关）", { ok: false, reason: "dead" });
       }
     });
   }
@@ -207,10 +227,10 @@ class HookBridge {
     this.failures += 1;
     this.lastFailure = reason;
     if (this.failures < MAX_SPAWN_FAILURES) return;
-    this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
+    this.cooldownUntil = this.now() + RETRY_COOLDOWN_MS;
     this.failures = 0;
-    const binary = locateSpecruneBinary();
-    process.stderr.write(
+    const binary = this.locate();
+    this.warning(
       `[specrune] 警告：注入桥已连续 ${MAX_SPAWN_FAILURES} 次没能应答（本轮原因：${reason}），` +
         `接下来 ${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级。\n` +
         `  排查：① 当前解析到 \`${binary}\`，先确认它能跑（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
