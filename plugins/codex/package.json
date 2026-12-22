@@ -1,7 +1,7 @@
 {
   "name": "specrune-codex",
   "version": "0.1.0",
-  "description": "SpecRune 的 Codex 宿主适配与项目级安装器：装配 .codex/agents 子代理，并合并 .codex/hooks.json 的事件 hook",
+  "description": "为 Codex 在用户或项目目录安装 SpecRune Hooks、子代理和技能",
   "type": "module",
   "bin": {
     "specrune-codex": "bin/specrune-codex.mjs"

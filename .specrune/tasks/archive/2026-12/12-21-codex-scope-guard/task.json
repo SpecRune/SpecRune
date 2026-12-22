@@ -1,0 +1,35 @@
+{
+  "id": "codex-scope-guard",
+  "name": "codex-scope-guard",
+  "title": "保护 Codex 双范围卸载与旧副本清理",
+  "description": "复核 PR #203 的跨范围文件保护，修复清单校验异常导致的误选范围和旧目录清理导致的用户文件误删。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-21",
+  "completedAt": "2026-12-21",
+  "branch": "feature/codex-global-host",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "两种误删共用 Codex 卸载流程与保护用例，可在一个修复中验收。",
+  "relatedFiles": [
+    "plugins/codex/src/install.mjs",
+    "plugins/codex/test/install.test.mjs",
+    "npm/cli/lib/installer-core.mjs",
+    "plugins/codex/README.md",
+    ".specrune/spec/codex-host.md"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#203"
+  }
+}
