@@ -162,6 +162,7 @@ class HookBridge {
       // 监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于 stdout
       // 排空触发，那一刻判失败会把**已经写完、正在路上的**应答丢掉。
       child.stdout?.on("close", () => {
+        if (settled) return;
         if (exitCode === BUDGET_MISS_EXIT_CODE) {
           // Go 侧主动放弃：本轮无答案，但桥是健康的。不计熔断、不告警。
           finish({ ok: false, reason: "budget" });
@@ -173,7 +174,9 @@ class HookBridge {
           return;
         }
         // 'close' 先于 'exit' 的正常情形：给 50ms 等退出码，再定案。
+        let waited = false;
         const settledByExit = () => {
+          if (settled) return;
           if (exitCode === BUDGET_MISS_EXIT_CODE) {
             finish({ ok: false, reason: "budget" });
             return;
@@ -183,8 +186,13 @@ class HookBridge {
           );
           finish({ ok: false, reason: "dead" });
         };
-        const graceTimer = setTimeout(settledByExit, 50);
+        const graceTimer = setTimeout(() => {
+          waited = true;
+          settledByExit();
+        }, 50);
+        graceTimer.unref?.();
         child.once("exit", () => {
+          if (waited) return;
           clearTimeout(graceTimer);
           settledByExit();
         });
