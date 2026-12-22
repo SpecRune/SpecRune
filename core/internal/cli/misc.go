@@ -296,19 +296,18 @@ DSH 是标准组合包，不走 npx 安装器：在 DSH 的 Plugins 页安装并
 specrune-dsh-host（或 dsh plugin --profile <名> add specrune-dsh-host），更新与
 卸载同样归 DSH 插件管理器。
 
-宿主安装器默认按 project 安装，缺 .specrune/ 时会自动调用本命令，
-因此通常不需要先手动 init；单独运行 init 用于 core-only 项目、CI 或其它不经安装器
-的场景。
+Codex 首次安装默认由用户级原生插件管理 Hooks，技能和子代理全局安装。
+在项目根运行本命令初始化 .specrune/。全局安装也可选择文件方式，详见
+npx specrune-codex help。项目级安装缺 .specrune/ 时会自动初始化。
 
 两种安装模式（同一宿主二选一，避免每轮重复注入）：
-  project（插件安装器默认） 技能落 <项目>/.agents/skills；插件与技能都在项目内
+  project（Codex 使用 --scope project） 技能落 <项目>/.agents/skills；插件与技能都在项目内
   global（用 -g；skills 子命令仍默认 global） 技能落 ~/.agents/skills；项目里只有 .specrune/
-    切换用 specrune-opencode install -g 切到 global，或用 install --scope project
-    切到 project（适配器取 opencode / pi / claude / codex / dsh）；技能也可用
-    specrune skills install --scope global|project 单独切换。
-  插件安装能力：opencode / pi / claude 支持两种；codex 仅 project。
-  技能 scope 能力：都支持两种，包括 codex（它的插件只能 project，但技能可全局共享）。
+  opencode / pi / claude / codex 的插件和技能都支持两种范围，dsh 仅 global。
   （skills --adapter 五个都收；npx 宿主安装器只有前四个，DSH 走 Plugins 页）
+  切换范围时先卸载原范围的插件。例如 Codex 从项目级切到全局，可在项目根依次运行
+    npx specrune-codex uninstall --scope project
+    npx specrune-codex install -g
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。

@@ -193,6 +193,7 @@ export class HookBridge {
           return;
         }
         // 'close' 先于 'exit' 的正常情形：给 50ms 等退出码，再定案。
+        let waited = false;
         const settledByExit = () => {
           if (settled) return;
           if (exitCode === BUDGET_MISS_EXIT_CODE) {
@@ -204,8 +205,13 @@ export class HookBridge {
             { ok: false, reason: "dead" },
           );
         };
-        const graceTimer = setTimeout(settledByExit, 50);
+        const graceTimer = setTimeout(() => {
+          waited = true;
+          settledByExit();
+        }, 50);
+        graceTimer.unref?.();
         child.once("exit", () => {
+          if (waited) return;
           clearTimeout(graceTimer);
           settledByExit();
         });
