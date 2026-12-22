@@ -156,6 +156,17 @@
 - [x] 三份 `specrune-next/SKILL.md` 副本统一压成一行 `If Jev is enabled: \`specrune decide request-route --help\`; use only \`accepted\`.`；三份 SHA256 相同，当前总占用 106485 字节（余 11 字节）。详细语义仍在 CLI help/规范和任务文档，不放宽预算测试。
 - [x] 重跑 rebase 后的门禁：`gofmt -l ./internal/jev ./internal/cli ./internal/specrune ./cmd` 无输出；`go vet ./...` 通过；`golangci-lint run ./...` 0 issues；`go run ./cmd/specrune specs --check` 通过（57 文件 / 792.1 KB / 11444 行 / 87 示例）；修复后 `go test ./... -count=1 -timeout 20m` 3142 passed / 11 packages。
 
+### 6. API key 移入用户全局配置（2026-12-22）
+
+本节取代此前「`TYPESAFE_API_KEY` 从环境变量读取」的实现记录；旧章节仅保留当时的变更历史。
+
+- [x] `core/internal/specrune/jev_config.go`：`JevSettings` 新增 `APIKey string`，在 `enabled:true` 后读取用户级 `decisions.jev.api_key` 字符串并去首尾空白；非字符串返回 `invalid_config`（字段 `api_key`，不回显值）。保留 `api_key_required`（默认 `true`）的安全默认与显式无鉴权兼容网关行为。
+- [x] `core/internal/cli/decide.go`：删除 `decideAPIKey`、测试注入的 `getenv` 与环境变量读取；五条 `decide` 入口统一使用 `settings.APIKey`，更新帮助说明凭据只从同一全局配置块读取。旧的 `TYPESAFE_API_KEY` 即使仍在进程环境中也不会被读取。
+- [x] 测试：更新 `jev_config_test.go`、`user_config_test.go` 覆盖 API key 缺省/显式去空白/非字符串不泄露/disabled 忽略；`decide_test.go` 新增加载全局配置 key 的请求鉴权测试，既有 A/B/D/E/G 测试改为在全局配置中提供 key；兼容测试覆盖无 key 网关与配置 key；`env_contract_test.go` 与规范移除 `TYPESAFE_API_KEY` 登记。所有早期返回/path 用例仍断言零网络零审计。
+- [x] 同步 `.specrune/spec/cli-contract.md`、`.specrune/spec/core/cli-command-surface.md`、任务 `prd.md`/`design.md`；兼容配置示例为 `api_key` + `api_key_required`。
+- [x] 本地 Magpie 冒烟（隔离临时 HOME，配置 `api_key` 为测试占位值、未设置环境变量）：`request-route` 返回 `accepted/threshold_met`、`model=typesafe/jev-latest`、`audited=true`，耗时约 510 ms；生成 1 条审计且不含 key/Authorization/Bearer。反向对照：仅在环境中设置占位 key、配置没有 `api_key` 时返回 `fallback/missing_credentials`，无审计文件、未联网。临时目录已清理。
+- [x] 最终质量门禁（2026-12-22）：`gofmt -l ./internal/jev ./internal/cli ./internal/specrune ./cmd` 无输出；`go vet ./...` 通过；`golangci-lint run ./...` 0 issues；`go run ./cmd/specrune specs --check` 通过（57 文件 / 791.7 KB / 11443 行 / 87 示例）；`git diff --check` 无输出；`go test ./... -count=1 -timeout 20m` 3146 passed / 11 packages（首次全量因 `cli-command-surface.md` 增 234 B 超注入预算 232 B 失败，压缩 Jev 契约段至正好 24576 B 后通过；`TestHookServeBudgetMissExitsWithDedicatedCode` 曾偶发失败，独立重跑 5 次均通过）。
+
 ## 完成定义
 
 `prd.md` 的 11 条验收标准（A 5 条 + B/E 3 条 + D/G 3 条）均有自动化测试与命令输出可复核；设计中的结果枚举、配置默认值、审计字段与 CLI 契约一致；没有 C/F/H、hook 网络、任务状态或规范/门禁改动。交付物是代码、测试、文档和验证步骤，未提交的临时产物不存在。

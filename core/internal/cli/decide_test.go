@@ -17,7 +17,10 @@ import (
 	"specrune/internal/specrune"
 )
 
-const decideEnabledConfig = "decisions:\n  jev:\n    enabled: true\n"
+const (
+	decideEnabledConfig        = "decisions:\n  jev:\n    enabled: true\n"
+	decideEnabledWithKeyConfig = decideEnabledConfig + "    api_key: test-api-key\n"
+)
 
 func newDecideTestApp(t *testing.T, config, stdin string) (*App, *bytes.Buffer, *bytes.Buffer, string) {
 	t.Helper()
@@ -45,8 +48,7 @@ func newDecideTestApp(t *testing.T, config, stdin string) (*App, *bytes.Buffer, 
 		Stdin:   strings.NewReader(stdin),
 		Cwd:     root,
 		decideDeps: &decideTestDeps{
-			getenv: func(string) string { return "" },
-			now:    func() time.Time { return time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC) },
+			now: func() time.Time { return time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC) },
 		},
 	}
 	return app, stdout, stderr, root
@@ -115,8 +117,7 @@ func decideAuditFiles(t *testing.T, root string) []string {
 
 func TestDecideDisabledByDefaultHasNoSideEffects(t *testing.T) {
 	app, stdout, _, root := newDecideTestApp(t, "", "hello")
-	var envCalls atomic.Int32
-	app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "should-not-be-read" }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
 	decideUseServer(app, srv)
 
@@ -133,8 +134,8 @@ func TestDecideDisabledByDefaultHasNoSideEffects(t *testing.T) {
 	if got.Model != "jev-1.16.0" || got.Threshold != 0.80 || got.Pack != jev.RequestRoutePack || got.SchemaVersion != 1 {
 		t.Fatalf("disabled output defaults wrong: %+v", got)
 	}
-	if envCalls.Load() != 0 || calls.Load() != 0 {
-		t.Fatalf("disabled path read env %d times / made %d requests, want 0/0", envCalls.Load(), calls.Load())
+	if calls.Load() != 0 {
+		t.Fatalf("disabled path made %d requests, want 0", calls.Load())
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune", ".state")); !os.IsNotExist(err) {
 		t.Fatalf("disabled path created .state: err=%v", err)
@@ -166,8 +167,7 @@ func TestDecideIgnoresProjectJevSettings(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var envCalls atomic.Int32
-			app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "must-not-be-read" }
+			t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 
 			if code := app.Run(tc.args); code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -182,8 +182,8 @@ func TestDecideIgnoresProjectJevSettings(t *testing.T) {
 			if got.Model != specrune.DefaultJevModel || got.Threshold != specrune.DefaultJevRequestRouteThreshold {
 				t.Fatalf("project settings leaked into output: %+v", got)
 			}
-			if envCalls.Load() != 0 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
-				t.Fatalf("project settings caused env/network/audit: env=%d calls=%d audits=%d", envCalls.Load(), calls.Load(), len(decideAuditFiles(t, root)))
+			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+				t.Fatalf("project settings caused network/audit: calls=%d audits=%d", calls.Load(), len(decideAuditFiles(t, root)))
 			}
 		})
 	}
@@ -208,7 +208,7 @@ func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(projectCfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.decideDeps.getenv = func(string) string { return "" }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -240,8 +240,7 @@ func TestDecideEnabledFalseIgnoresOtherInvalidFields(t *testing.T) {
 func TestDecideInvalidConfigDoesNotReadCredentialOrNetwork(t *testing.T) {
 	cfg := "decisions:\n  jev:\n    enabled: true\n    model: jev-latest\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
-	var envCalls atomic.Int32
-	app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "key" }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
 	decideUseServer(app, srv)
 
@@ -252,21 +251,38 @@ func TestDecideInvalidConfigDoesNotReadCredentialOrNetwork(t *testing.T) {
 	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidConfig {
 		t.Fatalf("got %q/%q, want fallback/invalid_config", got.Outcome, got.Reason)
 	}
-	if envCalls.Load() != 0 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
 		t.Fatalf("invalid config touched credential/network/audit")
+	}
+}
+
+func TestDecideUsesAPIKeyFromGlobalConfig(t *testing.T) {
+	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
+		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := "decisions:\n  jev:\n    enabled: true\n    api_key: configured-test-key\n"
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
+	app, stdout, _, _ := newDecideTestApp(t, cfg, "hello")
+	decideUseServer(app, srv)
+
+	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
+	}
+	got := decodeDecideJSON(t, stdout)
+	if got.Outcome != jev.OutcomeAccepted || gotAuth != "Bearer configured-test-key" {
+		t.Fatalf("outcome=%q auth=%q, want accepted with configured key", got.Outcome, gotAuth)
 	}
 }
 
 func TestDecideMissingCredentials(t *testing.T) {
 	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "hello")
-	var envCalls atomic.Int32
-	app.decideDeps.getenv = func(name string) string {
-		envCalls.Add(1)
-		if name != "TYPESAFE_API_KEY" {
-			t.Errorf("unexpected env %q", name)
-		}
-		return "  "
-	}
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
 	decideUseServer(app, srv)
 
@@ -277,8 +293,8 @@ func TestDecideMissingCredentials(t *testing.T) {
 	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonMissingCredentials {
 		t.Fatalf("got %q/%q, want fallback/missing_credentials", got.Outcome, got.Reason)
 	}
-	if envCalls.Load() != 1 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
-		t.Fatalf("missing credentials: env=%d calls=%d audits=%d", envCalls.Load(), calls.Load(), len(decideAuditFiles(t, root)))
+	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+		t.Fatalf("missing credentials: calls=%d audits=%d", calls.Load(), len(decideAuditFiles(t, root)))
 	}
 }
 
@@ -291,9 +307,8 @@ func TestDecideInvalidInputDoesNotNetwork(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 			app.Stdin = bytes.NewReader(raw)
-			app.decideDeps.getenv = func(string) string { return "key" }
 			srv, calls := decideTestServer(t, 200, nil)
 			decideUseServer(app, srv)
 
@@ -313,8 +328,7 @@ func TestDecideInvalidInputDoesNotNetwork(t *testing.T) {
 
 func TestDecideAcceptedWithAudit(t *testing.T) {
 	input := "请继续当前任务"
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, input)
-	app.decideDeps.getenv = func(string) string { return "test-api-key" }
+	app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, input)
 	app.decideDeps.now = func() time.Time { return time.Date(2026, 12, 21, 1, 2, 3, 4, time.UTC) }
 
 	var requests atomic.Int32
@@ -410,8 +424,7 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 
 func TestDecideInputBoundary16KiBIsSent(t *testing.T) {
 	input := strings.Repeat("a", decideMaxInputBytes)
-	app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, input)
-	app.decideDeps.getenv = func(string) string { return "k" }
+	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, input)
 	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	var gotLen int
@@ -462,8 +475,7 @@ func TestDecideEvaluationOutcomes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "hello")
-			app.decideDeps.getenv = func(string) string { return "k" }
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
 			srv, calls := decideTestServer(t, 200, tc.body)
 			decideUseServer(app, srv)
 			args := []string{"decide", "request-route", "--text-file", "-", "--json"}
@@ -493,8 +505,7 @@ func TestDecideEvaluationOutcomes(t *testing.T) {
 }
 
 func TestDecideHTTPErrorIsFallbackAndAudited(t *testing.T) {
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "hello")
-	app.decideDeps.getenv = func(string) string { return "k" }
+	app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
 	srv, calls := decideTestServer(t, http.StatusInternalServerError, []byte("boom"))
 	decideUseServer(app, srv)
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
@@ -517,9 +528,8 @@ func (decideBlockingTransport) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func TestDecideTimeoutIsFallbackAndAudited(t *testing.T) {
-	cfg := decideEnabledConfig + "    timeout_ms: 100\n"
+	cfg := decideEnabledWithKeyConfig + "    timeout_ms: 100\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
-	app.decideDeps.getenv = func(string) string { return "k" }
 	app.decideDeps.client = &jev.Client{
 		HTTPClient: &http.Client{Transport: decideBlockingTransport{}},
 		Endpoint:   "http://example.invalid/v1/systemone",
@@ -537,8 +547,7 @@ func TestDecideTimeoutIsFallbackAndAudited(t *testing.T) {
 }
 
 func TestDecideNetworkErrorIsFallbackAndAudited(t *testing.T) {
-	app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, "hello")
-	app.decideDeps.getenv = func(string) string { return "k" }
+	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
 	app.decideDeps.client = &jev.Client{
 		HTTPClient: &http.Client{Transport: decideErrorTransport{}},
 		Endpoint:   "http://example.invalid/v1/systemone",
@@ -559,8 +568,7 @@ func (decideErrorTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func TestDecideAuditErrorForcesFallback(t *testing.T) {
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "hello")
-	app.decideDeps.getenv = func(string) string { return "k" }
+	app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
 	body := decideTestResponse("jev-1.16.0", "answer",
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	srv, _ := decideTestServer(t, 200, body)
@@ -585,8 +593,7 @@ func TestDecideAuditErrorForcesFallback(t *testing.T) {
 func TestDecideTextOutputMatchesJSON(t *testing.T) {
 	body := decideTestResponse("jev-1.16.0", "answer",
 		map[string]float64{"answer": 0.90, "continue_task": 0.07, "new_task_or_brainstorm": 0.03}, 0.8)
-	app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, "hello")
-	app.decideDeps.getenv = func(string) string { return "k" }
+	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
 	srv, _ := decideTestServer(t, 200, body)
 	decideUseServer(app, srv)
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-"}); code != 0 {
@@ -637,8 +644,7 @@ func TestDecideNonRepoAndMissingTextFileExit1(t *testing.T) {
 		t.Fatalf("non-repo exit=%d want 1", code)
 	}
 
-	app2, _, _, _ := newDecideTestApp(t, decideEnabledConfig, "")
-	app2.decideDeps.getenv = func(string) string { return "k" }
+	app2, _, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 	app2.decideDeps.client = &jev.Client{HTTPClient: &http.Client{Transport: decideErrorTransport{}}, Endpoint: "http://example.invalid"}
 	if code := app2.Run([]string{"decide", "request-route", "--text-file", "does-not-exist.txt"}); code != 1 {
 		t.Fatalf("missing text file exit=%d want 1", code)
@@ -658,14 +664,8 @@ func TestDecideUsesConfiguredBaseURL(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "/gateway/jev/\n    timeout_ms: 500\n"
+	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "/gateway/jev/\n    api_key: third-party-key\n    timeout_ms: 500\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
-	app.decideDeps.getenv = func(name string) string {
-		if name != "TYPESAFE_API_KEY" {
-			t.Errorf("unexpected env %q", name)
-		}
-		return "third-party-key"
-	}
 	app.decideDeps.now = func() time.Time { return time.Date(2026, 12, 21, 1, 2, 3, 4, time.UTC) }
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -685,8 +685,7 @@ func TestDecideUsesConfiguredBaseURL(t *testing.T) {
 func TestDecideInvalidBaseURLHasNoSideEffects(t *testing.T) {
 	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: ftp://gateway.example.com\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
-	var envCalls atomic.Int32
-	app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "key" }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
 	decideUseServer(app, srv)
 
@@ -697,7 +696,7 @@ func TestDecideInvalidBaseURLHasNoSideEffects(t *testing.T) {
 	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidConfig {
 		t.Fatalf("got %q/%q, want fallback/invalid_config", got.Outcome, got.Reason)
 	}
-	if envCalls.Load() != 0 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
 		t.Fatal("invalid base_url touched credential/network/audit")
 	}
 }

@@ -20,7 +20,7 @@
 | `core/internal/jev/client.go` | `net/http` 客户端：默认官方 endpoint，可按配置指向 System One 兼容的第三方部署；Bearer 凭据只放请求头，单次超时、响应大小上限、无重试。 |
 | `core/internal/jev/evaluate.go` | 纯函数：抽出单题校验/阈值判断；A 单题包装保持原行为，B 校验两个回答并整体判定，E 复用单题路径。不读环境、不写盘。 |
 | `core/internal/jev/audit.go` | `DecisionRecord` schema 与原子写 `.specrune/.state/decisions/<id>.json`；B 增加可选多回答字段，E 增加双侧输入摘要，旧 A 字段不变。 |
-| `core/internal/cli/decide.go` | `specrune decide request-route|review-risk|review-finding|spec-conflict|acceptance-verifiability` 入口：读显式文本、读配置、查环境凭据、调用、写审计、输出 JSON/文本。 |
+| `core/internal/cli/decide.go` | `specrune decide request-route|review-risk|review-finding|spec-conflict|acceptance-verifiability` 入口：读显式文本、读用户级配置及凭据、调用、写审计、输出 JSON/文本。 |
 | `core/internal/specrune/user_config.go` | 读取用户级 `~/.specrune/config.yaml` 的 `decisions.jev` 配置访问器与默认值；不改项目配置访问器行为。 |
 | `core/internal/specrune/assets/skills/specrune-next/SKILL.md` | 增加可选使用说明；同批同步安装副本 `.agents/skills/specrune-next/SKILL.md`。 |
 
@@ -30,7 +30,7 @@
 
 1. 宿主动手把**本轮用户消息的显式摘录**写入 stdin（或 `--text-file <path>`）并调用 `specrune decide request-route --text-file - [--has-active-task] [--json]`。入口不扫仓库、不读 `.specrune/tasks/**`、不读会话记录、不读 PRD/规范；`--has-active-task` 是调用方提供的布尔事实，核心不据此读或改任务。
 2. 入口先从用户级 `~/.specrune/config.yaml` 读配置，项目配置不参与。`decisions.jev.enabled` 缺省为 `false`：直接输出 `fallback` / `disabled`，**不读取凭据、不开网络、不写审计**。配置存在但非法：`fallback` / `invalid_config`，同样不开网络。
-3. 仅在启用且配置合法时，读环境变量 `TYPESAFE_API_KEY`。默认 `api_key_required: true`：空或缺失即 `fallback` / `missing_credentials`，不开网络。显式设为 `false` 时允许无凭据连接不鉴权的兼容网关；若凭据非空仍作为 `Authorization: Bearer` 发送。凭据不写入配置文件、载荷、日志、审计或 stdout。
+3. 仅在启用且配置合法时，从同一用户级 `decisions.jev` 配置块读取字符串 `api_key`（去首尾空白），不从环境变量读取。默认 `api_key_required: true`：空或缺失即 `fallback` / `missing_credentials`，不开网络。显式设为 `false` 时允许无凭据连接不鉴权的兼容网关；若凭据非空仍作为 `Authorization: Bearer` 发送。凭据只存放在该用户级配置文件，不写入载荷、日志、审计或 stdout。
 4. 校验显式文本：按原始 UTF-8 字节计，非空且 ≤ 16 KiB（含边界）；空、纯空白、非法 UTF-8、超限：`fallback` / `invalid_input`，不开网络。文本不做任何自动拼接或截断。
 5. 构造单题请求：`state = {"user_message": <原文>, "has_active_task": <bool>}`，`model = 配置的固定版本或 provider 限定的别名（默认 jev-1.16.0）`，`questions = request-route@1` 的固定问题。除此之外不发送任何字段。
 6. 向 `base_url` 对应的 System One endpoint 发一次 POST（默认 `https://api.typesafe.ai/v1/systemone`）。默认总超时 3000 ms（配置可调 100–30000 ms），不自动重试；HTTP 非 2xx、超时、网络错误、响应 > 64 KiB、非 JSON 或结构不合法都是 `fallback`，分别用可区分的 `reason`。不跟随重定向，避免把 Authorization 带离目标站点。
@@ -49,7 +49,8 @@ decisions:
     enabled: true              # 缺省 false；只有显式 true 才可能联网
     model: jev-1.16.0          # 缺省；裸 ID 必须是 jev-x.y.z；兼容网关可写 provider/jev-x.y.z 或 provider/jev-latest
     base_url: https://api.typesafe.ai  # 缺省官方地址；可填第三方 System One 兼容部署的根地址
-    api_key_required: true     # 缺省 true；false 时允许无 TYPESAFE_API_KEY 访问不鉴权的兼容网关
+    api_key: ""                # 缺省空的字符串；去首尾空白后作为 Bearer 凭据；不从环境变量读取
+    api_key_required: true     # 缺省 true；false 时允许缺少 api_key 访问不鉴权的兼容网关
     timeout_ms: 3000           # 缺省 3000；100–30000
     thresholds:
       request_route: 0.80      # 缺省 0.80；[0,1] 有限数，对当前用户的所有仓库生效
@@ -59,8 +60,8 @@ decisions:
 
 - 默认模型选 `jev-1.16.0`：研究时（2026-12-20）官方 Models 页把它列为 1.16 LTSafe（自 2026-12-16 起 24 个月），并建议生产固定版本 ID（<https://docs.typesafe.ai/models>）。官方默认仍固定版本；面向兼容网关额外接受 provider 限定的固定版本或 `provider/jev-latest`（如本地 Magpie 的 `typesafe/jev-latest`）。裸 `jev-latest` / `jev-preview`、多斜杠或大写 provider 均非法。最新别名请求的实际响应必须解析为具体 `jev-x.y.z`，不能只是回显别名。
 - 缺省值是安全默认：整块缺失即关闭；`enabled: false` 时不解析其余字段也不联网。非法类型、越界数值、非法模型格式、`enabled` 非 bool 均为 `invalid_config` 回退，不开网络。
-- `base_url` 必须是不含用户名/密码、query 或 fragment 的 `http(s)` 绝对 URL；允许自托管的 `http`。可传 origin、路径前缀、以 `/v1` 结尾的版本前缀，或已包含 `/v1/systemone` 的完整 endpoint；客户端会归一化到唯一一次 `POST …/v1/systemone`。`TYPESAFE_API_KEY` 会发送到配置的地址，因此只能填写受信任的部署；内嵌凭据不得写入 URL。
-- `api_key_required` 缺省 `true`，保持官方服务的安全默认。仅对受信任、明确不鉴权的本地/内网网关设为 `false`；环境变量缺失或空白时不发送 `Authorization`，非空时仍发送（去首尾空白），因此配置错误地允许无 key 不会意外丢弃已提供的凭据。
+- `base_url` 必须是不含用户名/密码、query 或 fragment 的 `http(s)` 绝对 URL；允许自托管的 `http`。可传 origin、路径前缀、以 `/v1` 结尾的版本前缀，或已包含 `/v1/systemone` 的完整 endpoint；客户端会归一化到唯一一次 `POST …/v1/systemone`。`api_key` 会发送到配置的地址，因此只能填写受信任的部署；内嵌凭据不得写入 URL。
+- `api_key_required` 缺省 `true`，保持官方服务的安全默认。仅对受信任、明确不鉴权的本地/内网网关设为 `false`；`api_key` 缺失或空白时不发送 `Authorization`，非空时仍发送（去首尾空白），因此配置错误地允许无 key 不会意外丢弃已提供的凭据。`api_key` 非字符串为 `invalid_config` 且错误不回显值；它不从环境变量读取，也不出现在载荷、日志、审计或 stdout。
 - 阈值只从用户级配置读，不接受本轮命令行/环境变量覆盖；对当前用户的所有仓库生效，项目配置无法覆盖。阈值只用于选择概率，不用于 `confidence`。五个阈值键彼此独立；缺省均 0.80，任一存在但类型/范围非法仍使整个 Jev 配置 `invalid_config`。
 
 ## `request-route@1` 问题包
@@ -91,7 +92,7 @@ decisions:
 
 - 位置：`.specrune/.state/decisions/<UTC 时间>-<16 位随机 hex>.json`；`.state` 是已 gitignore、可删的本地观测区，不进入快照/哈希。每文件独立创建、`WriteFileAtomic`（临时文件 + rename）落盘，权限 0600，目录 0700；不覆写旧记录，并发调用各写各文件。清理沿用 `.state`，首版不自动清理。
 - 字段：`schema_version`、`id`（即 `audit_id`，一次调用唯一）、`at`（UTC RFC3339Nano）、`pack`、`model_requested`、`model_returned`、`threshold`、`outcome`、`reason`、`suggestion`、`probabilities`、`confidence`、`latency_ms`、`usage`（若响应带）；`input` 仅 `{bytes, sha256}`（原文的摘要，不存原文或可重建原文的正文）。失败记录可以缺概率/模型返回字段，但保留 `outcome`、`reason`、`id`、耗时。
-- 绝不写：`TYPESAFE_API_KEY`、Authorization 头、原始请求/响应体、异常堆栈或可能含原文的错误文本。固定枚举的 `reason` 足够排查，详细日志由调用方自己的宿主日志决定（不得复制凭据）。
+- 绝不写：`api_key`、Authorization 头、原始请求/响应体、异常堆栈或可能含原文的错误文本。固定枚举的 `reason` 足够排查，详细日志由调用方自己的宿主日志决定（不得复制凭据）。
 - 先写审计、后向 stdout 发布可采用的 `accepted`：写失败就降为 `audit_error`。崩溃时可能只有审计文件而宿主没拿到输出（安全侧）；不会出现宿主拿到 accepted 而没有审计的路径。
 
 ## 失败、隐私与回滚
@@ -213,6 +214,6 @@ decisions:
 
 ## 未验证与风险
 
-- 官方 0.3 秒/例、准确率是厂商口径；未用真实 `TYPESAFE_API_KEY` 实测前，不把延迟/准确率写成保证。验收只保证确定性契约与本地自动化测试，实测是部署后的观察。
+- 官方 0.3 秒/例、准确率是厂商口径；未用真实 TypeSafe API key 实测前，不把延迟/准确率写成保证。验收只保证确定性契约与本地自动化测试，实测是部署后的观察。
 - 供应商可能限流、返回额外字段或改变模型；实现按「不认识的响应 → invalid_response 回退」处理，docs 的 schema 只按当前读取。数据是否不留训练/是否 ZDR 以实际合同为准，本设计只用最小载荷降低暴露。
 - 用户消息可能含提示注入；Jev 的 `choice` 被限域到固定三标签并受阈值与上下文约束，只作建议，不把任何返回文字执行。不因模型输出扩大能力。

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"specrune/internal/jev"
@@ -142,13 +141,8 @@ func TestDecideReviewRiskAcceptedWithAuditAndRequestShape(t *testing.T) {
 	text := "PRIVATE_DIFF_MARKER_42\n+ changed error handling"
 	body := followupReviewRiskBody(t, jev.ReviewRiskLabelHigh, jev.ReviewFocusLabelSecurity, 0.86, 0.84, 0.05)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, text)
-	app.decideDeps.getenv = func(name string) string {
-		if name != "TYPESAFE_API_KEY" {
-			t.Errorf("unexpected env %q", name)
-		}
-		return "followup-test-key"
-	}
+	cfg := decideEnabledConfig + "    api_key: followup-test-key\n"
+	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
 	if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
@@ -251,8 +245,7 @@ func TestDecideReviewRiskEscalatedOutcomesAreAuditedWithoutSuggestions(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			body := followupReviewRiskBody(t, tc.risk, tc.focus, tc.riskTop, tc.focusTop, 0.99)
 			srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "diff excerpt")
-			app.decideDeps.getenv = func(string) string { return "key" }
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
 			decideUseServer(app, srv)
 			if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -281,8 +274,7 @@ func TestDecideReviewRiskEscalatedOutcomesAreAuditedWithoutSuggestions(t *testin
 func TestDecideReviewRiskInvalidResponseAndAuditError(t *testing.T) {
 	t.Run("invalid response", func(t *testing.T) {
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, []byte(`{"model":"jev-1.16.0","answers":{}}`))
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "diff excerpt")
-		app.decideDeps.getenv = func(string) string { return "key" }
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
 			t.Fatalf("exit=%d", code)
@@ -300,8 +292,7 @@ func TestDecideReviewRiskInvalidResponseAndAuditError(t *testing.T) {
 	t.Run("audit error clears suggestions but keeps diagnostics", func(t *testing.T) {
 		body := followupReviewRiskBody(t, jev.ReviewRiskLabelMedium, jev.ReviewFocusLabelTests, 0.90, 0.90, 0.9)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "diff excerpt")
-		app.decideDeps.getenv = func(string) string { return "key" }
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
 		app.decideDeps.writeRecord = func(string, jev.DecisionRecord) error { return errors.New("disk full") }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
@@ -329,8 +320,7 @@ func TestDecideReviewRiskInvalidInputsDoNotNetworkOrAudit(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := decideTestServer(t, http.StatusOK, nil)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, tc.stdin)
-			app.decideDeps.getenv = func(string) string { return "key" }
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, tc.stdin)
 			decideUseServer(app, srv)
 			if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
 				t.Fatalf("exit=%d", code)
@@ -349,8 +339,7 @@ func TestDecideReviewRiskInvalidInputsDoNotNetworkOrAudit(t *testing.T) {
 func TestDecideReviewRiskTextOutput(t *testing.T) {
 	body := followupReviewRiskBody(t, jev.ReviewRiskLabelHigh, jev.ReviewFocusLabelSecurity, 0.90, 0.90, 0.12)
 	srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-	app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, "diff excerpt")
-	app.decideDeps.getenv = func(string) string { return "key" }
+	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
 	decideUseServer(app, srv)
 	if code := app.Run([]string{"decide", "review-risk", "--text-file", "-"}); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -389,8 +378,7 @@ func TestDecideFollowupDisabledAndMissingCredentials(t *testing.T) {
 					wantReason = jev.ReasonMissingCredentials
 				}
 				app, stdout, _, root := newDecideTestApp(t, config, "hello")
-				var envCalls atomic.Int32
-				app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "" }
+				t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 				srv, calls := decideTestServer(t, http.StatusOK, nil)
 				decideUseServer(app, srv)
 				if code := app.Run(tc.args); code != 0 {
@@ -410,9 +398,6 @@ func TestDecideFollowupDisabledAndMissingCredentials(t *testing.T) {
 				if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
 					t.Fatal("disabled/missing-key follow-up decision reached network or audit")
 				}
-				if mode == "disabled" && envCalls.Load() != 0 {
-					t.Fatal("disabled decision read credentials")
-				}
 			})
 		}
 	}
@@ -423,7 +408,7 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 	right := "RIGHT_SPEC_MARKER_beta"
 	body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.17)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	cfg := "decisions:\n  jev:\n    enabled: true\n    thresholds:\n      spec_conflict: 0.85\n"
+	cfg := "decisions:\n  jev:\n    enabled: true\n    api_key: paired-test-key\n    thresholds:\n      spec_conflict: 0.85\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "")
 	if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte(left), 0o644); err != nil {
 		t.Fatal(err)
@@ -431,7 +416,6 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 	if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte(right), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.decideDeps.getenv = func(string) string { return "paired-test-key" }
 	decideUseServer(app, srv)
 
 	if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {
@@ -509,11 +493,10 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 	t.Run("one stdin side allowed", func(t *testing.T) {
 		body := followupSpecConflictBody(t, jev.SpecConflictLabelNoIssue, 0.91, 0.2)
 		srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "stdin left spec")
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "stdin left spec")
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("file right spec"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app.decideDeps.getenv = func(string) string { return "key" }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "-", "--right-file", "right.txt", "--json"}); code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -544,14 +527,13 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 		right := strings.Repeat("b", 8*1024)
 		body := followupSpecConflictBody(t, jev.SpecConflictLabelNoIssue, 0.91, 0.2)
 		srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte(left), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte(right), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app.decideDeps.getenv = func(string) string { return "key" }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -592,14 +574,13 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := decideTestServer(t, http.StatusOK, nil)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 			if err := os.WriteFile(filepath.Join(root, "left.txt"), tc.left, 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(root, "right.txt"), tc.right, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			app.decideDeps.getenv = func(string) string { return "key" }
 			decideUseServer(app, srv)
 			if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -616,12 +597,11 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 }
 
 func TestDecideSpecConflictMissingFileExit1(t *testing.T) {
-	app, _, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+	app, _, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 	if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var envCalls atomic.Int32
-	app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "key" }
+	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, http.StatusOK, nil)
 	decideUseServer(app, srv)
 	if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "missing.txt", "--right-file", "right.txt", "--json"}); code != 1 {
@@ -646,14 +626,13 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := followupSpecConflictBody(t, tc.choice, tc.top, 0.99)
 			srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 			if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			app.decideDeps.getenv = func(string) string { return "key" }
 			decideUseServer(app, srv)
 			if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {
 				t.Fatalf("exit=%d", code)
@@ -672,14 +651,13 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 	t.Run("text output", func(t *testing.T) {
 		body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.2)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app.decideDeps.getenv = func(string) string { return "key" }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt"}); code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -701,14 +679,13 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 	t.Run("audit error clears suggestion", func(t *testing.T) {
 		body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.2)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app.decideDeps.getenv = func(string) string { return "key" }
 		app.decideDeps.writeRecord = func(string, jev.DecisionRecord) error { return errors.New("disk full") }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {

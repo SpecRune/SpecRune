@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"specrune/internal/jev"
@@ -39,13 +38,8 @@ func TestDecideReviewFindingAcceptedWithAuditAndRequestShape(t *testing.T) {
 	body := dgReviewFindingBody(t, "jev-1.16.0",
 		jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.86, 0.84, 0.05)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, text)
-	app.decideDeps.getenv = func(name string) string {
-		if name != "TYPESAFE_API_KEY" {
-			t.Errorf("unexpected env %q", name)
-		}
-		return "dg-test-key"
-	}
+	cfg := decideEnabledConfig + "    api_key: dg-test-key\n"
+	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
 	if code := app.Run([]string{"decide", "review-finding", "--text-file", "-", "--json"}); code != 0 {
@@ -186,8 +180,7 @@ func TestDecideReviewFindingEscalatedAndInvalidResponsesAreAudited(t *testing.T)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := newFollowupCaptureServer(t, http.StatusOK, tc.body)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "finding excerpt")
-			app.decideDeps.getenv = func(string) string { return "dg-test-key" }
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "finding excerpt")
 			decideUseServer(app, srv)
 
 			if code := app.Run([]string{"decide", "review-finding", "--text-file", "-", "--json"}); code != 0 {
@@ -221,13 +214,8 @@ func TestDecideAcceptanceVerifiabilityAcceptedWithAuditAndRequestShape(t *testin
 	text := "PRIVATE_CRITERION_MARKER_17\nUpload completes without errors."
 	body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", jev.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.42)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, text)
-	app.decideDeps.getenv = func(name string) string {
-		if name != "TYPESAFE_API_KEY" {
-			t.Errorf("unexpected env %q", name)
-		}
-		return "dg-test-key"
-	}
+	cfg := decideEnabledConfig + "    api_key: dg-test-key\n"
+	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
 	if code := app.Run([]string{"decide", "acceptance-verifiability", "--text-file", "-", "--json"}); code != 0 {
@@ -334,8 +322,7 @@ func TestDecideAcceptanceVerifiabilityOutcomesAndInvalidResponse(t *testing.T) {
 				body = dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", tc.choice, tc.top, 0.99)
 			}
 			srv, calls := newFollowupCaptureServer(t, http.StatusOK, body)
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "criterion excerpt")
-			app.decideDeps.getenv = func(string) string { return "dg-test-key" }
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "criterion excerpt")
 			decideUseServer(app, srv)
 
 			if code := app.Run([]string{"decide", "acceptance-verifiability", "--text-file", "-", "--json"}); code != 0 {
@@ -368,8 +355,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityTextOutput(t *testing.T) {
 		body := dgReviewFindingBody(t, "jev-1.16.0",
 			jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.90, 0.88, 0.12)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, "finding excerpt")
-		app.decideDeps.getenv = func(string) string { return "dg-test-key" }
+		app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "finding excerpt")
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "review-finding", "--text-file", "-"}); code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -390,8 +376,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityTextOutput(t *testing.T) {
 	t.Run("acceptance-verifiability", func(t *testing.T) {
 		body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", jev.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.30)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
-		app, stdout, _, _ := newDecideTestApp(t, decideEnabledConfig, "criterion excerpt")
-		app.decideDeps.getenv = func(string) string { return "dg-test-key" }
+		app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "criterion excerpt")
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "acceptance-verifiability", "--text-file", "-"}); code != 0 {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
@@ -427,9 +412,8 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityInvalidInput(t *testing.T)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			app, stdout, _, root := newDecideTestApp(t, decideEnabledConfig, "")
+			app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 			app.Stdin = bytes.NewReader(tc.raw)
-			app.decideDeps.getenv = func(string) string { return "dg-test-key" }
 			srv, calls := decideTestServer(t, http.StatusOK, nil)
 			decideUseServer(app, srv)
 
@@ -468,11 +452,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityDisabledAndMissingKey(t *t
 					wantReason = jev.ReasonMissingCredentials
 				}
 				app, stdout, _, root := newDecideTestApp(t, cfg, "excerpt")
-				var envCalls atomic.Int32
-				app.decideDeps.getenv = func(string) string {
-					envCalls.Add(1)
-					return ""
-				}
+				t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 				srv, callCount := decideTestServer(t, http.StatusOK, nil)
 				decideUseServer(app, srv)
 
@@ -488,9 +468,6 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityDisabledAndMissingKey(t *t
 				}
 				if callCount.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
 					t.Fatal("early fallback touched network or audit")
-				}
-				if mode == "disabled" && envCalls.Load() != 0 {
-					t.Fatal("disabled config read credentials")
 				}
 			})
 		}

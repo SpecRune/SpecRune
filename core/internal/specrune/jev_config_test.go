@@ -21,7 +21,7 @@ func TestJevSettingsDefaults(t *testing.T) {
 			if got.Enabled {
 				t.Fatal("enabled should default to false")
 			}
-			if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.APIKeyRequired != DefaultJevAPIKeyRequired || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
+			if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.APIKey != "" || got.APIKeyRequired != DefaultJevAPIKeyRequired || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
 				t.Fatalf("unexpected defaults: %+v", got)
 			}
 		})
@@ -35,6 +35,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 				"enabled":          true,
 				"model":            "typesafe/jev-latest",
 				"base_url":         "https://gateway.example.com/jev/",
+				"api_key":          "  gateway-test-key  ",
 				"api_key_required": false,
 				"timeout_ms":       1200,
 				"thresholds":       map[string]any{"request_route": 0.9, "review_risk": 0.7, "spec_conflict": 0.6},
@@ -45,7 +46,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !got.Enabled || got.Model != "typesafe/jev-latest" || got.BaseURL != "https://gateway.example.com/jev" || got.APIKeyRequired || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 || got.ReviewRiskThreshold != 0.7 || got.SpecConflictThreshold != 0.6 {
+	if !got.Enabled || got.Model != "typesafe/jev-latest" || got.BaseURL != "https://gateway.example.com/jev" || got.APIKey != "gateway-test-key" || got.APIKeyRequired || got.TimeoutMS != 1200 || got.RequestRouteThreshold != 0.9 || got.ReviewRiskThreshold != 0.7 || got.SpecConflictThreshold != 0.6 {
 		t.Fatalf("unexpected settings: %+v", got)
 	}
 }
@@ -58,8 +59,43 @@ func TestJevSettingsEnabledOnlyUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.APIKeyRequired != DefaultJevAPIKeyRequired || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
+	if got.Model != DefaultJevModel || got.BaseURL != DefaultJevBaseURL || got.APIKey != "" || got.APIKeyRequired != DefaultJevAPIKeyRequired || got.TimeoutMS != DefaultJevTimeoutMS || got.RequestRouteThreshold != DefaultJevRequestRouteThreshold || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
 		t.Fatalf("unexpected defaults: %+v", got)
+	}
+}
+
+func TestJevSettingsReadsAPIKeyFromConfig(t *testing.T) {
+	cfg := &UserConfig{Raw: map[string]any{
+		"decisions": map[string]any{"jev": map[string]any{
+			"enabled": true,
+			"api_key": "  global-test-key  ",
+		}},
+	}}
+	got, err := cfg.JevSettings()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.APIKey != "global-test-key" {
+		t.Fatalf("APIKey = %q, want trimmed configured key", got.APIKey)
+	}
+}
+
+func TestJevSettingsRejectsNonStringAPIKeyWithoutLeakingValue(t *testing.T) {
+	cfg := &UserConfig{Raw: map[string]any{
+		"decisions": map[string]any{"jev": map[string]any{
+			"enabled": true,
+			"api_key": map[string]any{"value": "secret-api-key-value"},
+		}},
+	}}
+	_, err := cfg.JevSettings()
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if !strings.Contains(err.Error(), "api_key") {
+		t.Fatalf("error %q should name api_key", err)
+	}
+	if strings.Contains(err.Error(), "secret-api-key-value") {
+		t.Fatalf("error must not leak the invalid value: %q", err)
 	}
 }
 
@@ -181,6 +217,7 @@ func TestJevSettingsInvalid(t *testing.T) {
 		{"base_url credentials", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://user:hunter2@gateway.example.com"}}}, "base_url"},
 		{"base_url query", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://gateway.example.com/?tenant=secret"}}}, "base_url"},
 		{"base_url fragment", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "base_url": "https://gateway.example.com/#secret"}}}, "base_url"},
+		{"api_key not string", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "api_key": 123}}}, "api_key"},
 		{"api_key_required not bool", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "api_key_required": "false"}}}, "api_key_required"},
 		{"timeout too low", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "timeout_ms": 99}}}, "timeout_ms"},
 		{"timeout too high", map[string]any{"decisions": map[string]any{"jev": map[string]any{"enabled": true, "timeout_ms": 30001}}}, "timeout_ms"},
@@ -222,8 +259,8 @@ func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled": false, "model": "jev-latest", "base_url": "not a url", "timeout_ms": -1,
-			"api_key_required": "no",
-			"thresholds":       map[string]any{"request_route": "bad", "review_risk": true, "spec_conflict": -1},
+			"api_key": map[string]any{"value": "ignored"}, "api_key_required": "no",
+			"thresholds": map[string]any{"request_route": "bad", "review_risk": true, "spec_conflict": -1},
 		}},
 	}}
 	got, err := cfg.JevSettings()

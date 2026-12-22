@@ -31,6 +31,7 @@ type JevSettings struct {
 	Enabled                          bool
 	Model                            string
 	BaseURL                          string
+	APIKey                           string
 	APIKeyRequired                   bool
 	TimeoutMS                        int
 	RequestRouteThreshold            float64
@@ -132,6 +133,13 @@ func (c *UserConfig) JevSettings() (JevSettings, error) {
 			return out, &JevConfigError{Field: "base_url", Problem: "必须是无凭据、query 或 fragment 的 http(s) 绝对 URL"}
 		}
 		out.BaseURL = normalized
+	}
+	if raw, exists := jevMap["api_key"]; exists {
+		s, ok := raw.(string)
+		if !ok {
+			return out, &JevConfigError{Field: "api_key", Problem: "必须是字符串"}
+		}
+		out.APIKey = strings.TrimSpace(s)
 	}
 	if raw, exists := jevMap["api_key_required"]; exists {
 		b, ok := raw.(bool)

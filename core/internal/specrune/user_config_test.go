@@ -21,7 +21,7 @@ func TestLoadUserConfigReadsHomeJevSettings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: http://127.0.0.1:3425/v1\n    api_key_required: false\n    thresholds:\n      review_finding: 0.65\n"
+	content := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: http://127.0.0.1:3425/v1\n    api_key: global-file-test-key\n    api_key_required: false\n    thresholds:\n      review_finding: 0.65\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestLoadUserConfigReadsHomeJevSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !settings.Enabled || settings.Model != "typesafe/jev-latest" || settings.APIKeyRequired ||
+	if !settings.Enabled || settings.Model != "typesafe/jev-latest" || settings.APIKey != "global-file-test-key" || settings.APIKeyRequired ||
 		settings.ReviewFindingThreshold != 0.65 || settings.RequestRouteThreshold != DefaultJevRequestRouteThreshold {
 		t.Fatalf("unexpected settings: %+v", settings)
 	}
