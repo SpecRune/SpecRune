@@ -78,7 +78,8 @@ func (a *App) decideHelp() {
   specrune decide spec-conflict --left-file <路径|-> --right-file <路径|-> [--json]
   specrune decide acceptance-verifiability --text-file <路径|-> [--json]
 
-可选的 Jev 语义判断建议（decisions.jev.enabled 默认 false；只提示，不改任务/规范/状态）。
+可选的 Jev 语义判断建议（只读用户级 ~/.specrune/config.yaml 的 decisions.jev；
+项目 .specrune/config.yaml 不参与；enabled 默认 false；只提示，不改任务/规范/状态）。
   request-route  --text-file <路径|->   显式提交用户消息（≤16384 UTF-8 字节；- 为 stdin）
                  --has-active-task      当前是否已有绑定任务（默认 false）
   review-risk    --text-file <路径|->   显式提交变更摘录（≤16384 UTF-8 字节；- 为 stdin）
@@ -89,7 +90,8 @@ func (a *App) decideHelp() {
   acceptance-verifiability --text-file <路径|->  显式提交验收条目摘录（≤16384 UTF-8 字节；- 为 stdin）
   --json                                输出稳定 JSON 字段
 
-兼容网关可在 decisions.jev 配置 provider/jev-latest 等模型别名；api_key_required:false 允许缺少 TYPESAFE_API_KEY。
+配置对当前用户的所有仓库生效；兼容网关可配置 provider/jev-latest 等模型别名；
+api_key_required:false 允许缺少 TYPESAFE_API_KEY。
 配置关闭时绝不出网；不读取仓库/任务/历史来补充上下文。
 `)
 }
@@ -366,6 +368,14 @@ func (a *App) decideAPIKey() string {
 	return strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
 }
 
+func (a *App) decideSettings() (specrune.JevSettings, error) {
+	cfg, err := specrune.LoadUserConfig()
+	if err != nil {
+		return specrune.JevSettings{}, err
+	}
+	return cfg.JevSettings()
+}
+
 func (a *App) decideHTTPClient(baseURL string) *jev.Client {
 	if a.decideDeps != nil && a.decideDeps.client != nil {
 		return a.decideDeps.client
@@ -423,11 +433,7 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 		return o, nil
 	}
 
-	cfg, err := specrune.LoadConfig(repoRoot)
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
-	}
-	settings, err := cfg.JevSettings()
+	settings, err := a.decideSettings()
 	if err != nil {
 		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
 	}
@@ -503,11 +509,7 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 		return o, nil
 	}
 
-	cfg, err := specrune.LoadConfig(repoRoot)
-	if err != nil {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
-	}
-	settings, err := cfg.JevSettings()
+	settings, err := a.decideSettings()
 	if err != nil {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
 	}
@@ -581,11 +583,7 @@ func (a *App) runDecideReviewFinding(repoRoot, textFile string) (decideReviewRis
 		return o, nil
 	}
 
-	cfg, err := specrune.LoadConfig(repoRoot)
-	if err != nil {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
-	}
-	settings, err := cfg.JevSettings()
+	settings, err := a.decideSettings()
 	if err != nil {
 		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
 	}
@@ -659,11 +657,7 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 		return o, nil
 	}
 
-	cfg, err := specrune.LoadConfig(repoRoot)
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
-	}
-	settings, err := cfg.JevSettings()
+	settings, err := a.decideSettings()
 	if err != nil {
 		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
 	}
@@ -747,11 +741,7 @@ func (a *App) runDecideAcceptanceVerifiability(repoRoot, textFile string) (decid
 		return o, nil
 	}
 
-	cfg, err := specrune.LoadConfig(repoRoot)
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
-	}
-	settings, err := cfg.JevSettings()
+	settings, err := a.decideSettings()
 	if err != nil {
 		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
 	}

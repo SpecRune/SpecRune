@@ -101,26 +101,27 @@
 
 `specrune decide` 提供默认关闭、只读 Jev 提示：`request-route`/`review-risk`/
 `review-finding`/`spec-conflict`/`acceptance-verifiability`；不改任务/规范/门禁/
-`workflow.md`，不在 hook 联网。`decisions.jev` 默认 `enabled:false`/`model:jev-1.16.0`/
+`workflow.md`，不在 hook 联网。`decisions.jev` 仅读 `~/.specrune/config.yaml`
+（项目同名块忽略）。默认 `enabled:false`/`model:jev-1.16.0`/
 `base_url:https://api.typesafe.ai`/`api_key_required:true`/`timeout_ms:3000`；
 阈值取 `thresholds` 同名键（`-`→`_`），均 `0.80`。关闭不解析其余字段、不读 key、
 不联网审计，返回 `fallback`/`disabled`；非法配置为 `invalid_config` 且不回显值。
-`base_url` 仅收无 userinfo/query/fragment 的绝对 `http(s)` URL（含路径/v1/完整入口），
-归一化为单次 `POST …/v1/systemone`。`api_key_required` 缺省 `true`，
-缺/空白 key 为 `missing_credentials`；显式 `false` 不发 `Authorization`，非空
+`base_url` 收无 userinfo/query/fragment 的绝对 `http(s)` URL（路径/v1/完整），
+归一 `POST …/v1/systemone`。`api_key_required` 缺省 `true`；
+缺/空白 key 为 `missing_credentials`，`false` 不发 `Authorization`，非空
 仍发 Bearer。`model` 可带 provider 前缀或取 `jev-latest`；最新别名须解析为
 `jev-x.y.z`，否则 `invalid_response`。
 
-命令支持 `--json`；`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 改用
+命令支持 `--json`；`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 用
 `--left-file`/`--right-file`（各≤8 KiB、合计≤16 KiB，stdin 最多一侧）。pack 为同名
 `<命令>@1`。
 
 - `request-route [--has-active-task]`：单题；top≥阈值且非无活跃任务的
   `continue_task` 才 `accepted`+`suggestion`。
-- `review-risk`：双题 `risk_level`/`review_focus`；两题合法、top≥阈值且
+- `review-risk`：双题 `risk_level`/`review_focus`；均合法、top≥阈值且
   风险非 `insufficient_evidence` 才 `accepted`+`suggestions`，否则 `null`；`answers` 仅
   诊断，不得绕过 `outcome` 消费半套建议。
-- `review-finding`：双题 `severity`/`fix_kind`；两题合法、top≥阈值且
+- `review-finding`：双题 `severity`/`fix_kind`；均合法、top≥阈值且
   均非 `insufficient_evidence` 才 `accepted`+`suggestions`，否则 `null`；只提示严重度/
   修复归因，不降级、关闭或删除发现。
 - `spec-conflict`：单题；高概率 `insufficient_evidence` 仍 `escalated`，
@@ -129,8 +130,8 @@
   `insufficient_evidence` 仍 `escalated`，其余 top≥阈值才 `accepted`+`suggestion`；仅评估
   文字可验证性，不代表验收项已满足，不改验收标准。
 
-输入须非纯空白且为有效 UTF-8；阈值不计 `confidence`。用法错误退出 2（帮助在
-定位仓库前短路退出 0），非仓库/读文件失败退出 1，其余退出 0。`--json` 含
+输入须非纯空白且为有效 UTF-8；阈值不计 `confidence`。用法错误退出 2（help
+短路退出 0），非仓库/读文件失败退出 1，其余退出 0。`--json` 含
 `schema_version`/`outcome`/`reason`/`threshold`/`model`/`pack`/`latency_ms`/
 `audit_id`/`audited` 及单题字段或 `suggestions`/`answers`，文本同义；五命令走
 `a.printJSON` 并计入 `jsonCheckpoints`。先原子写

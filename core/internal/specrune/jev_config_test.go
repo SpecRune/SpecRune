@@ -7,8 +7,8 @@ import (
 )
 
 func TestJevSettingsDefaults(t *testing.T) {
-	var nilConfig *Config
-	for name, cfg := range map[string]*Config{
+	var nilConfig *UserConfig
+	for name, cfg := range map[string]*UserConfig{
 		"nil":    nilConfig,
 		"empty":  {Raw: map[string]any{}},
 		"absent": {Raw: map[string]any{"other": map[string]any{"x": true}}},
@@ -29,7 +29,7 @@ func TestJevSettingsDefaults(t *testing.T) {
 }
 
 func TestJevSettingsExplicit(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"jev": map[string]any{
 				"enabled":          true,
@@ -51,7 +51,7 @@ func TestJevSettingsExplicit(t *testing.T) {
 }
 
 func TestJevSettingsEnabledOnlyUsesDefaults(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{"enabled": true}},
 	}}
 	got, err := cfg.JevSettings()
@@ -70,7 +70,7 @@ func TestJevSettingsModelIDs(t *testing.T) {
 		"typesafe/jev-1.14.0",
 		"my-gateway.internal/jev-2.0.1",
 	} {
-		cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+		cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
 			"enabled": true, "model": model,
 		}}}}
 		got, err := cfg.JevSettings()
@@ -98,7 +98,7 @@ func TestJevSettingsBaseURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+			cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
 				"enabled": true, "base_url": tc.raw,
 			}}}}
 			got, err := cfg.JevSettings()
@@ -117,7 +117,7 @@ func TestJevSettingsYAMLDecimalIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := (&Config{Raw: tree}).JevSettings()
+	got, err := (&UserConfig{Raw: tree}).JevSettings()
 	if err != nil {
 		t.Fatalf("0.80 should be accepted as a number: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestJevSettingsYAMLDecimalIsAccepted(t *testing.T) {
 }
 
 func TestJevSettingsNewThresholdsDefaultIndependently(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"request_route": 0.55},
@@ -140,7 +140,7 @@ func TestJevSettingsNewThresholdsDefaultIndependently(t *testing.T) {
 	if got.RequestRouteThreshold != 0.55 || got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold || got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
 		t.Fatalf("thresholds = %+v", got)
 	}
-	cfg = &Config{Raw: map[string]any{
+	cfg = &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"review_risk": 0.66},
@@ -204,7 +204,7 @@ func TestJevSettingsInvalid(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (&Config{Raw: tc.raw}).JevSettings()
+			_, err := (&UserConfig{Raw: tc.raw}).JevSettings()
 			if err == nil {
 				t.Fatal("want error")
 			}
@@ -219,7 +219,7 @@ func TestJevSettingsInvalid(t *testing.T) {
 }
 
 func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
-	cfg := &Config{Raw: map[string]any{
+	cfg := &UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"jev": map[string]any{
 			"enabled": false, "model": "jev-latest", "base_url": "not a url", "timeout_ms": -1,
 			"api_key_required": "no",
@@ -238,7 +238,7 @@ func TestJevSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 func TestJevSettingsAcceptBoundaryNumbers(t *testing.T) {
 	for _, key := range []string{"request_route", "review_risk", "spec_conflict"} {
 		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
-			cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+			cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
 				"enabled": true, "thresholds": map[string]any{key: raw},
 			}}}}
 			if _, err := cfg.JevSettings(); err != nil {
@@ -247,7 +247,7 @@ func TestJevSettingsAcceptBoundaryNumbers(t *testing.T) {
 		}
 	}
 	for _, raw := range []any{100, 30000, int64(100), float64(30000)} {
-		cfg := &Config{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
+		cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{"jev": map[string]any{
 			"enabled": true, "timeout_ms": raw,
 		}}}}
 		if _, err := cfg.JevSettings(); err != nil {

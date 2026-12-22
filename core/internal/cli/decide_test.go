@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"specrune/internal/jev"
+	"specrune/internal/specrune"
 )
 
 const decideEnabledConfig = "decisions:\n  jev:\n    enabled: true\n"
@@ -21,11 +22,18 @@ const decideEnabledConfig = "decisions:\n  jev:\n    enabled: true\n"
 func newDecideTestApp(t *testing.T, config, stdin string) (*App, *bytes.Buffer, *bytes.Buffer, string) {
 	t.Helper()
 	root := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if config != "" {
-		if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(config), 0o644); err != nil {
+		userDir := filepath.Join(home, ".specrune")
+		if err := os.MkdirAll(userDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(userDir, "config.yaml"), []byte(config), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,6 +138,90 @@ func TestDecideDisabledByDefaultHasNoSideEffects(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune", ".state")); !os.IsNotExist(err) {
 		t.Fatalf("disabled path created .state: err=%v", err)
+	}
+}
+
+func TestDecideIgnoresProjectJevSettings(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"request-route", []string{"decide", "request-route", "--text-file", "-", "--json"}},
+		{"review-risk", []string{"decide", "review-risk", "--text-file", "-", "--json"}},
+		{"review-finding", []string{"decide", "review-finding", "--text-file", "-", "--json"}},
+		{"spec-conflict", []string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}},
+		{"acceptance-verifiability", []string{"decide", "acceptance-verifiability", "--text-file", "-", "--json"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app, stdout, _, root := newDecideTestApp(t, "", "excerpt")
+			srv, calls := decideTestServer(t, 200, nil)
+			decideUseServer(app, srv)
+			projectCfg := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: " + srv.URL + "/v1\n    api_key_required: false\n    timeout_ms: 500\n"
+			if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(projectCfg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"left.txt", "right.txt"} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte("excerpt"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var envCalls atomic.Int32
+			app.decideDeps.getenv = func(string) string { envCalls.Add(1); return "must-not-be-read" }
+
+			if code := app.Run(tc.args); code != 0 {
+				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
+			}
+			var got decideOutput
+			if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+				t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
+			}
+			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonDisabled {
+				t.Fatalf("got %q/%q, want fallback/disabled", got.Outcome, got.Reason)
+			}
+			if got.Model != specrune.DefaultJevModel || got.Threshold != specrune.DefaultJevRequestRouteThreshold {
+				t.Fatalf("project settings leaked into output: %+v", got)
+			}
+			if envCalls.Load() != 0 || calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
+				t.Fatalf("project settings caused env/network/audit: env=%d calls=%d audits=%d", envCalls.Load(), calls.Load(), len(decideAuditFiles(t, root)))
+			}
+		})
+	}
+}
+
+func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
+	body := decideTestResponse("jev-1.14.0", jev.RequestRouteLabelAnswer,
+		map[string]float64{"answer": 0.60, "continue_task": 0.25, "new_task_or_brainstorm": 0.15}, 0.8)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/gateway/v1/systemone" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected request path=%q auth=%q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	globalCfg := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: " + srv.URL + "/gateway/v1\n    api_key_required: false\n    thresholds:\n      request_route: 0.55\n"
+	app, stdout, _, root := newDecideTestApp(t, globalCfg, "hello")
+	projectCfg := "decisions:\n  jev:\n    enabled: false\n    model: jev-latest\n    thresholds:\n      request_route: 0.99\n"
+	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(projectCfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.decideDeps.getenv = func(string) string { return "" }
+
+	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
+	}
+	got := decodeDecideJSON(t, stdout)
+	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet {
+		t.Fatalf("got %q/%q, want accepted/threshold_met", got.Outcome, got.Reason)
+	}
+	if got.Model != "typesafe/jev-latest" || got.Threshold != 0.55 || !got.Audited {
+		t.Fatalf("global settings not used: %+v", got)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls=%d, want 1", calls.Load())
 	}
 }
 
