@@ -51,7 +51,7 @@ func (a *App) cmdCodexHook(args []string) error {
 
 从 stdin 读取单个事件 JSON，session_id 是会话身份。
 支持 SessionStart、UserPromptSubmit、SubagentStart；stdout 为 JSON 注入结果。
-该命令由 .codex/hooks.json 调用。无效事件静默退出，业务失败输出诊断。
+该命令由项目级或用户级 Codex hooks.json 调用。无效事件静默退出，业务失败输出诊断。
   help, -h, --help         显示本帮助，不读取 stdin`)
 		return err
 	}
@@ -95,7 +95,7 @@ func (a *App) cmdCodexHook(args []string) error {
 	case "SessionStart":
 		// Role-neutral: this can also reach resumed, compacted, or child sessions.
 		// Static entry points do not require git, session history, manifests, or snapshots.
-		text = "SpecRune project context is available. Read AGENTS.md and .specrune/workflow.md, then the relevant .specrune/spec/ guidelines. Shared skills live in .agents/skills/. Use `specrune task current` for this session's task and `specrune context --mode volatile` when current project state is needed. Follow the role assigned by your caller; project workflow dispatch instructions apply to the coordinating session."
+		text = "SpecRune project context is available. Read AGENTS.md and .specrune/workflow.md, then the relevant .specrune/spec/ guidelines. Shared skills live in .agents/skills/ (project) or ~/.agents/skills/ (global). Use `specrune task current` for this session's task and `specrune context --mode volatile` when current project state is needed. Follow the role assigned by your caller; project workflow dispatch instructions apply to the coordinating session."
 	case "UserPromptSubmit":
 		text, err = waitCodexHook("workflow.state", codexHookStateBudget, func() (string, error) {
 			var state ipc.WorkflowStateResult
