@@ -1,7 +1,6 @@
 # specrune-codex
 
-首次安装默认通过 Codex 原生插件管理三个 Hooks，同时为当前用户安装共享技能和
-implement / check / research 三个子代理。已有安装沿用原来的范围和 Hooks 来源。
+首次安装默认通过 Codex 原生插件提供三个会话 Hook，并为当前用户安装共享技能和 implement、check、research 三个子代理。macOS 和 Linux 的 arm64、x64 还提供 [specrune-goal](goal/specrune-goal/SKILL.md) 和 Bash 前置检查。已有安装沿用原来的范围和 Hook 来源。
 
 ## 全局安装
 
@@ -17,7 +16,7 @@ npx specrune-codex status --json
 1. 对尚未初始化的项目，在项目根运行一次 `specrune init --developer 你的名字`。
    没有 `.specrune/` 或根目录有 `.specrune-disabled` 时跳过自动注入。
 2. 在 Codex 的 `/hooks` 中审阅并信任 `SessionStart`、`UserPromptSubmit` 和 `SubagentStart`。
-   安装器不授予信任。插件列表未刷新时重启客户端，再新开会话。
+   若同时安装了 Goal，再核对 Bash 的 `PreToolUse`。安装器不授予信任。插件列表未刷新时重启客户端，再新开会话。
 3. 需要暂停注入时，在 Codex 插件页停用 `specrune@specrune-local`。重跑 `install` 可重新启用插件、
    修复缺失的受管文件。`status --json` 的 `hookMode` 显示 `plugin` 或 `file`，
    `hooks.hook` 和插件模式下的 `hooks.incomplete` 反映配置情况，信任状态以 Codex 为准。
@@ -47,7 +46,7 @@ npx specrune-codex install --scope project --developer "你的名字"
 2. 卸载时可先加 `--dry-run` 预览。已有项目安装时，在每个相关仓库执行
    `npx specrune-codex uninstall --scope project`。已有全局宿主时执行
    `npx specrune-codex uninstall -g`。其他市场的插件请通过原安装入口卸载。
-3. 选择上表中的一种方式重新安装，随后在 `/hooks` 中核对三个事件。
+3. 选择上表中的一种方式重新安装，随后在 `/hooks` 中核对当前安装的事件。
 
 旧版会把 `-g` 纠正为项目安装。升级后如需继续操作项目文件，请显式传 `--scope project`，
 尤其是带有 `--dir <项目根>` 的脚本。
@@ -55,7 +54,7 @@ npx specrune-codex install --scope project --developer "你的名字"
 ## 只安装原生 Hooks 插件
 
 已有共享 CLI、技能和子代理并自行管理时，可单独管理当前用户的 `specrune@specrune-local`。
-`plugin` 子命令不接受范围参数，不初始化项目，也不安装或卸载技能和子代理。
+`plugin` 子命令不接受范围参数，不初始化项目，也不安装或卸载共享技能和子代理。受支持的平台会随原生插件安装或移除插件内的 Goal 技能。
 默认全局安装已包含这个插件，无需重复执行。
 
 ```bash
@@ -67,11 +66,55 @@ npx specrune-codex plugin uninstall
 ```
 
 `plugin status --json` 的 `installed` 和 `incomplete` 显示插件是否安装及是否需要修复。
-安装后同样需要在 Codex 的 `/hooks` 中审阅并信任三个事件。
+安装后同样需要在 Codex 的 `/hooks` 中审阅会话事件和可用的 Goal 处理器。
+
+## 使用 Codex Goal 或 Persistent
+
+支持的平台会安装预编译的 Go 程序。使用时需要 Git 和 SpecRune CLI，无需安装 Go 或 Python。其他平台及全局 `--hooks file` 模式保留原来的三个会话事件。
+
+| 安装方式 | 调用方式 | Goal 位置 |
+|---|---|---|
+| 默认全局插件或 `plugin install` | `$specrune:specrune-goal` | Codex 插件内的 `skills/specrune-goal/` |
+| `install --scope project` | `$specrune-goal` | 项目的 `.codex/skills/specrune-goal/` |
+
+在同一线程确认所需的 Goal 或 Persistent 模式可用，再明确任务和允许的操作。开启模式、安装插件或询问进度都不会授权执行。Persistent 会话不需要再创建一个 Goal。例如，在已绑定任务的全局安装中可以这样发起请求。
+
+> 用 $specrune:specrune-goal 推进当前已批准的任务。先核对分支、任务、验收标准和工作流。只允许实现和验证。不要结束任务、提交、归档或写入外部系统。
+
+通过宿主安装器执行 `status --json`，检查 `goal.installed`、`goal.hook`、`goal.supported` 和 `goal.runtime`。已登记的处理器仍需由用户在 Codex 中审阅。升级旧项目组件时仅清理清单中可验证的旧脚本。升级或卸载全局插件前，先确认使用它的其他工作树没有活动任务或待恢复记录。安装器无法遍历所有仓库。
+
+### 自有本地市场
+
+已有共享技能和子代理时，可以把本机原生插件导出到一个尚不存在的目录。先建好父目录，在市场配置里将 `specrune` 的来源指向 `./plugins/specrune`。
+
+```sh
+npx specrune-codex bundle --out ./plugins/specrune --cli "$(command -v specrune)"
+```
+
+此命令只导出文件。使用 Codex 注册市场、安装插件并核对 Hook 信任。一个项目只启用一套 SpecRune Hook。切换前停用并移除原有来源。
+
+### 执行与恢复
+
+取所用技能目录下的 `scripts/specrune-goal` 为 `GUARD`，执行 `"$GUARD" <动作> --ref <完整任务引用>`。程序处理完请求即退出。没有常驻进程或监听端口。状态存在 Git 已忽略的 `.specrune/.runtime/codex-goal/`，每个工作树的受保护操作串行执行。不要把运行记录提交到 Git。
+
+| 动作 | 核查和副作用 |
+|---|---|
+| `pin` | 记录当前叶子任务、分支、线程、任务目录身份、PRD 和工作流，拒绝重复占用 |
+| `status` | 核验相同任务和阶段，已归档时检查实际 Git 记录 |
+| `finish` | 在专用的临时 Git 工作树中执行 CLI，重新核验来源、评审和会话后，向已核验目录写回完成状态 |
+| `archive` | 要求完成凭证和已提交的任务资料。在临时工作树验证归档，再核对原件、移动目录、清理绑定和缓存，最后只提交任务移动并核对提交树 |
+| `recover` | 根据原始任务摘要、完成凭证或 Git 历史恢复可证实的阶段，不重放写入 |
+| `release` | 提前结束健康运行的本地保留状态，保留任务及绑定 |
+
+使用有独立基线的工作分支。涉及其他写入者时，整个工作过程也应使用专属工作树。项目自定义 `after_finish`、`after_archive` 命令不能安全重定向到精简工作树，组件会拒绝相应自动操作。仅在允许本地 Git 提交且项目策略允许时归档。在线模式仅使用来源一致的现有缓存，依据项目要求检查时效。不要仅凭缓存存在、测试全绿或归档目录存在判断验收通过。
+
+配置了 `session_auto_commit: false` 的项目会在移动前停止，保留人工提交策略。
+
+若写入期间中断，在恢复前暂停同一工作树内所有提交，包括会话记录的自动提交。先检查 JSON 回执给出的文件、`git status --short`、`git diff --cached` 和归档目录。提交被拒时可能已移动且解绑。不得绕过 Git 钩子、自动清空索引或重新归档。已提交但缺回执时使用 `recover`。证据不全或身份有冲突时保留现场，人工核对。插件不能强制外部进程遵守锁，直接 shell 拦截也不能覆盖嵌套脚本、其他工具或任意系统写入。
 
 ## CLI 和安装器
 
-两种安装范围共用全局 `specrune` CLI，三个 Hooks 都通过其绝对路径调用 `codex-hook`。
+两种安装范围共用全局 `specrune` CLI，三个会话 Hook 都通过其绝对路径调用 `codex-hook`。
 机器上找不到 CLI 时，交互终端会尝试运行 `npm i -g specrune@<本包版本>` 补上。
 非交互环境请先运行 `npm i -g specrune`，否则安装器报错退出，不写入宿主文件。
 
@@ -106,7 +149,7 @@ npx specrune-codex plugin uninstall
 `<Codex 根>/specrune-marketplace`，不会再往根目录的 `hooks.json` 添加事件。
 `specrune-setup` 只能由用户显式调用（`agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`）。
 
-文件模式只增删 `hooks.json` 中属于 SpecRune 的条目。两种模式共用以下事件定义。
+文件模式只增删 `hooks.json` 中属于 SpecRune 的条目。下面是两个安装范围共用的三个会话事件。Goal 另为 Bash 添加 `PreToolUse`，直接调用技能目录中的 Go 程序。
 
 ```json
 {
@@ -141,6 +184,7 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 specrune-codex install   [-g | --scope project|global] [--hooks plugin|file] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-codex uninstall [-g | --scope project|global] [--dir <路径>] [--dry-run] [--force]
 specrune-codex status    [-g | --scope project|global] [--dir <路径>] [--json]
+specrune-codex bundle --out <新目录> [--cli <绝对路径>]
 specrune-codex --version
 ```
 
@@ -173,8 +217,21 @@ hooks 与其它事件保留。已装新插件的项目（连字符 agents 或状
 
 ## 开发
 
-```bash
-npm test
+在仓库根目录运行 `task pr`。在插件源码目录中单独复验时，先生成本机程序，再运行测试。
+
+```sh
+node build-goal.mjs
+(cd goal-runtime && go test -race ./...)
+WF_CODEX="$(command -v codex)" node --test test/*.test.mjs
 ```
 
-包内 agents 与 `hooks.json` 是 Codex 适配的权威副本；CLI 不再 embed 平台资产。
+下面的集成测试在临时 Git 仓库运行，需要可执行的 SpecRune CLI。三种工作流测试另需 Codex CLI 和 Python 3.14，使用回环服务提供脚本化的模型响应与计划批准，不会调用外部模型。
+
+```sh
+python3 -B test/goal/test_isolation.py
+python3 -B test/goal/workflow.py .
+TEST_MARKETPLACE=managed python3 -B test/goal/workflow.py .
+TEST_MARKETPLACE=1 python3 -B test/goal/workflow.py .
+```
+
+三条路径依次覆盖项目安装、默认全局插件和自有市场导出。每条路径均检查原生 Goal、四个独立子线程、首审和复审的技能正文、规范更新、会话记录及归档提交。桌面 Persistent 需要另行验证。

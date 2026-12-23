@@ -1,12 +1,12 @@
 // req:codex-host#codex-native-plugin
 // plugin 是独立的用户操作，不能落入宿主安装器的默认 install、自动 init 或 --force。
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { configView } from "./native-config.mjs";
 import { codexPlugin, pluginId } from "./native-plugin.mjs";
 
-export const pluginUsage = `specrune-codex plugin — 只管理当前用户的三个原生 Hooks
+export const pluginUsage = `specrune-codex plugin — 管理当前用户的原生 Hooks 和受支持平台上的 Goal
   specrune-codex plugin install   [--dry-run]
   specrune-codex plugin status    [--json]
   specrune-codex plugin uninstall [--dry-run]`;
@@ -55,8 +55,76 @@ function projectConfigs(start) {
   }
 }
 
+// 全局插件只能检查调用目录可见的项目，不推测其他仓库的运行状态。
+export function checkVisibleGoals(cwd) {
+  for (const dir of projectConfigs(cwd)) checkActiveGoal(dirname(dir));
+}
+
+// JSON.parse 会覆盖同一对象中的重复键。先让它校验语法，再按完整字符串和
+// 容器边界逐层核对键名，使安装器和 Go 运行时对歧义回执的处理一致。
+function readGoalReceipt(file) {
+  const bytes = readFileSync(file);
+  if (bytes.length > 1024 * 1024) throw Error("Goal 回执过大，请核对 " + file);
+  const invalid = () => Error("Goal 回执无效或含重复字段，请核对 " + file);
+  let text, state;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    state = JSON.parse(text);
+  } catch {
+    throw invalid();
+  }
+  if (!state || Array.isArray(state) || typeof state !== "object") throw invalid();
+  const stack = [];
+  const tokens = /"(?:[^"\\]|\\.)*"\s*:?|[{}\[\]]|[^\s{}\[\],":]+/g;
+  for (const [token] of text.matchAll(tokens)) {
+    if (token === "}" || token === "]") {
+      stack.pop();
+      continue;
+    }
+    if (stack.length > 128) throw invalid();
+    if (token === "{") stack.push(new Set());
+    else if (token === "[") stack.push(null);
+    else if (token.endsWith(":")) {
+      const key = JSON.parse(token.slice(0, -1));
+      const keys = stack.at(-1);
+      if (keys.has(key) || /[\ud800-\udfff]/u.test(key)) throw invalid();
+      keys.add(key);
+    }
+  }
+  return state;
+}
+
+export function checkActiveGoal(root) {
+  let dir = root;
+  for (const part of [".specrune", ".runtime", "codex-goal"]) {
+    dir = join(dir, part);
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isDirectory()) throw Error("Goal 状态路径不是目录或为符号链接，请核对 " + dir);
+  }
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    const stat = lstatSync(file);
+    if (!stat.isFile()) throw Error("Goal 回执不是普通文件或为符号链接，请核对 " + file);
+    // 同 Go Hook 的回执上限。过大时无法确认已释放，不得移除正在使用的插件。
+    if (stat.size > 1024 * 1024) throw Error("Goal 回执过大，请核对 " + file);
+    const state = readGoalReceipt(file);
+    if (!["released", "archived"].includes(state?.phase))
+      throw Error("仍有活动或需要恢复的 Goal，请先核对 " + file);
+  }
+}
+
+// 识别现行 Go 与旧 Python 处理器。具体归属仍由项目清单精确校验。
+export function isGoalHookCommand(command) {
+  return typeof command === "string" &&
+    /(?:^|[/\\])skills[/\\]specrune-goal[/\\]scripts[/\\](?:hook\.py|specrune-goal)\b/.test(command);
+}
+
 // 两种入口共享同一套来源检查。文件安装只允许在目标文件中更新已认领的命令。
-export function checkHookSources({ root, cwd, user = root, ownsFileHook, sameRoot }) {
+export function checkHookSources({
+  root, cwd, user = root, ownsFileHook, sameRoot, allowProjectGoal = false,
+}) {
   const directories = new Set([root, user, ...projectConfigs(cwd)]);
   for (const dir of directories) {
     // 先核对安装目标，再跳过指回它的别名，如 macOS 的 /var 与 /private/var。
@@ -64,8 +132,11 @@ export function checkHookSources({ root, cwd, user = root, ownsFileHook, sameRoo
     const config = join(dir, "config.toml");
     const text = configView(readConfig(config));
     checkRegistrations(text, config, !ownsFileHook && dir === root);
-    if (/(?:^|[,{.])\s*command\s*=\s*"(?:\\.|[^"\\])*codex-hook/m.test(text))
-      throw Error("已有 codex-hook，请先处理以免重复注入。配置文件 " + config);
+    for (const match of text.matchAll(/(?:^|[,{.])\s*command\s*=\s*("(?:\\.|[^"\\])*")/gm)) {
+      const command = JSON.parse(match[1]);
+      if (command.includes("codex-hook") || isGoalHookCommand(command))
+        throw Error("已有 codex-hook 或 Goal Hook，请先处理以免重复注入。配置文件 " + config);
+    }
     const path = join(dir, "hooks.json");
     const raw = readConfig(path);
     if (!raw.trim()) continue;
@@ -77,16 +148,16 @@ export function checkHookSources({ root, cwd, user = root, ownsFileHook, sameRoo
       if (dir === root && ownsFileHook) continue;
       throw Error("无法解析 Codex Hooks，请先核对 " + path);
     }
-    for (const groups of Object.values(events)) {
+    for (const [event, groups] of Object.entries(events)) {
       if (!Array.isArray(groups)) continue;
       for (const group of groups) {
-        if (
-          Array.isArray(group?.hooks) &&
-          group.hooks.some((h) =>
-            /\bcodex-hook\b/.test(h?.command) && !(dir === root && ownsFileHook?.(h))
-          )
-        )
-          throw Error("已有 codex-hook，请先处理以免重复注入。配置文件 " + path);
+        if (!Array.isArray(group?.hooks)) continue;
+        for (const entry of group.hooks) {
+          if (/\bcodex-hook\b/.test(entry?.command) && !(dir === root && ownsFileHook?.(entry)))
+            throw Error("已有 codex-hook，请先处理以免重复注入。配置文件 " + path);
+          if (isGoalHookCommand(entry?.command) && !(allowProjectGoal && dir === root && event === "PreToolUse"))
+            throw Error("已有 Goal Hook，请先处理以免重复注入。配置文件 " + path);
+        }
       }
     }
   }
@@ -153,6 +224,7 @@ export function pluginCommand(args, { core, version, defaultHooks, hookCommandFo
     return 2;
   }
   const root = userRoot();
+  if (verb !== "status") checkVisibleGoals(process.cwd());
   if (verb === "install") {
     checkHookSources({ root, cwd: process.cwd(), sameRoot });
   }
@@ -160,9 +232,9 @@ export function pluginCommand(args, { core, version, defaultHooks, hookCommandFo
   const cli =
     verb === "uninstall" ? undefined : core.resolveGlobalCli({ env, exists: executable })?.path;
   const plugin = nativeHooks({ root, version, cli, env, defaultHooks, hookCommandForBinary });
-  const { installed, incomplete, path } = plugin;
+  const { installed, incomplete, path, goal } = plugin;
   if (verb === "status") {
-    if (flag === "--json") console.log(JSON.stringify({ pluginId, installed, incomplete, path }));
+    if (flag === "--json") console.log(JSON.stringify({ pluginId, installed, incomplete, path, goal }));
     else
       console.log(
         pluginId + " " + (!installed ? "未安装" : incomplete ? "待修复" : "已安装") + "\n" + path,
@@ -172,14 +244,15 @@ export function pluginCommand(args, { core, version, defaultHooks, hookCommandFo
   plugin.run(verb, flag === "--dry-run");
   const action = verb === "install" ? "安装或修复" : "卸载";
   console.log((flag ? "[dry-run] " : "") + action + " " + pluginId + "\n" + path);
-  console.log("保留已有 Skills 和子代理。");
+  console.log("保留已有共享 Skills 和子代理。");
   if (verb === "install") {
     console.log(
       "SessionStart、UserPromptSubmit、SubagentStart 都调用 " + hookCommandForBinary(cli),
     );
-    console.log(
-      "请在 Codex /hooks 中核对并信任三个事件，再新开会话。其他项目如有旧版注册，请先清理。",
-    );
+    console.log(goal.supported
+      ? "包含 specrune-goal 技能和 Bash PreToolUse。"
+      : "当前平台没有 Goal 原生程序，仅安装三个会话事件。");
+    console.log("请在 Codex /hooks 中核对并信任这些事件，再新开会话。其他项目如有旧版注册，请先清理。");
   }
   return 0;
 }
