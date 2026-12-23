@@ -37,6 +37,8 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 全局宿主默认通过 Codex CLI 注册和移除 `specrune@specrune-local`。市场源位于
 `<Codex 根>/specrune-marketplace`，三个事件保留模板的 matcher 和超时，不向宿主根
 `hooks.json` 写入相同命令。技能与子代理由宿主安装器管理，不随插件包分发。
+插件的浅色、深色图标和标志共用 `assets/specrune.svg`，与 DSH 组合包的图标一致。
+图标纳入市场源和缓存校验。旧版无图标的受管安装可重装升级或直接卸载。
 独立的 `specrune-codex plugin install|status|uninstall` 只管理此插件，
 不初始化项目，也不操作技能或子代理。安装器不得替用户信任 Hooks。
 
@@ -192,5 +194,4 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 `<slug>.md`）：不建子目录（如 `_refs/`）、不把引用到的源码复制进任务目录，参考一律用
 证据卡 `sources[].path`（`file:line`）+ `revision` 溯源。`research/` 下的子目录或非
 `.md` 条目属车道越界，由 `specrune doctor` 记 `errors`（退出码 1）；`doctor --fix`
-只报不删，`archive/` 仍豁免。任务根 `research-<slug>.md` 为历史兼容，不是新产物形态
-（面板可读、新任务不用）。
+只报不删，`archive/` 仍豁免。仅为兼容旧任务而保留任务根的 `research-<slug>.md`。

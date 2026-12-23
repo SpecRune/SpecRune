@@ -9,9 +9,8 @@
 > 首选 `npx <包名>[@<版本>] <子命令>`（契约见 req:upgrade-contract#installer-self-update，
 > 包名记法见 req:guides/platform-registry#installer-package-names）。
 > `specrune-dsh-host` 自 0.3.0 起是 DSH 标准组合包：没有安装器，由 DSH 插件管理器安装、
-> 更新、卸载；它声明精确版本的 `dependencies.specrune`，从自身依赖树定位 CLI。面板的
-> panel 子路径与 client 子路径是同包导出（`exports["./panel"]` 行 + 根包名行的
-> `exports["./client"]`），不再是独立发布的包。
+> 更新、卸载；它声明精确版本的 `dependencies.specrune`，从自身依赖树定位 CLI。任务面板由独立应用提供，
+> DSH 组合包只加载宿主桥和委派工具。
 
 ## 包模型 {#package-model}
 
@@ -52,7 +51,7 @@
     绝对路径换台机器即失效），本机路径写进 `.specrune/.state/plugins/<adapter>.json`
     的 `cliPath`（`.state/` 在 gitignore 内）。
   - DSH：不写状态文件。`specrune` CLI 来自 `dependencies.specrune`（精确版本）随依赖树
-    落进 profile 的 `node_modules`，`locate.js` 与面板从自身依赖树定位（`SPECRUNE_BIN` /
+    落进 profile 的 `node_modules`，宿主桥通过 `locate.js` 从自身依赖树定位（`SPECRUNE_BIN` /
     `SPECRUNE_BIN_APP` 可覆盖）。旧 `<中立目录>/specrune-install.json` 的 `cliPath` 与
     `<中立目录>/bin/` 已废：旧副本首启由 `quarantineLegacy` 隔离到 `backup-<时间戳>/`。
   安装期的解析顺序是 `SPECRUNE_BIN` → PATH → `npm root -g` 推出的平台包二进制 →
@@ -91,8 +90,8 @@
 （另含 `os`/`cpu`/`goos`/`goarch` 元数据），由 `npm/stage.test.mjs` 与现算函数逐项
 对账，漂移即测试失败。
 
-四份宿主运行时（`plugins/pi/src/extension.ts`、`plugins/opencode/src/plugin.ts`、
-`plugins/dsh/locate.js`、`plugins/dsh/panel/lib/index.js`）**保持极小镜像而不 import**：
+三份宿主运行时（`plugins/pi/src/extension.ts`、`plugins/opencode/src/plugin.ts`、
+`plugins/dsh/locate.js`）**保持极小镜像而不 import**：
 包内 `lib` 目录只在 stage 出来的产物里存在，仓库内 link 形态的扩展是从源码目录加载的，硬
 import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对账：键集合与
 `launcher.TARGETS` 相等、每个 specrune 三元分别等于 `cliBinaryName("win32")` /
@@ -224,11 +223,8 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - Windows：`.cmd` / `.bat` 不能被 `spawn` / `execFile` 直接执行（Node 抛 `EINVAL`）。
   OpenCode/Pi 的 `findOnPath` 命中 shim 后走 `cmd /d /s /c`；DSH 宿主桥统一用
   `specruneSpawnPlan()` 拿计划再 spawn，超时用 `taskkill /T /F` 杀整棵进程树
-  （只杀 cmd.exe 会把真正的 CLI 留成孤儿）；DSH 面板把路径交给 DSH 自己的
-  `subprocess` 服务，不重复包装。PATH 档在 win32 上自己按 `specrune.exe` →
-  `specrune.cmd` → `specrune.bat` 找绝对路径，因为 CreateProcess 对裸名只补 `.exe`；
-  面板不包 cmd.exe，所以它的 PATH 档只认 `specrune.exe`，只有 `.cmd` 时落回裸名交给
-  `resolveExecutable`。
+  （只杀 cmd.exe 会把真正的 CLI 留成孤儿）。PATH 档在 win32 上自己按 `specrune.exe` →
+  `specrune.cmd` → `specrune.bat` 找绝对路径，因为 CreateProcess 对裸名只补 `.exe`。
 - 安装器找不到共享 CLI 时**不**注入空串、不落半装状态：交互环境当场补装，否则打印
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
 - **项目安装自动跟随**：见 req:upgrade-contract#auto-update-contract；插件文件更新后必须重启宿主才加载。
