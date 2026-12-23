@@ -25,6 +25,8 @@
   只保留 adapter 差异（落点、模板、settings/hooks 合并），通用编排从随包的 `lib` 目录里的安装核心导入（仓库里源头是
   `npm/cli/lib/installer-core.mjs` 与 `npm/cli/lib/platforms.cjs`）；入口仍是
   `specrune-<adapter>`（显式写 `install` 等价），stage 不新增包、不改包数量与发布顺序。
+  `specrune-codex` 还随包携带 Codex 专属 Goal 技能。stage 从独立 Go 模块为 macOS、Linux
+  的 x64 和 arm64 构建程序，忽略开发机已有的 native 目录，不依赖用户端安装脚本。
   `specrune-dsh-host` 是标准组合包（由 DSH 插件管理器安装，没有安装器）：stage 不往它
   复制共享核心，改为写 `dependencies.specrune = <tag 版本>`（精确版本），`specrune`
   CLI 随依赖树落进 profile；`npm/stage.test.mjs` 对两类包分别断言。

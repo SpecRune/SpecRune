@@ -16,7 +16,7 @@ CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `spe
 需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
 Codex 子代理继承当前模型与权限，不在模板里锁定模型或放宽沙箱。
 
-两种模式共用包内 `hooks.json` 模板，只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
+两种模式共用包内 `hooks.json` 会话模板，模板只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
 `specrune codex-hook` 原生事件适配入口。它直接调用共享 Go 业务，不经
 Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令写成
 `"<全局 CLI>" codex-hook`（带引号，路径含空格仍可执行）；
@@ -36,11 +36,11 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 
 全局宿主默认通过 Codex CLI 注册和移除 `specrune@specrune-local`。市场源位于
 `<Codex 根>/specrune-marketplace`，三个事件保留模板的 matcher 和超时，不向宿主根
-`hooks.json` 写入相同命令。技能与子代理由宿主安装器管理，不随插件包分发。
+`hooks.json` 写入相同命令。共享技能与子代理仍由宿主安装器管理。Codex 专属的 Goal 技能由原生插件随包提供。
 插件的浅色、深色图标和标志共用 `assets/specrune.svg`，与 DSH 组合包的图标一致。
 图标纳入市场源和缓存校验。旧版无图标的受管安装可重装升级或直接卸载。
 独立的 `specrune-codex plugin install|status|uninstall` 只管理此插件，
-不初始化项目，也不操作技能或子代理。安装器不得替用户信任 Hooks。
+不初始化项目，也不操作共享技能或子代理。安装器不得替用户信任 Hooks。
 
 安装、卸载支持 `--dry-run`，状态支持 `--json`。查询与预览不写配置。
 安装前检查用户和可见项目配置中的其他 SpecRune 插件、内联 Hooks 与 `hooks.json` 命令。
@@ -50,6 +50,15 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 重复安装不叠加，插件停用或受管文件缺失时可显式重装。检测到目录归属不明或文件被改写时
 停止覆盖。先执行插件操作，再改子代理和技能，防止插件操作失败留下部分变更。
 注册失败应回退本次写入，遇到并发编辑保留现场并指出需要核对的文件。
+
+支持的 macOS、Linux 平台通过原生插件或项目安装器提供 `specrune-goal`。会话模板仍只有三个事件。
+Goal 另加 Bash 的 `PreToolUse`，运行随包的 Go 程序。用户级文件兼容模式及不支持的平台保留原宿主能力。
+原生插件使用带命名空间的技能名，按受管清单验证技能、可执行文件与缓存；旧版三事件插件可直接升级。
+项目安装在改动共享资产前检查已有组件、用户修改和待恢复的任务。导出本地市场目录不等同于注册插件。
+
+Goal 与 Persistent 都需要本轮明确授权。检查同一会话、任务和工作树，分别核对实施、收尾、提交及归档权限。
+先复核验收和评审证据，归档后核对实际提交。中断或撤权时保留现场。Bash 前置检查只覆盖宿主交给它的命令，
+不承担通用系统隔离。使用本机可执行的插件无需安装 Python 或 Go。
 
 ## 安装静态预检 {#codex-install-preflight}
 
