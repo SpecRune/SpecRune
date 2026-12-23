@@ -187,7 +187,11 @@ test("真实 Codex 通过包入口只注册三条事件，重复安装和卸载�
   const path = join(codex, "specrune-marketplace/plugins/specrune");
   const hooks = join(path, "hooks/hooks.json");
   assert.equal(active.path, hooks);
-  assert.deepEqual(readdirSync(path).sort(), [".codex-plugin", "hooks"]);
+  assert.deepEqual(readdirSync(path).sort(), [".codex-plugin", "assets", "hooks"]);
+  assert.deepEqual(
+    readFileSync(join(path, "assets/specrune.svg")),
+    readFileSync(new URL("../assets/specrune.svg", import.meta.url)),
+  );
   const expected = JSON.parse(readFileSync(new URL("../hooks.json", import.meta.url))).hooks;
   for (const [group] of Object.values(expected)) {
     group.hooks[0].command = JSON.stringify(process.execPath) + " codex-hook";

@@ -5,7 +5,7 @@
 // 本命令不再提供 install/uninstall——那套自定义安装器把包副本写进
 // <DSH_HOME>/specrune，正是 0.3.0 要清掉的东西。
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -117,7 +117,9 @@ export async function main(argv = [], io = {}) {
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node 20 没有 import.meta.main。pnpm 的 .bin 入口可能是指向本文件的链接。
+const entry = process.argv[1];
+if (import.meta.main ?? (entry && existsSync(entry) && import.meta.url === pathToFileURL(realpathSync(entry)).href)) {
   main(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

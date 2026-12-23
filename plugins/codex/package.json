@@ -11,6 +11,7 @@
     "src",
     "lib",
     "agents",
+    "assets",
     "hooks.json",
     "README.md"
   ],

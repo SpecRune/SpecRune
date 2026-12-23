@@ -159,7 +159,7 @@ const PLUGIN_FALLBACK_IGNORES = new Set(["node_modules", "test", "tests"]);
 //
 //   · 标准组合包（dsh）：由 DSH 插件管理器装进 profile，声明
 //     `dependencies.specrune = <tag 版本>`，CLI 二进制随依赖树落地。它没有安装器，
-//     平台表在自己的 locate.js / panel 里，所以不复制共享安装核心。
+//     平台表在自己的 locate.js 里，所以不复制共享安装核心。
 //   · 安装器包（其余四个）：不声明 specrune 依赖，共享安装核心与平台表随包复制成
 //     `lib/`，安装器从自身包里 import 这两份副本。
 //
@@ -226,7 +226,7 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
     pkg.dependencies = { ...(manifest.dependencies ?? {}), specrune: version };
   }
   writeJson(path.join(dir, "package.json"), pkg);
-  // 组合包没有安装器，不复制共享核心；平台表在它的 locate.js / panel 里。
+  // 组合包没有安装器，不复制共享核心；平台表在它的 locate.js 里。
   if (!BUNDLE_PACKAGES.has(manifest.name)) copySharedLib(sourceDir, dir);
   copyLicense(dir);
 
