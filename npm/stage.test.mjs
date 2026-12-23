@@ -65,7 +65,6 @@ const PLUGINS = [
     assets: [
       "plugin.js",
       "locate.js",
-      "panel_follow.js",
       "state-dir.mjs",
       "quarantine.mjs",
       "cordis.patch.yml",
@@ -73,9 +72,6 @@ const PLUGINS = [
       "locale/en.json",
       "agents/specrune-implement.md",
       "skills/specrune-goal/SKILL.md",
-      "panel/icon.svg",
-      "panel/lib/index.js",
-      "panel/locale/en.json",
     ],
   },
   {
@@ -99,6 +95,7 @@ const PLUGINS = [
     assets: [
       "hooks.json",
       "agents/specrune-check.toml",
+      "assets/specrune.svg",
       "src/install.mjs",
       "src/native-command.mjs",
       "src/native-config.mjs",
@@ -162,14 +159,13 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
 
 // 插件运行时各自抄了一份极小的平台映射：运行时可能从源码目录（link 开发形态）加载，
 // 那时插件包里的 lib/ 还不存在，硬 import 会直接加载失败。所以运行时不 import，
-// 靠这里逐项对账：TARGETS 与 lib/platforms.cjs 是出处，四份镜像必须与它们同源。
+// 靠这里逐项对账：TARGETS 与 lib/platforms.cjs 是出处，三份镜像必须与它们同源。
 test("插件与安装器的平台映射不漂移", () => {
   const repoRoot = path.dirname(npmDir);
   const sources = {
     "plugins/opencode/src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
     "plugins/pi/src/extension.ts": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "extension.ts"), "utf8"),
     "plugins/dsh/locate.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "locate.js"), "utf8"),
-    "plugins/dsh/panel/lib/index.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "panel", "lib", "index.js"), "utf8"),
   };
   const targetCount = Object.keys(launcher.TARGETS).length;
   for (const [label, text] of Object.entries(sources)) {
@@ -431,18 +427,19 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     }
   }
 
-  // DSH 面板随宿主包携带，不能变成第 13 个包。0.3.0 起面板与宿主桥同一个包：
-  // client 半边由裸包名行承载（`dsh.client` + `exports["./client"]`），
-  // Host 半边是 `./panel` 子路径，`panel/` 下没有自己的 package.json。
-  const dsh = readJson(path.join(outDir, "specrune-dsh-host", "package.json"));
-  assert.equal(dsh.dsh.client.platform, "web", "组合包的 dsh.client 元数据必须保留");
-  assert.equal(dsh.dsh.manifestVersion, 1);
-  assert.equal(dsh.exports["./client"], "./panel/lib/client.js");
-  assert.equal(dsh.exports["./panel"], "./panel/lib/index.js");
-  assert.equal(
-    fs.existsSync(path.join(outDir, "specrune-dsh-host", "panel", "package.json")),
-    false,
-    "panel/ 下不再有独立包清单",
+  const dshDir = path.join(outDir, "specrune-dsh-host");
+  const dsh = readJson(path.join(dshDir, "package.json"));
+  assert.deepEqual(dsh.dsh, { manifestVersion: 1, bundle: { patch: "./cordis.patch.yml" } });
+  assert.equal(dsh.exports["./client"], undefined);
+  assert.equal(dsh.exports["./panel"], undefined);
+  for (const removed of ["panel", "panel_follow.js"]) {
+    assert.equal(fs.existsSync(path.join(dshDir, removed)), false, `DSH 产物不应保留 ${removed}`);
+  }
+  const codexDir = path.join(outDir, "specrune-codex");
+  assert.deepEqual(
+    fs.readFileSync(path.join(codexDir, "assets", "specrune.svg")),
+    fs.readFileSync(path.join(dshDir, "icon.svg")),
+    "Codex 与 DSH 必须使用同一份 SpecRune 图标",
   );
   assert.equal(fs.existsSync(path.join(outDir, "specrune-panel")), false, "不能单独生成 specrune-panel 包");
 });

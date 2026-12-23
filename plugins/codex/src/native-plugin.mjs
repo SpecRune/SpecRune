@@ -25,7 +25,10 @@ const ownerFile = ".specrune.json";
 const pluginDir = "plugins/specrune/";
 const manifestFile = ".codex-plugin/plugin.json";
 const hooksFile = "hooks/hooks.json";
-const sourceFiles = [marketplaceFile, pluginDir + manifestFile, pluginDir + hooksFile];
+const iconFile = "assets/specrune.svg";
+const legacyFiles = [marketplaceFile, pluginDir + manifestFile, pluginDir + hooksFile];
+const sourceFiles = [...legacyFiles, pluginDir + iconFile];
+const cacheFiles = (version) => [manifestFile, hooksFile, iconFile].map((file) => version + "/" + file);
 const validVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/;
 const json = (value) => JSON.stringify(value, null, 2) + "\n";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -48,6 +51,7 @@ function bundle(version, hooks, cli) {
     )
       throw Error("无法确认 SpecRune 插件的三条 Hook 命令");
   }
+  const icon = "./" + iconFile;
   const files = {
     [marketplaceFile]: json({
       name: market,
@@ -65,8 +69,17 @@ function bundle(version, hooks, cli) {
       name: "specrune",
       version,
       description: "SpecRune 会话上下文与工作流 Hooks",
+      interface: {
+        displayName: "SpecRune",
+        composerIcon: icon,
+        composerIconDark: icon,
+        logo: icon,
+        logoDark: icon,
+        brandColor: "#242943",
+      },
     }),
     [pluginDir + hooksFile]: json(hooks),
+    [pluginDir + iconFile]: readFileSync(new URL("../" + iconFile, import.meta.url), "utf8"),
   };
   files[ownerFile] = ownerManifest(
     version,
@@ -239,10 +252,12 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
       (owner && (owner.id !== pluginId || !validVersion.test(owner.version)))
     )
       throw Error("已有未受管理的 SpecRune 插件目录，请先核对 " + source);
+    // 旧版清单不包含图标。只接受两种完整清单，逐个核对源文件与缓存的归属。
+    const managed = Object.hasOwn(owner?.hashes ?? {}, pluginDir + iconFile) ? sourceFiles : legacyFiles;
     if (
       owner &&
-      (!isDeepStrictEqual(Object.keys(owner.hashes ?? {}).sort(), [...sourceFiles].sort()) ||
-        !sourceFiles.every((name) => /^[0-9a-f]{64}$/.test(owner.hashes[name])) ||
+      (!isDeepStrictEqual(Object.keys(owner.hashes ?? {}).sort(), [...managed].sort()) ||
+        !managed.every((name) => /^[0-9a-f]{64}$/.test(owner.hashes[name])) ||
         files[ownerFile] !== ownerManifest(owner.version, owner.hashes))
     )
       throw Error("插件清单已修改，请先核对 " + join(source, ownerFile));
@@ -252,7 +267,8 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
     }
     const old = owner?.version ?? version;
     if (!validVersion.test(old)) throw Error("无法确认 Codex 插件版本");
-    const cached = readTree(cache, [old + "/" + manifestFile, old + "/" + hooksFile]);
+    const allowed = cacheFiles(old);
+    const cached = readTree(cache, allowed);
     for (const [name, data] of Object.entries(cached)) {
       const rel = pluginDir + name.slice(old.length + 1);
       const fingerprint = owner ? owner.hashes?.[rel] : expected && hash(expected[rel]);
@@ -271,7 +287,7 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
         /^\s*enabled\s*=\s*true\s*(?:#.*)?$/m.test(registered)
       ) &&
       Object.keys(expected).every((name) => files[name] === expected[name]) &&
-      Object.keys(cached).length === 2;
+      Object.keys(cached).length === allowed.length;
     return {
       installed,
       incomplete: installed && !ready,
@@ -373,11 +389,7 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
 
   function restoreCache(before, stage) {
     // CLI 失败前可能已经替换了缓存。仅在文件仍可归属于这次操作时原样恢复。
-    const allowed = [
-      ...Object.keys(before.cached),
-      version + "/" + manifestFile,
-      version + "/" + hooksFile,
-    ];
+    const allowed = [...Object.keys(before.cached), ...cacheFiles(version)];
     const after = readTree(cache, allowed);
     if (json(after) === json(before.cached)) return;
     for (const [name, data] of Object.entries(after)) {

@@ -1,8 +1,8 @@
 # 提交给 awesome-dsh-plugin 的目录条目（data/plugins/SpecRune__SpecRune--plugins-dsh.yml）。
 # dshmarket 与 DSH 官方 Discover 读同一份目录，一次提交覆盖两者；提交流程见 README.md 的「市场条目」。
-url: https://github.com/SpecRune/SpecRune/tree/master/plugins/dsh
+url: https://github.com/SpecRune/SpecRune/tree/main/plugins/dsh
 name: SpecRune/SpecRune#dsh
 category: workflow
 description:
-  en: 'SpecRune DSH host bundle: per-turn context injection, implement/check/research subagent tools, and a task board panel.'
-  zh: 'SpecRune 的 DSH 宿主组合包：逐轮注入 SpecRune 上下文，提供 implement/check/research 子代理工具与任务面板。'
+  en: 'SpecRune for DSH injects project context each turn and provides implement, check and research subagent tools.'
+  zh: 'SpecRune 的 DSH 宿主桥逐轮注入项目上下文，提供实现、检查和调研三个子代理委派工具。'

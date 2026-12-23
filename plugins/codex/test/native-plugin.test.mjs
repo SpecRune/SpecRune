@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -115,8 +116,17 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
   assert.deepEqual(JSON.parse(readFileSync(original.path)), hooks);
   assert.deepEqual(readdirSync(join(source, "plugins/specrune")).sort(), [
     ".codex-plugin",
+    "assets",
     "hooks",
   ]);
+  const icon = readFileSync(new URL("../assets/specrune.svg", import.meta.url));
+  for (const dir of [join(source, "plugins/specrune"), cache]) {
+    const manifest = JSON.parse(readFileSync(join(dir, ".codex-plugin/plugin.json")));
+    for (const field of ["composerIcon", "composerIconDark", "logo", "logoDark"]) {
+      assert.equal(manifest.interface[field], "./assets/specrune.svg");
+    }
+    assert.deepEqual(readFileSync(join(dir, "assets/specrune.svg")), icon);
+  }
   const text = readFileSync(config, "utf8");
   assert.doesNotMatch(text, /trusted_hash/);
   original.install();
@@ -165,6 +175,41 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
 test("原生插件安装、缺失修复、停用后重装、升级与卸载", { timeout: 30_000 }, () =>
   fixture((ctx) => lifecycle(ctx)),
 );
+
+test("旧版无图标的受管插件可升级，图标缺失可修复，用户修改受保护", () =>
+  fixture(({ get, source, cache, script }) => {
+    write(script, shim);
+    get().install();
+    // 还原旧版生成的清单和缓存，旧包没有 assets 目录。
+    const plugin = join(source, "plugins/specrune");
+    const manifest = ".codex-plugin/plugin.json";
+    const data = JSON.parse(readFileSync(join(plugin, manifest)));
+    delete data.interface;
+    const previous = JSON.stringify(data, null, 2) + "\n";
+    for (const dir of [plugin, cache]) {
+      write(join(dir, manifest), previous);
+      rmSync(join(dir, "assets"), { recursive: true });
+    }
+    const ownerPath = join(source, ".specrune.json");
+    const owner = JSON.parse(readFileSync(ownerPath));
+    delete owner.hashes["plugins/specrune/assets/specrune.svg"];
+    owner.hashes["plugins/specrune/" + manifest] = createHash("sha256").update(previous).digest("hex");
+    write(ownerPath, JSON.stringify(owner, null, 2) + "\n");
+    assert.equal(get().incomplete, true);
+    get().install();
+    assert.equal(get().incomplete, false);
+
+    for (const dir of [plugin, cache]) {
+      const icon = join(dir, "assets/specrune.svg");
+      write(icon, "custom");
+      assert.throws(() => get().uninstall(), /已修改/);
+      assert.equal(readFileSync(icon, "utf8"), "custom");
+      rmSync(icon);
+      assert.equal(get().incomplete, true);
+      get().install();
+      assert.equal(get().incomplete, false);
+    }
+  }));
 
 test("首次注册失败时保留并发创建的配置", () =>
   fixture(({ get, root, config, script, cache, source }) => {
