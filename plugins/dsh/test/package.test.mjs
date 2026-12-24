@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,7 +15,7 @@ const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 test("标准组合包 manifest：包名、版本、入口与引擎", () => {
   assert.equal(pkg.name, "specrune-dsh-host");
-  assert.equal(pkg.version, "0.3.0");
+  assert.equal(pkg.version, "0.4.0");
   assert.ok(!pkg.private, "组合包不能声明 private");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.main, "plugin.js");
@@ -26,46 +27,27 @@ test("标准组合包 manifest：包名、版本、入口与引擎", () => {
   assert.equal(pkg.dependencies?.specrune, undefined, "源 package.json 不应固定 specrune 依赖");
 });
 
-test("exports 覆盖四种角色：主入口、panel 子路径、client、locale 与 icon", () => {
+test("exports 只公开宿主桥、包信息、图标与语言文件", () => {
   assert.deepEqual(pkg.exports, {
     ".": "./plugin.js",
-    "./panel": "./panel/lib/index.js",
-    "./client": "./panel/lib/client.js",
     "./package.json": "./package.json",
     "./icon": "./icon.svg",
-    "./panel/icon": "./panel/icon.svg",
     "./locale/*.json": "./locale/*.json",
-    "./panel/locale/*.json": "./panel/locale/*.json",
   });
   for (const [key, target] of Object.entries(pkg.exports)) {
     if (key.includes("*")) continue;
     assert.ok(existsSync(join(PKG_ROOT, target)), `exports["${key}"] 指向的文件不存在：${target}`);
   }
-  // 子路径行没有 package.json 兜底：locale 与 icon 必须能从导出的路径解析到。
   for (const locale of ["en", "zh"]) {
-    assert.ok(existsSync(join(PKG_ROOT, "panel", "locale", `${locale}.json`)));
     assert.ok(existsSync(join(PKG_ROOT, "locale", `${locale}.json`)));
   }
 });
 
-test("dsh 声明：manifestVersion、bundle 与 client（面板从独立子包并回同一包）", () => {
-  assert.equal(pkg.dsh?.manifestVersion, 1);
-  assert.deepEqual(pkg.dsh.bundle, { patch: "./cordis.patch.yml" });
-  assert.equal(pkg.dsh.client.platform, "web");
-  assert.deepEqual(pkg.dsh.client.inject, [
-    "@deepseek-ai/dsh-api-remotes",
-    "@deepseek-ai/dsh-client-connection",
-    "@deepseek-ai/dsh-client-locale",
-    "@deepseek-ai/dsh-client-ui-conversation",
-    "@deepseek-ai/dsh-client-ui-layout",
-    "@deepseek-ai/dsh-client-ui-sidebar",
-    "@deepseek-ai/dsh-client-ui-sidebar-right",
-    "@deepseek-ai/dsh-client-ui-tool",
-    "@deepseek-ai/dsh-client-ui-workspace",
-    "@deepseek-ai/dsh-client-ui-primitives",
-  ]);
-  // panel/ 不再是独立 npm 包：面板 Host 半边经 ./panel 子路径挂同一包。
-  assert.equal(existsSync(join(PKG_ROOT, "panel", "package.json")), false, "panel/package.json 已删除");
+test("DSH 仅加载宿主组合包，移除面板的 web client", () => {
+  assert.deepEqual(pkg.dsh, {
+    manifestVersion: 1,
+    bundle: { patch: "./cordis.patch.yml" },
+  });
 });
 
 test("files 白名单覆盖运行时需要的全部目录与文件（不再有 src/lib）", () => {
@@ -75,22 +57,20 @@ test("files 白名单覆盖运行时需要的全部目录与文件（不再有 s
     "skills",
     "plugin.js",
     "locate.js",
-    "panel_follow.js",
     "state-dir.mjs",
     "quarantine.mjs",
     "cordis.patch.yml",
     "locale",
-    "panel",
     "icon.svg",
   ]) {
     assert.ok(pkg.files.includes(rel), `files 清单缺 ${rel}`);
   }
-  for (const gone of ["src", "lib"]) {
-    assert.ok(!pkg.files.includes(gone), `files 不该再列 ${gone}（安装器已删除，共享核心也不再复制）`);
+  for (const gone of ["src", "lib", "panel", "panel_follow.js"]) {
+    assert.ok(!pkg.files.includes(gone), `files 不该再列 ${gone}`);
   }
 });
 
-test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组的唯一依据", () => {
+test("组合包 patch 只声明宿主桥与 implement、check、research 三个委派工具", () => {
   const file = join(PKG_ROOT, "cordis.patch.yml");
   assert.ok(existsSync(file), "缺 cordis.patch.yml：dsh.bundle.patch 指向的文件必须随包发布");
   const yaml = readFileSync(file, "utf8");
@@ -101,9 +81,9 @@ test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组�
     "specrune-subagent-implement",
     "specrune-subagent-check",
     "specrune-subagent-research",
-    "specrune-panel",
   ]);
   assert.equal((yaml.match(/^- insert:/gm) ?? []).length, 1);
+  assert.equal((yaml.match(/^\s+name:/gm) ?? []).length, 4, "每个组件都必须有独立的 id 和 name");
 
   assert.match(yaml, /- id: specrune\n      name: "specrune-dsh-host"\n      config: \{\}/);
   for (const role of ["implement", "check", "research"]) {
@@ -124,14 +104,12 @@ test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组�
   // 独立挂载的子树，persona-only 会让子代理丢掉全部文件/shell 工具。
   assert.doesNotMatch(yaml, /^\s+agentPreset:/m, "角色行不该写 agentPreset 配置");
   assert.doesNotMatch(yaml, /maxDepth:\s*provider-managed/, "maxDepth 必须是数字 1，不能是旧值 provider-managed");
-  assert.match(yaml, /- id: specrune-panel\n      name: "specrune-dsh-host\/panel"\n      config: \{\}/);
 });
 
 test("宿主桥资产与 locale 都在包里", () => {
   for (const rel of [
     "plugin.js",
     "locate.js",
-    "panel_follow.js",
     "state-dir.mjs",
     "quarantine.mjs",
     "icon.svg",
@@ -141,43 +119,26 @@ test("宿主桥资产与 locale 都在包里", () => {
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
     "skills/specrune-goal/SKILL.md",
-    "panel/icon.svg",
-    "panel/lib/client.js",
-    "panel/lib/index.js",
-    "panel/locale/en.json",
-    "panel/locale/zh.json",
   ]) {
     assert.ok(existsSync(join(PKG_ROOT, ...rel.split("/"))), `缺资产 ${rel}`);
   }
   const plugin = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
   assert.match(plugin, /from "\.\/locate\.js"/);
-  assert.match(plugin, /from "\.\/panel_follow\.js"/);
   assert.match(plugin, /from "\.\/quarantine\.mjs"/);
 
   const en = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "en.json"), "utf8"));
   const zh = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "zh.json"), "utf8"));
   assert.equal(en.meta.title, "SpecRune Host Bridge");
   assert.equal(zh.meta.title, "SpecRune 宿主桥");
-
-  // 子路径行没有 package.json 兜底：panel/locale 必须自带 meta.title/description。
-  const pen = JSON.parse(readFileSync(join(PKG_ROOT, "panel", "locale", "en.json"), "utf8"));
-  const pzh = JSON.parse(readFileSync(join(PKG_ROOT, "panel", "locale", "zh.json"), "utf8"));
-  assert.equal(pen.meta.title, "SpecRune Workspace");
-  assert.equal(pzh.meta.title, "SpecRune 工作区");
-  assert.ok(pen.meta.description && pzh.meta.description);
+  assert.ok(en.meta.description && zh.meta.description);
 });
 
-test("面板两个半侧：Host 经 ./panel 导出，Client 的模块 id 等于包名", () => {
-  const host = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
-  assert.match(host, /export function apply\(ctx\)/);
-  assert.match(host, /svc\.webServer\.register\(/);
-
-  const client = readFileSync(join(PKG_ROOT, "panel", "lib", "client.js"), "utf8");
-  assert.match(client, /window\.__ModuleLoader__\.load\(/);
-  // lazy factory 的 id 必须等于裸包名（client 只能由裸包名行承载）。
-  assert.match(client, /id: "specrune-dsh-host"/);
-  assert.match(client, /const PANEL_ID = "specrune-dsh-host"/);
-  assert.ok(client.includes("specrune-panel-style"), "样式 id 不属于模块 id，必须保持不动");
+test("宿主图标采用新版 SpecRune 羽翼和对勾", () => {
+  const icon = readFileSync(join(PKG_ROOT, "icon.svg"), "utf8");
+  assert.match(icon, /<svg\b/);
+  for (const color of ["#242943", "#FFF7E5", "#6CE7B8"]) {
+    assert.ok(icon.includes(color), `图标缺少 ${color}`);
+  }
 });
 
 // 定位链：覆盖 → 自身依赖树 → PATH → 裸名。旧的三档（状态文件 / 中立目录 bin /
@@ -240,7 +201,7 @@ test("locate.js 的依赖树档认三种布局：pnpm 兄弟、提升 node_modul
 
     // ② pnpm 的 .pnpm 兄弟布局：<root>/node_modules/.pnpm/<host>/node_modules/<pkg>/bin/<BIN>
     const pnpm = mkdtempSync(join(tmpdir(), "specrune-locate-pnpm-"));
-    const pnpmNodeModules = join(pnpm, "node_modules", ".pnpm", "specrune-dsh-host@0.3.0", "node_modules");
+    const pnpmNodeModules = join(pnpm, "node_modules", ".pnpm", `specrune-dsh-host@${pkg.version}`, "node_modules");
     plant(join(pnpmNodeModules, platformPkg, "bin", name));
     const pnpmLocate = join(pnpmNodeModules, "specrune-dsh-host", "locate.js");
     mkdirSync(dirname(pnpmLocate), { recursive: true });
@@ -472,18 +433,19 @@ test("skillPaths 命中：项目与全局都有时，项目版胜（项目优先
 });
 
 // ── 状态目录与旧安装隔离 ──
-test("state-dir：<DSH_HOME>/specrune/state 下的 active-repo 与 ui-state", async () => {
+test("state-dir 仅保留旧状态目录定位，不再提供面板状态路径", async () => {
   const mod = await import("../state-dir.mjs");
   const saved = process.env.DSH_HOME;
   const fake = mkdtempSync(join(tmpdir(), "specrune-state-dir-"));
   try {
     process.env.DSH_HOME = fake;
     assert.equal(mod.stateDir(), join(fake, "specrune", "state"));
-    assert.equal(mod.activeRepoFile(), join(fake, "specrune", "state", "active-repo"));
-    assert.equal(mod.uiStateFile(), join(fake, "specrune", "state", "ui-state.json"));
+    assert.equal(mod.activeRepoFile, undefined);
+    assert.equal(mod.uiStateFile, undefined);
   } finally {
     if (saved === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = saved;
+    rmSync(fake, { recursive: true, force: true });
   }
 });
 
@@ -495,6 +457,7 @@ test("quarantineLegacy：只搬代码类条目，state/ 原地；幂等；dry-ru
   const seed = () => {
     mkdirSync(join(root, "state"), { recursive: true });
     writeFileSync(join(root, "state", "active-repo"), "/repo\n");
+    writeFileSync(join(root, "state", "ui-state.json"), '{"collapsed":true}');
     writeFileSync(join(root, "specrune-install.json"), JSON.stringify({
       version: "0.2.0",
       cliPath: "/bin/specrune",
@@ -519,7 +482,8 @@ test("quarantineLegacy：只搬代码类条目，state/ 原地；幂等；dry-ru
     assert.equal(first.action, "moved");
     assert.ok(first.backupDir.startsWith(join(root, "backup-")));
     assert.ok(existsSync(join(first.backupDir, "plugin.js")));
-    assert.ok(existsSync(join(root, "state", "active-repo")), "state 原地不动");
+    assert.equal(readFileSync(join(root, "state", "active-repo"), "utf8"), "/repo\n");
+    assert.equal(readFileSync(join(root, "state", "ui-state.json"), "utf8"), '{"collapsed":true}');
     assert.ok(existsSync(join(root, "user-note.txt")), "清单外的东西不动");
     assert.ok(!existsSync(join(root, "plugin.js")));
 
@@ -634,6 +598,15 @@ test("subagent/start 行为：按 provider 在子代理自己的 ctx 注册 spec
     if (saved === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = saved;
   }
+});
+
+test("DSH profile 的 .bin 链接能显示实际插件版本", { skip: process.platform === "win32" && "Windows 使用命令脚本" }, (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "specrune-dsh-bin-"));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const link = join(bin, "specrune-dsh");
+  symlinkSync(join(PKG_ROOT, pkg.bin["specrune-dsh"]), link);
+  const result = execFileSync(process.execPath, [link, "--version"], { encoding: "utf8" });
+  assert.equal(result.trim(), pkg.version);
 });
 
 test("bin/specrune-dsh.mjs 的 main：--version / status / cleanup 与 specrune-panel 孤儿提示", async () => {

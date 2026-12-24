@@ -8,7 +8,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
-import { createActiveRepoRecorder } from "./panel_follow.js";
 import { quarantineLegacy } from "./quarantine.mjs";
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
@@ -89,7 +88,7 @@ export class HookBridge {
       const viaCmd = isCmdShim(binary);
       try {
         // 定位结果可能是 Windows 上的 npm shim（.cmd），Node 不能直接 spawn，
-        // 得经 cmd.exe —— 计划由 locate.js 统一给出，与面板/其它宿主同一契约。
+        // 得经 cmd.exe，启动参数由 locate.js 统一给出。
         const plan = specruneSpawnPlan(binary, ["hook-serve"]);
         // detached: false —— 父子同生共死，不做后台进程。
         child = this.spawnImpl(plan.command, plan.args, {
@@ -427,9 +426,6 @@ function packageDir() {
   }
 }
 
-// 面板跟随信号（实现见 panel_follow.js；落点是 <DSH_HOME>/specrune/state）。
-const recordActiveRepo = createActiveRepoRecorder(debug);
-
 /**
  * 读一份代理定义的正文（frontmatter 之后的部分）。
  *
@@ -672,10 +668,6 @@ export function apply(ctx, config) {
       if (root === undefined) {
         debug(`会话 ${sessionId || "(无 id)"} 的 cwd 不是 SpecRune 项目，跳过注入`);
         return result;
-      }
-      // 面板跟随信号（last-write-wins）；子代理不记，它跟父会话的 cwd。
-      if (session?.header?.origin !== "subagent") {
-        recordActiveRepo(root);
       }
 
       // 子代理判定（对齐 opencode 的 parentID 判定）：

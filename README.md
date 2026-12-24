@@ -85,7 +85,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`。
 
-`specrune-dsh-host` 还带一个 DSH 工作区面板（`./panel` 子路径 + `./client`）：任务看板、任务详情（产物/上下文/调研）、项目接入（初始化/导入/克隆/新建/登记）与 worktree 管理。面板与宿主桥同一个包（不是独立 npm 包），随标准组合包经由 DSH 插件管理器一起安装，不需要单独安装。
+`specrune-dsh-host` 在 DSH 中提供逐轮上下文注入的宿主桥，以及 implement、check、research 三个委派工具。自 0.4.0 起，任务看板、任务详情、项目接入和工作树管理移至独立的 SpecRune App。
 
 ### project 模式
 

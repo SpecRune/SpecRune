@@ -68,22 +68,18 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 |---|---|---|---|
 | `specrune upgrade` 的 npm 渠道 | `install --scope project --dir <项目根>` | 刚升到的 CLI 版本；CLI 已是最新则取自身版本 | 前台同步，输出透传，每宿主 300 s 超时 |
 | 后台跟随链（req:upgrade-contract#auto-update-contract） | 同上 | 当前 CLI 版本 | detached，写日志，不设超时 |
-| DSH 面板的宿主管理（opencode / pi / claude / codex 四宿主，不含 DSH 自己） | `status` / `install` / `uninstall` | 本机 `specrune version` 去掉 `v`；取不到用面板包自身版本 | 前台同步，`status` 60 s，`install` / `uninstall` 300 s |
 | 用户手工 | `install` / `status` / `uninstall` | 文档不钉版本 | 直接在终端运行；global scope 的宿主安装没有自动链 |
 
 - 旗标写在位置参数**之前**（`npx --yes pkg@1.2.3 install --scope project`），npx 才不会把
   旗标当成包的一部分。
 - DSH 自己不是 npx 安装器宿主：`specrune-dsh-host` 是标准组合包，由 DSH 插件管理器
   （Plugins 页，或 `dsh plugin --profile <p> add specrune-dsh-host`）安装/更新/卸载，
-  不在本表也不在面板的宿主管理里。
+  不在本表的安装器升级范围内。
 - `--yes` 必须显式写出：detached 子进程没有 stdin，npx 等不到确认。
 - `@<精确版本>` 必须写出：装进项目的安装器版本要和 CLI 对得上。发布顺序是插件包先、
   父包最后（req:npm/npm-distribution#publish-contract），CLI 存在时它要的安装器版本
   一定已发布。
 - 子进程环境固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发。
-- DSH 面板取不到本机 CLI 版本时，宿主管理整体返回 `error` 并提示先装 CLI
-  （`npx specrune init`）；npx 启动失败或非 0 退出同样算 `error`，不设单独的「安装器
-  缺失」状态。
 - **CLI 的 npm 渠道**（`core/internal/cli/npm.go`）：`npm view specrune@latest version`
   → 不是最新则 `npm i -g specrune@<latest>`；随后对**当前项目**里有记录
   （`.specrune/.state/plugins/<adapter>.json`）、名单内、且安装仍有实物（孤儿判据见

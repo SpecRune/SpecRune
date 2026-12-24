@@ -1,12 +1,5 @@
-# specrune-dsh-host 组合包自带的 loader 层：package.json 的 dsh.bundle.patch
-# 指向本文件。profile 只要在 dsh.profile.bundles 里选中本包，这一层就会在
-# profile 自己的 cordis.patch.yml 之前应用，面板据此把这 5 条显示成「包含的组件」。
-#
-# 包由 DSH 插件管理器装进 profile 的 node_modules，路径归管理器所有；运行时状态
-# 另放 <DSH_HOME>/specrune/state（见 state-dir.mjs），与包目录解耦。
-#
-# 根行（裸包名）同时承载宿主桥与 Web client 半边：client 只能由精确包名行解析，
-# 子路径行不会被当成 client row。面板 Host 半侧因此单占一行（specrune-dsh-host/panel）。
+# DSH 在 profile 自身的补丁之前加载此组合包。宿主桥提供上下文和角色，
+# 三个工具实例各自绑定一个角色。任务面板由独立的 SpecRune 应用提供。
 - insert:
     - id: specrune
       name: "specrune-dsh-host"
@@ -37,6 +30,3 @@
         provider: specrune-research
         toolName: specrune_research
         maxDepth: 1
-    - id: specrune-panel
-      name: "specrune-dsh-host/panel"
-      config: {}
