@@ -97,47 +97,42 @@
 **一条命令的退出码语义要有号。**「代码里碰巧对」不等于「有契约」，下一次重构
 照样能改回去。
 
-### Jev 可选语义判断入口契约 {#jev-decide-contract}
+### 语义判断入口契约 {#decide-contract}
 
-`specrune decide` 默认关闭、只读提示：`request-route`/`review-risk`/
-`review-finding`/`spec-conflict`/`acceptance-verifiability`；不改任务/规范/门禁/
-`workflow.md`，不进 hook 联网。`decisions.jev` 仅读 `~/.specrune/config.yaml`
-（项目块忽略）。默认 `enabled:false`/`model:jev-1.16.0`/
-`base_url:https://api.typesafe.ai`/`api_key_required:true`/`timeout_ms:3000`；
-阈值取 `thresholds` 同名键，缺省 `0.80`。关闭不解析余项、不读凭据、不联网审计，
-→`fallback`/`disabled`；非法配置 → `invalid_config`。`base_url` 为绝对
+`specrune decide` 默认关闭、只读提示，不改任务/规范/门禁/`workflow.md`，不进 hook
+联网。入口→题 id：`request-route [--has-active-task]`→`request_route`、
+`review-risk`→`risk_level`/`review_focus`、`review-finding`→`severity`/`fix_kind`、
+`spec-conflict`→`spec_conflict`、`acceptance-verifiability`→`verifiability`。`decisions`
+仅读 `~/.specrune/config.yaml`（项目块忽略）。默认 `model:jev-1.16.0`/
+`base_url:https://api.typesafe.ai`/`api_key_required:true`/`timeout_ms:3000`；阈值取
+`thresholds` 同名键，缺省 `0.80`。关闭不解析余项、不读凭据、不联网审计，
+→`fallback`/`disabled`。启用时 `decisions` 与 `thresholds` 键集合封闭；非法配置
+（含未知键）→`fallback`/`invalid_config`、退出 0、stdout 同形，stderr 恰一行 `! …`
+诊断：只含键路径、行号或文件路径与问题，不回显任何配置值。`base_url` 为绝对
 `http(s)` URL（无 userinfo/query/fragment；路径/v1/完整），归一 `POST …/v1/systemone`。
-`api_key` 只取本配置（trim；非字符串 `invalid_config`），不读 env；缺/空白且
-`api_key_required:true` → `missing_credentials`，`false` 无 `Authorization`，非空发
-Bearer。`model` 可带 provider 前缀或 `jev-latest`；latest 须解析为 `jev-x.y.z`，
-否则 `invalid_response`。
+`api_key` 只取本配置（trim），不读 env；缺/空白且
+`api_key_required:true`→`missing_credentials`，`false` 无 `Authorization`，非空发
+Bearer。`model` 可带 provider 前缀；别名仅 provider 加 `jev-latest`，响应须解析为 `jev-x.y.z`，否则 `invalid_response`。
 
-命令支持 `--json`；`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 用
+`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 用
 `--left-file`/`--right-file`（各≤8 KiB、合计≤16 KiB，stdin 最多一侧）。pack 为同名
-`<命令>@1`。
+`<命令>@1`。help 只认独立出现的 `help`/`-h`/`--help`（选项取值形如 help 的是数据），
+入口前后都逐字节打同一份组帮助，内含五入口完整契约
+（req:cli-contract#cli-discovery-non-goals）。
 
-- `request-route [--has-active-task]`：单题；top≥阈值且非无活跃任务的
-  `continue_task` 才 `accepted`+`suggestion`。
-- `review-risk`：双题 `risk_level`/`review_focus`；均合法、top≥阈值且
-  风险非 `insufficient_evidence` 才 `accepted`+`suggestions`，否则 `null`；`answers` 仅
-  诊断，不得绕过 `outcome` 消费半套建议。
-- `review-finding`：双题 `severity`/`fix_kind`；均合法、top≥阈值且
-  均非 `insufficient_evidence` 才 `accepted`+`suggestions`，否则 `null`；只提示严重度/
-  修复归因，不降级、关闭或删除发现。
-- `spec-conflict`：单题；高概率 `insufficient_evidence` 仍 `escalated`，
-  top≥阈值且非证据不足才 `accepted`+`suggestion`。
-- `acceptance-verifiability`：单题 `verifiability`；高概率
-  `insufficient_evidence` 仍 `escalated`，其余 top≥阈值才 `accepted`+`suggestion`；仅评估
-  文字可验证性，不代表验收项已满足，不改验收标准。
+- 判定规则（top 概率≥阈值才 `accepted`，双题皆过，`request-route` 无活跃任务不续，
+  证据不足一律 `escalated`）。`answers` 仅诊断，不得绕过 `outcome` 消费半套建议；
+  不降级、关闭或删除发现，不代表验收项已满足，不改验收标准。
 
 输入须非纯空白且为有效 UTF-8；阈值不计 `confidence`。用法错误退出 2（help
 短路退出 0），非仓库/读文件失败退出 1，其余退出 0。`--json` 含
 `schema_version`/`outcome`/`reason`/`threshold`/`model`/`pack`/`latency_ms`/
-`audit_id`/`audited` 及单题字段或 `suggestions`/`answers`，文本同义；五命令走
-`a.printJSON` 并计入 `jsonCheckpoints`。先原子写
+`audit_id`/`audited` 及单题字段或以题 id 为键的 `suggestions`/`answers`（审计同），
+文本同义；五命令走 `a.printJSON` 并计入 `jsonCheckpoints`。先原子写
 `.specrune/.state/decisions/<UTC>-<16hex>.json`（输入长度/SHA-256、模型、阈值、结果/
-概率/回答，无原文/凭据/响应体）；审计失败清空建议并返回 `fallback`/`audit_error`/
-`audited:false`。
+概率/回答，无原文/凭据/响应体；响应 `usage` 仅≤16 键平铺有限非负数字对象且序列化
+≤512 B 才入审计，否则丢弃且不影响结果）；审计失败清空建议并返回
+`fallback`/`audit_error`/`audited:false`。
 
 ---
 

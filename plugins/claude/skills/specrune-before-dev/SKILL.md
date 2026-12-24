@@ -31,7 +31,7 @@ sub-agent loads its role skill and those named skills.
 
 ## Steps
 
-1. **Read planning artifacts** (`prd.md` first; `design.md` / `implement.md` when present). Main session uses `specrune task current` / `specrune task show <task>`; a dispatched sub-agent uses the task path from its parent, never `task current`.
+1. **Read planning artifacts** (`prd.md` first; `design.md` / `implement.md` when present). Main session uses `specrune task current` / `specrune task show <task>`.
    Online mode (`external_tracker.mode: online`): read/write sections with `specrune task doc <task> <prd|design|implement>` and `--set --stdin`. `task show` reports mode and cache; a missing cache is not a blocker — run `specrune task doc <task> --refresh` with network.
 2. **Find applicable specs**: run `specrune packages` and `specrune specs` (add `--verbose` for bytes/density/index refs). Read `.specrune/spec/<package>/<layer>/index.md` for each package touched and follow it into concrete guidelines — the index is a pointer, not the goal. Include `spec/guides/index.md` for cross-cutting checklists.
 3. **State the change boundary** before writing code for a non-trivial change (more than one file, crosses a layer, changes a public interface, or edits code you did not just write):

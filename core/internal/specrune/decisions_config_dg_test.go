@@ -6,48 +6,48 @@ import (
 	"testing"
 )
 
-func TestJevSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
+func TestDecisionsSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
 	cfg := &UserConfig{Raw: map[string]any{
-		"decisions": map[string]any{"jev": map[string]any{
+		"decisions": map[string]any{
 			"enabled": true,
 			"thresholds": map[string]any{
 				"review_finding":           0.65,
 				"acceptance_verifiability": 0.72,
 			},
-		}},
+		},
 	}}
-	got, err := cfg.JevSettings()
+	got, err := cfg.DecisionsSettings()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if got.ReviewFindingThreshold != 0.65 || got.AcceptanceVerifiabilityThreshold != 0.72 {
 		t.Fatalf("new thresholds = %+v", got)
 	}
-	if got.RequestRouteThreshold != DefaultJevRequestRouteThreshold ||
-		got.ReviewRiskThreshold != DefaultJevReviewRiskThreshold ||
-		got.SpecConflictThreshold != DefaultJevSpecConflictThreshold {
+	if got.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold ||
+		got.ReviewRiskThreshold != DefaultDecisionsReviewRiskThreshold ||
+		got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
 		t.Fatalf("existing thresholds changed: %+v", got)
 	}
 }
 
-func TestJevSettingsReviewFindingAndAcceptanceThresholdsDefaultIndependently(t *testing.T) {
+func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDefaultIndependently(t *testing.T) {
 	cfg := &UserConfig{Raw: map[string]any{
-		"decisions": map[string]any{"jev": map[string]any{
+		"decisions": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"request_route": 0.5},
-		}},
+		},
 	}}
-	got, err := cfg.JevSettings()
+	got, err := cfg.DecisionsSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ReviewFindingThreshold != DefaultJevReviewFindingThreshold ||
-		got.AcceptanceVerifiabilityThreshold != DefaultJevAcceptanceVerifiabilityThreshold {
+	if got.ReviewFindingThreshold != DefaultDecisionsReviewFindingThreshold ||
+		got.AcceptanceVerifiabilityThreshold != DefaultDecisionsAcceptanceVerifiabilityThreshold {
 		t.Fatalf("new thresholds should default independently: %+v", got)
 	}
 }
 
-func TestJevSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
+func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
 	tests := []struct {
 		key  string
 		raw  any
@@ -67,12 +67,12 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.key+"="+tc.leak, func(t *testing.T) {
 			cfg := &UserConfig{Raw: map[string]any{
-				"decisions": map[string]any{"jev": map[string]any{
+				"decisions": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{tc.key: tc.raw},
-				}},
+				},
 			}}
-			_, err := cfg.JevSettings()
+			_, err := cfg.DecisionsSettings()
 			if err == nil {
 				t.Fatal("want error")
 			}
@@ -87,14 +87,14 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing.T) {
 	}
 }
 
-func TestJevSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
+func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
 	cfg := &UserConfig{Raw: map[string]any{
-		"decisions": map[string]any{"jev": map[string]any{
+		"decisions": map[string]any{
 			"enabled":    false,
 			"thresholds": map[string]any{"review_finding": "bad", "acceptance_verifiability": -1},
-		}},
+		},
 	}}
-	got, err := cfg.JevSettings()
+	got, err := cfg.DecisionsSettings()
 	if err != nil {
 		t.Fatalf("disabled block must ignore invalid new thresholds: %v", err)
 	}
@@ -103,16 +103,16 @@ func TestJevSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
 	}
 }
 
-func TestJevSettingsReviewFindingAndAcceptanceThresholdsBoundaries(t *testing.T) {
+func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsBoundaries(t *testing.T) {
 	for _, key := range []string{"review_finding", "acceptance_verifiability"} {
 		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
 			cfg := &UserConfig{Raw: map[string]any{
-				"decisions": map[string]any{"jev": map[string]any{
+				"decisions": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{key: raw},
-				}},
+				},
 			}}
-			if _, err := cfg.JevSettings(); err != nil {
+			if _, err := cfg.DecisionsSettings(); err != nil {
 				t.Fatalf("threshold %s=%#v should be accepted: %v", key, raw, err)
 			}
 		}

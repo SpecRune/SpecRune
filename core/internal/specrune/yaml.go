@@ -46,11 +46,38 @@ func rejectUnsupportedYAML(lines []yamlLine) error {
 		}
 		for _, mark := range []string{"&", "*", "!!"} {
 			if strings.HasPrefix(value, mark) {
-				return fmt.Errorf("第 %d 行用了不支持的 YAML 形态（锚点/别名/标签）: %q", ln.num, ln.text)
+				return &yamlSyntaxError{Line: ln.num, Problem: "用了不支持的 YAML 形态（锚点/别名/标签）", Detail: ln.text}
 			}
 		}
 	}
 	return nil
+}
+
+// yamlSyntaxError 是 ParseYAMLSubset 的语法错误。Detail 是出错的原文行，可能含
+// 配置值，只进 Error()；面向用户的诊断用 Location()，要留在错误链里的用 locationOnly()，
+// 都不回显原文。
+type yamlSyntaxError struct {
+	Line    int
+	Problem string
+	Detail  string
+}
+
+func (e *yamlSyntaxError) Error() string {
+	if e.Detail == "" {
+		return e.Location()
+	}
+	return e.Location() + ": " + strconv.Quote(e.Detail)
+}
+
+// Location 是不含原文的定位文本：「第 N 行」加问题。
+func (e *yamlSyntaxError) Location() string {
+	return fmt.Sprintf("第 %d 行%s", e.Line, e.Problem)
+}
+
+// locationOnly 返回同一个语法错误去掉原文行的副本，给错误对象会离开本包、可能被记录的
+// 调用方（用户级配置）用。
+func (e *yamlSyntaxError) locationOnly() *yamlSyntaxError {
+	return &yamlSyntaxError{Line: e.Line, Problem: e.Problem}
 }
 
 type yamlLine struct {
@@ -127,7 +154,7 @@ func parseYAMLSequence(lines []yamlLine, start, indent int) (any, int, error) {
 			if ln.indent < indent {
 				break
 			}
-			return nil, i, fmt.Errorf("第 %d 行缩进不一致", ln.num)
+			return nil, i, &yamlSyntaxError{Line: ln.num, Problem: "缩进不一致"}
 		}
 		if !strings.HasPrefix(ln.text, "- ") && ln.text != "-" {
 			break
@@ -193,11 +220,11 @@ func parseYAMLMapping(lines []yamlLine, start, indent int) (any, int, error) {
 			break
 		}
 		if ln.indent > indent {
-			return nil, i, fmt.Errorf("第 %d 行缩进意外加深（期望 %d，实际 %d）", ln.num, indent, ln.indent)
+			return nil, i, &yamlSyntaxError{Line: ln.num, Problem: fmt.Sprintf("缩进意外加深（期望 %d，实际 %d）", indent, ln.indent)}
 		}
 		key, value, ok := splitYAMLKey(ln.text)
 		if !ok {
-			return nil, i, fmt.Errorf("第 %d 行不是合法映射项: %q", ln.num, ln.text)
+			return nil, i, &yamlSyntaxError{Line: ln.num, Problem: "不是合法映射项", Detail: ln.text}
 		}
 		if value != "" {
 			out[key] = parseYAMLScalar(value)

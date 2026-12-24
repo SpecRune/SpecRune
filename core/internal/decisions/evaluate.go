@@ -1,7 +1,11 @@
-package jev
+package decisions
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"io"
 	"math"
 	"regexp"
 	"slices"
@@ -9,20 +13,20 @@ import (
 )
 
 var (
-	jevReturnedModelVersionPattern = regexp.MustCompile(`^jev-[0-9]+\.[0-9]+\.[0-9]+$`)
-	jevModelProviderPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	returnedModelVersionPattern = regexp.MustCompile(`^jev-[0-9]+\.[0-9]+\.[0-9]+$`)
+	modelProviderPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 )
 
-// canonicalModelName 去掉网关路由用的 provider 前缀，返回 Jev 模型名。
+// canonicalModelName 去掉网关路由用的 provider 前缀，返回线协议里的模型名（jev-x.y.z 或 jev-latest）。
 func canonicalModelName(model string) (string, bool) {
-	if model == "jev-latest" || jevReturnedModelVersionPattern.MatchString(model) {
+	if model == "jev-latest" || returnedModelVersionPattern.MatchString(model) {
 		return model, true
 	}
 	provider, base, ok := strings.Cut(model, "/")
-	if !ok || !jevModelProviderPattern.MatchString(provider) {
+	if !ok || !modelProviderPattern.MatchString(provider) {
 		return "", false
 	}
-	if base == "jev-latest" || jevReturnedModelVersionPattern.MatchString(base) {
+	if base == "jev-latest" || returnedModelVersionPattern.MatchString(base) {
 		return base, true
 	}
 	return "", false
@@ -39,7 +43,7 @@ func modelMatches(requestedModel, returnedModel string) bool {
 		return false
 	}
 	if requested == "jev-latest" {
-		return jevReturnedModelVersionPattern.MatchString(returned)
+		return returnedModelVersionPattern.MatchString(returned)
 	}
 	return requested == returned
 }
@@ -97,7 +101,7 @@ func decodeResponseEnvelope(raw []byte) (responseEnvelope, bool) {
 		}
 	}
 	if uraw, ok := envelope["usage"]; ok && len(uraw) > 0 && string(uraw) != "null" {
-		out.usage = append(json.RawMessage(nil), uraw...)
+		out.usage = sanitizeUsage(uraw)
 	}
 	if araw, ok := envelope["answers"]; ok {
 		var answers map[string]json.RawMessage
@@ -107,6 +111,61 @@ func decodeResponseEnvelope(raw []byte) (responseEnvelope, bool) {
 		}
 	}
 	return out, true
+}
+
+const (
+	// maxUsageKeys 与 maxUsageBytes 是审计里 usage 的白名单上限：响应正文只有这一处
+	// 可能落盘，兼容网关不可信，超限的形态整体丢弃而不是截断。
+	maxUsageKeys  = 16
+	maxUsageBytes = 512
+)
+
+// sanitizeUsage 是审计 usage 的白名单：只有「至多 maxUsageKeys 个成员、值全为有限非负
+// 数」的平铺对象才保留，重编码后不得超过 maxUsageBytes，否则返回 nil（审计里省略该字段）。
+//
+// 放行时按原键序重编码，落盘的只有校验过的成员：响应里的空白、重复键或被遮蔽的值
+// 不会原样进入审计。它只影响审计记录，不影响 outcome、reason 与概率。
+func sanitizeUsage(raw json.RawMessage) json.RawMessage {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	if start, err := dec.ReadToken(); err != nil || start.Kind() != '{' {
+		return nil
+	}
+	out := []byte{'{'}
+	for keys := 0; dec.PeekKind() != '}'; keys++ {
+		if keys >= maxUsageKeys {
+			return nil
+		}
+		if keys > 0 {
+			out = append(out, ',')
+		}
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil
+		}
+		if out, err = jsontext.AppendQuote(out, name.String()); err != nil {
+			return nil
+		}
+		value, err := dec.ReadToken()
+		if err != nil || value.Kind() != '0' {
+			return nil
+		}
+		if n, err := value.Float(); err != nil || n < 0 || math.IsInf(n, 0) {
+			return nil
+		}
+		out = append(out, ':')
+		out = append(out, value.String()...)
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil
+	}
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+		return nil
+	}
+	out = append(out, '}')
+	if len(out) > maxUsageBytes {
+		return nil
+	}
+	return out
 }
 
 func containsChoiceLabel(labels []string, want string) bool {

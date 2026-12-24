@@ -12,6 +12,8 @@
   `.specrune/.runtime/`（会话级活跃任务指针）。两者都在 `paths.go` 收敛，都被
   `hashExcludePatterns` 排除。不存在「跨仓库自写数据」这一类
   （req:engineering#runtime-directory-retired / req:architecture#injection-bridge-process-shape）。
+  例外：`.specrune/.state/decisions/` 是只追加的语义判断审计记录
+  （req:core/cli-command-surface#decide-contract），不可重建，首版不自动清理。
 - **「自写不进 `.specrune/spec/`」有例外**：`specrune init` 本就往 `.specrune/spec/` 写工具
   生成的 index 与指南模板。依据：① `ProtectedPaths`（`core/internal/specrune/manifestprune.go` 的同名变量）已把
   `.specrune/spec` 列为**用户数据**，模板更新与迁移都不得触碰；② `.specrune/spec/` 正是
@@ -51,7 +53,7 @@
   持锁进程退出（含被杀）即释放，没有过期锁、残留回收与接管。锁文件不删除——内核锁绑在这份
   文件上，删了再建就是另一把互不相知的锁；内容记录最后一次拿到锁的 pid 与时间，只供排障、
   不参与判定。手工删除锁文件或整目录清空 `.state/` 都会让两把锁互不相知，最坏多并发一轮、
-  丢一份索引条目，不丢数据。
+  丢一份索引条目，不丢数据；整目录清空还会丢掉 `decisions/` 审计记录。
 - **与消融的 fail-fast 不同，索引写是高频热路径**：被别的进程持有时按
   `snapshotIndexLockWait = 3s`、`snapshotIndexLockPoll = 2ms` 轮询重试，超时按 fail-soft 返回
   错误（调用方不阻断注入）。

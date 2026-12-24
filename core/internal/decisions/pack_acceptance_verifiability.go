@@ -1,4 +1,4 @@
-package jev
+package decisions
 
 // acceptance-verifiability@1 是带版本的不可变问题包。问题文字或标签任何改动都要升版本。
 const (
