@@ -36,6 +36,7 @@ var helpGroups = []struct {
 	{"mem", memSubcommands, (*App).cmdMem},
 	{"snapshot", snapshotSubcommands, (*App).cmdSnapshot},
 	{"skills", skillsSubcommands, (*App).cmdSkills},
+	{"decide", decideSubcommands, (*App).cmdDecide},
 }
 
 // rootCommands 是根帮助必须覆盖的全部根命令名，人工对齐 cli.go Run 的分发
@@ -45,7 +46,7 @@ var helpGroups = []struct {
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
-	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
+	"init", "context", "decide", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "skills", "doctor", "dispatch", "workflow", "version", "help",
@@ -72,6 +73,7 @@ var rootSubcommandGroups = []struct {
 	{"mem", memSubcommands},
 	{"snapshot", snapshotSubcommands},
 	{"skills", skillsSubcommands},
+	{"decide", decideSubcommands},
 }
 
 // rootAliases 是根级别名 → 实际命令（req:cli-contract#root-help-contract）：别名未文档化，agent 就永远
@@ -308,6 +310,14 @@ var helpShortCircuit = []helpShortCircuitCase{
 		want: []string{"specrune session record", "--title"}},
 	{name: "init", want: []string{"specrune init", "--developer", "--dir"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
+	{name: "decide", want: []string{"specrune decide", "request-route", "review-risk", "review-finding", "spec-conflict", "acceptance-verifiability", "--text-file", "--left-file", "--right-file"}},
+	// decide 的入口令牌打的也是同一份组帮助（decide_help.go，入口契约以节的形式住在里面）；
+	// want 是这份帮助必须带着的入口契约锚点，令牌落在入口之后也必须短路。
+	{name: "decide", sub: "request-route", tail: []string{"--text-file", "x.txt"}, want: []string{"specrune decide request-route", "用途：", "宿主处理：", "decisions:"}},
+	{name: "decide", sub: "review-risk", tail: []string{"--text-file", "x.txt"}, want: []string{"specrune decide review-risk", "用途：", "宿主处理：", "decisions:"}},
+	{name: "decide", sub: "review-finding", tail: []string{"--text-file", "x.txt"}, want: []string{"specrune decide review-finding", "用途：", "宿主处理：", "decisions:"}},
+	{name: "decide", sub: "spec-conflict", tail: []string{"--left-file", "a.txt"}, want: []string{"specrune decide spec-conflict", "用途：", "宿主处理：", "decisions:"}},
+	{name: "decide", sub: "acceptance-verifiability", tail: []string{"--text-file", "x.txt"}, want: []string{"specrune decide acceptance-verifiability", "用途：", "宿主处理：", "decisions:"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
 	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},

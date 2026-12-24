@@ -1,0 +1,5 @@
+{"file": ".specrune/spec/core/cli-command-surface.md", "reason": "核对 decide 的命令面、退出码与 --json 不改变 exit code"}
+{"file": ".specrune/spec/core/storage-guidelines.md", "reason": "核对审计只写 .state、原子落盘且不越界写其它文件"}
+{"file": ".specrune/spec/core/error-handling.md", "reason": "核对 missing key/timeout/invalid response 的降级与可见 reason"}
+{"file": ".specrune/tasks/12-20-jev-workflow-decisions/design.md", "reason": "核对 outcome 分类、阈值边界、审计字段与技能说明是否与设计一致"}
+{"file": ".specrune/tasks/12-20-jev-workflow-decisions/prd.md", "reason": "逐条核对 5 条验收标准和范围不做项"}

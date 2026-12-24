@@ -30,7 +30,7 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**50 处 `boolFlag("json")` = 44 处出口检查点 + 6 处非出口读法**，计数由 `TestJSONCheckpointCountsMatchSpec` 钉住 |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**55 处 `boolFlag("json")` = 49 处出口检查点 + 6 处非出口读法**，计数由 `TestJSONCheckpointCountsMatchSpec` 钉住 |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
 | **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 50**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
@@ -96,6 +96,43 @@
 
 **一条命令的退出码语义要有号。**「代码里碰巧对」不等于「有契约」，下一次重构
 照样能改回去。
+
+### 语义判断入口契约 {#decide-contract}
+
+`specrune decide` 默认关闭、只读提示，不改任务/规范/门禁/`workflow.md`，不进 hook
+联网。入口→题 id：`request-route [--has-active-task]`→`request_route`、
+`review-risk`→`risk_level`/`review_focus`、`review-finding`→`severity`/`fix_kind`、
+`spec-conflict`→`spec_conflict`、`acceptance-verifiability`→`verifiability`。`decisions`
+仅读 `~/.specrune/config.yaml`（项目块忽略）。默认 `model:jev-1.16.0`/
+`base_url:https://api.typesafe.ai`/`api_key_required:true`/`timeout_ms:3000`；阈值取
+`thresholds` 同名键，缺省 `0.80`。关闭不解析余项、不读凭据、不联网审计，
+→`fallback`/`disabled`。启用时 `decisions` 与 `thresholds` 键集合封闭；非法配置
+（含未知键）→`fallback`/`invalid_config`、退出 0、stdout 同形，stderr 恰一行 `! …`
+诊断：只含键路径、行号或文件路径与问题，不回显任何配置值。`base_url` 为绝对
+`http(s)` URL（无 userinfo/query/fragment；路径/v1/完整），归一 `POST …/v1/systemone`。
+`api_key` 只取本配置（trim），不读 env；缺/空白且
+`api_key_required:true`→`missing_credentials`，`false` 无 `Authorization`，非空发
+Bearer。`model` 可带 provider 前缀；别名仅 provider 加 `jev-latest`，响应须解析为 `jev-x.y.z`，否则 `invalid_response`。
+
+`--text-file <路径|->` 限≤16 KiB，`spec-conflict` 用
+`--left-file`/`--right-file`（各≤8 KiB、合计≤16 KiB，stdin 最多一侧）。pack 为同名
+`<命令>@1`。help 只认独立出现的 `help`/`-h`/`--help`（选项取值形如 help 的是数据），
+入口前后都逐字节打同一份组帮助，内含五入口完整契约
+（req:cli-contract#cli-discovery-non-goals）。
+
+- 判定规则（top 概率≥阈值才 `accepted`，双题皆过，`request-route` 无活跃任务不续，
+  证据不足一律 `escalated`）。`answers` 仅诊断，不得绕过 `outcome` 消费半套建议；
+  不降级、关闭或删除发现，不代表验收项已满足，不改验收标准。
+
+输入须非纯空白且为有效 UTF-8；阈值不计 `confidence`。用法错误退出 2（help
+短路退出 0），非仓库/读文件失败退出 1，其余退出 0。`--json` 含
+`schema_version`/`outcome`/`reason`/`threshold`/`model`/`pack`/`latency_ms`/
+`audit_id`/`audited` 及单题字段或以题 id 为键的 `suggestions`/`answers`（审计同），
+文本同义；五命令走 `a.printJSON` 并计入 `jsonCheckpoints`。先原子写
+`.specrune/.state/decisions/<UTC>-<16hex>.json`（输入长度/SHA-256、模型、阈值、结果/
+概率/回答，无原文/凭据/响应体；响应 `usage` 仅≤16 键平铺有限非负数字对象且序列化
+≤512 B 才入审计，否则丢弃且不影响结果）；审计失败清空建议并返回
+`fallback`/`audit_error`/`audited:false`。
 
 ---
 
@@ -362,7 +399,7 @@ if flags.boolFlag("json") {
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异；带取值的旗标必须走 `raw` 双查，否则「漏写取值」会静默回退到另一条分支 |
 | 退出码与形态无关 | 凡有 `--json` 的命令，两侧退出码必须相同 |
 | 路径落点 | 断言「请求打到哪个端点」必须用 issue/PR **路径不同**的平台（GitLab 的 `issues/{n}/notes` vs `merge_requests/{n}/notes`）。GitHub 的 issue 与 PR 共用 `comments` 端点，号码对就绿——落点被翻转也断言不出来 |
-| `--json` 输出零 ANSI | 50 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
+| `--json` 输出零 ANSI | 55 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
 
 ---
 

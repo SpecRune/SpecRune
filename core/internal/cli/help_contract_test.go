@@ -29,10 +29,11 @@ func TestEverySubcommandHelpShortCircuits(t *testing.T) {
 					if code := want.Run([]string{group.group, "--help"}); code != 0 {
 						t.Fatalf("group help: %d", code)
 					}
+					wantOut := want.Stdout.(*bytes.Buffer).String()
 					before := treeFingerprint(t, app.Cwd)
 					code := app.Run([]string{group.group, sub, token})
-					if code != 0 || app.Stdout.(*bytes.Buffer).String() != want.Stdout.(*bytes.Buffer).String() || app.Stderr.(*bytes.Buffer).Len() != 0 {
-						t.Fatalf("expected group help and exit 0; got %d stdout=%q stderr=%q", code, app.Stdout, app.Stderr)
+					if code != 0 || app.Stdout.(*bytes.Buffer).String() != wantOut || app.Stderr.(*bytes.Buffer).Len() != 0 {
+						t.Fatalf("expected the subcommand's help and exit 0; got %d stdout=%q stderr=%q", code, app.Stdout, app.Stderr)
 					}
 					if treeFingerprint(t, app.Cwd) != before {
 						t.Fatal("help wrote files")

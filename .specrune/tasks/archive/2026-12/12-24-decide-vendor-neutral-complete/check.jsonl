@@ -1,0 +1,13 @@
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"decide 契约（#decide-contract）、parseArgs、退出码、--json 出口与 jsonCheckpoints 计数"}
+{"file":".specrune/spec/cli-contract.md","reason":"根帮助契约、反馈行语法（stderr 警告走 uiErr().Warn）、--json 只约束 stdout"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"内部包清单与导入方向（新增 decisions 包、移除 jev）"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":".state 命名空间契约、原子写；审计记录属于不可重建的追加数据"}
+{"file":".specrune/spec/core/error-handling.md","reason":"失效关闭与可区分的 reason；诊断不得回显配置值"}
+{"file":".specrune/tasks/12-24-decide-vendor-neutral-complete/research/skill-text-redundancy.md","reason":"技能语料内重复表述的清单与预算门的计量方式；腾预算只删这里列为重复的句子"}
+{"file":".specrune/tasks/12-24-decide-vendor-neutral-complete/research/skill-and-decide-test-pins.md","reason":"钉住技能副本与 decide 帮助/JSON 输出的测试清单，以及改名涉及的文件名契约"}
+{"file":".specrune/spec/guides/cli-command-inventory.md","reason":"子命令分发、根命令表、help 短路路径与裸调默认值：decide 的 help 触发规则要与其一致"}
+{"file":".specrune/spec/guides/logging-guidelines.md","reason":"输出目标与静默边界：配置诊断走 stderr，stdout 的机器输出不变"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试纪律、断言点选择、变异验证、跨平台跳过"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"注释与分支纪律、规范文件篇幅预算"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能/文档写作禁令 K1–K11：增删技能文本时的判据"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"-"}
