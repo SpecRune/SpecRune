@@ -12,6 +12,11 @@ of `.specrune/workflow.md` instead of re-deriving the flow.
 This is the single definition of the routing table: the `/specrune-start` and
 `/specrune-next` commands point here instead of repeating it.
 
+Optional: `specrune decide request-route --help`; consume only `accepted`,
+never lower a gate or change a spec on its say-so. Do not read
+`~/.specrune/config.yaml` to find out whether it is enabled: call the command
+instead, `fallback` (including `disabled`) means off.
+
 ## Step 1: Load current context
 
 ```bash

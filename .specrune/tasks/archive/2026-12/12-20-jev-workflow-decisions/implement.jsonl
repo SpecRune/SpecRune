@@ -1,0 +1,5 @@
+{"file": ".specrune/spec/core/cli-command-surface.md", "reason": "新增 decide 根命令的退出码、--json 输出分支与用法校验顺序契约"}
+{"file": ".specrune/spec/core/storage-guidelines.md", "reason": ".specrune/.state 观测数据的归属、可删性与原子写纪律"}
+{"file": ".specrune/spec/core/error-handling.md", "reason": "外部依赖失败应可观察地降级，不阻断宿主工作流"}
+{"file": ".specrune/tasks/12-20-jev-workflow-decisions/design.md", "reason": "本任务已确认的接口契约、配置默认值、审计字段与备选方案"}
+{"file": ".specrune/tasks/12-20-jev-workflow-decisions/prd.md", "reason": "验收标准、范围边界与 anti-goals 的来源"}

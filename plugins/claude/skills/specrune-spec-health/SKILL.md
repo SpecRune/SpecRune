@@ -28,6 +28,8 @@ a per-item, human-auditable report; it never changes an exit code.
 | Unguarded rule | prose a test/linter could hold, with nothing going red when broken |
 | Orphan | covered by `index-orphan` in `specs --check` — point at the gate, do not re-report |
 
+Optional: `specrune decide spec-conflict --help` offers candidate signals; consume only `accepted`: `no_issue` is not proof, and it never changes a spec on its say-so. Do not read `~/.specrune/config.yaml` to find out whether it is enabled: call the command instead, `fallback` (including `disabled`) means off.
+
 ## Process
 
 1. **Scope it** — the layer or topic named. Read `.specrune/spec/<layer>/index.md` for the file inventory.

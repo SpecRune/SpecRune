@@ -11,11 +11,8 @@ Promote what you learned — from debugging, implementing or discussion — into
 the project's specs while the insight is fresh. The workflow's scheduled
 spec-update step is only a checkpoint for what was already learned.
 
-Controlled promotion may automatically write only a structured decision summary
-that is cross-task, long-lived, verifiable, currently valid, and has an
-unambiguous target, conflict result, and supersedes relation. Otherwise prompt
-instead. Never scan or extract a whole design, write session/mem, or revisit an
-archived task; a failed write must not block finish/archive.
+Never scan or extract a whole design, write session/mem, or revisit an archived
+task; a failed write must not block finish/archive.
 
 ## Controlled promotion procedure
 
@@ -56,10 +53,6 @@ Write a block when the change leaves a rule that outlives it — a new/changed
 command or API promise, a cross-layer contract, a schema or migration rule, or
 infra wiring whose constraint is invisible in code. Shape:
 [references/code-spec-shape.md](references/code-spec-shape.md).
-
-Trailing `## 附录` / `## Appendix` sections are cut from the injected body and
-replaced by a one-line pointer, so provenance can stay without costing readers
-on every injection (see [references/code-spec-shape.md](references/code-spec-shape.md)).
 
 ## Process
 
