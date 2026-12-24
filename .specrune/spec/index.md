@@ -85,7 +85,7 @@
 |------|----------|
 | [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板、清单与模板集合的差集（req:core/manifest-diff#manifest-diff req:core/manifest-diff#manifest-diff-exclusions） |
 | [npm/](./npm/) | `npm/` 的打包与发布契约，含自动测试覆盖（req:npm/npm-distribution#package-model req:npm/npm-distribution#launcher-contract req:npm/npm-distribution#stage-contract req:npm/npm-distribution#publish-contract req:npm/npm-distribution#ci-coverage req:npm/npm-distribution#install-awareness） |
-| [plugins/](./plugins/) | 宿主插件的客户端状态契约（req:plugins/dsh-panel-state#scope） |
+| [plugins/](./plugins/) | DSH 面板迁移与历史状态（req:plugins/dsh-panel-state#scope） |
 | [guides/](./guides/) | 跨层约定：命令清单、技能与包的写作禁令、构建/日志/测试纪律、插件协议与平台边界 |
 
 ## 何时读

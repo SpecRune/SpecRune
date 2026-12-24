@@ -137,12 +137,10 @@ implement / check 子代理在行动前加载各自角色技能；完整契约�
 
 DSH 集成是**标准组合包** `specrune-dsh-host`：经 DSH 插件管理器（Plugins 页，或
 `dsh plugin --profile <profile> add specrune-dsh-host`）装进 profile 的
-`node_modules/specrune-dsh-host/`。同一个包兼四角色：`dsh.bundle.patch`
-（`cordis.patch.yml`，5 条插件行，含 `specrune-{implement,check,research}` 三个角色
-工具）、根 `./plugin.js` 宿主桥、`./panel` 面板 Host 半侧、`dsh.client` + `./client`
-的 Web Client 半侧。角色定义与技能随包发布（`agents/specrune-<role>.md`、
+`node_modules/specrune-dsh-host/`。组合包只挂载宿主桥和 implement、check、research 委派工具。
+任务管理由独立的 SpecRune App 提供。角色定义与技能随包发布（`agents/specrune-<role>.md`、
 `skills/specrune-goal`）；`specrune-goal` 由 `ctx.skills.register` 注册（source: bundled）。
-运行时状态在 `<DSH_HOME>/specrune/state/`（与包目录解耦）；旧自定义安装器的
+升级保留历史状态目录 `<DSH_HOME>/specrune/state/`。旧自定义安装器的
 `~/.dsh/specrune/` 副本首次激活时由 `quarantineLegacy` 隔离到 `backup-<时间戳>/`。
 共享技能只落共享根 `.agents/skills/`，项目内**不写** `.dsh/`。
 CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。

@@ -1,18 +1,14 @@
 {
   "name": "specrune-dsh-host",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SpecRune 宿主桥：逐轮上下文注入 + specrune 子代理 provider（implement/check/research）",
   "type": "module",
   "main": "plugin.js",
   "exports": {
     ".": "./plugin.js",
-    "./panel": "./panel/lib/index.js",
-    "./client": "./panel/lib/client.js",
     "./package.json": "./package.json",
     "./icon": "./icon.svg",
-    "./panel/icon": "./panel/icon.svg",
-    "./locale/*.json": "./locale/*.json",
-    "./panel/locale/*.json": "./panel/locale/*.json"
+    "./locale/*.json": "./locale/*.json"
   },
   "bin": {
     "specrune-dsh": "bin/specrune-dsh.mjs"
@@ -23,33 +19,16 @@
     "skills",
     "plugin.js",
     "locate.js",
-    "panel_follow.js",
     "state-dir.mjs",
     "quarantine.mjs",
     "cordis.patch.yml",
     "locale",
-    "panel",
     "icon.svg"
   ],
   "dsh": {
     "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-api-remotes",
-        "@deepseek-ai/dsh-client-connection",
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-tool",
-        "@deepseek-ai/dsh-client-ui-workspace",
-        "@deepseek-ai/dsh-client-ui-primitives"
-      ]
     }
   },
   "engines": {

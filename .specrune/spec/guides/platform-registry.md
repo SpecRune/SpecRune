@@ -49,8 +49,7 @@ project，其次沿用已安装的 global。**切 scope 不要手工删宿主目
 stage 复制进每个安装器包的 `lib` 目录（仓库里只有一份源），不新增 npm 包、不改
 stage/publish 的包数与顺序；安装器包不再声明 `dependencies.specrune`（标准组合包
 `specrune-dsh-host` 例外：它声明精确版本的 `dependencies.specrune`，CLI 随依赖树进
-profile）。CLI 的升级链与 DSH 面板（opencode / pi / claude / codex 四宿主）按同一种
-方式取用安装器（`npx --yes <包名>@<版本> <子命令>`，版本与超时的
+profile）。CLI 的升级链按统一方式取用 opencode / pi / claude / codex 的安装器（`npx --yes <包名>@<版本> <子命令>`，版本与超时的
 取值见 req:upgrade-contract#installer-self-update）。
 
 ### Pi：扩展与 prompts 由宿主自动发现 {#pi-auto-discovery}

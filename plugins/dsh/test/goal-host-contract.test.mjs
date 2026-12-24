@@ -134,9 +134,8 @@ if (!HOST) {
         snapshotEvents: () => state.events,
       },
     };
-    // 2.0.23 的 `goalToolExecution` 走 `ctx.agents.turnBoundaryOf(session)` 取开轮边界，
-    // 不再从 `ctx.sessionProjections` 读。这里按 turn/start / turn/end 现算，语义与
-    // `dsh-agent` 的 turnBoundary 投影一致。
+    // 2.0.23 走 ctx.agents.turnBoundaryOf(session) 取开轮边界。
+    // 保留这一入口，兼容使用同步工具注册的宿主。
     const turnBoundaryOf = (session) => {
       const boundary = { openTurnStartSeq: null, lastStepStartSeq: null, lastStepBoundary: null, lastTurn: 0 };
       session.snapshotEvents().forEach((event, seq) => {
@@ -150,6 +149,13 @@ if (!HOST) {
       return boundary;
     };
     const ctx = {
+      // 2.0.29-next 先注册开轮投影，再注册工具。用宿主自己的折叠函数
+      // 回放每次调用时的会话事件，权限判断仍由真实的工具执行。
+      sessionProjections: {
+        register: async (definition) => ({
+          stateOf: (session) => session.snapshotEvents().reduce(definition.apply, definition.init()),
+        }),
+      },
       systemPrompt: { section() {}, getSectionOrder: () => 0 },
       tools: { register: (def) => tools.set(def.name, def) },
       agents: {
@@ -205,7 +211,7 @@ if (!HOST) {
         },
       },
     };
-    applyTools(ctx, {});
+    const registered = applyTools(ctx, {});
     const exec = () => ({ agent, deferContext: (message) => injected.push(message) });
     const humanTurn = () => {
       state.events = [
@@ -233,6 +239,7 @@ if (!HOST) {
       ];
     };
     const run = async (tool, args) => {
+      await registered;
       calls.length = 0;
       try {
         const value = await tools.get(tool).execute(args, exec());
@@ -661,7 +668,9 @@ if (!HOST) {
       const mod = await load(pkg);
       // dsh-tool-todo.apply 从 2.0.23 起是 async（先 await sessionProjections.register），
       // 不 await 会读到一个还没注册 todo_write 的空注册表。
-      await mod.apply(empty, {});
+      // 直接调用 apply 会跳过 DSH 的配置解析，显式补齐 todo 的提醒默认值。
+      const config = pkg === "dsh-tool-todo" ? { allowParallelInProgress: false, reminder: { enabled: false } } : {};
+      await mod.apply(empty, config);
     }
 
     const expected = ["create_goal", "get_goal", "update_goal", "ask_user_question", "todo_write"];
