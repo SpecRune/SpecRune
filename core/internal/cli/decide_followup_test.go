@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"specrune/internal/jev"
+	"specrune/internal/decisions"
 )
 
 type followupCapturedRequest struct {
@@ -102,15 +102,15 @@ func followupResponseBody(t *testing.T, answers map[string]any) []byte {
 func followupReviewRiskBody(t *testing.T, risk, focus string, riskTop, focusTop, confidence float64) []byte {
 	t.Helper()
 	return followupResponseBody(t, map[string]any{
-		jev.ReviewRiskQuestionID:  followupChoice(risk, followupProbs(jev.ReviewRiskLabels(), risk, riskTop), confidence),
-		jev.ReviewFocusQuestionID: followupChoice(focus, followupProbs(jev.ReviewFocusLabels(), focus, focusTop), confidence),
+		decisions.ReviewRiskQuestionID:  followupChoice(risk, followupProbs(decisions.ReviewRiskLabels(), risk, riskTop), confidence),
+		decisions.ReviewFocusQuestionID: followupChoice(focus, followupProbs(decisions.ReviewFocusLabels(), focus, focusTop), confidence),
 	})
 }
 
 func followupSpecConflictBody(t *testing.T, choice string, top, confidence float64) []byte {
 	t.Helper()
 	return followupResponseBody(t, map[string]any{
-		jev.SpecConflictQuestionID: followupChoice(choice, followupProbs(jev.SpecConflictLabels(), choice, top), confidence),
+		decisions.SpecConflictQuestionID: followupChoice(choice, followupProbs(decisions.SpecConflictLabels(), choice, top), confidence),
 	})
 }
 
@@ -123,14 +123,14 @@ func decodeFollowupReviewRiskJSON(t *testing.T, out *bytes.Buffer) decideReviewR
 	return got
 }
 
-func followupReadAudit(t *testing.T, root, id string) ([]byte, jev.DecisionRecord) {
+func followupReadAudit(t *testing.T, root, id string) ([]byte, decisions.DecisionRecord) {
 	t.Helper()
 	path := filepath.Join(root, ".specrune", ".state", "decisions", id+".json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rec jev.DecisionRecord
+	var rec decisions.DecisionRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +139,9 @@ func followupReadAudit(t *testing.T, root, id string) ([]byte, jev.DecisionRecor
 
 func TestDecideReviewRiskAcceptedWithAuditAndRequestShape(t *testing.T) {
 	text := "PRIVATE_DIFF_MARKER_42\n+ changed error handling"
-	body := followupReviewRiskBody(t, jev.ReviewRiskLabelHigh, jev.ReviewFocusLabelSecurity, 0.86, 0.84, 0.05)
+	body := followupReviewRiskBody(t, decisions.ReviewRiskLabelHigh, decisions.ReviewFocusLabelSecurity, 0.86, 0.84, 0.05)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	cfg := decideEnabledConfig + "    api_key: followup-test-key\n"
+	cfg := decideEnabledConfig + "  api_key: followup-test-key\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
@@ -149,20 +149,20 @@ func TestDecideReviewRiskAcceptedWithAuditAndRequestShape(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeFollowupReviewRiskJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
 		t.Fatalf("output = %+v", got)
 	}
-	if got.Pack != jev.ReviewRiskPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
+	if got.Pack != decisions.ReviewRiskPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
 		t.Fatalf("metadata = %+v", got)
 	}
-	if len(got.Suggestions) != 2 || got.Suggestions[jev.ReviewRiskQuestionID] != jev.ReviewRiskLabelHigh || got.Suggestions[jev.ReviewFocusQuestionID] != jev.ReviewFocusLabelSecurity {
+	if len(got.Suggestions) != 2 || got.Suggestions[decisions.ReviewRiskQuestionID] != decisions.ReviewRiskLabelHigh || got.Suggestions[decisions.ReviewFocusQuestionID] != decisions.ReviewFocusLabelSecurity {
 		t.Fatalf("suggestions = %v", got.Suggestions)
 	}
-	if len(got.Answers) != 2 || got.Answers[jev.ReviewRiskQuestionID].Outcome != jev.OutcomeAccepted || got.Answers[jev.ReviewRiskQuestionID].Confidence == nil || *got.Answers[jev.ReviewRiskQuestionID].Confidence != 0.05 {
+	if len(got.Answers) != 2 || got.Answers[decisions.ReviewRiskQuestionID].Outcome != decisions.OutcomeAccepted || got.Answers[decisions.ReviewRiskQuestionID].Confidence == nil || *got.Answers[decisions.ReviewRiskQuestionID].Confidence != 0.05 {
 		t.Fatalf("answers = %+v", got.Answers)
 	}
-	if got.Answers[jev.ReviewRiskQuestionID].Probabilities[jev.ReviewRiskLabelHigh] != 0.86 {
-		t.Fatalf("risk probabilities = %v", got.Answers[jev.ReviewRiskQuestionID].Probabilities)
+	if got.Answers[decisions.ReviewRiskQuestionID].Probabilities[decisions.ReviewRiskLabelHigh] != 0.86 {
+		t.Fatalf("risk probabilities = %v", got.Answers[decisions.ReviewRiskQuestionID].Probabilities)
 	}
 
 	calls := requests.all()
@@ -194,7 +194,7 @@ func TestDecideReviewRiskAcceptedWithAuditAndRequestShape(t *testing.T) {
 	if err := json.Unmarshal(payload["questions"], &questions); err != nil {
 		t.Fatal(err)
 	}
-	if len(questions) != 2 || questions[jev.ReviewRiskQuestionID].Type != "choice" || len(questions[jev.ReviewRiskQuestionID].Criteria) != 4 || len(questions[jev.ReviewFocusQuestionID].Criteria) != 6 {
+	if len(questions) != 2 || questions[decisions.ReviewRiskQuestionID].Type != "choice" || len(questions[decisions.ReviewRiskQuestionID].Criteria) != 4 || len(questions[decisions.ReviewFocusQuestionID].Criteria) != 6 {
 		t.Fatalf("questions = %+v", questions)
 	}
 	var model string
@@ -215,13 +215,13 @@ func TestDecideReviewRiskAcceptedWithAuditAndRequestShape(t *testing.T) {
 			t.Fatalf("audit leaked %q: %s", forbidden, rawAudit)
 		}
 	}
-	if rec.Pack != jev.ReviewRiskPack || rec.Outcome != jev.OutcomeAccepted || rec.Reason != jev.ReasonThresholdMet {
+	if rec.Pack != decisions.ReviewRiskPack || rec.Outcome != decisions.OutcomeAccepted || rec.Reason != decisions.ReasonThresholdMet {
 		t.Fatalf("audit record = %+v", rec)
 	}
-	if rec.Suggestion != nil || len(rec.Suggestions) != 2 || rec.Suggestions[jev.ReviewRiskQuestionID] != jev.ReviewRiskLabelHigh || len(rec.Answers) != 2 {
+	if rec.Suggestion != nil || len(rec.Suggestions) != 2 || rec.Suggestions[decisions.ReviewRiskQuestionID] != decisions.ReviewRiskLabelHigh || len(rec.Answers) != 2 {
 		t.Fatalf("audit decision fields = %+v", rec)
 	}
-	if rec.Input != jev.InputDigest([]byte(text)) || rec.Inputs != nil {
+	if rec.Input != decisions.InputDigest([]byte(text)) || rec.Inputs != nil {
 		t.Fatalf("audit input digest = %+v inputs=%+v", rec.Input, rec.Inputs)
 	}
 	if !strings.Contains(string(rawAudit), `"suggestions"`) || !strings.Contains(string(rawAudit), `"answers"`) || strings.Contains(string(rawAudit), `"inputs"`) {
@@ -238,8 +238,8 @@ func TestDecideReviewRiskEscalatedOutcomesAreAuditedWithoutSuggestions(t *testin
 		focusTop   float64
 		wantReason string
 	}{
-		{"below threshold", jev.ReviewRiskLabelHigh, jev.ReviewFocusLabelTests, 0.90, 0.79, jev.ReasonBelowThreshold},
-		{"insufficient evidence despite high probability", jev.ReviewRiskLabelInsufficientEvidence, jev.ReviewFocusLabelSecurity, 0.95, 0.95, jev.ReasonInsufficientEvidence},
+		{"below threshold", decisions.ReviewRiskLabelHigh, decisions.ReviewFocusLabelTests, 0.90, 0.79, decisions.ReasonBelowThreshold},
+		{"insufficient evidence despite high probability", decisions.ReviewRiskLabelInsufficientEvidence, decisions.ReviewFocusLabelSecurity, 0.95, 0.95, decisions.ReasonInsufficientEvidence},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -251,7 +251,7 @@ func TestDecideReviewRiskEscalatedOutcomesAreAuditedWithoutSuggestions(t *testin
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 			}
 			got := decodeFollowupReviewRiskJSON(t, stdout)
-			if got.Outcome != jev.OutcomeEscalated || got.Reason != tc.wantReason || got.Suggestions != nil || !got.Audited {
+			if got.Outcome != decisions.OutcomeEscalated || got.Reason != tc.wantReason || got.Suggestions != nil || !got.Audited {
 				t.Fatalf("output = %+v", got)
 			}
 			if len(got.Answers) != 2 || len(requests.all()) != 1 {
@@ -261,7 +261,7 @@ func TestDecideReviewRiskEscalatedOutcomesAreAuditedWithoutSuggestions(t *testin
 				t.Fatalf("escalated text-like suggestion leaked into JSON: %s", stdout.String())
 			}
 			rawAudit, rec := followupReadAudit(t, root, got.AuditID)
-			if rec.Outcome != jev.OutcomeEscalated || rec.Reason != tc.wantReason || rec.Suggestions != nil || len(rec.Answers) != 2 {
+			if rec.Outcome != decisions.OutcomeEscalated || rec.Reason != tc.wantReason || rec.Suggestions != nil || len(rec.Answers) != 2 {
 				t.Fatalf("audit record = %+v", rec)
 			}
 			if strings.Contains(string(rawAudit), `"suggestions"`) || !strings.Contains(string(rawAudit), `"answers"`) {
@@ -280,26 +280,26 @@ func TestDecideReviewRiskInvalidResponseAndAuditError(t *testing.T) {
 			t.Fatalf("exit=%d", code)
 		}
 		got := decodeFollowupReviewRiskJSON(t, stdout)
-		if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidResponse || got.Suggestions != nil || got.Answers != nil || !got.Audited {
+		if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidResponse || got.Suggestions != nil || got.Answers != nil || !got.Audited {
 			t.Fatalf("output = %+v", got)
 		}
 		_, rec := followupReadAudit(t, root, got.AuditID)
-		if rec.Outcome != jev.OutcomeFallback || rec.Reason != jev.ReasonInvalidResponse || rec.Suggestions != nil || rec.Answers != nil {
+		if rec.Outcome != decisions.OutcomeFallback || rec.Reason != decisions.ReasonInvalidResponse || rec.Suggestions != nil || rec.Answers != nil {
 			t.Fatalf("audit record = %+v", rec)
 		}
 	})
 
 	t.Run("audit error clears suggestions but keeps diagnostics", func(t *testing.T) {
-		body := followupReviewRiskBody(t, jev.ReviewRiskLabelMedium, jev.ReviewFocusLabelTests, 0.90, 0.90, 0.9)
+		body := followupReviewRiskBody(t, decisions.ReviewRiskLabelMedium, decisions.ReviewFocusLabelTests, 0.90, 0.90, 0.9)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
-		app.decideDeps.writeRecord = func(string, jev.DecisionRecord) error { return errors.New("disk full") }
+		app.decideDeps.writeRecord = func(string, decisions.DecisionRecord) error { return errors.New("disk full") }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "review-risk", "--text-file", "-", "--json"}); code != 0 {
 			t.Fatalf("exit=%d", code)
 		}
 		got := decodeFollowupReviewRiskJSON(t, stdout)
-		if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonAuditError || got.Suggestions != nil || got.Audited || len(got.Answers) != 2 || got.AuditID == "" {
+		if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonAuditError || got.Suggestions != nil || got.Audited || len(got.Answers) != 2 || got.AuditID == "" {
 			t.Fatalf("output = %+v", got)
 		}
 		if len(decideAuditFiles(t, root)) != 0 {
@@ -326,7 +326,7 @@ func TestDecideReviewRiskInvalidInputsDoNotNetworkOrAudit(t *testing.T) {
 				t.Fatalf("exit=%d", code)
 			}
 			got := decodeFollowupReviewRiskJSON(t, stdout)
-			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidInput || got.Suggestions != nil || got.Answers != nil || got.Audited {
+			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidInput || got.Suggestions != nil || got.Answers != nil || got.Audited {
 				t.Fatalf("output = %+v", got)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -337,7 +337,7 @@ func TestDecideReviewRiskInvalidInputsDoNotNetworkOrAudit(t *testing.T) {
 }
 
 func TestDecideReviewRiskTextOutput(t *testing.T) {
-	body := followupReviewRiskBody(t, jev.ReviewRiskLabelHigh, jev.ReviewFocusLabelSecurity, 0.90, 0.90, 0.12)
+	body := followupReviewRiskBody(t, decisions.ReviewRiskLabelHigh, decisions.ReviewFocusLabelSecurity, 0.90, 0.90, 0.12)
 	srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "diff excerpt")
 	decideUseServer(app, srv)
@@ -372,10 +372,10 @@ func TestDecideFollowupDisabledAndMissingCredentials(t *testing.T) {
 		for _, mode := range []string{"disabled", "missing credentials"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
 				config := ""
-				wantReason := jev.ReasonDisabled
+				wantReason := decisions.ReasonDisabled
 				if mode == "missing credentials" {
 					config = decideEnabledConfig
-					wantReason = jev.ReasonMissingCredentials
+					wantReason = decisions.ReasonMissingCredentials
 				}
 				app, stdout, _, root := newDecideTestApp(t, config, "hello")
 				t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
@@ -386,12 +386,12 @@ func TestDecideFollowupDisabledAndMissingCredentials(t *testing.T) {
 				}
 				if tc.name == "review-risk" {
 					got := decodeFollowupReviewRiskJSON(t, stdout)
-					if got.Outcome != jev.OutcomeFallback || got.Reason != wantReason || got.Suggestions != nil || got.Answers != nil || got.Audited {
+					if got.Outcome != decisions.OutcomeFallback || got.Reason != wantReason || got.Suggestions != nil || got.Answers != nil || got.Audited {
 						t.Fatalf("output = %+v", got)
 					}
 				} else {
 					got := decodeDecideJSON(t, stdout)
-					if got.Outcome != jev.OutcomeFallback || got.Reason != wantReason || got.Suggestion != nil || got.Audited {
+					if got.Outcome != decisions.OutcomeFallback || got.Reason != wantReason || got.Suggestion != nil || got.Audited {
 						t.Fatalf("output = %+v", got)
 					}
 				}
@@ -406,9 +406,9 @@ func TestDecideFollowupDisabledAndMissingCredentials(t *testing.T) {
 func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *testing.T) {
 	left := "LEFT_SPEC_MARKER_alpha"
 	right := "RIGHT_SPEC_MARKER_beta"
-	body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.17)
+	body := followupSpecConflictBody(t, decisions.SpecConflictLabelContradiction, 0.90, 0.17)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	cfg := "decisions:\n  jev:\n    enabled: true\n    api_key: paired-test-key\n    thresholds:\n      spec_conflict: 0.85\n"
+	cfg := "decisions:\n  enabled: true\n  api_key: paired-test-key\n  thresholds:\n    spec_conflict: 0.85\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "")
 	if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte(left), 0o644); err != nil {
 		t.Fatal(err)
@@ -422,13 +422,13 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || got.Suggestion == nil || *got.Suggestion != jev.SpecConflictLabelContradiction || !got.Audited || got.AuditID == "" {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || got.Suggestion == nil || *got.Suggestion != decisions.SpecConflictLabelContradiction || !got.Audited || got.AuditID == "" {
 		t.Fatalf("output = %+v", got)
 	}
-	if got.Pack != jev.SpecConflictPack || got.Model != "jev-1.16.0" || got.Threshold != 0.85 {
+	if got.Pack != decisions.SpecConflictPack || got.Model != "jev-1.16.0" || got.Threshold != 0.85 {
 		t.Fatalf("metadata = %+v", got)
 	}
-	if got.Confidence == nil || *got.Confidence != 0.17 || got.Probabilities[jev.SpecConflictLabelContradiction] != 0.90 {
+	if got.Confidence == nil || *got.Confidence != 0.17 || got.Probabilities[decisions.SpecConflictLabelContradiction] != 0.90 {
 		t.Fatalf("diagnostics = %+v", got)
 	}
 
@@ -461,7 +461,7 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 	if err := json.Unmarshal(payload["questions"], &questions); err != nil {
 		t.Fatal(err)
 	}
-	if len(questions) != 1 || questions[jev.SpecConflictQuestionID].Type != "choice" || len(questions[jev.SpecConflictQuestionID].Criteria) != 5 {
+	if len(questions) != 1 || questions[decisions.SpecConflictQuestionID].Type != "choice" || len(questions[decisions.SpecConflictQuestionID].Criteria) != 5 {
 		t.Fatalf("questions = %+v", questions)
 	}
 	if bytes.Contains(call.Body, []byte("has_active_task")) || bytes.Contains(call.Body, []byte("change_excerpt")) {
@@ -478,10 +478,10 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 			t.Fatalf("audit leaked %q: %s", forbidden, rawAudit)
 		}
 	}
-	if rec.Pack != jev.SpecConflictPack || rec.Outcome != jev.OutcomeAccepted || rec.Threshold != 0.85 || rec.Suggestion == nil || *rec.Suggestion != jev.SpecConflictLabelContradiction {
+	if rec.Pack != decisions.SpecConflictPack || rec.Outcome != decisions.OutcomeAccepted || rec.Threshold != 0.85 || rec.Suggestion == nil || *rec.Suggestion != decisions.SpecConflictLabelContradiction {
 		t.Fatalf("audit record = %+v", rec)
 	}
-	if rec.Inputs == nil || rec.Inputs.Left != jev.InputDigest([]byte(left)) || rec.Inputs.Right != jev.InputDigest([]byte(right)) || rec.Input != (jev.DecisionInput{}) {
+	if rec.Inputs == nil || rec.Inputs.Left != decisions.InputDigest([]byte(left)) || rec.Inputs.Right != decisions.InputDigest([]byte(right)) || rec.Input != (decisions.DecisionInput{}) {
 		t.Fatalf("audit inputs = %+v input=%+v", rec.Inputs, rec.Input)
 	}
 	if strings.Contains(string(rawAudit), `"input":`) || !strings.Contains(string(rawAudit), `"inputs"`) {
@@ -491,7 +491,7 @@ func TestDecideSpecConflictAcceptedUsesConfiguredThresholdAndPairedAudit(t *test
 
 func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 	t.Run("one stdin side allowed", func(t *testing.T) {
-		body := followupSpecConflictBody(t, jev.SpecConflictLabelNoIssue, 0.91, 0.2)
+		body := followupSpecConflictBody(t, decisions.SpecConflictLabelNoIssue, 0.91, 0.2)
 		srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "stdin left spec")
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("file right spec"), 0o644); err != nil {
@@ -502,7 +502,7 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 		}
 		got := decodeDecideJSON(t, stdout)
-		if got.Outcome != jev.OutcomeAccepted || got.Suggestion == nil || *got.Suggestion != jev.SpecConflictLabelNoIssue || !got.Audited {
+		if got.Outcome != decisions.OutcomeAccepted || got.Suggestion == nil || *got.Suggestion != decisions.SpecConflictLabelNoIssue || !got.Audited {
 			t.Fatalf("output = %+v", got)
 		}
 		calls := requests.all()
@@ -525,7 +525,7 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 	t.Run("exactly 8192 bytes each accepted", func(t *testing.T) {
 		left := strings.Repeat("a", 8*1024)
 		right := strings.Repeat("b", 8*1024)
-		body := followupSpecConflictBody(t, jev.SpecConflictLabelNoIssue, 0.91, 0.2)
+		body := followupSpecConflictBody(t, decisions.SpecConflictLabelNoIssue, 0.91, 0.2)
 		srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte(left), 0o644); err != nil {
@@ -539,7 +539,7 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 			t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 		}
 		got := decodeDecideJSON(t, stdout)
-		if got.Outcome != jev.OutcomeAccepted || !got.Audited {
+		if got.Outcome != decisions.OutcomeAccepted || !got.Audited {
 			t.Fatalf("output = %+v", got)
 		}
 		calls := requests.all()
@@ -586,7 +586,7 @@ func TestDecideSpecConflictStdinAndBoundaries(t *testing.T) {
 				t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 			}
 			got := decodeDecideJSON(t, stdout)
-			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidInput || got.Suggestion != nil || got.Audited {
+			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidInput || got.Suggestion != nil || got.Audited {
 				t.Fatalf("output = %+v", got)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -619,8 +619,8 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 		top        float64
 		wantReason string
 	}{
-		{"below threshold", jev.SpecConflictLabelStaleStatement, 0.79, jev.ReasonBelowThreshold},
-		{"high probability insufficient evidence", jev.SpecConflictLabelInsufficientEvidence, 0.95, jev.ReasonInsufficientEvidence},
+		{"below threshold", decisions.SpecConflictLabelStaleStatement, 0.79, decisions.ReasonBelowThreshold},
+		{"high probability insufficient evidence", decisions.SpecConflictLabelInsufficientEvidence, 0.95, decisions.ReasonInsufficientEvidence},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -638,18 +638,18 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 				t.Fatalf("exit=%d", code)
 			}
 			got := decodeDecideJSON(t, stdout)
-			if got.Outcome != jev.OutcomeEscalated || got.Reason != tc.wantReason || got.Suggestion != nil || !got.Audited {
+			if got.Outcome != decisions.OutcomeEscalated || got.Reason != tc.wantReason || got.Suggestion != nil || !got.Audited {
 				t.Fatalf("output = %+v", got)
 			}
 			_, rec := followupReadAudit(t, root, got.AuditID)
-			if rec.Outcome != jev.OutcomeEscalated || rec.Reason != tc.wantReason || rec.Suggestion != nil || rec.Inputs == nil {
+			if rec.Outcome != decisions.OutcomeEscalated || rec.Reason != tc.wantReason || rec.Suggestion != nil || rec.Inputs == nil {
 				t.Fatalf("audit record = %+v", rec)
 			}
 		})
 	}
 
 	t.Run("text output", func(t *testing.T) {
-		body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.2)
+		body := followupSpecConflictBody(t, decisions.SpecConflictLabelContradiction, 0.90, 0.2)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left"), 0o644); err != nil {
@@ -677,7 +677,7 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 	})
 
 	t.Run("audit error clears suggestion", func(t *testing.T) {
-		body := followupSpecConflictBody(t, jev.SpecConflictLabelContradiction, 0.90, 0.2)
+		body := followupSpecConflictBody(t, decisions.SpecConflictLabelContradiction, 0.90, 0.2)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, root := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
 		if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left"), 0o644); err != nil {
@@ -686,13 +686,13 @@ func TestDecideSpecConflictOutcomesTextAndAuditError(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "right.txt"), []byte("right"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		app.decideDeps.writeRecord = func(string, jev.DecisionRecord) error { return errors.New("disk full") }
+		app.decideDeps.writeRecord = func(string, decisions.DecisionRecord) error { return errors.New("disk full") }
 		decideUseServer(app, srv)
 		if code := app.Run([]string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"}); code != 0 {
 			t.Fatalf("exit=%d", code)
 		}
 		got := decodeDecideJSON(t, stdout)
-		if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonAuditError || got.Suggestion != nil || got.Audited || got.AuditID == "" {
+		if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonAuditError || got.Suggestion != nil || got.Audited || got.AuditID == "" {
 			t.Fatalf("output = %+v", got)
 		}
 		if len(decideAuditFiles(t, root)) != 0 {

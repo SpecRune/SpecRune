@@ -63,7 +63,6 @@ Rules:
 - **Status**: `open` → `fixed` (edited, unverified) → `verified` (fresh round confirms); or `rejected` / `deferred` with reason. `reopened` is `open` again; `fixed` is not closed.
   **What "confirms it" means:** a blocker/major fix that changes runtime behavior needs the fixer's `Proof:` line, with `file:line`: the test went red for the expected reason before the fix, or the fixer later broke the fix and watched a test go red on an assertion (a red build does not count). Without the line the finding stays `fixed`. Minor/nit and no-behavior fixes (rename, comment, help string, spec sentence) are settled by reading the diff. Steps: references/mutation-proof.md.
 - **One round is one fresh check, not one fix.** Fix records hang under the finding; they do not open a round.
-- **Candidate vs verdict**: the check agent records `Candidate: green|red`; the main session confirms it and records the final `Verdict: green|red`. Writing `review.md` is a ledger write, not a code or task-artifact edit.
 
 ### Every round
 
@@ -85,7 +84,7 @@ Minor/nit may be deferred with a reason. Rejecting or deferring a blocker/major 
 
 ### Fix rounds
 
-The main session drives fresh check → fix → fresh check. The **implement** sub-agent reads open findings in `review.md`, fixes them, and appends a fix record under each (`Fix1 fixed: …`); for a blocker/major runtime fix it adds the `Proof:` line. It does not close findings — only the next fresh check marks them `verified`. With `dispatch.implement` = `inline`, the main session fixes in place.
+The main session drives fresh check → fix → fresh check. The **implement** sub-agent reads open findings in `review.md`, fixes them, and appends a fix record under each (`Fix1 fixed: …`). It does not close findings — only the next fresh check marks them `verified`. With `dispatch.implement` = `inline`, the main session fixes in place.
 
 ### Round cap
 
@@ -114,8 +113,6 @@ cat .specrune/spec/<package>/<layer>/index.md
 cat .specrune/spec/guides/index.md
 ```
 
-A dispatched check sub-agent uses the task path from its dispatch prompt or curated context; do not run `task current` to discover it.
-
 ## Step 3: Run project checks
 
 Run lint, type-check and test commands; fix failures before going on.
@@ -130,9 +127,11 @@ For each structured decision summary: promote only when the rule is cross-task, 
 
 **Test coverage** — new function → unit test; bug fix → regression test; changed behavior → updated tests.
 
-**Spec sync** — if the change taught something non-obvious, load `specrune-update-spec`. Wrap-up (session record, then archive) belongs to `specrune-finish-work`. A check sub-agent reports drift instead of editing specs.
+**Spec sync** — if the change taught something non-obvious, load `specrune-update-spec`.
 
 **Scope discipline** — no unrequired tidying, no speculative abstraction/extension point/fallback, no file the acceptance criteria omit, no caller-side workaround when behavior lives elsewhere.
+
+**Semantic hints (optional)** — `specrune decide review-risk --help`, `specrune decide review-finding --help`; consume only `accepted`, never close or downgrade a finding on their say-so. Do not read `~/.specrune/config.yaml` to find out whether they are enabled: call the commands instead, `fallback` (including `disabled`) means off.
 
 ## Step 5: Cross-layer dimensions (skip if single-layer)
 

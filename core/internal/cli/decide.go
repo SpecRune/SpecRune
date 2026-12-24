@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"specrune/internal/jev"
+	"specrune/internal/decisions"
 	"specrune/internal/specrune"
 )
 
@@ -24,8 +24,8 @@ const (
 // decideTestDeps 是 decide 命令的测试注入点；生产路径为 nil。
 type decideTestDeps struct {
 	now         func() time.Time
-	client      *jev.Client
-	writeRecord func(string, jev.DecisionRecord) error
+	client      *decisions.Client
+	writeRecord func(string, decisions.DecisionRecord) error
 }
 
 type decideOutput struct {
@@ -44,17 +44,17 @@ type decideOutput struct {
 }
 
 type decideReviewRiskOutput struct {
-	SchemaVersion int                             `json:"schema_version"`
-	Outcome       string                          `json:"outcome"`
-	Reason        string                          `json:"reason"`
-	Suggestions   map[string]string               `json:"suggestions"`
-	Answers       map[string]jev.AnswerEvaluation `json:"answers"`
-	Threshold     float64                         `json:"threshold"`
-	Model         string                          `json:"model"`
-	Pack          string                          `json:"pack"`
-	LatencyMS     int64                           `json:"latency_ms"`
-	AuditID       string                          `json:"audit_id"`
-	Audited       bool                            `json:"audited"`
+	SchemaVersion int                                   `json:"schema_version"`
+	Outcome       string                                `json:"outcome"`
+	Reason        string                                `json:"reason"`
+	Suggestions   map[string]string                     `json:"suggestions"`
+	Answers       map[string]decisions.AnswerEvaluation `json:"answers"`
+	Threshold     float64                               `json:"threshold"`
+	Model         string                                `json:"model"`
+	Pack          string                                `json:"pack"`
+	LatencyMS     int64                                 `json:"latency_ms"`
+	AuditID       string                                `json:"audit_id"`
+	Audited       bool                                  `json:"audited"`
 }
 
 const (
@@ -69,70 +69,44 @@ const (
 
 var decideSubcommands = []string{"request-route", "review-risk", "review-finding", "spec-conflict", "acceptance-verifiability"}
 
-func (a *App) decideHelp() {
-	fmt.Fprint(a.Stdout, `用法:
-  specrune decide request-route --text-file <路径|-> [--has-active-task] [--json]
-  specrune decide review-risk --text-file <路径|-> [--json]
-  specrune decide review-finding --text-file <路径|-> [--json]
-  specrune decide spec-conflict --left-file <路径|-> --right-file <路径|-> [--json]
-  specrune decide acceptance-verifiability --text-file <路径|-> [--json]
-
-可选的 Jev 语义判断建议（只读用户级 ~/.specrune/config.yaml 的 decisions.jev；
-项目 .specrune/config.yaml 不参与；enabled 默认 false；只提示，不改任务/规范/状态）。
-  request-route  --text-file <路径|->   显式提交用户消息（≤16384 UTF-8 字节；- 为 stdin）
-                 --has-active-task      当前是否已有绑定任务（默认 false）
-  review-risk    --text-file <路径|->   显式提交变更摘录（≤16384 UTF-8 字节；- 为 stdin）
-  review-finding --text-file <路径|->   显式提交审查发现摘录（≤16384 UTF-8 字节；- 为 stdin）
-  spec-conflict  --left-file <路径|->   显式提交左侧规范摘录（≤8192 UTF-8 字节；- 为 stdin）
-                 --right-file <路径|->  显式提交右侧规范摘录（≤8192 UTF-8 字节；- 为 stdin）
-                 两侧合计 ≤16384 UTF-8 字节；stdin 最多给一侧使用
-  acceptance-verifiability --text-file <路径|->  显式提交验收条目摘录（≤16384 UTF-8 字节；- 为 stdin）
-  --json                                输出稳定 JSON 字段
-
-配置对当前用户的所有仓库生效；兼容网关可配置 provider/jev-latest 等模型别名；
-凭据只从同一配置块的 api_key 读取，不从环境变量读取；默认缺少即回退，
-仅 api_key_required:false 的无鉴权网关可省略。
-配置关闭时绝不出网；不读取仓库/任务/历史来补充上下文。
-`)
-}
-
 func (a *App) cmdDecide(args []string) error {
 	if len(args) == 0 {
 		return usagef("%s", decideUsage)
 	}
-	if decideHelpRequested(args) {
+	sub, rest := args[0], args[1:]
+	// 与 cmdTask 同构，首 token 定去留（req:cli-contract#cli-discovery-contract）：入口位的
+	// help/-h/--help 打组帮助；已知入口的求助由入口自己判定（与这里是同一份文本）；未知入口
+	// 后面跟着的 help 令牌不是求助。
+	switch sub {
+	case "help", "-h", "--help":
 		a.decideHelp()
 		return nil
-	}
-	switch args[0] {
+
 	case "request-route":
-		return a.cmdDecideRequestRoute(args[1:])
+		return a.cmdDecideRequestRoute(rest)
 	case "review-risk":
-		return a.cmdDecideReviewRisk(args[1:])
+		return a.cmdDecideReviewRisk(rest)
 	case "review-finding":
-		return a.cmdDecideReviewFinding(args[1:])
+		return a.cmdDecideReviewFinding(rest)
 	case "spec-conflict":
-		return a.cmdDecideSpecConflict(args[1:])
+		return a.cmdDecideSpecConflict(rest)
 	case "acceptance-verifiability":
-		return a.cmdDecideAcceptanceVerifiability(args[1:])
-	default:
-		return usagef("未知 decide 子命令: %s（可选: request-route、review-risk、review-finding、spec-conflict、acceptance-verifiability）\n%s", args[0], decideUsage)
+		return a.cmdDecideAcceptanceVerifiability(rest)
 	}
+	return usagef("未知 decide 子命令: %s（可选: request-route、review-risk、review-finding、spec-conflict、acceptance-verifiability）\n%s", sub, decideUsage)
 }
 
-func decideHelpRequested(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+// decideHelpRequested 是五个入口的求助判定，沿用 cmdDispatch 与 cmdTask 的约定：-h/--help 旗标，
+// 或恰好一个取值为 help 的位置参数才是求助。选项的取值（--text-file help、--left-file=-h）、
+// `--` 之后的 help 与带着别的参数的 help 都是数据，照常进入校验
+// （req:cli-contract#cli-discovery-contract）。组级不走这里：cmdDecide 按首 token 分发，
+// 未知入口带着 help 令牌同样是用法错误。
+func decideHelpRequested(flags *argSet) bool {
+	if flags.boolFlag("help", "h") {
 		return true
 	}
-	for _, arg := range args[1:] {
-		if arg == "help" || arg == "-h" || arg == "--help" {
-			return true
-		}
-	}
-	return false
+	// parseArgs 把 `--` 之后的 token 一并放进 positional，只有它记得那个终止符。
+	return !flags.sawDashDash && len(flags.positional) == 1 && flags.positional[0] == "help"
 }
 
 func validateDecideFlagsFor(flags *argSet, subcommand string, allowed map[string]bool, required []string, usage string) error {
@@ -166,6 +140,10 @@ func validateDecideFlags(flags *argSet) error {
 
 func (a *App) cmdDecideRequestRoute(args []string) error {
 	flags := parseArgs(args, "json", "has-active-task")
+	if decideHelpRequested(flags) {
+		a.decideHelp()
+		return nil
+	}
 	if err := validateDecideFlags(flags); err != nil {
 		return err
 	}
@@ -186,6 +164,10 @@ func (a *App) cmdDecideRequestRoute(args []string) error {
 
 func (a *App) cmdDecideReviewRisk(args []string) error {
 	flags := parseArgs(args, "json")
+	if decideHelpRequested(flags) {
+		a.decideHelp()
+		return nil
+	}
 	if err := validateDecideFlagsFor(flags, "review-risk",
 		map[string]bool{"text-file": true, "repo": true, "json": true},
 		[]string{"text-file"}, decideReviewRiskUsage); err != nil {
@@ -208,6 +190,10 @@ func (a *App) cmdDecideReviewRisk(args []string) error {
 
 func (a *App) cmdDecideReviewFinding(args []string) error {
 	flags := parseArgs(args, "json")
+	if decideHelpRequested(flags) {
+		a.decideHelp()
+		return nil
+	}
 	if err := validateDecideFlagsFor(flags, "review-finding",
 		map[string]bool{"text-file": true, "repo": true, "json": true},
 		[]string{"text-file"}, decideReviewFindingUsage); err != nil {
@@ -230,6 +216,10 @@ func (a *App) cmdDecideReviewFinding(args []string) error {
 
 func (a *App) cmdDecideSpecConflict(args []string) error {
 	flags := parseArgs(args, "json")
+	if decideHelpRequested(flags) {
+		a.decideHelp()
+		return nil
+	}
 	if err := validateDecideFlagsFor(flags, "spec-conflict",
 		map[string]bool{"left-file": true, "right-file": true, "repo": true, "json": true},
 		[]string{"left-file", "right-file"}, decideSpecConflictUsage); err != nil {
@@ -256,6 +246,10 @@ func (a *App) cmdDecideSpecConflict(args []string) error {
 
 func (a *App) cmdDecideAcceptanceVerifiability(args []string) error {
 	flags := parseArgs(args, "json")
+	if decideHelpRequested(flags) {
+		a.decideHelp()
+		return nil
+	}
 	if err := validateDecideFlagsFor(flags, "acceptance-verifiability",
 		map[string]bool{"text-file": true, "repo": true, "json": true},
 		[]string{"text-file"}, decideAcceptanceVerifiabilityUsage); err != nil {
@@ -279,50 +273,50 @@ func (a *App) cmdDecideAcceptanceVerifiability(args []string) error {
 func newDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultJevModel,
-		Threshold:     specrune.DefaultJevRequestRouteThreshold,
-		Pack:          jev.RequestRoutePack,
+		Model:         specrune.DefaultDecisionsModel,
+		Threshold:     specrune.DefaultDecisionsRequestRouteThreshold,
+		Pack:          decisions.RequestRoutePack,
 	}
 }
 
 func newSpecConflictDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultJevModel,
-		Threshold:     specrune.DefaultJevSpecConflictThreshold,
-		Pack:          jev.SpecConflictPack,
+		Model:         specrune.DefaultDecisionsModel,
+		Threshold:     specrune.DefaultDecisionsSpecConflictThreshold,
+		Pack:          decisions.SpecConflictPack,
 	}
 }
 
 func newDecideReviewRiskOutput() decideReviewRiskOutput {
 	return decideReviewRiskOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultJevModel,
-		Threshold:     specrune.DefaultJevReviewRiskThreshold,
-		Pack:          jev.ReviewRiskPack,
+		Model:         specrune.DefaultDecisionsModel,
+		Threshold:     specrune.DefaultDecisionsReviewRiskThreshold,
+		Pack:          decisions.ReviewRiskPack,
 	}
 }
 
 func newReviewFindingDecideOutput() decideReviewRiskOutput {
 	return decideReviewRiskOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultJevModel,
-		Threshold:     specrune.DefaultJevReviewFindingThreshold,
-		Pack:          jev.ReviewFindingPack,
+		Model:         specrune.DefaultDecisionsModel,
+		Threshold:     specrune.DefaultDecisionsReviewFindingThreshold,
+		Pack:          decisions.ReviewFindingPack,
 	}
 }
 
 func newAcceptanceVerifiabilityDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultJevModel,
-		Threshold:     specrune.DefaultJevAcceptanceVerifiabilityThreshold,
-		Pack:          jev.AcceptanceVerifiabilityPack,
+		Model:         specrune.DefaultDecisionsModel,
+		Threshold:     specrune.DefaultDecisionsAcceptanceVerifiabilityThreshold,
+		Pack:          decisions.AcceptanceVerifiabilityPack,
 	}
 }
 
 func fallbackDecideOutput(out decideOutput, reason string) decideOutput {
-	out.Outcome = jev.OutcomeFallback
+	out.Outcome = decisions.OutcomeFallback
 	out.Reason = reason
 	out.Suggestion = nil
 	out.Probabilities = nil
@@ -331,15 +325,15 @@ func fallbackDecideOutput(out decideOutput, reason string) decideOutput {
 }
 
 func auditFailedDecideOutput(out decideOutput) decideOutput {
-	out.Outcome = jev.OutcomeFallback
-	out.Reason = jev.ReasonAuditError
+	out.Outcome = decisions.OutcomeFallback
+	out.Reason = decisions.ReasonAuditError
 	out.Suggestion = nil
 	out.Audited = false
 	return out
 }
 
 func fallbackDecideReviewRiskOutput(out decideReviewRiskOutput, reason string) decideReviewRiskOutput {
-	out.Outcome = jev.OutcomeFallback
+	out.Outcome = decisions.OutcomeFallback
 	out.Reason = reason
 	out.Suggestions = nil
 	out.Answers = nil
@@ -347,8 +341,8 @@ func fallbackDecideReviewRiskOutput(out decideReviewRiskOutput, reason string) d
 }
 
 func auditFailedDecideReviewRiskOutput(out decideReviewRiskOutput) decideReviewRiskOutput {
-	out.Outcome = jev.OutcomeFallback
-	out.Reason = jev.ReasonAuditError
+	out.Outcome = decisions.OutcomeFallback
+	out.Reason = decisions.ReasonAuditError
 	out.Suggestions = nil
 	out.Audited = false
 	return out
@@ -361,26 +355,34 @@ func (a *App) decideNow() time.Time {
 	return time.Now()
 }
 
-func (a *App) decideSettings() (specrune.JevSettings, error) {
+// decideSettings 读取用户级语义判断配置。读不出来时向 stderr 写恰好一行诊断——只有
+// 键路径或行号加问题，不含任何配置值——并返回 false，调用方按 fallback/invalid_config
+// 失效关闭：stdout 契约与退出码不变，--json 的机器输出里不混入诊断。
+func (a *App) decideSettings() (specrune.DecisionsSettings, bool) {
 	cfg, err := specrune.LoadUserConfig()
-	if err != nil {
-		return specrune.JevSettings{}, err
+	var settings specrune.DecisionsSettings
+	if err == nil {
+		settings, err = cfg.DecisionsSettings()
 	}
-	return cfg.JevSettings()
+	if err != nil {
+		a.uiErr().Warn("! 语义判断配置无效，本次按 fallback/invalid_config 处理：%s", specrune.DecisionsConfigDiagnosis(err))
+		return specrune.DecisionsSettings{}, false
+	}
+	return settings, true
 }
 
-func (a *App) decideHTTPClient(baseURL string) *jev.Client {
+func (a *App) decideHTTPClient(baseURL string) *decisions.Client {
 	if a.decideDeps != nil && a.decideDeps.client != nil {
 		return a.decideDeps.client
 	}
-	return jev.NewClientForBaseURL(baseURL)
+	return decisions.NewClientForBaseURL(baseURL)
 }
 
-func (a *App) decideWriteRecord(repoRoot string, rec jev.DecisionRecord) error {
+func (a *App) decideWriteRecord(repoRoot string, rec decisions.DecisionRecord) error {
 	if a.decideDeps != nil && a.decideDeps.writeRecord != nil {
 		return a.decideDeps.writeRecord(repoRoot, rec)
 	}
-	return jev.WriteDecisionRecord(repoRoot, rec)
+	return decisions.WriteDecisionRecord(repoRoot, rec)
 }
 
 func (a *App) readDecideInput(flagName, inputPath string, limit int) ([]byte, error) {
@@ -426,36 +428,36 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 		return o, nil
 	}
 
-	settings, err := a.decideSettings()
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
+	settings, ok := a.decideSettings()
+	if !ok {
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidConfig))
 	}
 	out.Model = settings.Model
 	out.Threshold = settings.RequestRouteThreshold
 	if !settings.Enabled {
-		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
+		return finish(fallbackDecideOutput(out, decisions.ReasonDisabled))
 	}
 	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
-		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
+		return finish(fallbackDecideOutput(out, decisions.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
 	if err != nil {
 		return decideOutput{}, err
 	}
 	if !validDecideInput(raw, decideMaxInputBytes) {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidInput))
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidInput))
 	}
 
-	request := jev.NewRequestRouteRequest(string(raw), hasActiveTask, settings.Model)
+	request := decisions.NewRequestRouteRequest(string(raw), hasActiveTask, settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
-	var ev jev.Evaluation
+	var ev decisions.Evaluation
 	if callErr != nil {
-		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
+		ev = decisions.Evaluation{Outcome: decisions.OutcomeFallback, Reason: decisions.CallErrorReason(callErr)}
 	} else {
-		ev = jev.EvaluateResponse(response, settings.Model, settings.RequestRouteThreshold, hasActiveTask)
+		ev = decisions.EvaluateResponse(response, settings.Model, settings.RequestRouteThreshold, hasActiveTask)
 	}
 	out.Outcome = ev.Outcome
 	out.Reason = ev.Reason
@@ -464,17 +466,17 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 	out.Confidence = ev.Confidence
 
 	now := a.decideNow()
-	id, idErr := jev.NewDecisionID(now)
+	id, idErr := decisions.NewDecisionID(now)
 	if idErr != nil {
 		return finish(auditFailedDecideOutput(out))
 	}
 	out.AuditID = id
 	out.LatencyMS = time.Since(start).Milliseconds()
-	rec := jev.DecisionRecord{
+	rec := decisions.DecisionRecord{
 		SchemaVersion:  1,
 		ID:             id,
 		At:             now.UTC().Format(time.RFC3339Nano),
-		Pack:           jev.RequestRoutePack,
+		Pack:           decisions.RequestRoutePack,
 		ModelRequested: settings.Model,
 		ModelReturned:  ev.ModelReturned,
 		Threshold:      settings.RequestRouteThreshold,
@@ -485,7 +487,7 @@ func (a *App) runDecideRequestRoute(repoRoot, textFile string, hasActiveTask boo
 		Confidence:     ev.Confidence,
 		LatencyMS:      out.LatencyMS,
 		Usage:          ev.Usage,
-		Input:          jev.InputDigest(raw),
+		Input:          decisions.InputDigest(raw),
 	}
 	if err := a.decideWriteRecord(repoRoot, rec); err != nil {
 		return auditFailedDecideOutput(out), nil
@@ -502,36 +504,36 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 		return o, nil
 	}
 
-	settings, err := a.decideSettings()
-	if err != nil {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
+	settings, ok := a.decideSettings()
+	if !ok {
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonInvalidConfig))
 	}
 	out.Model = settings.Model
 	out.Threshold = settings.ReviewRiskThreshold
 	if !settings.Enabled {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonDisabled))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonDisabled))
 	}
 	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonMissingCredentials))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
 	if err != nil {
 		return decideReviewRiskOutput{}, err
 	}
 	if !validDecideInput(raw, decideMaxInputBytes) {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidInput))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonInvalidInput))
 	}
 
-	request := jev.NewReviewRiskRequest(string(raw), settings.Model)
+	request := decisions.NewReviewRiskRequest(string(raw), settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
-	var ev jev.Evaluation
+	var ev decisions.Evaluation
 	if callErr != nil {
-		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
+		ev = decisions.Evaluation{Outcome: decisions.OutcomeFallback, Reason: decisions.CallErrorReason(callErr)}
 	} else {
-		ev = jev.EvaluateReviewRiskResponse(response, settings.Model, settings.ReviewRiskThreshold)
+		ev = decisions.EvaluateReviewRiskResponse(response, settings.Model, settings.ReviewRiskThreshold)
 	}
 	out.Outcome = ev.Outcome
 	out.Reason = ev.Reason
@@ -539,17 +541,17 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 	out.Answers = ev.Answers
 
 	now := a.decideNow()
-	id, idErr := jev.NewDecisionID(now)
+	id, idErr := decisions.NewDecisionID(now)
 	if idErr != nil {
 		return finish(auditFailedDecideReviewRiskOutput(out))
 	}
 	out.AuditID = id
 	out.LatencyMS = time.Since(start).Milliseconds()
-	rec := jev.DecisionRecord{
+	rec := decisions.DecisionRecord{
 		SchemaVersion:  1,
 		ID:             id,
 		At:             now.UTC().Format(time.RFC3339Nano),
-		Pack:           jev.ReviewRiskPack,
+		Pack:           decisions.ReviewRiskPack,
 		ModelRequested: settings.Model,
 		ModelReturned:  ev.ModelReturned,
 		Threshold:      settings.ReviewRiskThreshold,
@@ -559,7 +561,7 @@ func (a *App) runDecideReviewRisk(repoRoot, textFile string) (decideReviewRiskOu
 		Answers:        ev.Answers,
 		LatencyMS:      out.LatencyMS,
 		Usage:          ev.Usage,
-		Input:          jev.InputDigest(raw),
+		Input:          decisions.InputDigest(raw),
 	}
 	if err := a.decideWriteRecord(repoRoot, rec); err != nil {
 		return auditFailedDecideReviewRiskOutput(out), nil
@@ -576,36 +578,36 @@ func (a *App) runDecideReviewFinding(repoRoot, textFile string) (decideReviewRis
 		return o, nil
 	}
 
-	settings, err := a.decideSettings()
-	if err != nil {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidConfig))
+	settings, ok := a.decideSettings()
+	if !ok {
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonInvalidConfig))
 	}
 	out.Model = settings.Model
 	out.Threshold = settings.ReviewFindingThreshold
 	if !settings.Enabled {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonDisabled))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonDisabled))
 	}
 	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonMissingCredentials))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
 	if err != nil {
 		return decideReviewRiskOutput{}, err
 	}
 	if !validDecideInput(raw, decideMaxInputBytes) {
-		return finish(fallbackDecideReviewRiskOutput(out, jev.ReasonInvalidInput))
+		return finish(fallbackDecideReviewRiskOutput(out, decisions.ReasonInvalidInput))
 	}
 
-	request := jev.NewReviewFindingRequest(string(raw), settings.Model)
+	request := decisions.NewReviewFindingRequest(string(raw), settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
-	var ev jev.Evaluation
+	var ev decisions.Evaluation
 	if callErr != nil {
-		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
+		ev = decisions.Evaluation{Outcome: decisions.OutcomeFallback, Reason: decisions.CallErrorReason(callErr)}
 	} else {
-		ev = jev.EvaluateReviewFindingResponse(response, settings.Model, settings.ReviewFindingThreshold)
+		ev = decisions.EvaluateReviewFindingResponse(response, settings.Model, settings.ReviewFindingThreshold)
 	}
 	out.Outcome = ev.Outcome
 	out.Reason = ev.Reason
@@ -613,17 +615,17 @@ func (a *App) runDecideReviewFinding(repoRoot, textFile string) (decideReviewRis
 	out.Answers = ev.Answers
 
 	now := a.decideNow()
-	id, idErr := jev.NewDecisionID(now)
+	id, idErr := decisions.NewDecisionID(now)
 	if idErr != nil {
 		return finish(auditFailedDecideReviewRiskOutput(out))
 	}
 	out.AuditID = id
 	out.LatencyMS = time.Since(start).Milliseconds()
-	rec := jev.DecisionRecord{
+	rec := decisions.DecisionRecord{
 		SchemaVersion:  1,
 		ID:             id,
 		At:             now.UTC().Format(time.RFC3339Nano),
-		Pack:           jev.ReviewFindingPack,
+		Pack:           decisions.ReviewFindingPack,
 		ModelRequested: settings.Model,
 		ModelReturned:  ev.ModelReturned,
 		Threshold:      settings.ReviewFindingThreshold,
@@ -633,7 +635,7 @@ func (a *App) runDecideReviewFinding(repoRoot, textFile string) (decideReviewRis
 		Answers:        ev.Answers,
 		LatencyMS:      out.LatencyMS,
 		Usage:          ev.Usage,
-		Input:          jev.InputDigest(raw),
+		Input:          decisions.InputDigest(raw),
 	}
 	if err := a.decideWriteRecord(repoRoot, rec); err != nil {
 		return auditFailedDecideReviewRiskOutput(out), nil
@@ -650,18 +652,18 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 		return o, nil
 	}
 
-	settings, err := a.decideSettings()
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
+	settings, ok := a.decideSettings()
+	if !ok {
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidConfig))
 	}
 	out.Model = settings.Model
 	out.Threshold = settings.SpecConflictThreshold
 	if !settings.Enabled {
-		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
+		return finish(fallbackDecideOutput(out, decisions.ReasonDisabled))
 	}
 	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
-		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
+		return finish(fallbackDecideOutput(out, decisions.ReasonMissingCredentials))
 	}
 	left, err := a.readDecideInput("left-file", leftFile, decideMaxSpecSideBytes)
 	if err != nil {
@@ -673,18 +675,18 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 	}
 	if !validDecideInput(left, decideMaxSpecSideBytes) || !validDecideInput(right, decideMaxSpecSideBytes) ||
 		len(left)+len(right) > decideMaxInputBytes {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidInput))
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidInput))
 	}
 
-	request := jev.NewSpecConflictRequest(string(left), string(right), settings.Model)
+	request := decisions.NewSpecConflictRequest(string(left), string(right), settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
-	var ev jev.Evaluation
+	var ev decisions.Evaluation
 	if callErr != nil {
-		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
+		ev = decisions.Evaluation{Outcome: decisions.OutcomeFallback, Reason: decisions.CallErrorReason(callErr)}
 	} else {
-		ev = jev.EvaluateSpecConflictResponse(response, settings.Model, settings.SpecConflictThreshold)
+		ev = decisions.EvaluateSpecConflictResponse(response, settings.Model, settings.SpecConflictThreshold)
 	}
 	out.Outcome = ev.Outcome
 	out.Reason = ev.Reason
@@ -693,17 +695,17 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 	out.Confidence = ev.Confidence
 
 	now := a.decideNow()
-	id, idErr := jev.NewDecisionID(now)
+	id, idErr := decisions.NewDecisionID(now)
 	if idErr != nil {
 		return finish(auditFailedDecideOutput(out))
 	}
 	out.AuditID = id
 	out.LatencyMS = time.Since(start).Milliseconds()
-	rec := jev.DecisionRecord{
+	rec := decisions.DecisionRecord{
 		SchemaVersion:  1,
 		ID:             id,
 		At:             now.UTC().Format(time.RFC3339Nano),
-		Pack:           jev.SpecConflictPack,
+		Pack:           decisions.SpecConflictPack,
 		ModelRequested: settings.Model,
 		ModelReturned:  ev.ModelReturned,
 		Threshold:      settings.SpecConflictThreshold,
@@ -714,9 +716,9 @@ func (a *App) runDecideSpecConflict(repoRoot, leftFile, rightFile string) (decid
 		Confidence:     ev.Confidence,
 		LatencyMS:      out.LatencyMS,
 		Usage:          ev.Usage,
-		Inputs: &jev.DecisionInputs{
-			Left:  jev.InputDigest(left),
-			Right: jev.InputDigest(right),
+		Inputs: &decisions.DecisionInputs{
+			Left:  decisions.InputDigest(left),
+			Right: decisions.InputDigest(right),
 		},
 	}
 	if err := a.decideWriteRecord(repoRoot, rec); err != nil {
@@ -734,36 +736,36 @@ func (a *App) runDecideAcceptanceVerifiability(repoRoot, textFile string) (decid
 		return o, nil
 	}
 
-	settings, err := a.decideSettings()
-	if err != nil {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidConfig))
+	settings, ok := a.decideSettings()
+	if !ok {
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidConfig))
 	}
 	out.Model = settings.Model
 	out.Threshold = settings.AcceptanceVerifiabilityThreshold
 	if !settings.Enabled {
-		return finish(fallbackDecideOutput(out, jev.ReasonDisabled))
+		return finish(fallbackDecideOutput(out, decisions.ReasonDisabled))
 	}
 	apiKey := settings.APIKey
 	if apiKey == "" && settings.APIKeyRequired {
-		return finish(fallbackDecideOutput(out, jev.ReasonMissingCredentials))
+		return finish(fallbackDecideOutput(out, decisions.ReasonMissingCredentials))
 	}
 	raw, err := a.readDecideText(textFile)
 	if err != nil {
 		return decideOutput{}, err
 	}
 	if !validDecideInput(raw, decideMaxInputBytes) {
-		return finish(fallbackDecideOutput(out, jev.ReasonInvalidInput))
+		return finish(fallbackDecideOutput(out, decisions.ReasonInvalidInput))
 	}
 
-	request := jev.NewAcceptanceVerifiabilityRequest(string(raw), settings.Model)
+	request := decisions.NewAcceptanceVerifiabilityRequest(string(raw), settings.Model)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(settings.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	response, callErr := a.decideHTTPClient(settings.BaseURL).Judge(ctx, apiKey, request)
-	var ev jev.Evaluation
+	var ev decisions.Evaluation
 	if callErr != nil {
-		ev = jev.Evaluation{Outcome: jev.OutcomeFallback, Reason: jev.CallErrorReason(callErr)}
+		ev = decisions.Evaluation{Outcome: decisions.OutcomeFallback, Reason: decisions.CallErrorReason(callErr)}
 	} else {
-		ev = jev.EvaluateAcceptanceVerifiabilityResponse(response, settings.Model, settings.AcceptanceVerifiabilityThreshold)
+		ev = decisions.EvaluateAcceptanceVerifiabilityResponse(response, settings.Model, settings.AcceptanceVerifiabilityThreshold)
 	}
 	out.Outcome = ev.Outcome
 	out.Reason = ev.Reason
@@ -772,17 +774,17 @@ func (a *App) runDecideAcceptanceVerifiability(repoRoot, textFile string) (decid
 	out.Confidence = ev.Confidence
 
 	now := a.decideNow()
-	id, idErr := jev.NewDecisionID(now)
+	id, idErr := decisions.NewDecisionID(now)
 	if idErr != nil {
 		return finish(auditFailedDecideOutput(out))
 	}
 	out.AuditID = id
 	out.LatencyMS = time.Since(start).Milliseconds()
-	rec := jev.DecisionRecord{
+	rec := decisions.DecisionRecord{
 		SchemaVersion:  1,
 		ID:             id,
 		At:             now.UTC().Format(time.RFC3339Nano),
-		Pack:           jev.AcceptanceVerifiabilityPack,
+		Pack:           decisions.AcceptanceVerifiabilityPack,
 		ModelRequested: settings.Model,
 		ModelReturned:  ev.ModelReturned,
 		Threshold:      settings.AcceptanceVerifiabilityThreshold,
@@ -793,7 +795,7 @@ func (a *App) runDecideAcceptanceVerifiability(repoRoot, textFile string) (decid
 		Confidence:     ev.Confidence,
 		LatencyMS:      out.LatencyMS,
 		Usage:          ev.Usage,
-		Input:          jev.InputDigest(raw),
+		Input:          decisions.InputDigest(raw),
 	}
 	if err := a.decideWriteRecord(repoRoot, rec); err != nil {
 		return auditFailedDecideOutput(out), nil
@@ -808,12 +810,12 @@ func formatDecideNumber(v float64) string {
 
 func decideProbabilityLabels(pack string) []string {
 	switch pack {
-	case jev.SpecConflictPack:
-		return jev.SpecConflictLabels()
-	case jev.AcceptanceVerifiabilityPack:
-		return jev.AcceptanceVerifiabilityLabels()
+	case decisions.SpecConflictPack:
+		return decisions.SpecConflictLabels()
+	case decisions.AcceptanceVerifiabilityPack:
+		return decisions.AcceptanceVerifiabilityLabels()
 	default:
-		return jev.RequestRouteLabels()
+		return decisions.RequestRouteLabels()
 	}
 }
 
@@ -850,16 +852,16 @@ func (a *App) printDecideText(out decideOutput) error {
 }
 
 func (a *App) printDecideReviewRiskText(out decideReviewRiskOutput) error {
-	questions := []string{jev.ReviewRiskQuestionID, jev.ReviewFocusQuestionID}
+	questions := []string{decisions.ReviewRiskQuestionID, decisions.ReviewFocusQuestionID}
 	labelsByQuestion := map[string][]string{
-		jev.ReviewRiskQuestionID:  jev.ReviewRiskLabels(),
-		jev.ReviewFocusQuestionID: jev.ReviewFocusLabels(),
+		decisions.ReviewRiskQuestionID:  decisions.ReviewRiskLabels(),
+		decisions.ReviewFocusQuestionID: decisions.ReviewFocusLabels(),
 	}
-	if out.Pack == jev.ReviewFindingPack {
-		questions = []string{jev.ReviewFindingSeverityQuestionID, jev.ReviewFindingFixKindQuestionID}
+	if out.Pack == decisions.ReviewFindingPack {
+		questions = []string{decisions.ReviewFindingSeverityQuestionID, decisions.ReviewFindingFixKindQuestionID}
 		labelsByQuestion = map[string][]string{
-			jev.ReviewFindingSeverityQuestionID: jev.ReviewFindingSeverityLabels(),
-			jev.ReviewFindingFixKindQuestionID:  jev.ReviewFindingFixKindLabels(),
+			decisions.ReviewFindingSeverityQuestionID: decisions.ReviewFindingSeverityLabels(),
+			decisions.ReviewFindingFixKindQuestionID:  decisions.ReviewFindingFixKindLabels(),
 		}
 	}
 	var b strings.Builder

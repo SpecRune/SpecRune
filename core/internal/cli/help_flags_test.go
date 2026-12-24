@@ -82,6 +82,16 @@ var domainExemptions = map[string]map[string][2]string{
 		"developer": {"静默", "一屏推导的旗标优先级，帮助在 misc.go:initHelp"},
 		"type":      {"静默", "同上"},
 	},
+	// decide.go：命令面在本文件，帮助文本是 decide_help.go 的 decideHelpText——五个入口
+	// 共用的一份组帮助，由数据拼成，字面量不在本文件的 *Help() 里，AST 挖不到。
+	// 同一笔账由 decide_help_test.go 的 TestDecideHelpFlagParity 对打印出来的文本双向对。
+	"decide.go": {
+		"has-active-task": {"静默", "帮助在 decide_help.go:decideHelpText（一份组帮助）"},
+		"json":            {"静默", "同上"},
+		"left-file":       {"静默", "同上"},
+		"right-file":      {"静默", "同上"},
+		"text-file":       {"静默", "同上"},
+	},
 }
 
 var helpFlagNameRe = regexp.MustCompile(`--[a-z][a-z0-9-]*`)

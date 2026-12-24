@@ -98,6 +98,10 @@ discovering intent.
   exactly `## 验收标准` (or `## Acceptance Criteria`) and `## 交付物` (or
   `## Deliverables`); `- [ ]` items for acceptance, plain `-` / `1.`
   deliverables; any other heading counts zero.
+- Optional: `specrune decide acceptance-verifiability --help` checks a criterion's
+  wording; consume only `accepted`: it does not mark a criterion as satisfied.
+  Do not read `~/.specrune/config.yaml` to find out whether it is enabled;
+  call the command instead, `fallback` (including `disabled`) means off.
 - `design.md` (complex tasks) — architecture/boundaries, data flow/contracts,
   compatibility/migration, trade-offs, rollback. For a real technical decision,
   add a structured decision summary with **选择**, **原因**, **代价/权衡**,
@@ -111,8 +115,7 @@ discovering intent.
 - `implement.md` (complex tasks) — ordered checklist, validation commands,
   risky files/rollback points, pre-start checks; not a manifest replacement.
 
-Lightweight tasks may stay PRD-only. Complex tasks need all three artifacts;
-both manifests need one real spec/research entry before `task start` (commands
+Both manifests need one real spec/research entry before `task start` (commands
 in [references/artifacts.md](references/artifacts.md)). Empty manifests are
 refused unless `--allow-empty-context`.
 

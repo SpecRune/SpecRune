@@ -1,4 +1,4 @@
-package jev
+package decisions
 
 import (
 	"context"
@@ -226,7 +226,7 @@ func TestEndpointForBaseURL(t *testing.T) {
 		{"empty uses official", "", DefaultEndpoint},
 		{"official origin", DefaultBaseURL, DefaultEndpoint},
 		{"trailing slash", "https://gateway.example.com/", "https://gateway.example.com/v1/systemone"},
-		{"path prefix", "https://gateway.example.com/company/jev/", "https://gateway.example.com/company/jev/v1/systemone"},
+		{"path prefix", "https://gateway.example.com/company/proxy/", "https://gateway.example.com/company/proxy/v1/systemone"},
 		{"versioned base", "https://gateway.example.com/company/v1/", "https://gateway.example.com/company/v1/systemone"},
 		{"full endpoint", "https://gateway.example.com/company/v1/systemone/", "https://gateway.example.com/company/v1/systemone"},
 		{"self hosted http", "http://127.0.0.1:8080", "http://127.0.0.1:8080/v1/systemone"},

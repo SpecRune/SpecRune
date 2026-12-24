@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/jev"
+	"specrune/internal/decisions"
 	"specrune/internal/specrune"
 )
 
 const (
-	decideEnabledConfig        = "decisions:\n  jev:\n    enabled: true\n"
-	decideEnabledWithKeyConfig = decideEnabledConfig + "    api_key: test-api-key\n"
+	decideEnabledConfig        = "decisions:\n  enabled: true\n"
+	decideEnabledWithKeyConfig = decideEnabledConfig + "  api_key: test-api-key\n"
 )
 
 func newDecideTestApp(t *testing.T, config, stdin string) (*App, *bytes.Buffer, *bytes.Buffer, string) {
@@ -87,7 +87,7 @@ func decideTestServer(t *testing.T, status int, body []byte) (*httptest.Server, 
 }
 
 func decideUseServer(app *App, srv *httptest.Server) {
-	app.decideDeps.client = &jev.Client{HTTPClient: srv.Client(), Endpoint: srv.URL + "/v1/systemone"}
+	app.decideDeps.client = &decisions.Client{HTTPClient: srv.Client(), Endpoint: srv.URL + "/v1/systemone"}
 }
 
 func decodeDecideJSON(t *testing.T, out *bytes.Buffer) decideOutput {
@@ -125,13 +125,13 @@ func TestDecideDisabledByDefaultHasNoSideEffects(t *testing.T) {
 		t.Fatalf("exit=%d want 0, stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonDisabled {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonDisabled {
 		t.Fatalf("got outcome/reason = %q/%q, want fallback/disabled", got.Outcome, got.Reason)
 	}
 	if got.Suggestion != nil || got.Probabilities != nil || got.Confidence != nil || got.Audited || got.AuditID != "" {
 		t.Fatalf("disabled output should have no answer/audit fields: %+v", got)
 	}
-	if got.Model != "jev-1.16.0" || got.Threshold != 0.80 || got.Pack != jev.RequestRoutePack || got.SchemaVersion != 1 {
+	if got.Model != "jev-1.16.0" || got.Threshold != 0.80 || got.Pack != decisions.RequestRoutePack || got.SchemaVersion != 1 {
 		t.Fatalf("disabled output defaults wrong: %+v", got)
 	}
 	if calls.Load() != 0 {
@@ -142,7 +142,7 @@ func TestDecideDisabledByDefaultHasNoSideEffects(t *testing.T) {
 	}
 }
 
-func TestDecideIgnoresProjectJevSettings(t *testing.T) {
+func TestDecideIgnoresProjectDecisionsSettings(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
@@ -158,7 +158,7 @@ func TestDecideIgnoresProjectJevSettings(t *testing.T) {
 			app, stdout, _, root := newDecideTestApp(t, "", "excerpt")
 			srv, calls := decideTestServer(t, 200, nil)
 			decideUseServer(app, srv)
-			projectCfg := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: " + srv.URL + "/v1\n    api_key_required: false\n    timeout_ms: 500\n"
+			projectCfg := "decisions:\n  enabled: true\n  model: typesafe/jev-latest\n  base_url: " + srv.URL + "/v1\n  api_key_required: false\n  timeout_ms: 500\n"
 			if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(projectCfg), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -176,10 +176,10 @@ func TestDecideIgnoresProjectJevSettings(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 				t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
 			}
-			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonDisabled {
+			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonDisabled {
 				t.Fatalf("got %q/%q, want fallback/disabled", got.Outcome, got.Reason)
 			}
-			if got.Model != specrune.DefaultJevModel || got.Threshold != specrune.DefaultJevRequestRouteThreshold {
+			if got.Model != specrune.DefaultDecisionsModel || got.Threshold != specrune.DefaultDecisionsRequestRouteThreshold {
 				t.Fatalf("project settings leaked into output: %+v", got)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -189,8 +189,8 @@ func TestDecideIgnoresProjectJevSettings(t *testing.T) {
 	}
 }
 
-func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
-	body := decideTestResponse("jev-1.14.0", jev.RequestRouteLabelAnswer,
+func TestDecideUsesGlobalDecisionsSettingsOverProjectConfig(t *testing.T) {
+	body := decideTestResponse("jev-1.14.0", decisions.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.60, "continue_task": 0.25, "new_task_or_brainstorm": 0.15}, 0.8)
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,9 +202,9 @@ func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
-	globalCfg := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: " + srv.URL + "/gateway/v1\n    api_key_required: false\n    thresholds:\n      request_route: 0.55\n"
+	globalCfg := "decisions:\n  enabled: true\n  model: typesafe/jev-latest\n  base_url: " + srv.URL + "/gateway/v1\n  api_key_required: false\n  thresholds:\n    request_route: 0.55\n"
 	app, stdout, _, root := newDecideTestApp(t, globalCfg, "hello")
-	projectCfg := "decisions:\n  jev:\n    enabled: false\n    model: jev-latest\n    thresholds:\n      request_route: 0.99\n"
+	projectCfg := "decisions:\n  enabled: false\n  model: jev-latest\n  thresholds:\n    request_route: 0.99\n"
 	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(projectCfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet {
 		t.Fatalf("got %q/%q, want accepted/threshold_met", got.Outcome, got.Reason)
 	}
 	if got.Model != "typesafe/jev-latest" || got.Threshold != 0.55 || !got.Audited {
@@ -226,19 +226,19 @@ func TestDecideUsesGlobalJevSettingsOverProjectConfig(t *testing.T) {
 }
 
 func TestDecideEnabledFalseIgnoresOtherInvalidFields(t *testing.T) {
-	cfg := "decisions:\n  jev:\n    enabled: false\n    model: jev-latest\n    timeout_ms: 1\n"
+	cfg := "decisions:\n  enabled: false\n  model: jev-latest\n  timeout_ms: 1\n"
 	app, stdout, _, _ := newDecideTestApp(t, cfg, "hello")
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonDisabled {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonDisabled {
 		t.Fatalf("got %q/%q, want fallback/disabled", got.Outcome, got.Reason)
 	}
 }
 
 func TestDecideInvalidConfigDoesNotReadCredentialOrNetwork(t *testing.T) {
-	cfg := "decisions:\n  jev:\n    enabled: true\n    model: jev-latest\n"
+	cfg := "decisions:\n  enabled: true\n  model: jev-latest\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
 	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
@@ -248,7 +248,7 @@ func TestDecideInvalidConfigDoesNotReadCredentialOrNetwork(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidConfig {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidConfig {
 		t.Fatalf("got %q/%q, want fallback/invalid_config", got.Outcome, got.Reason)
 	}
 	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -257,7 +257,7 @@ func TestDecideInvalidConfigDoesNotReadCredentialOrNetwork(t *testing.T) {
 }
 
 func TestDecideUsesAPIKeyFromGlobalConfig(t *testing.T) {
-	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
+	body := decideTestResponse("jev-1.16.0", decisions.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +266,7 @@ func TestDecideUsesAPIKeyFromGlobalConfig(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := "decisions:\n  jev:\n    enabled: true\n    api_key: configured-test-key\n"
+	cfg := "decisions:\n  enabled: true\n  api_key: configured-test-key\n"
 	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	app, stdout, _, _ := newDecideTestApp(t, cfg, "hello")
 	decideUseServer(app, srv)
@@ -275,7 +275,7 @@ func TestDecideUsesAPIKeyFromGlobalConfig(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || gotAuth != "Bearer configured-test-key" {
+	if got.Outcome != decisions.OutcomeAccepted || gotAuth != "Bearer configured-test-key" {
 		t.Fatalf("outcome=%q auth=%q, want accepted with configured key", got.Outcome, gotAuth)
 	}
 }
@@ -290,7 +290,7 @@ func TestDecideMissingCredentials(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonMissingCredentials {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonMissingCredentials {
 		t.Fatalf("got %q/%q, want fallback/missing_credentials", got.Outcome, got.Reason)
 	}
 	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -316,7 +316,7 @@ func TestDecideInvalidInputDoesNotNetwork(t *testing.T) {
 				t.Fatalf("exit=%d", code)
 			}
 			got := decodeDecideJSON(t, stdout)
-			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidInput {
+			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidInput {
 				t.Fatalf("got %q/%q, want fallback/invalid_input", got.Outcome, got.Reason)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -334,7 +334,7 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 	var requests atomic.Int32
 	var gotMethod, gotPath, gotAuth, gotContentType string
 	var gotBody map[string]any
-	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelContinueTask,
+	body := decideTestResponse("jev-1.16.0", decisions.RequestRouteLabelContinueTask,
 		map[string]float64{"answer": 0.05, "continue_task": 0.90, "new_task_or_brainstorm": 0.05}, 0.10)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -349,11 +349,11 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 	t.Cleanup(srv.Close)
 	decideUseServer(app, srv)
 
-	app.decideDeps.writeRecord = func(repoRoot string, rec jev.DecisionRecord) error {
+	app.decideDeps.writeRecord = func(repoRoot string, rec decisions.DecisionRecord) error {
 		if stdout.Len() != 0 {
 			t.Error("stdout was written before the audit record")
 		}
-		return jev.WriteDecisionRecord(repoRoot, rec)
+		return decisions.WriteDecisionRecord(repoRoot, rec)
 	}
 
 	code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--has-active-task", "--json"})
@@ -361,10 +361,10 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet {
 		t.Fatalf("got %q/%q want accepted/threshold_met", got.Outcome, got.Reason)
 	}
-	if got.Suggestion == nil || *got.Suggestion != jev.RequestRouteLabelContinueTask {
+	if got.Suggestion == nil || *got.Suggestion != decisions.RequestRouteLabelContinueTask {
 		t.Fatalf("suggestion = %v", got.Suggestion)
 	}
 	if got.Confidence == nil || *got.Confidence != 0.10 || got.Probabilities["continue_task"] != 0.90 {
@@ -403,14 +403,14 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read audit: %v", err)
 	}
-	var rec jev.DecisionRecord
+	var rec decisions.DecisionRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		t.Fatalf("audit JSON: %v", err)
 	}
 	if rec.ID != got.AuditID || rec.Outcome != got.Outcome || rec.Reason != got.Reason ||
 		rec.ModelRequested != "jev-1.16.0" || rec.ModelReturned != "jev-1.16.0" ||
-		rec.Pack != jev.RequestRoutePack || rec.Threshold != 0.80 ||
-		rec.Input.Bytes != len(input) || rec.Input.SHA256 != jev.InputDigest([]byte(input)).SHA256 {
+		rec.Pack != decisions.RequestRoutePack || rec.Threshold != 0.80 ||
+		rec.Input.Bytes != len(input) || rec.Input.SHA256 != decisions.InputDigest([]byte(input)).SHA256 {
 		t.Fatalf("audit fields wrong: %+v", rec)
 	}
 	if bytes.Contains(raw, []byte(input)) || bytes.Contains(raw, []byte("test-api-key")) ||
@@ -425,7 +425,7 @@ func TestDecideAcceptedWithAudit(t *testing.T) {
 func TestDecideInputBoundary16KiBIsSent(t *testing.T) {
 	input := strings.Repeat("a", decideMaxInputBytes)
 	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, input)
-	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
+	body := decideTestResponse("jev-1.16.0", decisions.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	var gotLen int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -444,7 +444,7 @@ func TestDecideInputBoundary16KiBIsSent(t *testing.T) {
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d", code)
 	}
-	if got := decodeDecideJSON(t, stdout); got.Outcome != jev.OutcomeAccepted {
+	if got := decodeDecideJSON(t, stdout); got.Outcome != decisions.OutcomeAccepted {
 		t.Fatalf("outcome=%q", got.Outcome)
 	}
 	if gotLen != decideMaxInputBytes {
@@ -464,14 +464,14 @@ func TestDecideEvaluationOutcomes(t *testing.T) {
 		wantReason string
 		wantSugg   string
 	}{
-		{"boundary accepted", decideTestResponse("jev-1.16.0", "answer", probs(0.80, 0.15, 0.05), 0.1), false, jev.OutcomeAccepted, jev.ReasonThresholdMet, "answer"},
-		{"low confidence still accepted", decideTestResponse("jev-1.16.0", "answer", probs(0.95, 0.03, 0.02), 0.01), false, jev.OutcomeAccepted, jev.ReasonThresholdMet, "answer"},
-		{"below threshold", decideTestResponse("jev-1.16.0", "answer", probs(0.79, 0.16, 0.05), 0.9), false, jev.OutcomeEscalated, jev.ReasonBelowThreshold, ""},
-		{"context conflict", decideTestResponse("jev-1.16.0", "continue_task", probs(0.03, 0.95, 0.02), 0.9), false, jev.OutcomeEscalated, jev.ReasonContextConflict, ""},
-		{"continue with active task", decideTestResponse("jev-1.16.0", "continue_task", probs(0.03, 0.95, 0.02), 0.9), true, jev.OutcomeAccepted, jev.ReasonThresholdMet, "continue_task"},
-		{"choice not max", decideTestResponse("jev-1.16.0", "answer", probs(0.30, 0.50, 0.20), 0.9), false, jev.OutcomeFallback, jev.ReasonInvalidResponse, ""},
-		{"model mismatch", decideTestResponse("jev-1.17.0", "answer", probs(0.95, 0.03, 0.02), 0.9), false, jev.OutcomeFallback, jev.ReasonInvalidResponse, ""},
-		{"bad json", []byte("{not json"), false, jev.OutcomeFallback, jev.ReasonInvalidResponse, ""},
+		{"boundary accepted", decideTestResponse("jev-1.16.0", "answer", probs(0.80, 0.15, 0.05), 0.1), false, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, "answer"},
+		{"low confidence still accepted", decideTestResponse("jev-1.16.0", "answer", probs(0.95, 0.03, 0.02), 0.01), false, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, "answer"},
+		{"below threshold", decideTestResponse("jev-1.16.0", "answer", probs(0.79, 0.16, 0.05), 0.9), false, decisions.OutcomeEscalated, decisions.ReasonBelowThreshold, ""},
+		{"context conflict", decideTestResponse("jev-1.16.0", "continue_task", probs(0.03, 0.95, 0.02), 0.9), false, decisions.OutcomeEscalated, decisions.ReasonContextConflict, ""},
+		{"continue with active task", decideTestResponse("jev-1.16.0", "continue_task", probs(0.03, 0.95, 0.02), 0.9), true, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, "continue_task"},
+		{"choice not max", decideTestResponse("jev-1.16.0", "answer", probs(0.30, 0.50, 0.20), 0.9), false, decisions.OutcomeFallback, decisions.ReasonInvalidResponse, ""},
+		{"model mismatch", decideTestResponse("jev-1.17.0", "answer", probs(0.95, 0.03, 0.02), 0.9), false, decisions.OutcomeFallback, decisions.ReasonInvalidResponse, ""},
+		{"bad json", []byte("{not json"), false, decisions.OutcomeFallback, decisions.ReasonInvalidResponse, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -512,7 +512,7 @@ func TestDecideHTTPErrorIsFallbackAndAudited(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonHTTPError || got.Suggestion != nil || !got.Audited {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonHTTPError || got.Suggestion != nil || !got.Audited {
 		t.Fatalf("got %+v", got)
 	}
 	if calls.Load() != 1 || len(decideAuditFiles(t, root)) != 1 {
@@ -528,9 +528,9 @@ func (decideBlockingTransport) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func TestDecideTimeoutIsFallbackAndAudited(t *testing.T) {
-	cfg := decideEnabledWithKeyConfig + "    timeout_ms: 100\n"
+	cfg := decideEnabledWithKeyConfig + "  timeout_ms: 100\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
-	app.decideDeps.client = &jev.Client{
+	app.decideDeps.client = &decisions.Client{
 		HTTPClient: &http.Client{Transport: decideBlockingTransport{}},
 		Endpoint:   "http://example.invalid/v1/systemone",
 	}
@@ -538,7 +538,7 @@ func TestDecideTimeoutIsFallbackAndAudited(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonTimeout || !got.Audited {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonTimeout || !got.Audited {
 		t.Fatalf("got %+v", got)
 	}
 	if len(decideAuditFiles(t, root)) != 1 {
@@ -548,7 +548,7 @@ func TestDecideTimeoutIsFallbackAndAudited(t *testing.T) {
 
 func TestDecideNetworkErrorIsFallbackAndAudited(t *testing.T) {
 	app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
-	app.decideDeps.client = &jev.Client{
+	app.decideDeps.client = &decisions.Client{
 		HTTPClient: &http.Client{Transport: decideErrorTransport{}},
 		Endpoint:   "http://example.invalid/v1/systemone",
 	}
@@ -556,8 +556,41 @@ func TestDecideNetworkErrorIsFallbackAndAudited(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonNetworkError || !got.Audited {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonNetworkError || !got.Audited {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestDecideRepoFlagAuditsUnderNamedRepo：--repo 指向的仓库根决定审计落点（帮助：「审计写到它的
+// .specrune/.state/decisions/」）。注入的 transport 必失败，结果固定是 fallback/network_error，
+// 全程不碰真实网络；当前目录那个仓库一个字节都不写。
+func TestDecideRepoFlagAuditsUnderNamedRepo(t *testing.T) {
+	app, stdout, _, cwdRepo := newDecideTestApp(t, decideEnabledWithKeyConfig, "hello")
+	namedRepo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(namedRepo, ".specrune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app.decideDeps.client = &decisions.Client{
+		HTTPClient: &http.Client{Transport: decideErrorTransport{}},
+		Endpoint:   "http://example.invalid/v1/systemone",
+	}
+	before := treeFingerprint(t, cwdRepo)
+
+	if code := app.Run([]string{"decide", "request-route", "--repo", namedRepo, "--text-file", "-", "--json"}); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
+	}
+	got := decodeDecideJSON(t, stdout)
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonNetworkError || !got.Audited {
+		t.Fatalf("got %+v", got)
+	}
+	if files := decideAuditFiles(t, namedRepo); len(files) != 1 || files[0] != got.AuditID+".json" {
+		t.Fatalf("--repo 仓库的审计文件 = %v，want 恰好 [%s.json]", files, got.AuditID)
+	}
+	if files := decideAuditFiles(t, cwdRepo); len(files) != 0 {
+		t.Fatalf("当前目录的仓库不该落审计记录，实际 %v", files)
+	}
+	if after := treeFingerprint(t, cwdRepo); after != before {
+		t.Fatal("--repo 指向别处时当前目录的仓库不该被写入")
 	}
 }
 
@@ -573,13 +606,13 @@ func TestDecideAuditErrorForcesFallback(t *testing.T) {
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	srv, _ := decideTestServer(t, 200, body)
 	decideUseServer(app, srv)
-	app.decideDeps.writeRecord = func(string, jev.DecisionRecord) error { return errors.New("disk full") }
+	app.decideDeps.writeRecord = func(string, decisions.DecisionRecord) error { return errors.New("disk full") }
 
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonAuditError || got.Suggestion != nil || got.Audited {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonAuditError || got.Suggestion != nil || got.Audited {
 		t.Fatalf("got %+v", got)
 	}
 	if got.AuditID == "" || got.Probabilities == nil || got.Confidence == nil {
@@ -645,7 +678,7 @@ func TestDecideNonRepoAndMissingTextFileExit1(t *testing.T) {
 	}
 
 	app2, _, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "")
-	app2.decideDeps.client = &jev.Client{HTTPClient: &http.Client{Transport: decideErrorTransport{}}, Endpoint: "http://example.invalid"}
+	app2.decideDeps.client = &decisions.Client{HTTPClient: &http.Client{Transport: decideErrorTransport{}}, Endpoint: "http://example.invalid"}
 	if code := app2.Run([]string{"decide", "request-route", "--text-file", "does-not-exist.txt"}); code != 1 {
 		t.Fatalf("missing text file exit=%d want 1", code)
 	}
@@ -664,17 +697,17 @@ func TestDecideUsesConfiguredBaseURL(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "/gateway/jev/\n    api_key: third-party-key\n    timeout_ms: 500\n"
+	cfg := "decisions:\n  enabled: true\n  base_url: " + srv.URL + "/gateway/proxy/\n  api_key: third-party-key\n  timeout_ms: 500\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
 	app.decideDeps.now = func() time.Time { return time.Date(2026, 12, 21, 1, 2, 3, 4, time.UTC) }
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || !got.Audited {
 		t.Fatalf("got %+v", got)
 	}
-	if requests.Load() != 1 || gotPath != "/gateway/jev/v1/systemone" || gotQuery != "" || gotAuth != "Bearer third-party-key" {
+	if requests.Load() != 1 || gotPath != "/gateway/proxy/v1/systemone" || gotQuery != "" || gotAuth != "Bearer third-party-key" {
 		t.Fatalf("request = calls %d path %q query %q auth %q", requests.Load(), gotPath, gotQuery, gotAuth)
 	}
 	if len(decideAuditFiles(t, root)) != 1 {
@@ -683,7 +716,7 @@ func TestDecideUsesConfiguredBaseURL(t *testing.T) {
 }
 
 func TestDecideInvalidBaseURLHasNoSideEffects(t *testing.T) {
-	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: ftp://gateway.example.com\n"
+	cfg := "decisions:\n  enabled: true\n  base_url: ftp://gateway.example.com\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
 	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	srv, calls := decideTestServer(t, 200, nil)
@@ -693,7 +726,7 @@ func TestDecideInvalidBaseURLHasNoSideEffects(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidConfig {
+	if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidConfig {
 		t.Fatalf("got %q/%q, want fallback/invalid_config", got.Outcome, got.Reason)
 	}
 	if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {

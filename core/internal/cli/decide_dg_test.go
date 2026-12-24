@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/jev"
+	"specrune/internal/decisions"
 )
 
 func dgReviewFindingBody(t *testing.T, model, severity, fixKind string, severityTop, fixTop, confidence float64) []byte {
@@ -15,8 +15,8 @@ func dgReviewFindingBody(t *testing.T, model, severity, fixKind string, severity
 	return followupMarshal(t, map[string]any{
 		"model": model,
 		"answers": map[string]any{
-			jev.ReviewFindingSeverityQuestionID: followupChoice(severity, followupProbs(jev.ReviewFindingSeverityLabels(), severity, severityTop), confidence),
-			jev.ReviewFindingFixKindQuestionID:  followupChoice(fixKind, followupProbs(jev.ReviewFindingFixKindLabels(), fixKind, fixTop), confidence),
+			decisions.ReviewFindingSeverityQuestionID: followupChoice(severity, followupProbs(decisions.ReviewFindingSeverityLabels(), severity, severityTop), confidence),
+			decisions.ReviewFindingFixKindQuestionID:  followupChoice(fixKind, followupProbs(decisions.ReviewFindingFixKindLabels(), fixKind, fixTop), confidence),
 		},
 		"usage": map[string]any{"input_tokens": 8},
 	})
@@ -27,7 +27,7 @@ func dgAcceptanceVerifiabilityBody(t *testing.T, model, choice string, top, conf
 	return followupMarshal(t, map[string]any{
 		"model": model,
 		"answers": map[string]any{
-			jev.AcceptanceVerifiabilityQuestionID: followupChoice(choice, followupProbs(jev.AcceptanceVerifiabilityLabels(), choice, top), confidence),
+			decisions.AcceptanceVerifiabilityQuestionID: followupChoice(choice, followupProbs(decisions.AcceptanceVerifiabilityLabels(), choice, top), confidence),
 		},
 		"usage": map[string]any{"input_tokens": 8},
 	})
@@ -36,9 +36,9 @@ func dgAcceptanceVerifiabilityBody(t *testing.T, model, choice string, top, conf
 func TestDecideReviewFindingAcceptedWithAuditAndRequestShape(t *testing.T) {
 	text := "PRIVATE_FINDING_MARKER_73\nabort() called unconditionally on nil config"
 	body := dgReviewFindingBody(t, "jev-1.16.0",
-		jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.86, 0.84, 0.05)
+		decisions.ReviewFindingLabelMajor, decisions.ReviewFindingLabelMechanicalFix, 0.86, 0.84, 0.05)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	cfg := decideEnabledConfig + "    api_key: dg-test-key\n"
+	cfg := decideEnabledConfig + "  api_key: dg-test-key\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
@@ -46,25 +46,25 @@ func TestDecideReviewFindingAcceptedWithAuditAndRequestShape(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeFollowupReviewRiskJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
 		t.Fatalf("output = %+v", got)
 	}
-	if got.Pack != jev.ReviewFindingPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
+	if got.Pack != decisions.ReviewFindingPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
 		t.Fatalf("metadata = %+v", got)
 	}
 	if len(got.Suggestions) != 2 ||
-		got.Suggestions[jev.ReviewFindingSeverityQuestionID] != jev.ReviewFindingLabelMajor ||
-		got.Suggestions[jev.ReviewFindingFixKindQuestionID] != jev.ReviewFindingLabelMechanicalFix {
+		got.Suggestions[decisions.ReviewFindingSeverityQuestionID] != decisions.ReviewFindingLabelMajor ||
+		got.Suggestions[decisions.ReviewFindingFixKindQuestionID] != decisions.ReviewFindingLabelMechanicalFix {
 		t.Fatalf("suggestions = %v", got.Suggestions)
 	}
 	if len(got.Answers) != 2 ||
-		got.Answers[jev.ReviewFindingSeverityQuestionID].Outcome != jev.OutcomeAccepted ||
-		got.Answers[jev.ReviewFindingFixKindQuestionID].Outcome != jev.OutcomeAccepted {
+		got.Answers[decisions.ReviewFindingSeverityQuestionID].Outcome != decisions.OutcomeAccepted ||
+		got.Answers[decisions.ReviewFindingFixKindQuestionID].Outcome != decisions.OutcomeAccepted {
 		t.Fatalf("answers = %+v", got.Answers)
 	}
-	if got.Answers[jev.ReviewFindingSeverityQuestionID].Confidence == nil ||
-		*got.Answers[jev.ReviewFindingSeverityQuestionID].Confidence != 0.05 {
-		t.Fatalf("severity confidence = %+v", got.Answers[jev.ReviewFindingSeverityQuestionID])
+	if got.Answers[decisions.ReviewFindingSeverityQuestionID].Confidence == nil ||
+		*got.Answers[decisions.ReviewFindingSeverityQuestionID].Confidence != 0.05 {
+		t.Fatalf("severity confidence = %+v", got.Answers[decisions.ReviewFindingSeverityQuestionID])
 	}
 
 	calls := requests.all()
@@ -97,10 +97,10 @@ func TestDecideReviewFindingAcceptedWithAuditAndRequestShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(questions) != 2 ||
-		questions[jev.ReviewFindingSeverityQuestionID].Type != "choice" ||
-		len(questions[jev.ReviewFindingSeverityQuestionID].Criteria) != 5 ||
-		questions[jev.ReviewFindingFixKindQuestionID].Type != "choice" ||
-		len(questions[jev.ReviewFindingFixKindQuestionID].Criteria) != 3 {
+		questions[decisions.ReviewFindingSeverityQuestionID].Type != "choice" ||
+		len(questions[decisions.ReviewFindingSeverityQuestionID].Criteria) != 5 ||
+		questions[decisions.ReviewFindingFixKindQuestionID].Type != "choice" ||
+		len(questions[decisions.ReviewFindingFixKindQuestionID].Criteria) != 3 {
 		t.Fatalf("questions = %+v", questions)
 	}
 	var model string
@@ -123,13 +123,13 @@ func TestDecideReviewFindingAcceptedWithAuditAndRequestShape(t *testing.T) {
 			t.Fatalf("audit leaked %q: %s", forbidden, rawAudit)
 		}
 	}
-	if rec.Pack != jev.ReviewFindingPack || rec.Outcome != jev.OutcomeAccepted || rec.Reason != jev.ReasonThresholdMet {
+	if rec.Pack != decisions.ReviewFindingPack || rec.Outcome != decisions.OutcomeAccepted || rec.Reason != decisions.ReasonThresholdMet {
 		t.Fatalf("audit record = %+v", rec)
 	}
 	if rec.Suggestion != nil || len(rec.Suggestions) != 2 || len(rec.Answers) != 2 {
 		t.Fatalf("audit decision fields = %+v", rec)
 	}
-	if rec.Input != jev.InputDigest([]byte(text)) || rec.Inputs != nil {
+	if rec.Input != decisions.InputDigest([]byte(text)) || rec.Inputs != nil {
 		t.Fatalf("audit input digest = %+v inputs=%+v", rec.Input, rec.Inputs)
 	}
 	if !strings.Contains(string(rawAudit), `"suggestions"`) || !strings.Contains(string(rawAudit), `"answers"`) || strings.Contains(string(rawAudit), `"inputs"`) {
@@ -148,33 +148,33 @@ func TestDecideReviewFindingEscalatedAndInvalidResponsesAreAudited(t *testing.T)
 	}{
 		{
 			name:         "below threshold",
-			body:         dgReviewFindingBody(t, "jev-1.16.0", jev.ReviewFindingLabelBlocker, jev.ReviewFindingLabelDesignDecision, 0.90, 0.79, 0.99),
-			wantOutcome:  jev.OutcomeEscalated,
-			wantReason:   jev.ReasonBelowThreshold,
-			wantSeverity: jev.OutcomeAccepted,
-			wantFix:      jev.OutcomeEscalated,
+			body:         dgReviewFindingBody(t, "jev-1.16.0", decisions.ReviewFindingLabelBlocker, decisions.ReviewFindingLabelDesignDecision, 0.90, 0.79, 0.99),
+			wantOutcome:  decisions.OutcomeEscalated,
+			wantReason:   decisions.ReasonBelowThreshold,
+			wantSeverity: decisions.OutcomeAccepted,
+			wantFix:      decisions.OutcomeEscalated,
 		},
 		{
 			name:         "severity insufficient evidence",
-			body:         dgReviewFindingBody(t, "jev-1.16.0", jev.ReviewFindingLabelInsufficientEvidence, jev.ReviewFindingLabelMechanicalFix, 0.95, 0.90, 0.99),
-			wantOutcome:  jev.OutcomeEscalated,
-			wantReason:   jev.ReasonInsufficientEvidence,
-			wantSeverity: jev.OutcomeEscalated,
-			wantFix:      jev.OutcomeAccepted,
+			body:         dgReviewFindingBody(t, "jev-1.16.0", decisions.ReviewFindingLabelInsufficientEvidence, decisions.ReviewFindingLabelMechanicalFix, 0.95, 0.90, 0.99),
+			wantOutcome:  decisions.OutcomeEscalated,
+			wantReason:   decisions.ReasonInsufficientEvidence,
+			wantSeverity: decisions.OutcomeEscalated,
+			wantFix:      decisions.OutcomeAccepted,
 		},
 		{
 			name:         "fix kind insufficient evidence",
-			body:         dgReviewFindingBody(t, "jev-1.16.0", jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelInsufficientEvidence, 0.92, 0.93, 0.99),
-			wantOutcome:  jev.OutcomeEscalated,
-			wantReason:   jev.ReasonInsufficientEvidence,
-			wantSeverity: jev.OutcomeAccepted,
-			wantFix:      jev.OutcomeEscalated,
+			body:         dgReviewFindingBody(t, "jev-1.16.0", decisions.ReviewFindingLabelMajor, decisions.ReviewFindingLabelInsufficientEvidence, 0.92, 0.93, 0.99),
+			wantOutcome:  decisions.OutcomeEscalated,
+			wantReason:   decisions.ReasonInsufficientEvidence,
+			wantSeverity: decisions.OutcomeAccepted,
+			wantFix:      decisions.OutcomeEscalated,
 		},
 		{
 			name:        "invalid response",
 			body:        []byte(`{"model":"jev-1.16.0","answers":{"severity":{"type":"score"}}}`),
-			wantOutcome: jev.OutcomeFallback,
-			wantReason:  jev.ReasonInvalidResponse,
+			wantOutcome: decisions.OutcomeFallback,
+			wantReason:  decisions.ReasonInvalidResponse,
 		},
 	}
 	for _, tc := range cases {
@@ -190,12 +190,12 @@ func TestDecideReviewFindingEscalatedAndInvalidResponsesAreAudited(t *testing.T)
 			if got.Outcome != tc.wantOutcome || got.Reason != tc.wantReason || len(calls.all()) != 1 {
 				t.Fatalf("output = %+v, calls=%d", got, len(calls.all()))
 			}
-			if got.Outcome != jev.OutcomeAccepted && got.Suggestions != nil {
+			if got.Outcome != decisions.OutcomeAccepted && got.Suggestions != nil {
 				t.Fatalf("non-accepted output exposed suggestions: %v", got.Suggestions)
 			}
 			if tc.wantSeverity != "" {
-				if got.Answers[jev.ReviewFindingSeverityQuestionID].Outcome != tc.wantSeverity ||
-					got.Answers[jev.ReviewFindingFixKindQuestionID].Outcome != tc.wantFix {
+				if got.Answers[decisions.ReviewFindingSeverityQuestionID].Outcome != tc.wantSeverity ||
+					got.Answers[decisions.ReviewFindingFixKindQuestionID].Outcome != tc.wantFix {
 					t.Fatalf("answers = %+v", got.Answers)
 				}
 			}
@@ -203,7 +203,7 @@ func TestDecideReviewFindingEscalatedAndInvalidResponsesAreAudited(t *testing.T)
 				t.Fatalf("request must be audited: %+v", got)
 			}
 			_, rec := followupReadAudit(t, root, got.AuditID)
-			if rec.Pack != jev.ReviewFindingPack || rec.Outcome != got.Outcome || rec.Reason != got.Reason || rec.Suggestions != nil {
+			if rec.Pack != decisions.ReviewFindingPack || rec.Outcome != got.Outcome || rec.Reason != got.Reason || rec.Suggestions != nil {
 				t.Fatalf("audit record = %+v", rec)
 			}
 		})
@@ -212,9 +212,9 @@ func TestDecideReviewFindingEscalatedAndInvalidResponsesAreAudited(t *testing.T)
 
 func TestDecideAcceptanceVerifiabilityAcceptedWithAuditAndRequestShape(t *testing.T) {
 	text := "PRIVATE_CRITERION_MARKER_17\nUpload completes without errors."
-	body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", jev.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.42)
+	body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", decisions.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.42)
 	srv, requests := newFollowupCaptureServer(t, http.StatusOK, body)
-	cfg := decideEnabledConfig + "    api_key: dg-test-key\n"
+	cfg := decideEnabledConfig + "  api_key: dg-test-key\n"
 	app, stdout, _, root := newDecideTestApp(t, cfg, text)
 	decideUseServer(app, srv)
 
@@ -222,16 +222,16 @@ func TestDecideAcceptanceVerifiabilityAcceptedWithAuditAndRequestShape(t *testin
 		t.Fatalf("exit=%d stderr=%s", code, app.Stderr.(*bytes.Buffer).String())
 	}
 	got := decodeDecideJSON(t, stdout)
-	if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
+	if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
 		t.Fatalf("output = %+v", got)
 	}
-	if got.Pack != jev.AcceptanceVerifiabilityPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
+	if got.Pack != decisions.AcceptanceVerifiabilityPack || got.Model != "jev-1.16.0" || got.Threshold != 0.80 {
 		t.Fatalf("metadata = %+v", got)
 	}
-	if got.Suggestion == nil || *got.Suggestion != jev.AcceptanceVerifiabilityLabelNeedsMetric {
+	if got.Suggestion == nil || *got.Suggestion != decisions.AcceptanceVerifiabilityLabelNeedsMetric {
 		t.Fatalf("suggestion = %v", got.Suggestion)
 	}
-	if got.Probabilities[jev.AcceptanceVerifiabilityLabelNeedsMetric] != 0.86 ||
+	if got.Probabilities[decisions.AcceptanceVerifiabilityLabelNeedsMetric] != 0.86 ||
 		got.Confidence == nil || *got.Confidence != 0.42 {
 		t.Fatalf("diagnostics = %+v", got)
 	}
@@ -266,8 +266,8 @@ func TestDecideAcceptanceVerifiabilityAcceptedWithAuditAndRequestShape(t *testin
 		t.Fatal(err)
 	}
 	if len(questions) != 1 ||
-		questions[jev.AcceptanceVerifiabilityQuestionID].Type != "choice" ||
-		len(questions[jev.AcceptanceVerifiabilityQuestionID].Criteria) != 6 {
+		questions[decisions.AcceptanceVerifiabilityQuestionID].Type != "choice" ||
+		len(questions[decisions.AcceptanceVerifiabilityQuestionID].Criteria) != 6 {
 		t.Fatalf("questions = %+v", questions)
 	}
 	for _, unrelated := range []string{"finding_excerpt", "change_excerpt", "user_message", "has_active_task"} {
@@ -286,13 +286,13 @@ func TestDecideAcceptanceVerifiabilityAcceptedWithAuditAndRequestShape(t *testin
 			t.Fatalf("audit leaked %q: %s", forbidden, rawAudit)
 		}
 	}
-	if rec.Pack != jev.AcceptanceVerifiabilityPack || rec.Outcome != jev.OutcomeAccepted || rec.Reason != jev.ReasonThresholdMet {
+	if rec.Pack != decisions.AcceptanceVerifiabilityPack || rec.Outcome != decisions.OutcomeAccepted || rec.Reason != decisions.ReasonThresholdMet {
 		t.Fatalf("audit record = %+v", rec)
 	}
-	if rec.Suggestion == nil || *rec.Suggestion != jev.AcceptanceVerifiabilityLabelNeedsMetric || rec.Probabilities == nil || rec.Confidence == nil {
+	if rec.Suggestion == nil || *rec.Suggestion != decisions.AcceptanceVerifiabilityLabelNeedsMetric || rec.Probabilities == nil || rec.Confidence == nil {
 		t.Fatalf("audit decision fields = %+v", rec)
 	}
-	if rec.Input != jev.InputDigest([]byte(text)) || rec.Inputs != nil {
+	if rec.Input != decisions.InputDigest([]byte(text)) || rec.Inputs != nil {
 		t.Fatalf("audit input digest = %+v inputs=%+v", rec.Input, rec.Inputs)
 	}
 }
@@ -307,13 +307,13 @@ func TestDecideAcceptanceVerifiabilityOutcomesAndInvalidResponse(t *testing.T) {
 		wantReason  string
 		wantSugg    string
 	}{
-		{"boundary accepted", jev.AcceptanceVerifiabilityLabelVerifiable, 0.80, nil, jev.OutcomeAccepted, jev.ReasonThresholdMet, jev.AcceptanceVerifiabilityLabelVerifiable},
-		{"needs method accepted", jev.AcceptanceVerifiabilityLabelNeedsMethod, 0.85, nil, jev.OutcomeAccepted, jev.ReasonThresholdMet, jev.AcceptanceVerifiabilityLabelNeedsMethod},
-		{"needs both accepted", jev.AcceptanceVerifiabilityLabelNeedsMetricAndMethod, 0.90, nil, jev.OutcomeAccepted, jev.ReasonThresholdMet, jev.AcceptanceVerifiabilityLabelNeedsMetricAndMethod},
-		{"not verifiable accepted as hint", jev.AcceptanceVerifiabilityLabelNotVerifiable, 0.91, nil, jev.OutcomeAccepted, jev.ReasonThresholdMet, jev.AcceptanceVerifiabilityLabelNotVerifiable},
-		{"below threshold", jev.AcceptanceVerifiabilityLabelNeedsMetric, 0.79, nil, jev.OutcomeEscalated, jev.ReasonBelowThreshold, ""},
-		{"insufficient evidence high probability", jev.AcceptanceVerifiabilityLabelInsufficientEvidence, 0.95, nil, jev.OutcomeEscalated, jev.ReasonInsufficientEvidence, ""},
-		{"invalid response", "", 0, []byte(`{"model":"jev-1.16.0","answers":{"verifiability":{"type":"score"}}}`), jev.OutcomeFallback, jev.ReasonInvalidResponse, ""},
+		{"boundary accepted", decisions.AcceptanceVerifiabilityLabelVerifiable, 0.80, nil, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, decisions.AcceptanceVerifiabilityLabelVerifiable},
+		{"needs method accepted", decisions.AcceptanceVerifiabilityLabelNeedsMethod, 0.85, nil, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, decisions.AcceptanceVerifiabilityLabelNeedsMethod},
+		{"needs both accepted", decisions.AcceptanceVerifiabilityLabelNeedsMetricAndMethod, 0.90, nil, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, decisions.AcceptanceVerifiabilityLabelNeedsMetricAndMethod},
+		{"not verifiable accepted as hint", decisions.AcceptanceVerifiabilityLabelNotVerifiable, 0.91, nil, decisions.OutcomeAccepted, decisions.ReasonThresholdMet, decisions.AcceptanceVerifiabilityLabelNotVerifiable},
+		{"below threshold", decisions.AcceptanceVerifiabilityLabelNeedsMetric, 0.79, nil, decisions.OutcomeEscalated, decisions.ReasonBelowThreshold, ""},
+		{"insufficient evidence high probability", decisions.AcceptanceVerifiabilityLabelInsufficientEvidence, 0.95, nil, decisions.OutcomeEscalated, decisions.ReasonInsufficientEvidence, ""},
+		{"invalid response", "", 0, []byte(`{"model":"jev-1.16.0","answers":{"verifiability":{"type":"score"}}}`), decisions.OutcomeFallback, decisions.ReasonInvalidResponse, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -343,7 +343,7 @@ func TestDecideAcceptanceVerifiabilityOutcomesAndInvalidResponse(t *testing.T) {
 				t.Fatalf("request must be audited: %+v", got)
 			}
 			_, rec := followupReadAudit(t, root, got.AuditID)
-			if rec.Pack != jev.AcceptanceVerifiabilityPack || rec.Outcome != got.Outcome || rec.Reason != got.Reason {
+			if rec.Pack != decisions.AcceptanceVerifiabilityPack || rec.Outcome != got.Outcome || rec.Reason != got.Reason {
 				t.Fatalf("audit record = %+v", rec)
 			}
 		})
@@ -353,7 +353,7 @@ func TestDecideAcceptanceVerifiabilityOutcomesAndInvalidResponse(t *testing.T) {
 func TestDecideReviewFindingAndAcceptanceVerifiabilityTextOutput(t *testing.T) {
 	t.Run("review-finding", func(t *testing.T) {
 		body := dgReviewFindingBody(t, "jev-1.16.0",
-			jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.90, 0.88, 0.12)
+			decisions.ReviewFindingLabelMajor, decisions.ReviewFindingLabelMechanicalFix, 0.90, 0.88, 0.12)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "finding excerpt")
 		decideUseServer(app, srv)
@@ -374,7 +374,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityTextOutput(t *testing.T) {
 		}
 	})
 	t.Run("acceptance-verifiability", func(t *testing.T) {
-		body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", jev.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.30)
+		body := dgAcceptanceVerifiabilityBody(t, "jev-1.16.0", decisions.AcceptanceVerifiabilityLabelNeedsMetric, 0.86, 0.30)
 		srv, _ := newFollowupCaptureServer(t, http.StatusOK, body)
 		app, stdout, _, _ := newDecideTestApp(t, decideEnabledWithKeyConfig, "criterion excerpt")
 		decideUseServer(app, srv)
@@ -424,7 +424,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityInvalidInput(t *testing.T)
 			if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 				t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
 			}
-			if got.Outcome != jev.OutcomeFallback || got.Reason != jev.ReasonInvalidInput || got.Audited || got.AuditID != "" {
+			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonInvalidInput || got.Audited || got.AuditID != "" {
 				t.Fatalf("output = %+v", got)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {
@@ -446,10 +446,10 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityDisabledAndMissingKey(t *t
 		for _, mode := range []string{"disabled", "missing-key"} {
 			t.Run(cmd.name+"/"+mode, func(t *testing.T) {
 				cfg := ""
-				wantReason := jev.ReasonDisabled
+				wantReason := decisions.ReasonDisabled
 				if mode == "missing-key" {
 					cfg = decideEnabledConfig
-					wantReason = jev.ReasonMissingCredentials
+					wantReason = decisions.ReasonMissingCredentials
 				}
 				app, stdout, _, root := newDecideTestApp(t, cfg, "excerpt")
 				t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
@@ -463,7 +463,7 @@ func TestDecideReviewFindingAndAcceptanceVerifiabilityDisabledAndMissingKey(t *t
 				if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 					t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
 				}
-				if got.Outcome != jev.OutcomeFallback || got.Reason != wantReason || got.Audited || got.AuditID != "" {
+				if got.Outcome != decisions.OutcomeFallback || got.Reason != wantReason || got.Audited || got.AuditID != "" {
 					t.Fatalf("output = %+v", got)
 				}
 				if callCount.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {

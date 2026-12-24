@@ -260,15 +260,15 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                              record / packages / phase；default 缺省）
                              stable/volatile/split 是逐轮注入真正使用的三个
   decide request-route --text-file <路径|-> [--has-active-task] [--json]
-                           可选的 Jev 新请求分流建议（默认关闭；不改状态）
+                           可选的语义判断建议：新请求分流建议（默认关闭；不改状态）
   decide review-risk --text-file <路径|-> [--json]
-                           可选的 Jev 变更风险预筛建议（默认关闭；不改状态）
+                           可选的语义判断建议：变更风险预筛建议（默认关闭；不改状态）
   decide review-finding --text-file <路径|-> [--json]
-                           可选的 Jev 审查发现严重度与归因建议（默认关闭；不改状态）
+                           可选的语义判断建议：审查发现严重度与归因建议（默认关闭；不改状态）
   decide spec-conflict --left-file <路径|-> --right-file <路径|-> [--json]
-                           可选的 Jev 规范冲突筛查建议（默认关闭；不改状态）
+                           可选的语义判断建议：规范冲突筛查建议（默认关闭；不改状态）
   decide acceptance-verifiability --text-file <路径|-> [--json]
-                           可选的 Jev 验收条目可验证性建议（默认关闭；不改状态）
+                           可选的语义判断建议：验收条目可验证性建议（默认关闭；不改状态）
   context compile          编译子代理上下文，输出单行 JSON
                              --role implement|check|research [--task <ref>]
                              [--context-key <key>]（供扩展派发前调用）
@@ -375,6 +375,9 @@ type argSet struct {
 	positional []string
 	flags      map[string]string
 	bools      map[string]bool
+	// sawDashDash 记录是否出现过 `--`：其后的 token 都是数据，不得再当帮助请求
+	// （req:cli-contract#cli-discovery-contract）。
+	sawDashDash bool
 	// multis 保留可重复选项的全部取值（如 `--meta a=1 --meta b=2`）。
 	// flags 只留最后一个——对单选选项，那是自然语义；对 --meta，
 	// 静默丢掉前面几个会让用户以为设置成功了。
@@ -396,6 +399,7 @@ func parseArgs(args []string, boolFlags ...string) *argSet {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
+			out.sawDashDash = true
 			out.positional = append(out.positional, args[i+1:]...)
 			break
 		}

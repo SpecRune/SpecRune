@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"specrune/internal/jev"
+	"specrune/internal/decisions"
 )
 
 type compatDecideOutput struct {
@@ -25,24 +25,24 @@ type compatDecideOutput struct {
 }
 
 func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
-	bodyA := decideTestResponse("jev-1.14.0", jev.RequestRouteLabelAnswer,
+	bodyA := decideTestResponse("jev-1.14.0", decisions.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	bodyB := followupMarshal(t, map[string]any{
 		"model": "jev-1.14.0",
 		"answers": map[string]any{
-			jev.ReviewRiskQuestionID:  followupChoice(jev.ReviewRiskLabelHigh, followupProbs(jev.ReviewRiskLabels(), jev.ReviewRiskLabelHigh, 0.90), 0.9),
-			jev.ReviewFocusQuestionID: followupChoice(jev.ReviewFocusLabelSecurity, followupProbs(jev.ReviewFocusLabels(), jev.ReviewFocusLabelSecurity, 0.85), 0.9),
+			decisions.ReviewRiskQuestionID:  followupChoice(decisions.ReviewRiskLabelHigh, followupProbs(decisions.ReviewRiskLabels(), decisions.ReviewRiskLabelHigh, 0.90), 0.9),
+			decisions.ReviewFocusQuestionID: followupChoice(decisions.ReviewFocusLabelSecurity, followupProbs(decisions.ReviewFocusLabels(), decisions.ReviewFocusLabelSecurity, 0.85), 0.9),
 		},
 	})
 	bodyE := followupMarshal(t, map[string]any{
 		"model": "jev-1.14.0",
 		"answers": map[string]any{
-			jev.SpecConflictQuestionID: followupChoice(jev.SpecConflictLabelNoIssue, followupProbs(jev.SpecConflictLabels(), jev.SpecConflictLabelNoIssue, 0.95), 0.9),
+			decisions.SpecConflictQuestionID: followupChoice(decisions.SpecConflictLabelNoIssue, followupProbs(decisions.SpecConflictLabels(), decisions.SpecConflictLabelNoIssue, 0.95), 0.9),
 		},
 	})
 	bodyD := dgReviewFindingBody(t, "jev-1.14.0",
-		jev.ReviewFindingLabelMajor, jev.ReviewFindingLabelMechanicalFix, 0.90, 0.85, 0.9)
-	bodyG := dgAcceptanceVerifiabilityBody(t, "jev-1.14.0", jev.AcceptanceVerifiabilityLabelNeedsMethod, 0.90, 0.9)
+		decisions.ReviewFindingLabelMajor, decisions.ReviewFindingLabelMechanicalFix, 0.90, 0.85, 0.9)
+	bodyG := dgAcceptanceVerifiabilityBody(t, "jev-1.14.0", decisions.AcceptanceVerifiabilityLabelNeedsMethod, 0.90, 0.9)
 	tests := []struct {
 		name            string
 		args            []string
@@ -55,42 +55,42 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			name:           "request-route",
 			args:           []string{"decide", "request-route", "--text-file", "-", "--json"},
 			body:           bodyA,
-			wantPack:       jev.RequestRoutePack,
-			wantSuggestion: jev.RequestRouteLabelAnswer,
+			wantPack:       decisions.RequestRoutePack,
+			wantSuggestion: decisions.RequestRouteLabelAnswer,
 		},
 		{
 			name:     "review-risk",
 			args:     []string{"decide", "review-risk", "--text-file", "-", "--json"},
 			body:     bodyB,
-			wantPack: jev.ReviewRiskPack,
+			wantPack: decisions.ReviewRiskPack,
 			wantSuggestions: map[string]string{
-				jev.ReviewRiskQuestionID:  jev.ReviewRiskLabelHigh,
-				jev.ReviewFocusQuestionID: jev.ReviewFocusLabelSecurity,
+				decisions.ReviewRiskQuestionID:  decisions.ReviewRiskLabelHigh,
+				decisions.ReviewFocusQuestionID: decisions.ReviewFocusLabelSecurity,
 			},
 		},
 		{
 			name:     "review-finding",
 			args:     []string{"decide", "review-finding", "--text-file", "-", "--json"},
 			body:     bodyD,
-			wantPack: jev.ReviewFindingPack,
+			wantPack: decisions.ReviewFindingPack,
 			wantSuggestions: map[string]string{
-				jev.ReviewFindingSeverityQuestionID: jev.ReviewFindingLabelMajor,
-				jev.ReviewFindingFixKindQuestionID:  jev.ReviewFindingLabelMechanicalFix,
+				decisions.ReviewFindingSeverityQuestionID: decisions.ReviewFindingLabelMajor,
+				decisions.ReviewFindingFixKindQuestionID:  decisions.ReviewFindingLabelMechanicalFix,
 			},
 		},
 		{
 			name:           "spec-conflict",
 			args:           []string{"decide", "spec-conflict", "--left-file", "left.txt", "--right-file", "right.txt", "--json"},
 			body:           bodyE,
-			wantPack:       jev.SpecConflictPack,
-			wantSuggestion: jev.SpecConflictLabelNoIssue,
+			wantPack:       decisions.SpecConflictPack,
+			wantSuggestion: decisions.SpecConflictLabelNoIssue,
 		},
 		{
 			name:           "acceptance-verifiability",
 			args:           []string{"decide", "acceptance-verifiability", "--text-file", "-", "--json"},
 			body:           bodyG,
-			wantPack:       jev.AcceptanceVerifiabilityPack,
-			wantSuggestion: jev.AcceptanceVerifiabilityLabelNeedsMethod,
+			wantPack:       decisions.AcceptanceVerifiabilityPack,
+			wantSuggestion: decisions.AcceptanceVerifiabilityLabelNeedsMethod,
 		},
 	}
 	for _, tc := range tests {
@@ -110,7 +110,7 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			cfg := "decisions:\n  jev:\n    enabled: true\n    model: typesafe/jev-latest\n    base_url: " + srv.URL + "/v1\n    api_key_required: false\n"
+			cfg := "decisions:\n  enabled: true\n  model: typesafe/jev-latest\n  base_url: " + srv.URL + "/v1\n  api_key_required: false\n"
 			app, stdout, _, root := newDecideTestApp(t, cfg, "hello")
 			if err := os.WriteFile(filepath.Join(root, "left.txt"), []byte("left excerpt"), 0o644); err != nil {
 				t.Fatal(err)
@@ -127,7 +127,7 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 				t.Fatalf("stdout is not JSON: %v\n%s", err, stdout.String())
 			}
-			if got.Outcome != jev.OutcomeAccepted || got.Reason != jev.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
+			if got.Outcome != decisions.OutcomeAccepted || got.Reason != decisions.ReasonThresholdMet || !got.Audited || got.AuditID == "" {
 				t.Fatalf("output = %+v", got)
 			}
 			if got.Model != "typesafe/jev-latest" || got.Pack != tc.wantPack {
@@ -160,7 +160,7 @@ func TestDecideProviderAliasWithoutAPIKey(t *testing.T) {
 }
 
 func TestDecideOptionalAPIKeyFromConfigStillSendsWhenPresent(t *testing.T) {
-	body := decideTestResponse("jev-1.16.0", jev.RequestRouteLabelAnswer,
+	body := decideTestResponse("jev-1.16.0", decisions.RequestRouteLabelAnswer,
 		map[string]float64{"answer": 0.95, "continue_task": 0.03, "new_task_or_brainstorm": 0.02}, 0.9)
 	var calls atomic.Int32
 	var gotAuth string
@@ -172,7 +172,7 @@ func TestDecideOptionalAPIKeyFromConfigStillSendsWhenPresent(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	cfg := "decisions:\n  jev:\n    enabled: true\n    base_url: " + srv.URL + "\n    api_key: optional-key\n    api_key_required: false\n"
+	cfg := "decisions:\n  enabled: true\n  base_url: " + srv.URL + "\n  api_key: optional-key\n  api_key_required: false\n"
 	app, stdout, _, _ := newDecideTestApp(t, cfg, "hello")
 	t.Setenv("TYPESAFE_API_KEY", "legacy-env-key")
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-", "--json"}); code != 0 {
@@ -182,7 +182,7 @@ func TestDecideOptionalAPIKeyFromConfigStillSendsWhenPresent(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Outcome != jev.OutcomeAccepted || calls.Load() != 1 || gotAuth != "Bearer optional-key" {
+	if got.Outcome != decisions.OutcomeAccepted || calls.Load() != 1 || gotAuth != "Bearer optional-key" {
 		t.Fatalf("outcome=%q calls=%d auth=%q", got.Outcome, calls.Load(), gotAuth)
 	}
 }

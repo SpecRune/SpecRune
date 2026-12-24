@@ -1,0 +1,30 @@
+{
+  "id": "decide-vendor-neutral-complete",
+  "name": "decide-vendor-neutral-complete",
+  "title": "decide 入口去厂商命名，补齐配置诊断、审计加固与宿主接入",
+  "description": "把 Jev 厂商命名改成中立的 decisions（包、配置键、类型、帮助、规范）；配置错误在 stderr 可定位并拒绝未知键；审计只存白名单 usage；help 不再抢参数值并按入口给出完整契约；五个 decide 入口全部有宿主接入说明且不放宽技能文本预算。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-24",
+  "completedAt": null,
+  "branch": "feat/12-20-jev-workflow-decisions",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/213",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "五项交付落在同一组文件上：decide.go、语义判断包、用户级配置解析、同一批 CLI 测试、技能副本与规范；改名又是其余修改的前置。拆成子任务会让每个子任务重读全量 diff，并在同一批文件上互相冲突。总量是一次机械改名加四处局部修改，单任务更小。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#213",
+    "tracker_remote_state": "open"
+  }
+}

@@ -1,7 +1,7 @@
-// Package jev 是 SpecRune 对 TypeSafe Jev System One 的可选语义判断适配。
+// Package decisions 是 SpecRune 的可选语义判断适配：默认经 System One 接口调用 TypeSafe Jev 模型。
 //
 // 这里的返回值只是建议：不写任务状态、不改 workflow.md、不参与机械门禁。
-package jev
+package decisions
 
 // 结果、原因枚举是公开 JSON / 审计的稳定词汇。
 const (

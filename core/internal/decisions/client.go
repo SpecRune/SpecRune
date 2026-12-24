@@ -1,4 +1,4 @@
-package jev
+package decisions
 
 import (
 	"bytes"
@@ -30,7 +30,7 @@ func NewClient() *Client {
 	}}}
 }
 
-// NewClientForBaseURL 返回指向指定 Jev 兼容部署根地址的客户端。
+// NewClientForBaseURL 返回指向指定兼容部署根地址的客户端（同一 System One 接口形状）。
 func NewClientForBaseURL(baseURL string) *Client {
 	c := NewClient()
 	c.Endpoint = EndpointForBaseURL(baseURL)

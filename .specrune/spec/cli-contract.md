@@ -106,7 +106,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 ### 契约 {#cli-discovery-contract}
 
-- 每个多子命令组（现存的 `task` / `mem` / `snapshot`；channel 已随
+- 每个多子命令组（现存的 `task` / `mem` / `snapshot` / `decide`；channel 已随
   req:scope#what-is-in-scope 移除，**`daemon` 与 `repo` 已于 2026-09-27 随守护进程与仓库注册表删除**，
   见 req:architecture#daemon-rpc-retired / req:cli-commands#stale-repo-prune 墓碑；**`subagent` 已于 2026-09-28 随看板子代理表一并删除**
   ——`subagent.list` 恒空集、无生产者，裸调用等价 list 这条捷径没有内容可列，
@@ -114,7 +114,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   stdout，退出码 0。help 是隐式子命令，不计入各组子命令清单（与 parity_test 既有
   约定一致）。
 - 帮助路径不得触发执行：位于帮助位的帮助令牌（`help` / `-h` / `--help`）只打印
-  用法，绝不执行命令本体。`task` / `snapshot` / `session` 的全部已知子命令也支持
+  用法，绝不执行命令本体。`task` / `snapshot` / `session` / `decide` 的全部已知子命令也支持
   `-h` / `--help`，以及子命令之后单独一个裸 `help`，均复用组帮助、退出码 0，且
   短路早于仓库定位、取数与必填参数校验。`--` 之后的 token 和选项的值仍是
   数据，不因恰为 `help` / `--help` 而变成帮助请求。`mem` / `context` 也在选项
@@ -142,7 +142,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 ### 守护机制 {#cli-discovery-guard}
 
 `internal/cli` 帮助一致性测试（help_test.go）：全部多子命令组的 `help` / `-h` /
-`--help` 退出码为 0 且输出覆盖各自清单全部子命令；`task` / `snapshot` / `session` 的子命令
+`--help` 退出码为 0 且输出覆盖各自清单全部子命令；`task` / `snapshot` / `session` / `decide` 的子命令
 帮助用生产清单逐条验证，并覆盖无项目、缺必填参数、`--` 和参数值为帮助词的边界。
 任一组用清单外的名字调用时，
 报错文本必须包含该组全部子命令名；根帮助测试覆盖全部根命令名、根级别名与意图

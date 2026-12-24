@@ -7,11 +7,11 @@
 
 ---
 
-## 命令面只有四张清单，别在这里抄一遍 {#command-inventory}
+## 命令面的清单是唯一来源，别在这里抄一遍 {#command-inventory}
 
-根命令的分发 switch（`core/internal/cli/cli.go` 的 `App.Run`）与四张子命令清单
-（`taskSubcommands` / `sessionSubcommands` / `memSubcommands` / `snapshotSubcommands`，
-分别在 `core/internal/cli/` 的 `task.go` / `session.go` / `mem.go` / `misc.go`）是**唯一来源**；
+根命令的分发 switch（`core/internal/cli/cli.go` 的 `App.Run`）与各子命令清单
+（如 `taskSubcommands` / `sessionSubcommands` / `memSubcommands` / `snapshotSubcommands` / `decideSubcommands`，
+分别在 `core/internal/cli/` 的 `task.go` / `session.go` / `mem.go` / `misc.go` / `decide.go`）是**唯一来源**；
 根命令与别名的全集由 `help_test.go` 的 `rootCommands` 与 `parity_test.go` 的
 `TestDispatchCoversEveryRootCommand` **双向**锁住——switch 加了命令而清单漏补会报错，
 清单加了名字而根帮助漏写也报错。要数有几条命令、有哪些别名、`task` 族有哪几个子命令，
@@ -30,7 +30,7 @@
 `add` 对 `record`：别名是可输入的兼容形态，但从未在帮助里文档化。列进清单等于
 教 agent 一个非正式形态，且让清单与帮助不一致。
 
-**3. 报错附完整清单。** 四组的未知子命令都返回 `*UsageError` 并列出全部合法名
+**3. 报错附完整清单。** 各组的未知子命令都返回 `*UsageError` 并列出全部合法名
 （req:cli-contract#cli-discovery-contract「一次报错完成自我纠正」）。
 
 ### 裸调用的默认补全**不一致**
@@ -41,20 +41,21 @@
 | `snapshot` | 补 `list` | `core/internal/cli/misc.go` |
 | `session` | 打组帮助 | `core/internal/cli/session.go` |
 | `task` | **保持 `UsageError`** | `core/internal/cli/task.go` |
+| `decide` | **保持 `UsageError`** | `core/internal/cli/decide.go` |
 
 ---
 
 ## `--help` 覆盖面 {#help-coverage}
 
 根命令与子命令组支持 `help` / `-h` / `--help`。`task` / `snapshot` /
-`session` 的全部已知子命令也支持帮助短路，返回原组帮助、退出码 0。
+`session` / `decide` 的全部已知子命令也支持帮助短路，返回原组帮助、退出码 0。
 `mem search help` 中的 `help` 则是查询内容；不能把任意位置的帮助词都当成请求。
 
 | 路径 | 实现 | 覆盖命令 |
 |---|---|---|
 | `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `hook-serve` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` |
-| 子命令参数解析后的帮助短路 | 见 req:cli-contract#cli-discovery-contract；`--` 后和选项值中的帮助词仍是数据 | `task` / `snapshot` / `session` 的全部已知子命令 |
-| 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
+| 子命令参数解析后的帮助短路 | 见 req:cli-contract#cli-discovery-contract；`--` 后和选项值中的帮助词仍是数据 | `task` / `snapshot` / `session` / `decide` 的全部已知子命令 |
+| 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` / `decide` |
 | 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
 | 先于 `parseArgs` 的裸检查 | `rest[0] == "help" \|\| "-h" \|\| "--help"` | `hook-claude`（`core/internal/cli/cli.go`） |
 | `parseFlagSet` | `flag.ErrHelp` → `silentExit{0}` + 裸 `help` 兜底 | `upgrade` / `platforms` / `workflow` |
