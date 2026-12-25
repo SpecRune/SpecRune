@@ -7,10 +7,14 @@
 规格文件大量引用仓库内实体（决策笔记、源码路径、本规格的 `req:` 锚点）。引用一旦悬空，
 规格就从「权威」退化为「误导」。本机制提供机械化的引用存在性校验，作为 CI 闸门。
 
+验证：go test ./internal/specrune ./internal/cli（规格引用校验闸门用例）。
+
 ### 命令面 {#check-command-surface}
 
 `specrune specs --check [--package PKG] [--verbose] [--json]` / `specrune specs --fix [--package PKG]`
 
+- `specrune specs --impact [--since REV] [--files a,b] [--json]` 是只读报告面：把变更文件与活规格里的路径引用匹配，列出受影响规格块（路径、行、标题/锚点、token）及未被任何活规格引用的变更文件。它只作警告/影响提示，不修改文件、不改变退出码；默认以 HEAD 为基准并包含未跟踪文件。
+- `specrune specs --verify [--strict] [--json]` 是只读验证关联报告：对每个带锚点的契约块检查是否存在 `assert` 围栏或「验证：/验证方式：/Verified by:」指针，列出缺失块。默认只报告、退出码 0；`--strict` 或 `spec_check.strict: true` 时缺失验证退 1。
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
 - 退出码：**警告级**（`IsExampleRef` 认的桶——归类为文档示例、退役块预算、裸行号引用，
   且无其他问题）= 0；其余一律**真错误** = 1；用法错误 = 2（既有约定）。
@@ -41,6 +45,8 @@
 - 自愈默认产生独立 commit（`chore(spec): 自愈 N 处腐化`，只 add 本次改动的 spec 文件）；
   `spec_check.auto_commit: false` 关闭供 CI（只报告不提交）。非 git 仓库降级为只报告。
   修复后剩余真错误 > 0 退 1，干净退 0——CI 可 `--fix` 后直接续闸门。
+
+验证：go test ./internal/cli ./internal/specrune（`TestSpecFixConvergesOnOrphanWithSpaceInName` 与命令面断言）。
 
 ### 检查范围（按类） {#check-scope-classes}
 
@@ -84,6 +90,8 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 
 frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chain#spec-layering-and-injection 维持人工清单决策。
 
+验证：go test ./internal/specrune（检查范围分类与豁免断言）。
+
 ### 围栏判定只有一份实现 {#fence-state-single-source}
 
 `core/internal/specrune/speccheck.go` 的 `fenceState` / `fencedLines` 是围栏代码块的**唯一**状态机，链接扫描、`fileHasAnchor`、`checkDuplicateAnchors`、`checkLineAnchors`、`retiredBlockLines` 五处共用。重审前的实现是每个消费者各写一份「行首是三个反引号或三个波浪线就翻转」的布尔——带信息串的开栏、短于开栏的标记、`~~~` 围栏里的反引号行、缩进 4 格的缩进代码块，四类同根 bug 随五份复制各留一份（缩进代码块现在不再被当围栏，但其中的链接仍不跳过，见上表已知限制）。
@@ -94,6 +102,8 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 - **新增围栏感知检查必须复用 `fencedLines`**，回调拿到的是 1 基行号；不要另写状态机，两份实现必然在边界形态上分叉。
 
 守护：`TestFenceContentCloseFormDoesNotClose`、`TestFenceShorterMarkerIsContent`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping`、`TestIndentedFenceIsCodeBlock`、`TestFencedReqMarkerNotReported`、`TestFileHasAnchorSharesFenceState`（`core/internal/specrune/speccheck_test.go`）。
+
+验证：go test ./internal/specrune（`TestFenceContentCloseFormDoesNotClose`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping` 等围栏状态机用例）。
 
 ### 孤儿检测（`index-orphan`） {#index-orphan}
 
@@ -126,6 +136,8 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 代码**时删整行；否则标「未修」——删整行会连活引用、说明或写法示例一起丢，而自愈默认 commit。
 链接枚举与抽取侧同一份（`lineLinkTargets`）：行内反引号里的示例不算引用，含它的行却不自动删。
 
+验证：go test ./internal/specrune（index-orphan 收录与移除行断言）。
+
 **历史教训**：判「哪张表才是清单表」换过三种（标题词表 → 任意 `|` 行 → `## ` 切段），每种都在
 另一方向静默失效一次；结论是删掉问题，按可达性取并集。
 
@@ -148,6 +160,8 @@ true，所以 `anchor-ref` 对它完全无感，五类引用检查全绿。它�
 与 `runtime-directory-retired` 各被写了两遍（第 68-76 行与第 96-104 行逐字相同），
 而当时 `specs --check` 报 0 真错误。这类错误在合并、迁移、拆文件时最容易发生。
 
+验证：go test ./internal/specrune（`anchor-duplicate` 判定断言）。
+
 ### 引用校验覆盖面裁决 {#ref-coverage-rulings}
 
 PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不做 / 后续）。**不做**的也在此
@@ -160,11 +174,15 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 | 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
 | 4 | Go 侧「文档限定」的裸 `§N` | **本仓库书写约定** | 注释里明确命名某份规范的裸 `§N` 收敛为 `req:<layer>/<file>#<slug>`；仅由本仓库测试守护，不进产品 `specs --check` 扫描面；spec 正文一侧与任务工件 / research 引用不动 |
 
+验证：go test ./internal/specrune（覆盖面裁决与扫描面断言）。
+
 ### 非目标 {#check-non-goals}
 
 - 不校验引用的**内容**正确性（路径存在 ≠ 语义未过时）；
 - 不修复悬空引用，只暴露；
 - 不检查网络引用。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 示例的分类与退出码 {#example-classification-exit-code}
 
@@ -192,6 +210,8 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 预算上限而拆到 req:spec-assertion#spec-assertion——本文件保留它在退出码分类里的位置
 （真错误，非 `path-example`）。
 
+验证：go test ./internal/specrune（`IsExampleRef` 分档与退出码断言）。
+
 ---
 
 ## 面包屑路由层 {#breadcrumb-routing}
@@ -201,3 +221,5 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 >
 > 指路段保留同名锚点，是因为代码注释与文档里有引用仍写 `req:consistency#breadcrumb-routing`；
 > 锚点重复检测只扫**带 `{#slug}` 声明**的标题，指路段不带声明，故不会触发。
+
+验证：go test ./internal/specrune（面包屑路由契约断言，见 req:breadcrumb-routing#breadcrumb-routing）。

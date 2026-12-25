@@ -1,226 +1,118 @@
 # 会话记忆读取（`internal/mem`）
 
-> 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
-> JSONL 五宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在
-> req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、桥接协议、校验矩阵、反例与必测项**在
-> req:core/sqlite-reader#signatures，实现侧判据（三条策略、Node 前提、写禁令）留在本文 `#sqlite-reader`。
-> 不覆盖：JS 语义原语本身（见 req:core/jscompat-primitives#scope-and-triggers）、注入链与会话上下文编译
-> （见 req:core/injection-chain-impl#modes-and-blocks）。
+> 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。JSONL 五宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在 req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的签名、桥接协议、校验矩阵、反例与必测项在 req:core/sqlite-reader#signatures，实现侧判据留在本文 `#sqlite-reader`。不覆盖 JS 语义原语（req:core/jscompat-primitives#scope-and-triggers）与注入链（req:core/injection-chain-impl#modes-and-blocks）。
 
 ---
 
 ## 为什么这份规范是 code-spec {#why-code-spec}
 
-`mem` 的输入**全部是别人的磁盘格式**：Node 侧的会话日志（JSONL）与 Python 侧的会话库
-（SQLite/WAL）。三条属性坏了都不会报错：
+`mem` 的输入全部是别人的磁盘格式（JSONL 会话日志与 SQLite/WAL 会话库）：路径推错、时间解析错、schema 读错都不报错，只表现为「没聊过天」「被过滤掉」「抽出半截对话」。核心是**写禁令**：这个包永不写源库——唯一一条被违反后果不可逆的纪律。
 
-1. **路径推错** → 列出 0 条会话，用户以为「没聊过天」；
-2. **时间解析错** → 会话被 `--since` 过滤掉，且两边都对；
-3. **schema 读错** → 抽出半截对话，看起来像「工具坏了」。
-
-核心是**写禁令**：这个包**永不写源库**。这是唯一一条被违反后果不可逆的纪律。
+验证：人工审阅（定位说明，不可机械判定）。
 
 ---
 
 ## 范围与触发 {#scope-and-triggers}
 
-| 何时读本文 | 典型动作 |
-|---|---|
-| 加一个新宿主 | 改 4 个必需文件，见 req:core/memory-guidelines#adding-a-host |
-| 改 JSONL 读取 | 改分块、解码、提前停止，见 req:core/memory-hosts-jsonl#jsonl-parsing |
-| 改 SQLite 打开 | 改桥接协议、Node 探测、重试次数、指纹，见 req:core/sqlite-reader#signatures |
-| 排查「`mem list` 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「`mem` 报 schema 不匹配」 | 对照 req:core/memory-hosts-jsonl#jsonl-hosts / req:core/memory-hosts-sqlite#sqlite-hosts 的宿主详表必需列 |
+加新宿主、改 JSONL 读取、改 SQLite 打开、排查列表缺失或 schema 不匹配时读本文；边界外是 CLI 层的 `--json` 输出形态（req:core/cli-command-surface#json-bypass-discipline）。
 
-**边界外**：CLI 层的 `--json` 输出形态（见 req:core/cli-command-surface#json-bypass-discipline）。
+验证：人工审阅（阅读触发说明，不可机械判定）。
 
 ---
 
 ## 签名 {#signatures}
 
-```go
-// mem/platforms.go —— 抽象是「函数字段结构体」，不是 interface
-type TurnsAndEvents struct{ Turns []Turn; Events []TaskEvent }     // :19
-type PlatformAdapter struct {
-    List    func(f Filter, w *Warnings) []Session
-    Extract func(s Session, w *Warnings) []Turn
-    Search  func(s Session, kw string, w *Warnings) Hit
-    Collect func(s Session, w *Warnings) TurnsAndEvents
-    PhaseSupported bool                                             // :34
-    Prepare func(dbPath string, w *Warnings)                        // 只 SQLite 平台有
-    Release func()                                                  // 与 Prepare 成对
-}
-func collectAdapter(fn func(Session, *Warnings) ([]Turn, []TaskEvent))
-    func(Session, *Warnings) TurnsAndEvents                         // :53
-var Platforms = map[SourceKind]PlatformAdapter{...}                 // :77
+抽象是「函数字段结构体」而非 interface（每个平台一个文件、函数签名全部对齐，差异收进 `Prepare` / `Release`，跨平台公共逻辑走统一读取框架；签名一律带警告收集器——给平台加一条警告不需要改表改调用方）。八个 SourceKind 的顺序有语义（见 req:core/memory-guidelines#source-kinds-order）。具体签名以 `core/internal/mem/platforms.go`、`core/internal/mem/mem.go`、`core/internal/mem/filter.go` 源码为准，JSONL 与 SQLite 的签名另见 req:core/memory-hosts-jsonl#jsonl-signatures 与 req:core/sqlite-reader#signatures。
 
-// mem/mem.go —— 八个 SourceKind，顺序见 req:core/memory-guidelines#source-kinds-order
-const ( SourceClaude SourceKind = "claude" ... SourceZcode SourceKind = "zcode" )  // :36-45
-var SourceKinds = []SourceKind{ ... }                               // :51
-
-// mem/jsonl.go 与 mem/sqlite.go 的签名随各自主题拆出：
-// jsonl.go 在 req:core/memory-hosts-jsonl#jsonl-signatures，sqlite.go 在 req:core/sqlite-reader#signatures
-
-// mem/filter.go
-func inRange(iso string, f Filter) bool                             // :91
-func inRangeOverlap(start, end string, f Filter) bool               // :116
-func sameProject(sessionCwd, target string) bool                    // :159
-```
+验证：go test ./internal/mem（平台抽象与适配器签名断言）。
 
 ---
 
 ## 八宿主适配器矩阵 {#adapter-matrix}
 
-八宿主按存储格式分两组，宿主详表（路径、关键 schema、过滤与特例）落在两份按格式分组的文件里：
-
-| 宿主 | 格式 | 详表 |
-|---|---|---|
-| Claude | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
-| Codex | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
-| DSH | zstd 压缩的 JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
-| Grok CLI | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
-| Pi Agent | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
-| Devin CLI | SQLite WAL | req:core/memory-hosts-sqlite#sqlite-hosts |
-| OpenCode v2 | SQLite | req:core/memory-hosts-sqlite#sqlite-hosts |
-| ZCode（智谱） | SQLite WAL | req:core/memory-hosts-sqlite#sqlite-hosts |
+八宿主按存储格式分两组，宿主详表落在两份文件：JSONL 五家（Claude、Codex、DSH、Grok CLI、Pi Agent）见 req:core/memory-hosts-jsonl#jsonl-hosts；SQLite 三家（Devin CLI、OpenCode v2、ZCode）见 req:core/memory-hosts-sqlite#sqlite-hosts。
 
 ### 三条不对称性
 
-| 不对称 | 现状 | 理由（代码注释） |
-|---|---|---|
-| `PhaseSupported` | **只有 OpenCode 是 false**（`core/internal/mem/platforms.go`），其余七个为 true | 会话表里没有等价于 task.py 事件的东西，part 表记的是子智能体内部工具调用；硬凑窗口只会给出「看起来像 brainstorm 边界、实际不是」的下标 |
-| 告警档位 | ZCode **刻意没有**「schema 不支持」档 | 「别顺手补上——那会让告警的 code 与上游不一致」 |
-| 缺失时间戳 | ZCode 多一个上界判断，其余不判 | Infinity 会让上游 `toISOString()` 抛 RangeError 带崩整条命令 |
+`PhaseSupported` 只有 OpenCode 为 false（其余为 true，会话表里没有等价事件，硬凑窗口只会给出看起来像实际不是的下标）；告警档位 ZCode 刻意没有「schema 不支持」一档；缺失时间戳 ZCode 多一个上界判断（Infinity 会让上游时间转换抛错带崩命令）。
+
+验证：go test ./internal/mem（三平台适配器断言）。
 
 ### `SourceKinds` 顺序有语义 {#source-kinds-order}
 
-`SourceKinds`（`core/internal/mem/mem.go`）的顺序**与 `Platforms` map 字面量顺序不同**（map 里 Devin 排最后）。
-`ListAll`（`core/internal/mem/sessions.go`）按 `SourceKinds` 迭代，所以**扇出顺序影响排序相同时结果的稳定性**。
-**加平台时 `SourceKinds` 与 `Platforms` 两处都要改，而顺序不同是允许的**——只有
-`SourceKinds` 的顺序被依赖。
+`SourceKinds` 的顺序与 `Platforms` map 字面量顺序不同是允许的，但只有 `SourceKinds` 的顺序被依赖：全量列举按它迭代，扇出顺序影响排序相同时结果的稳定性；加平台时两处都要改。集合成员判定里的 range 不是扇出——真正扇出在全量列举与项目聚合两处。
 
-> **锚点纪律**：`core/internal/mem/mem.go` 那处 `range SourceKinds` 在 **`IsSourceKind`** 里，是**集合成员
-> 判定**，不是扇出。真正的扇出在 `core/internal/mem/sessions.go` 的 `ListAll` 与 `core/internal/mem/projects.go`（`emptyByPlatform`）。
+验证：go test ./internal/mem（SourceKinds 顺序与扇出稳定性断言）。
 
 ### `TurnsAndEvents` 必须一起取
 
-`core/internal/mem/platforms.go`：**事件里的轮次下标是相对于同一次提取得到的对话数组的**。分两次取再拼，
-下标会指向错的轮次。`collectAdapter`（`:53`）把双返回值适配器装成它，并把 **nil 归一到空切片**
-——`[]` 才是「边界没找到」的正确表达，`null` 不然。
+事件里的轮次下标是相对于同一次提取得到的对话数组的，分两次取再拼下标会指向错的轮次；适配器包装把双返回值装成它，并把 nil 归一到空切片——`[]` 才是「边界没找到」的正确表达，`null` 不然。
+
+验证：go test ./internal/mem（`collectAdapter` nil 归一断言）。
 
 ### 为什么是函数字段结构体而不是 interface
 
-`core/internal/mem/platforms.go`：每个平台一个 `platform_<name>.go`，函数签名全部对齐，差异收进
-`Prepare` / `Release`；跨平台公共逻辑走 `sessions.go` 的统一读取框架。**签名一律带
-`*Warnings`**——「给这个平台加一条警告」不需要改表、不需要改调用方，**只改适配器自己**。
+每个平台一个文件、签名对齐、差异收进 Prepare / Release，公共逻辑走统一读取框架；签名一律带警告收集器，加警告只改适配器自己。
+
+验证：人工审阅（设计说明）。
 
 ### 命中统计与排序
 
-`SearchInDialogueOpts`（`core/internal/mem/search.go`）的 `Hit.UserCount` / `AsstCount` / `Count` 单位是
-**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现次数。排序主键
-`Match.Score = relevanceScore`（`core/internal/mem/search.go`）= `3*UserCount + AsstCount`（广度）；同广度按
-`relevanceDensity`（`core/internal/mem/search.go`）= 广度 ÷ 总轮数 破平，再按 `Recency`（`core/internal/mem/sessions.go`，
-`sort.SliceStable` 调用在 `:60` / `:381`）。摘录排序仍用 token 位置/词频，**不参与**命中计数。
+命中统计的单位是命中轮数（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现次数。排序主键是广度（用户轮计 3、助手轮计 1）；同广度按密度破平，再按最近活跃（稳定排序）。摘录排序仍用 token 位置与词频，不参与命中计数。行为权威见 req:mem-search-scoring#mem-search-scoring。
 
-`sameProject` 的行为权威见 req:mem-search-scoring#mem-search-scoring。
+验证：go test ./internal/mem（命中统计与排序三键断言）。
 
 ---
 
 ## JSONL 解析
 
-包头两条性质、0x7b 快速拒绝、一句话契约、三个读取器、时间戳三来源、区间过滤两原语：
-req:core/memory-hosts-jsonl#jsonl-parsing。
+包头两条性质、快速拒绝、三个读取器、时间戳三来源、区间过滤两原语：req:core/memory-hosts-jsonl#jsonl-parsing。
+
+验证：go test ./internal/mem（JSONL 解析与 `TestInRange` 断言）。
 
 ---
 
 ## SQLite 只读读取器 {#sqlite-reader}
 
-> 签名（`sqlite.go` 的类型与函数表）在 req:core/sqlite-reader#signatures，校验矩阵、反例与必测项
-> 也在该文件。本节只留**实现侧的判据与理由**——单独拆出去时与签名分家，正会让「这个函数为什么必须
-> 这样写」和「它的签名长什么样」相隔两个文件。
+> 签名在 req:core/sqlite-reader#signatures，校验矩阵、反例与必测项也在该文件。本节只留实现侧判据与理由。
 
 ### 三条策略（`core/internal/mem/sqlite.go`）
 
-**前提事实**：三个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
+前提事实：三个平台的会话库是 SQLite 且都跑 WAL、通常还开着写连接。① **必须能看到未 checkpoint 的数据**（`immutable=1` 会静默忽略 WAL 返回陈旧快照）；② **必须永不写源库**（不加锁、不 checkpoint、不覆写）；③ **快照必须自洽**（读前后各取指纹，不一致整轮重来最多 3 次，再不行报「快照不稳定」——这与「文件损坏」是两种失败，调用方要给不同提示）。
 
-1. **必须能看到未 checkpoint 的数据。** `immutable=1` 会**静默忽略 WAL** 返回陈旧快照。
-   实测：同一时刻 `mode=ro` 读到 2 行，`immutable=1` 报「表不存在」。
-2. **必须永不写源库**：不加锁、不 checkpoint、不覆写。
-3. **快照必须自洽**：读前后各取指纹，不一致整轮重来（最多 **3** 次，`sqliteSnapshotAttempts`），
-   再不行报「快照不稳定」。**这与「文件损坏」是两种失败**，调用方要给不同提示。
+实现取舍：引擎放进内嵌 Node 脚本（`sqlite_bridge.mjs` + `node:sqlite` 行级桥接）——真引擎天然满足前两点，核心 Go 二进制不链接 SQLite 驱动；第三条用文件指纹补上。Go 侧保留全部适配器、schema 校验、行解析与对拍夹具，JS 只做打开/表清单/流式扫描。
 
-**实现取舍**：上游是手写 SQLite 解析器（含 WAL 重放，1149 行）；本仓曾换纯 Go 驱动，现把引擎放进
-内嵌 Node 脚本（`sqlite_bridge.mjs` + `node:sqlite` 行级桥接）——真引擎天然满足前两点，核心 Go
-二进制不再链接 `modernc.org/sqlite`；第三条用文件指纹补上。Go 侧保留全部适配器、schema 校验、
-行解析与对拍夹具，JS 只做打开/表清单/流式扫描。
+Node 前提与降级：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `node:sqlite`）；探测经一次缓存并做特性检查（加载模块 + 语句具备流式迭代），缺失/不可用时记一条去重的 `sqlite-node-unavailable` 告警并跳过这三家；五家 JSONL 宿主不依赖 Node。
 
-**Node 前提与降级**：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `node:sqlite`）。探测经
-`sync.OnceValue` 缓存并做特性检查（加载模块 + 语句具备 `iterate`），缺失/不可用时
-`WithSQLiteDB` 记一条去重的 `sqlite-node-unavailable` 告警并跳过这三家；五家 JSONL 宿主不依赖 Node。
+唯一能力落差：源库目录不可写且无 `-shm` 时只读连接读不了 WAL → 临时副本兜底（只复制、绝不回写；副本以读写模式交给驱动，源库始终只读打开）。
 
-**唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
-进程内重放没这个限制）→ `openViaTempCopy`（`core/internal/mem/sqlite.go`）兜底，**只复制、绝不回写**；
-副本以读写模式交给 `DatabaseSync`，源库路径始终只读打开。
+验证：go test ./internal/mem（`TestSQLiteSeesUncheckpointedWAL`、`TestSQLiteSnapshotDriftDetected`、`TestWithSQLiteDBDegradesAndWarnsOnce`）。
 
 ### 路径与标识符（签名见 req:core/sqlite-reader#signatures）
 
-不再构造 `file:` DSN：原始路径字符串直接交给 `DatabaseSync`，避免 SQLite URI 把 `#` 当片段终止、
-`%` 做百分号解码、`?` 当查询分隔符。表名由 JS 桥接按双引号规则转义；路径含 `#` / `%` / `?`
-（平台允许时）由 `sqlite_test.go` 的路径用例兜住。
+不构造 `file:` DSN：原始路径字符串直接交给驱动，避免 URI 把 `#` 当片段终止、`%` 做百分号解码、`?` 当查询分隔符；表名由桥接按双引号规则转义；路径含特殊字符由 `core/internal/mem/sqlite_test.go` 的路径用例兜住。
+
+验证：go test ./internal/mem（`TestSQLiteBridgePathSpecialCharacters`、`TestSQLiteBridgeQuotesIdentifiers`）。
 
 ### 指纹与三轮流程
 
-`sqliteStamp{size, modTime, info}`，`sameAs` 比 size + mtime + `os.SameFile`。对应上游比较
-`(size, mtimeMs, ctimeMs, dev, ino)`：Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名
-替换」这一类，**比单纯比 size+mtime 更严**。
+指纹比 size + mtime + `os.SameFile`（覆盖「文件被同名替换」，比单纯比 size+mtime 更严）。打开流程：取主库指纹（过小即拒）→ 验头（魔数 + 页大小）→ 取 WAL 指纹（可选）→ 启动桥接并以只读模式打开（不可打开且有 WAL 时走临时副本；Node 不可用直接返回不可用错误）→ 探测读真正碰到库页把结构性损坏暴露出来 → 重取指纹比对，不一致则重来最多 3 次。两类失败消息固定并原样出现在用户告警里（快照不稳定 / 无法捕获快照）；读之后再取指纹，不一致时报「快照不稳定」而不是「读失败」，因为两种情况处置完全不同。
 
-`OpenSQLiteReadOnly`（签名见 req:core/sqlite-reader#signatures）：
-
-1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
-2. 验头（`validateSQLiteHeader`：魔数 `SQLite format 3` + 页大小）
-3. 取 `-wal` 指纹（**可选**）
-4. 启动桥接（`startSQLiteBridge`，每库一个 node 子进程）并以只读模式打开；
-   CANTOPEN 且 `-wal` 存在 → 临时副本兜底；Node 不可用直接返回 `sqliteNodeUnavailableError`
-5. 探测读（`probe`：`SELECT count(*) FROM sqlite_master`）—— **真正碰到库页，把结构性损坏暴露出来**
-6. 重取指纹比对 → 不一致则重来，**最多 3 次**
-
-失败两类消息**固定**，会原样出现在用户告警里：
-
-| 错误 | 消息 |
-|---|---|
-| `SQLiteSnapshotUnstableError`（`newSQLiteUnstable`，`:118`） | `SQLite main/WAL files changed while capturing a read snapshot: ` + path |
-| `SQLiteParseError`（`classifySQLiteOpenError`，`:391`） | `cannot capture SQLite snapshot: ` + path |
-
-`readStable`（`:431`）在读**之后**重新取指纹，与该句柄打开时记录的指纹比较；不一致时报「快照
-不稳定」而不是「读失败」，因为两种情况**处置完全不同**。
+验证：go test ./internal/mem（重试次数、快照不稳定与损坏两类失败断言）。
 
 ### 写禁令（硬约束）
 
-`mem` 包**任何位置**都不得写源库：
+`mem` 包任何位置都不得写源库：源库以只读模式打开；不加锁、不 checkpoint、不覆写（桥接只执行查询）；临时副本只复制不回写；逐行扫描流式输出，原始 JSON 从不留在堆上（在跑的库光一列就有几百 MB 文本）。
 
-| 机制 | 位置 |
-|---|---|
-| 源库以 `DatabaseSync(path, {readOnly: true})` 打开 | `sqlite_bridge.mjs` |
-| 不加锁、不 checkpoint、不覆写（桥接只执行 `SELECT`） | `sqlite_bridge.mjs` / `sqlite_bridge.go` |
-| 临时副本**只复制不回写**（副本用读写模式打开，源库不动） | `openViaTempCopy` |
-| Devin 用 `ScanTableWhere` 逐行解析；桥接逐行流式输出 | **原始 JSON 从不留在堆上**——在跑的库光 `chat_message` 一列就有几百 MB TEXT |
+验证：go test ./internal/mem（写禁令：源库只读、指纹不变、临时副本不回写断言）。
 
 ---
 
 ## 新增一个宿主要改哪几个文件 {#adding-a-host}
 
-| # | 文件 | 必改？ |
-|---|---|---|
-| 1 | `mem/platform_<name>.go`（新建，含 SQLite 时的 `Prepare` / `Release` 与 prepared store） | ✅ |
-| 2 | `mem/mem.go`：`Source<Name>` 常量 + 加进 `SourceKinds`（**改变扇出顺序**）+ 根目录解析函数 + cwd 编码函数 | ✅ |
-| 3 | `mem/platforms.go`：`Platforms` map 增一项 | ✅ |
-| 4 | `mem/api_test.go`：`isolateHome` **必须显式清掉新增的环境覆盖变量**（若该平台有） | 有覆盖变量时必改 |
-| 5-9 | `dialogue.go` / `phase.go` / 各 `platform_<name>.go` / `sqlite_test.go` / `search.go` / CLI 层 | 条件 |
+必改三处：新建平台适配器文件（含 SQLite 时的准备与释放）；常量 + 加进 `SourceKinds`（改变扇出顺序）+ 目录解析与 cwd 编码函数；注册进平台表。有环境覆盖变量的平台还必须在测试隔离里显式清掉该变量（否则测试会去读开发机真实存在的会话库，结果取决于跑测试的机器装了什么）；DSH 是反例（只读 home，无覆盖变量，隔离无需改）。
 
-DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`isolateHome` 因此无需改动。
-
-> 第 4 项不是形式主义。`core/internal/mem/api_test.go` 的 `isolateHome` 注释原文：漏一个就会让测试去读**开发机真实存在**
-> 的那个平台的会话库，测试结果取决于**跑测试的机器上装了什么**，而失败信息只会说「多了一条匹配」。
+验证：go test ./internal/mem（`isolateHome` 覆盖与新增宿主注册断言）。
 
 ---
 
@@ -228,130 +120,57 @@ DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`
 
 | 阶段 | 条件 | 结果 | 可观测 |
 |---|---|---|---|
-| 路径 | 覆盖环境变量未设 + 默认根不存在 | 列出空列表 | 静默（正常） |
-| 路径 | OpenCode `dbPath` 空或不存在 | **返回 nil，不告警** | 静默（正常） |
-| 路径 | `--cwd` 快路径推出的目录不存在 | **退回全量扫描**，不返 0 | — |
-| 路径 | 目录名非法百分号编码 | **返空串不抛错** | 静默 |
-| JSONL | 行首字节非 `{` | 跳过，**不付 JSON 解析代价** | — |
-| JSONL | 顶层不是对象 | 跳过 | — |
-| JSONL | 字段形状不符 | 适配器各自处理 | 视适配器 |
-| JSONL | 单行超过 64 块 | 重同步到下一行 | 静默 |
-| 时间 | ISO 串无时区且是日期形 | 按 **UTC** | req:core/jscompat-primitives#timezone-fork |
-| 时间 | epoch 数字为 `0` | 判为「**没有时间戳**」而非 1970 | — |
-| 时间 | 文件名时间戳解析失败 | 返空串，**不抛错** | — |
-| 过滤 | 时间戳坏/缺 | **放行**（不过滤） | — |
-| Devin | `main_chain_id` 的 tip 缺失 | **不猜**，返 `missingTip` | 告警 |
-| Pi | `parentId` 成环 | `seen` 集合截断 | 静默（防死循环） |
-| ZCode | `task_type == "subagent_child"` | 排除 | 静默（正常） |
+| 路径 | 覆盖变量未设 + 默认根不存在 | 列出空列表 | 静默（正常） |
+| 路径 | OpenCode 库路径空或不存在 | 返回 nil，不告警 | 静默（正常） |
+| 路径 | cwd 快路径目录不存在 | 退回全量扫描，不返 0 | — |
+| 路径 | 目录名非法百分号编码 | 返空串不抛错 | 静默 |
+| JSONL | 行首非对象起始字节 / 顶层不是对象 | 跳过（不付完整解析代价） | — |
+| JSONL | 单行超长 | 重同步到下一行 | 静默 |
+| 时间 | ISO 串无时区且是日期形 | 按 UTC（req:core/jscompat-primitives#timezone-fork） | — |
+| 时间 | epoch 为 0 | 判为没有时间戳而非 1970 | — |
+| 过滤 | 时间戳坏或缺 | 放行（不过滤） | — |
+| Devin | 主链 tip 缺失 | 不猜，报缺失提示 | 告警 |
+| Pi | 父指针成环 | 已见集合截断 | 静默 |
+| ZCode | 子代理任务类型 | 排除 | 静默（正常） |
+
+验证：go test ./internal/mem（错误矩阵与过滤边界断言）。
 
 ---
 
 ## 正例 {#examples}
 
-**正例**——加宿主时先落三处必改：
+加宿主时先落三处必改（平台适配器文件、常量加进顺序表、注册进平台表）。反例（SQLite 三条：immutable、拼 `file:` URI、把适配器翻译进 JS）在 req:core/sqlite-reader#examples；基例随 JSONL 契约在 req:core/memory-hosts-jsonl#jsonl-examples。
 
-```go
-// mem/mem.go
-const SourceNew SourceKind = "new"
-var SourceKinds = []SourceKind{ ..., SourceNew }   // 顺序被 ListAll 依赖
-
-// mem/platforms.go
-var Platforms = map[SourceKind]PlatformAdapter{
-    SourceNew: {
-        PhaseSupported: true,
-        List:    NewListSessions,
-        Extract: NewExtractDialogue,
-        Search:  NewSearch,
-        Collect: collectAdapter(CollectNewTurnsAndEvents),
-    },
-}
-```
-
-**反例**（SQLite 三条：`immutable=1`、拼 `file:` URI、把适配器翻译进 JS）在 req:core/sqlite-reader#examples；
-**基例**（时间戳坏了放行，`inRange`）随 JSONL 解析契约在 req:core/memory-hosts-jsonl#jsonl-examples。
+验证：人工审阅（示例说明）。
 
 ---
 
 ## 必测项与断言点 {#test-assertions}
 
-> SQLite 必测（三轮重试、路径原样传递、写禁令、值类型、Node 缺失告警、工具链缺失 skip）见 req:core/sqlite-reader#test-assertions；
-> JSONL 侧五行（jsonl_test.go / jsonwire_test.go / TestInRange）见
-> req:core/memory-hosts-jsonl#jsonl-test-assertions。
-
-| 测试 | 断言点 | 文件 |
-|---|---|---|
-| 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增有覆盖变量的宿主必须同步补） | `core/internal/mem/api_test.go` |
-| `collectAdapter` nil 归一 | 返回的 `Turns` / `Events` **非 nil**（是 `[]` 不是 `null`） | 适配器用例 |
-| 抽取前后逐字节对照 | 各平台 `Collect` 输出与 `testdata/parity/*.golden` **逐字节相同** | `parity_dump_test.go` |
+SQLite 必测见 req:core/sqlite-reader#test-assertions；JSONL 侧见 req:core/memory-hosts-jsonl#jsonl-test-assertions。本文件层面：家目录隔离显式清掉每个覆盖变量（新增有覆盖变量的宿主必须同步补）；适配器包装的 nil 归一（返回非 nil 的空切片）；抽取前后逐字节对照（各平台输出与 `testdata/parity/*.golden` 逐字节相同）。
 
 ### 为什么要有 golden 对照，而不是只看测试绿不绿
 
-`parity_dump_test.go` 把各平台的提取结果渲染成一份确定性文本，与 `testdata/parity/*.golden`
-逐字节比对。**基线是用「抽取之前」的代码生成的**（`git stash` 掉生产代码后跑 `-update-parity`），
-所以「重构后仍然通过」就等于「一个字节都没变」。
+golden 把各平台提取结果渲染成确定性文本逐字节比对，基线用抽取之前的代码生成——重构后仍然通过就等于一个字节都没变。这不能靠测试没红代替：这些分支归并前几乎没有断言（例如某平台无条件收录清洗后为空的文本分片，改错照样全绿）。夹具刻意只放能区分实现的形态（空分片、原始长度超长的注入、非字符串 text、同一条命令里两种事件、压缩摘要消息的唯一空文本分片）；golden 覆盖面不等于平台数（DSH 尚无对照，其抽取行为只由平台单测兜住）。
 
-这不能靠「测试没红」代替：这些分支在归并前几乎**没有断言**——例如「ZCode 无条件收录清洗后为空
-的文本分片」这条差异，改错了照样全绿。夹具（`parity_fixture_test.go`）刻意只放**能区分实现**
-的形态：
-
-- 一条消息里多个 text 分片，中间夹一个**清洗后为空**的分片 → ZCode 输出 `a\n\n\n\nb`，其余
-  平台输出 `a\n\nb`；
-- 清洗后很短、但**原始长度 > 4000** 且以 `<INSTRUCTIONS>` 开头的注入 → 区分「按原始长度判引导
-  轮次」与「按清洗后长度判」；
-- `text` 不是字符串 / 键缺失 / 分片不是对象 / 空串分片；
-- 一条命令里同时含 `task.py create` 与 `start`（走 `AppendTaskEvents` 两支）；
-- **ZCode 的一条压缩摘要消息，它的唯一文本分片清洗后为空串** → 区分「按收录到的**分片数**丢弃」
-  与「按 `merged == ""` 丢弃」。两种写法在这一条上给出不同结果，因为摘要分支排在末尾空白判定
-  **之前**。
-
-> **golden 覆盖面不等于平台数**：`core/internal/mem/testdata/parity/` 现有 7 份基线，DSH 尚无
-> 对照。给 DSH 补夹具前，它的抽取行为只由 `platform_dsh_test.go` 单独兜住。
+验证：go test ./internal/mem（`parity_dump_test.go` golden 对照与 `TestInRange`）。
 
 #### 怎么重建基线
 
-基线必须由**抽取前**的代码产出，所以先退回生产代码、只留测试：
+基线必须由抽取前的代码产出：先退回生产代码、只留测试（已跟踪的 stash 掉，新增的未跟踪生产文件手工移开），跑 `-update-parity` 重写基线，再核对 `git diff --stat -- core/internal/mem/testdata` **无输出**——这同时证明基线来自抽取前与抽取后没改行为。改完实现若确认输出应当变化，用 `-update-parity` 重写基线并在提交信息里写明变化点。
 
-```bash
-git stash push -- core/              # 只 stash 已跟踪的生产代码，未跟踪的测试文件原地保留
-mv core/internal/mem/textparts.go /tmp/   # 新增的生产文件是未跟踪的，stash 不管它，必须手工移开
-go test ./internal/mem -run TestParityDump -count=1 -update-parity
-git diff --stat -- core/internal/mem/testdata    # 期望：无输出
-mv /tmp/textparts.go core/internal/mem/textparts.go && git stash pop
-```
-
-**期望无输出是这一步的全部要害**：它同时证明「基线来自抽取前」（相同）与「抽取后没改行为」
-（重写不出差异）。若有差异，先弄清是哪个平台的哪一行，再决定是基线过期还是改动真的变了行为。
-
-改完实现若**确认输出应当变化**，用 `-update-parity` 重写基线，并在提交信息里写明变化点。
+验证：人工审阅（基线重建流程；由 `go test ./internal/mem -run TestParityDump` 实际执行）。
 
 #### 变异验证：确认基线真的有判别力
 
-golden 全绿**不等于**基线覆盖了每条差异。改动实现后按下面的表逐个验一遍，要求对应用例**红在
-断言上**（红在编译上不算——那种变异只证明代码互相引用）：
+golden 全绿不等于基线覆盖了每条差异。三个已知变异都要红在断言上（红在编译上不算）：把某平台保留空分片改关、把引导轮次判据改用清洗后长度、把某平台丢弃判定改判合并结果为空。第三条曾测不出来（压缩摘要消息当时不在夹具里，变异后仍全绿）——加判别点时把夹具与这张表一起更新。
 
-| 变异 | 期望红在 |
-|---|---|
-| ZCode 的 `keepEmpty` 由 `true` 改 `false` | `zcode` 子用例：`\n\n\n\n` → `\n\n` |
-| `rawLength` 改用清洗**后**的长度 | codex / grok / opencode / zcode：多出 `<INSTRUCTIONS>tail` 一轮 |
-| ZCode 丢弃判定改判 `merged == ""` | `zcode` 子用例：压缩边界轮次消失 |
-
-> 第三条曾**测不出来**——压缩摘要消息当时不在夹具里，变异后仍全绿。加判别点时把夹具与这张表
-> 一起更新，否则下一个人会重复踩同一个空覆盖。
+验证：go test ./internal/mem（变异表所列断言）。
 
 ---
 
 ## Wrong vs Correct：告警 vs 静默 {#warning-vs-silent}
 
-```go
-// 错：给「没装这个平台」发告警 —— 没装 OpenCode 的机器上列表为空不是问题
-if dbPath == "" || !exists(dbPath) {
-    w.Add("opencode", "找不到会话库")
-    return nil, nil
-}
+错：给「没装这个平台」发告警——没装 OpenCode 的机器上列表为空不是问题。对：静默返回 nil，把告警留给「装了但读不动」——后者才是需要用户动手的情况。**判据**：告警的门槛是「用户能做什么」。
 
-// 对：静默返回 nil（platform_opencode.go）；把告警留给「装了但读不动」——
-//     后者才是需要用户动手的情况
-```
-
-**判据**：告警的门槛是「**用户能做什么**」。「没装 X」→ 用户要么装要么不用，都不是错误；
-「装了但 schema 不匹配」→ 用户可能需要升级 X 或清缓存，值得告警。
+验证：go test ./internal/mem（缺失库静默与不可读告警断言）。

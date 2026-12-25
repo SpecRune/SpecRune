@@ -4,87 +4,57 @@
 
 ### 规范分层与清单注入 {#spec-layering-and-injection}
 
-规范文件位于 `.specrune/spec/**/*.md`，包与层从**路径**推导，两种布局：单仓库 `.specrune/spec/<layer>/<file>.md`（本仓库即此形态），monorepo 多一层包 `.specrune/spec/<pkg>/<layer>/<file>.md`——判据见 req:core/disk-format#spec-layout-shapes。规范选取**沿用上游机制，不做自动匹配**：
+规范文件位于 `.specrune/spec/**/*.md`，包与层从路径推导，两种布局（单仓库与 monorepo 多一层包，判据见 req:core/disk-format#spec-layout-shapes）。规范选取沿用上游机制、**不做自动匹配**：
 
-- **显式清单优先**：每个任务有 `implement.jsonl` / `check.jsonl` 两份清单（`task create` 时创建为空，由 AI 在规划阶段逐条填充「文件 + 选中原因」）。子代理注入时按清单逐条物化，受单文件上限与总字节预算裁剪
-- **任务产物**：任务的 `prd.md` / `design.md` / `implement.md` 存在即注入，顺序固定（prd → design → implement）
-- **研究代理**：不要求任务目录，先交付精简规范导航，再按调查问题读取正文。导航覆盖 `.specrune/spec/` 根目录和嵌套 Markdown，使用路径及简短标题定位，无 index.md 时仍须可发现；不自动预加载普通规范正文。根目录公共规范在前，主题目录按 req:injection-chain#research-package-priority 排序。
-- **研究导航的预算与失败**：正常未预加载正文不记淘汰、不逐文件报警；只有导航本身遗漏或真实读取故障才记诊断，并在块内给出一条汇总及规范根路径。必需说明无法装入预算时编译失败，不返回看似完整的空块。标题读取与正文读取采用相同路径沙箱，稳定输入产生稳定块。
-- **零条目门控**（上游原版语义）：清单为零条目时 `task start` 报错拒绝，确要留空须显式 `--allow-empty-context`——堵住上游 #573「大量任务在无规范上下文下运行」的主路径
+- **显式清单优先**：每个任务有 `implement.jsonl` / `check.jsonl` 两份清单（create 时创建为空，规划阶段逐条填充「文件 + 选中原因」），子代理注入按清单逐条物化并受单文件上限与总字节预算裁剪。
+- **任务产物**：`prd.md` / `design.md` / `implement.md` 存在即注入，顺序固定（prd → design → implement）。
+- **研究代理**：不要求任务目录，先交付精简规范导航再按调查问题读取正文。导航覆盖规范根与嵌套 Markdown，用路径及简短标题定位，无 index.md 时仍可发现；不自动预加载普通规范正文；根目录公共规范在前，主题目录按 req:injection-chain#research-package-priority 排序。
+- **研究导航的预算与失败**：正常未预加载正文不记淘汰、不逐文件报警；只有导航本身遗漏或真实读取故障才记诊断并在块内给一条汇总及规范根路径；必需说明无法装入预算时编译失败，不返回看似完整的空块；标题读取与正文读取采用相同路径沙箱，稳定输入产生稳定块。
+- **零条目门控**：清单为零条目时 `task start` 报错拒绝，确要留空须显式 `--allow-empty-context`（堵住「大量任务在无规范上下文下运行」主路径）。
 
-规范文件可有 frontmatter（`scope` / `globs` / `tags` / `priority` / `always`），但它**只展示、
-不参与注入选择**——缺失时按路径推导兜底，与上游一致。
-> **v0.1.1 备注（已裁决，2026-09-24）**：曾规划「任务 touch × 规范 scope 求交集、按 priority 排序」的自动匹配机制，经核查**上游没有这套机制**——上游规范文件没有 frontmatter，选取完全靠人工清单。本项目以「尽可能与上游一致」为原则，裁决不做自动匹配。上例 frontmatter 字段在实际实现中**已解析并透传给控制台展示，但不参与注入选择**；缺失时按路径推导兜底，行为与上游一致。
+规范文件可有 frontmatter（`scope` / `globs` / `tags` / `priority` / `always`），但它只展示、不参与注入选择——缺失时按路径推导兜底，与上游一致（曾规划的自动匹配经核查上游没有，已裁决不做）。
+
+验证：go test ./internal/specrune ./internal/cli（清单物化、产物顺序、研究导航与零条目门控断言）。
 
 ### 任务状态机与显式绑定 {#task-state-machine-binding}
 
-状态取值在上游词表 `planning / in_progress / completed / done` 之外增加 `canceled`（放弃该任务，**req:task-lifecycle#task-cancel-and-setmeta**）：task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展），已知值做语义判断，「工作流阶段」语义由 `workflow.md` 承载。
+task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展），已知值做语义判断；工作流阶段语义由 `workflow.md` 承载。`done` 已并入 `completed`：写入口四值为 planning / in_progress / completed / canceled，读侧仍认 `done`（req:task-lifecycle#terminal-state-done-merge）；`canceled` 是独立状态（req:task-lifecycle#task-cancel-and-setmeta）。
 
-> **req:task-lifecycle#terminal-state-done-merge 就地更新**：`done` 与 `completed` 无行为差异，已并入 `completed`。
-> **写入口**四值为 `planning / in_progress / completed / canceled`；
-> **读侧**仍认 `done`（老仓库兼容），本段「保留任意字符串」的读宽松约定不变。
+- **单一绑定源（每会话一份）**：`.specrune/.runtime/sessions/<contextKey>.json` 存当前任务引用，原子写入（崩溃不留半截文件）。
+- **绑定必须显式**：切换任务通过 `task start`；禁用「会话目录里只有一个文件，那它就是活跃任务的」single-session fallback。
+- **会话身份三通道（按可靠度排序）**：扩展/调用方显式传入 → 环境变量（权威名与经审计的平台原生变量表）→ 30 秒 shell 票据（须「新鲜 + 属本仓库 + 匹配当前子命令」三条件同时成立且唯一命中）。无身份即无活跃任务，绝不推断。CLI 无显式覆盖且原生身份候选冲突时明确报错，不按变量顺序择一或退回票据（req:codex-host#codex-session-injection）。
+- **worktree 天然隔离**：会话文件位于各自 worktree 的运行时目录内，多窗口各持独立指针、互不覆盖。
 
-- **单一绑定源（每会话一份）**：`.specrune/.runtime/sessions/<contextKey>.json` 存当前任务引用，原子写入（temp+rename，崩溃不留半截文件）。
-- **绑定必须显式**：切换任务通过 `task start`。解析**禁用**上游真正的病灶——「会话目录里只有一个文件，那它就是活跃任务的」single-session fallback 不存在。
-- **会话身份三通道（按可靠度排序）**：扩展/调用方显式传入 → 环境变量（`SPECRUNE_CONTEXT_ID` 与经审计的平台原生变量表）→ 30 秒 shell 票据（钩子写给紧随其后的命令，须「新鲜 + 属本仓库 + 匹配当前子命令」三条件同时成立且唯一命中）。无身份即无活跃任务，绝不推断。CLI 无显式覆盖且原生身份候选冲突时明确报错，不按变量顺序择一或退回票据（req:codex-host#codex-session-injection）。
-- **worktree 天然隔离**：会话文件位于各自 worktree 的 `.specrune/.runtime/` 内，多窗口各持独立指针，互不覆盖。
+上游多个 issue（跨嵌套继承、fallback 误绑定、静默覆盖、多 worktree 冲突）全部源自「靠会话身份推断 active 任务」；本方案取消 fallback 与一切猜测路径，解析不出就明确返回无活跃任务。
 
-上游 `#549` / `#608` / `#511` / `#415` 四个 issue（跨嵌套继承、fallback 误绑定、静默覆盖、多
-worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方案取消 fallback 与「无身份时猜归属」
-的全部路径：解析不出就明确返回「无活跃任务」，误绑定在结构上不再出现。
-
-> 已裁决（2026-09-24）：**每会话文件**，不是旧根的 `tasks/.active` 单文件——同一 worktree 开多个
-> 窗口时单文件会互相覆盖指针（#511 形态换门而入），会话文件天然规避。
+验证：go test ./internal/specrune ./internal/cli（会话身份三通道、冲突报错与 worktree 隔离断言）。
 
 ### 注入管线与硬约束 {#injection-pipeline-hard-constraints}
 
-1. **前缀逐字节稳定**。注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix
-   cache 从 byte 0 失效。稳定内容（身份 / 包 / 路径）写进宿主的结构化 prompt 段——Pi 侧即
-   `before_agent_start` 的 `systemPromptOptions.sections`，宿主按段名 diff 只追补 delta，稳定
-   由宿主保证；返回整个 `systemPrompt` 是「替换该 run 的 prompt」的重手段，只在宿主无 sections
-   时退化使用。易变状态（git / 任务进度 / 计数 / 时间戳 / 自动升级提示，
-   req:upgrade-contract#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此
-   拆成 `session.context --mode stable` 与 `--mode volatile`。
-2. **注入幂等**。注入块用哨兵包裹，重复注入可被识别去重，且要在 compaction 后依然存活；主会话
-   的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。
-3. **逐轮现开进程，超时必须真正终止 I/O**。常驻子进程+缓存的前提被实测推翻（缓存 TTL 1s，而
-   轮次间隔秒到分钟，永远命中不了），故每次调用现开 `specrune hook-serve`，经 stdio 帧管道一次
-   往返后退出（req:architecture#injection-bridge-percall）。**超时不得只靠 `context` + 协程竞速**：桥
-   超时后必须结束当前子进程，宿主侧也要杀掉未响应的子进程并降级，不能在坏流上继续读；下一次
-   调用自然创建新进程。预算按方法分档——`session.context` 800ms、其余 200ms
-   （req:injection-chain#budget-tier-contract）——因为 `BuildSessionContext` 每次要跑 git，实测净成本
-   372ms（单仓时代的值；根仓与包子仓并发采集后实测 317ms），用 200ms 会每轮静默丢失稳定段与易变段，只有不跑 git 的面包屑能到。
-4. **DSH 是第三座桥上宿主**，分档 deadline 与熔断复用同一套桥实现。其坑在易变段：必须注册
-   `text` 回调 + 进程内 per-session 缓存——宿主每次请求准入前会**重读 provider 文本**，只有
-   waterfall 新增的 context 保留覆写值，静态 text 加 waterfall 覆写的姿势会被空串刷掉，面包屑
-   因此到不了模型（`plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势的差别）。
-5. **不污染用户可见输入**：禁止通过改写 bash 命令传递上下文标识（上游做法），改用扩展侧内存键
-   与核心侧会话表。
-6. **单实现**：上下文编译只存在于 Go 一处，TS 侧不含业务逻辑，从结构上消除双实现不一致。
+1. **前缀逐字节稳定**：注入 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 从 byte 0 失效。稳定内容写进宿主的结构化 prompt 段（宿主按段名 diff 只追补 delta；返回整个 systemPrompt 是重手段，只作宿主无 sections 时的退化），易变状态（git / 任务进度 / 计数 / 时间戳 / 自动升级提示，req:upgrade-contract#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此拆成 stable 与 volatile 两档。
+2. **注入幂等**：注入块用哨兵包裹，重复注入可被识别去重并在 compaction 后依然存活；主会话的两条注入同样以哨兵起头。
+3. **逐轮现开进程，超时必须真正终止 I/O**：每次调用现开 `specrune hook-serve`，经 stdio 帧管道一次往返后退出（req:architecture#injection-bridge-percall）；超时不得只靠 context + 协程竞速——桥超时后必须结束当前子进程，宿主侧杀掉未响应子进程并降级，不能在坏流上继续读。预算按方法分档——`session.context` 800ms、其余 200ms（req:injection-chain#budget-tier-contract）——因为构建上下文每次要跑 git，用 200ms 会每轮静默丢失稳定段与易变段。
+4. **DSH 是第三座桥上宿主**，分档 deadline 与熔断复用同一套桥实现；其坑在易变段：必须注册 text 回调 + 进程内 per-session 缓存（宿主每次请求准入前会重读 provider 文本，静态 text 加 waterfall 覆写会被空串刷掉，面包屑因此到不了模型；`plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势差别）。
+5. **不污染用户可见输入**：禁止改写 bash 命令传递上下文标识，改用扩展侧内存键与核心侧会话表。
+6. **单实现**：上下文编译只存在于 Go 一处，TS 侧不含业务逻辑。
+
+验证：go test ./internal/specrune ./internal/cli（稳定段不变、幂等哨兵与预算分档断言）；node --test plugins/dsh/test/volatile-context.test.mjs。
 
 ### 注入快照（可观测性） {#injection-snapshot}
 
-每次 `context.compile` 成功时落一份快照，内容包括：
+每次 `context.compile` 成功时落一份快照：注入块全文；实际交付条目清单逐条附「为何被选中」（`kind: "navigation"` 表示仅交付入口，不能解释为已注入正文或代理已阅读）；因字节预算被裁的候选逐条附原因；有意切出的末段附录（条目带起止行/字节/原因，与截断、被裁各自独立可并存）；本次任务与 agent 标识。存储于 `.specrune/.state/snapshots/`，默认保留最近 50 份；`.state/` 默认写入 `.gitignore`。
 
-- 注入块全文
-- 实际交付的条目清单，逐条附「为何被选中」；条目 `kind: "navigation"` 表示仅交付入口，不能解释为已注入正文或代理已阅读；旧记录缺 kind 沿用既有正文语义
-- 因字节预算被裁掉的候选，逐条附「被裁原因」
-- 有意切出的末段附录（`## 附录` / `## Appendix`）：条目带 `appendix{startLine,endLine,bytes,reason:"appendix-deferred"}`；与「截断」「被裁」各自独立、可并存
-- 本次任务与 agent 标识
+**记录时机在编译成功处**：`context.compile` 返回的快照 id 由子代理在报告里回指（扩展不再经工具结果透传），让「子代理实际收到的上下文」永远可反查；派发方崩溃或子代理未跑完，快照与原因分析已在磁盘上。
 
-存储于 `.specrune/.state/snapshots/`，默认保留最近 50 份；`.state/` 默认写入 `.gitignore`，不污染仓库。
+**快照读取**由 `specrune snapshot diff` 与 fork 直读 `.state/` 承担（上游完全缺失：注入过程是黑盒）。除子代理快照外，逐轮注入的稳定段在字节变化时也落一份会话快照（`Kind=session`），与前者共用索引与保留额度——见 req:injection-runtime#per-round-session-snapshot。
 
-**记录时机在编译成功处**（v0.1.1 起编译与派发解耦，见 req:subagent-dispatch#subagent-dispatch）：`context.compile` 返回的 `snapshotId` 由子代理在报告里回指（扩展不再经工具结果 `details` 透传），让「子代理实际收到的上下文」永远可以反查；派发方崩溃或子代理未跑完，快照与原因分析也已经在磁盘上。
-
-**快照读取已改写（v0.4.0，控制台删除）**：任意两份快照的读取与 diff 由 `specrune snapshot diff` CLI 与 fork 直读 `.specrune/.state/`（disk-format.md §5）承担。**这是上游完全缺失的能力**——上游的注入过程是黑盒，前缀缓存失效、规范未命中这类问题只能靠猜。
-
-> **2026-09-28 追加**：除 `context.compile` 的子代理快照外，逐轮注入的**稳定段**在字节变化时也会落一份「会话快照」（`Kind=session`），与前者共用同一索引与保留额度——见 req:injection-runtime#per-round-session-snapshot。
+验证：go test ./internal/specrune ./internal/cli（快照字段、附录条目与保留额度断言）。
 
 ## 子代理派发与角色技能加载 {#subagent-dispatch}
 
-**派发归宿主模型工具**：扩展不注册模型工具、不自带运输层，只做「解析项目根 + 转发 + 摆结果」。
-子代理先编译自己的上下文（`context compile` 单行 JSON）再干活交付；终态、超时、取消、并发归宿主。
-递归闸门的误关代价、失败语义的归属、research 三条触发线与产物形状，见 req:subagent-dispatch#subagent-dispatch。
+派发归宿主模型工具：扩展不注册模型工具、不自带运输层，只做「解析项目根 + 转发 + 摆结果」。子代理先编译自己的上下文（`context compile` 单行 JSON）再干活交付；终态、超时、取消、并发归宿主。递归闸门的误关代价、失败语义的归属、research 三条触发线与产物形状见 req:subagent-dispatch#subagent-dispatch。
+
+验证：go test ./internal/specrune ./internal/cli（角色技能加载与派发指引断言）。
 
 ## 逐轮注入的预算分档与会话上下文缓存 {#injection-budget-tiers}
 
@@ -92,75 +62,61 @@ worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方
 
 预算数字由历史实测校准；现行分档、缓存与守护见下方契约及 `architecture.md`，完整测量记录留在任务/会话。
 
+验证：人工审阅（背景指针）。
+
 ### 契约 {#budget-tier-contract}
 
-**预算按方法分档**，依据是「这个方法要付多少钱」，不是「一个数管全部」：
+**预算按方法分档**，依据是「这个方法要付多少钱」：`session.context` 800ms（实测 372ms 串行 / 317ms 并发的 2 倍余量）；其余纯读盘方法 200ms（不跑 git，短到子进程卡死也不拖慢调用）。800ms 仍远小于「推理循环不可阻塞」可接受的量级。
 
-| 方法 | 预算 | 依据 |
-|---|---|---|
-| `session.context` | 800ms | 实测 372ms（串行）/317ms（并发）的 2 倍余量 |
-| 其余（`workflow.state` 等纯读盘方法） | 200ms | 不跑 git，短到「子进程卡死」不拖慢调用。~~`session.handshake`~~ 已随守护进程删除（req:architecture#daemon-rpc-retired） |
+生效点在桥这一侧（req:architecture#bridge-budget-tiers）：档位表只有 Go 侧一份，TS 侧不再自带 deadline 常数、只保留「等不到响应就降级」的兜底（此前 Pi 对所有方法用单一 200ms 常数，`session.context` 从未吃到 800ms 档）。
 
-800ms 仍远小于「Agent 推理循环不可阻塞」能接受的量级；高预算只在缓存失效的那一轮兑现。
+逐轮桥**不缓存上下文**：每次调用现开子进程并退出，没有 TTL、哨兵失效、缓存上限或跨调用状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
 
-> **2026-09-27 改写**：**预算分档的数字不变，但生效点从「两个 TS 侧各写一份常数」移到桥这一侧**（req:architecture#bridge-budget-tiers）——两个宿主即将共用同一个 `hook-serve`，预算只能有一个来源。TS 侧不再自带 deadline 常数，只保留「等不到响应就降级」的超时兜底。这顺带修掉一个活 bug：Pi 侧至今只用了单一 200ms 常数（`extension.ts` 的 `send()` 对所有方法统一使用），故 Pi 的 `session.context` 从未吃到过 800ms 档。
-
-逐轮桥**不缓存上下文**：每次调用现开一个 `hook-serve` 子进程并在响应后退出，因此没有 TTL、哨兵失效、缓存上限或跨调用状态。每次调用都重新读取当前状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
+验证：go test ./internal/cli ./internal/specrune（桥侧分档与无缓存断言）。
 
 ### 性能账本 {#injection-performance-ledger}
 
-性能观测是进程内诊断数据，**不进默认 IPC 响应、stdout、快照格式或预算裁决**；结果至少区分
-`success` / `fallback` / `timeout`。
+性能观测是进程内诊断数据，不进默认 IPC 响应、stdout、快照格式或预算裁决；结果至少区分 success / fallback / timeout。观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。p50/p95 用 nearest-rank；空样本返回明确的 empty；统计前复制并排序不改调用方样本。样本有固定上限并淘汰最旧，per-call 进程退出即消失，不形成无界历史。p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。
 
-- 观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。
-- p50/p95 用 nearest-rank；空样本返回明确的 empty，统计前复制并排序，不改调用方样本。
-- 样本有固定上限并淘汰最旧记录，per-call 进程退出即消失，不形成无界历史。
-- p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。
+验证：go test ./internal/specrune ./internal/cli（性能账本统计与上限断言）。
 
 ### 非目标 {#budget-tier-non-goals}
 
-- 不改 req:injection-chain#injection-pipeline-hard-constraints 的其余内容（超时必须真正取消 I/O、不得靠 `context` 竞速）——那条继续有效（载体由 `net.Conn` 改为 `os.File`，req:injection-chain#injection-pipeline-hard-constraints）。
-- 不给 `context.compile` 恢复预算（该调用已随 req:injection-runtime#opencode-rpc-injection 删除）。
-- 不追求缓存命中率指标；它只是让 800ms 预算不必每轮兑现。
-- **不优化 `BuildSessionContext` 本身的 372ms**——缓存解决的是重复付，不是首次付。首次那一轮仍要付满 800ms 档。
+不改 req:injection-chain#injection-pipeline-hard-constraints 的其余内容（超时必须真正取消 I/O）；不给已删除的调用恢复预算；不追求缓存命中率指标；**不优化 `BuildSessionContext` 本身的耗时**——缓存解决的是重复付而不是首次付。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 守护机制 {#budget-tier-guard}
 
-- `TestHookServeRoundTrip` 及 per-call 用例必须覆盖：每次调用独立、子进程退出后下一次调用可用；不再保留已退役的 TTL、哨兵或进程内缓存断言。
-- ~~`ocplatform` 文本断言：两个预算常量存在、`session.context` 调用点显式传高档预算、旧单档常量名 `COMPILE_BUDGET_MS` 已消失。~~ **已改写（2026-09-27）**：预算移到桥侧后，**TS 侧不应再存在预算常数**——断言方向反转：插件源码中不得再出现 `BUDGET_MS` 一类常数，档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。断言现读 `plugins/opencode/src/plugin.ts`（原 `plugin_contract_test.go` 随平台包删除）。
-- 端到端：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须出现「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不再只有面包屑。
+- `TestHookServeRoundTrip` 及 per-call 用例覆盖：每次调用独立、子进程退出后下一次调用可用；不再保留已退役的 TTL、哨兵或进程内缓存断言。
+- 断言方向反转：预算移到桥侧后 TS 侧不应再存在预算常数，档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。
+- 端到端：调试开关下 `opencode run` 必须出现「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不只是面包屑。
 
-本节按 §N 只追加规则新增。
+验证：go test ./internal/cli（`TestHookServeRoundTrip`、`TestPiExtensionHasNoBudgetConstant`）。
 
 ---
 
 ## 面包屑 `{task}` 槽位的填值契约
 
-> 本节已拆到 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
+> 已拆到 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
 
 ---
 
 ## 主题优先装配（--package / slug 提升） {#research-package-priority}
 
-research 的主题目录导航采用**加权轮转**：主题优先包每轮各取 1 个、普通包每 2 轮取 1 个（吞吐 ×2）；无优先声明时退化为纯轮转。根目录公共规范先于主题组，组内涵盖嵌套 Markdown、index.md 优先，其余按路径稳定排序。权重只影响导航顺序，不要求预加载正文，也不排除其它主题。
+research 的主题目录导航采用加权轮转：主题优先包每轮各取 1 个、普通包每 2 轮取 1 个；无优先声明时退化为纯轮转。根目录公共规范先于主题组，组内涵盖嵌套 Markdown、index.md 优先，其余按路径稳定排序。权重只影响导航顺序，不要求预加载正文也不排除其它主题。
 
-- **两个主题信号源**：① `dispatch --package` 与 `context compile --role research --package` 的显式声明（两命令同 flag 同语义）；② slug 的分隔段（`-` / `_` / `.` 切开）恰为规范包名时自动提升（`api-remote-terminal` → `api`）。两源合并去重（保持首次出现序）后生效。
-- **优先信号必须落在真实规范包上**：优先包与实际 spec 目录取交集，拼错的包名**告警不静默**——「以为优先了实际没有」比不传更糟；`dispatch` 打 stderr，`context compile` 进单行 JSON 的 `warnings` 键。
-- **两本账闭环**：`dispatch` 落底单时把有效优先集记入 `priorityPkgs`（`omitempty`，无信号不落字段）；裸 `context compile`（`--package` 未显式声明）自动采用本任务最近一张**带信号**底单的有效集，并在 `Warnings` 标出来源——显式声明优先，底单不覆盖人的决定；最近底单无信号时不回溯更早的信号。派发语境的「无信号」是显式结论：本单不继承上一张底单的主题。
-- **装配序**：`round=0` 时优先包与普通包各取第 0 个（`index.md` 入口保底同轮进）；循环上限**预先算定**——优先包先取尽时奇数轮天然为空，那不是「全部取尽」，按空轮提前退出会静默截断尾部条目。
-- **落账**：`dispatch` stdout 为单行摘要（「底单已落: <path>（导航 N 条 | 无裁剪）」或「导航 N 条 |
-  导航未交付 M 条: <包> k/…」），明细在底单 JSON 与快照里。**已交付与未交付必须明确区分**。
-- **底单只记编译出的上下文清单**（条目、`priorityPkgs`、被裁候选），不含调用方提示词与后续
-  读取日志；`kind: "navigation"` 与实际导航字节数须从快照同源透传——**列出入口不等于交付全文**。
-  启动交付看底单，结论依据看报告证据卡，两者都不能替代实际读取审计。
+- **两个主题信号源**：显式声明（`dispatch --package` 与 `context compile --role research --package` 同 flag 同语义）；slug 的分隔段恰为规范包名时自动提升。两源合并去重（保持首次出现序）后生效。
+- **优先信号必须落在真实规范包上**：与实际 spec 目录取交集，拼错的包名**告警不静默**——「以为优先了实际没有」比不传更糟；dispatch 打 stderr，compile 进单行 JSON 的 warnings 键。
+- **两本账闭环**：dispatch 落底单记有效优先集（无信号时不落字段）；裸 compile 自动采用本任务最近一张带信号底单的有效集并在 warnings 标出来源——显式声明优先、底单不覆盖人的决定；最近底单无信号时不回溯更早的信号（派发语境的「无信号」是显式结论）。
+- **装配序**：第 0 轮优先包与普通包各取第 0 个（index.md 入口保底进）；循环上限预先算定——优先包先取尽时奇数轮天然为空，那不是全部取尽，按空轮提前退出会静默截断尾部条目。
+- **落账**：dispatch stdout 为单行摘要（含被裁或导航未交付计数），明细在底单 JSON 与快照里；**已交付与未交付必须明确区分**。
+- **底单只记编译出的上下文清单**（条目、优先集、被裁候选），不含调用方提示词与后续读取日志；`kind: "navigation"` 与实际导航字节数须从快照同源透传——列出入口不等于交付全文。启动交付看底单，结论依据看报告证据卡，两者不能替代实际读取审计。
+
+验证：go test ./internal/specrune ./internal/cli（`TestInterleaveGroupsPureRoundRobin` 等加权轮转与底单回填断言）。
 
 ---
 
 ## 实现约定
 
-Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快照判定、面包屑渲染分支、必测项与
-反例：见 [core/injection-chain-impl.md](./core/injection-chain-impl.md)。
-
-> 2026-10-24：这部分原先是并列的 backend 散文文件，两层合并时一度并入本文，随即因触达 32768 B
-> 上限而按**纯搬运**拆回，判据与语义一字未改。拆到子目录的文件不参与 path-ref 校验（散文层
-> 豁免的判据是「根目录下的 .md」）。
+Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快照判定、面包屑渲染分支、必测项与反例：见 [core/injection-chain-impl.md](./core/injection-chain-impl.md)。拆到子目录的文件不参与 path-ref 校验（散文层豁免判据是根目录下的 .md）。

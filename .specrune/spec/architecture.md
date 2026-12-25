@@ -4,205 +4,91 @@
 
 ### 组件 {#components}
 
-```
-plugins/            五个宿主插件包（opencode / pi / dsh / claude / codex）：运行时 glue、
-                    安装/卸载脚本、agent 定义、commands；CLI 不再 embed 平台资产
+- `plugins/`：五个宿主插件包（opencode / pi / dsh / claude / codex）——运行时 glue、安装/卸载脚本、agent 定义、命令；CLI 不再内嵌平台资产。
+- `core/`：Go module 根（module 收敛在 `core/` 下，`go build ./...` 与 `go vet ./...` 只扫 Go 代码，工具链递归边界清晰）。`core/cmd/specrune/` 是唯一可执行文件；命令全集以分发 switch 与 `core/internal/cli/help_test.go` 的 `rootCommands` 为准，本节不抄名单（req:cli-contract#root-help-contract）。`core/internal/ipc/` 是 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用，`hook-serve` 的传输底座）；`core/internal/specrune/` 是规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow 的纯逻辑（不碰全局状态，可独立单测；内嵌技能正文由 `skills` 安装到全局或项目技能根）；`core/internal/cli/` 各子命令；`core/internal/mem/` 跨平台历史会话检索（各宿主 JSONL / SQLite 的读取、清洗、下钻与关键词检索）；`core/internal/tracker/` 外部任务追踪平台客户端（纯 HTTP，不反向依赖 cli，req:external-tracker#tracker-command-surface）；`core/internal/jscompat/` 与 JS 运行时逐位等价的原语。
+- `bin/`：构建产物（gitignore 掉）。
+- 运行时数据只有一层：`.specrune/.state/`（自有命名空间，与上游数据隔离，req:architecture#data-contract）；不存在用户级全局状态，故没有运行时目录定位问题（req:architecture#injection-bridge-process-shape）。
 
-core/               Go module 根（独立 module 的理由见下方说明）
-  go.mod              module specrune，`toolchain go1.27.3`
-  cmd/
-    specrune/        唯一可执行文件 `specrune`。命令**全集**的权威是 `App.Run` 的分发 switch
-                     与 `core/internal/cli/help_test.go` 的 `rootCommands`，本节不抄名单
-                     （req:cli-contract#root-help-contract）
-  internal/
-    ipc/              LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）——
-                      `hook-serve` 在用的传输底座（`frame.go`）
-    specrune/          规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow
-                      （原规划的 `internal/core`；目录与包名均已改为 `specrune`，沿用旧名的只有协议名，
-                      见 req:engineering#metadata-rename-contract。纯逻辑部分不碰全局状态，可独立 `go test`）
-      assets/skills/  平台无关技能正文（`go:embed`；由 `specrune skills` 安装到
-                      全局 `~/.agents/skills` 或项目 `.agents/skills`）
-    cli/              各子命令实现
-    mem/              跨平台历史会话检索：各宿主 JSONL / SQLite 的读取、清洗、
-                      下钻与关键词检索（req:scope#what-is-in-scope）
-    tracker/          外部任务追踪平台客户端（GitHub / GitLab / Azure DevOps）：
-                      issue 与 work item 的建/改/评/状态映射，纯 HTTP + stdlib，
-                      不反向依赖 cli（req:external-tracker#tracker-command-surface）
-    jscompat/         与 JS 运行时逐位等价的原语（大小写折叠、UTF-16 长度、
-                      时间戳语义），保证与上游互相认得对方写下的磁盘格式
-
-bin/                构建产物（gitignore 掉的 specrune[.exe] 与交叉编译包）
-```
-
-> **Go module 为什么放 `core/` 而不是仓库根**：Go 工具会递归遍历 module 根下的所有子目录，module 收敛在 `core/` 后，工具链的递归边界就是 module 根，`go build ./...` 与 `go vet ./...` 只扫 Go 代码，仓库其余目录（文档、任务、CI 配置）不进编译视野，边界清晰本身就是收益。
-
-运行时数据**只有一层**：内容落在 `.specrune/.state/`（自有命名空间，与上游数据隔离，见 req:architecture#data-contract）；不存在「用户级目录里的全局状态」这一层（跨仓库层随守护进程消失，见 req:engineering#runtime-directory-retired 墓碑），故也不再有「运行时目录定位」问题（req:architecture#injection-bridge-process-shape）。
+验证：go test ./internal/specrune（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
 
 ### 已退役：守护进程形态、通信协议与生命周期（2026-09-27） {#daemon-process-retired} {#daemon-rpc-retired} {#daemon-lifecycle-retired}
 
-进程模型、通信协议（AF_UNIX + JSON-RPC 方法表）与生命周期/安全三节随守护进程一并删除，
-现行形态见 req:architecture#injection-bridge-percall 与
-req:engineering#transport-af-unix-retired。三个 slug 保留给既有引用方。
+进程模型、通信协议（AF_UNIX + JSON-RPC 方法表）与生命周期/安全三节随守护进程一并删除，现行形态见 req:architecture#injection-bridge-percall 与 req:engineering#transport-af-unix-retired。slug 保留给既有引用方。
+
+验证：人工审阅（退役记录）。
 
 ## 数据契约 {#data-contract}
 
-采用 **读兼容上游格式 + 写自有扩展命名空间** 的策略：
+采用**读兼容上游格式 + 写自有扩展命名空间**策略：能读 `.specrune/spec/`、`tasks/`、`workspace/`、`config.yaml`、`workflow.md`、任务清单 jsonl，以及各宿主本地会话记录（mem 专用，只读）；自写内容统一写入 `.specrune/.state/` 并版本化，不覆盖上游字段，只有这一层；目的是既能直接迁移现有项目，又不被上游格式演化绑定；`.specrune/.state/` 可整目录删除并自动重建，不影响规范与任务数据。
 
-- 能读：`.specrune/spec/`、`.specrune/tasks/`、`.specrune/workspace/`、`.specrune/config.yaml`、`.specrune/workflow.md`、`implement.jsonl` / `check.jsonl`；以及各宿主的本地会话记录（mem 专用，只读不改：各家 JSONL 与 SQLite 文件，见 req:scope#what-is-in-scope）
-- 自写：内容统一写入 `.specrune/.state/`（快照、索引、任务状态、日志），并在其中做版本化，不覆盖上游已有字段。**只有这一层**，不存在「跨仓库」这一类自写数据（终态见 req:architecture#injection-bridge-process-shape）
-- 目的：既能直接迁移现有项目，又不被上游 0.7.x 的格式演化绑定
-- 备份/清理：`.specrune/.state/` 可整目录删除并自动重建，不影响规范与任务数据
+验证：go test ./internal/specrune ./internal/cli（数据根与状态目录断言）。
 
 ---
 
 ## 注入链终态：per-call stdio 子进程桥 {#injection-bridge-percall}
 
-本节是守护进程退役的**终态契约**，也是 `09-27-stdio-bridge-switch`（切链）与
-`09-27-daemon-teardown`（删层）两个任务的实现依据。req:architecture#daemon-process-retired / req:architecture#daemon-rpc-retired / req:architecture#daemon-lifecycle-retired / req:engineering#transport-af-unix-retired /
-req:engineering#runtime-directory-retired / req:engineering#go-engineering-constraints / req:cli-commands#stale-repo-prune / req:injection-runtime#opencode-rpc-injection 的墓碑全部指向本节。
+本节是守护进程退役的终态契约，各退役墓碑与旧文档的结论全部指向本节。
 
 ### 注入链与进程形态 {#injection-bridge-process-shape}
 
-- **每次调用 = 一个 `specrune hook-serve` 子进程，用完即毁**。宿主（Pi 扩展 / OpenCode 插件）
-  在每次请求时 `spawn` 一个子进程，经 stdin/stdout 帧管道发一帧、读一帧，随即终止它。
-  **不做逐轮复用**——复用原本只为省掉重复的上下文构建，而实测证明那个节省从不发生
-  （req:architecture#bridge-no-cache 的推翻过程）。
-- **注入桥父子同生共死，不做 detached**：桥子进程绑宿主生命周期，宿主退出即随之退出。
-  这是本次改造的结构性收益——2026-09-25 递归拉起事故（spawn 一个 detached 全局进程，
-  两分钟倍增出上百进程）整类成因在结构上消失，`SPECRUNE_NO_DAEMON_SPAWN` 闸门随之退休
-  （req:cli-contract#env-contract-table 已删该变量）。
-  **唯一例外是自动升级子进程**（req:upgrade-contract#auto-update-contract）：它由
-  `hook-serve` detached spawn（Unix `Setsid`），并自带 `SPECRUNE_AUTO_UPDATE=0`
-  递归闸门；它的生命周期独立于注入桥，不受本条收窄。
-- **无常驻进程、无监听端口、无鉴权面**：桥只与自己的父进程通信，不接受任何外部连接。
-  套接字路径长度（`UNIX_PATH_MAX`）、用户级运行时目录、访问令牌、peer credentials
-  四类问题一并消失（req:engineering#transport-af-unix-retired / req:engineering#runtime-directory-retired / req:architecture#daemon-lifecycle-retired 墓碑）。
-- **分帧沿用 LSP 式 `Content-Length`**（`ipc/frame.go` 保留，唯一理由就是它）：单次注入块
-  可达数十 KB 且内容是 markdown + 代码块，换行分帧不安全。**协议与解析代码不改**，
-  载体由 `net.Conn` 换成 `os.File`。
-- **两个宿主共用同一座桥**：Pi 由 Node 启动、OpenCode 由 Bun 启动，stdio 管道在两者上
-  行为一致，「只有 Bun 能直连套接字」的分叉不再是设计变量（req:injection-chain#injection-pipeline-hard-constraints）。
-- **二进制定位**：`PATH` 查找 `specrune`，`SPECRUNE_BIN` 可覆盖（req:cli-contract#env-contract-table）。
-  仍是单二进制的一个子命令（req:architecture#daemon-process-retired「单二进制」结论继续有效）。
-- **`context.compile` 不走桥**：它非逐轮（一次派发一次调用），仍走异步 CLI 直调进程内实现
-  （req:subagent-dispatch#subagent-dispatch）。
+- **每次调用 = 一个 `specrune hook-serve` 子进程，用完即毁**：宿主（Pi 扩展 / OpenCode 插件）每次请求 spawn 一个子进程，经 stdin/stdout 帧管道发一帧、读一帧，随即终止；不做逐轮复用（复用原本只为省重复构建，而实测证明那个节省从不发生，req:architecture#bridge-no-cache）。
+- **注入桥父子同生共死，不做 detached**：桥绑宿主生命周期，宿主退出即退出，递归拉起事故整类成因在结构上消失。唯一例外是自动升级子进程（detached 并自带 `SPECRUNE_AUTO_UPDATE=0` 递归闸门，req:upgrade-contract#auto-update-contract）。
+- **无常驻进程、无监听端口、无鉴权面**：桥只与父进程通信，套接字路径长度、用户级目录、访问令牌、peer credentials 四类问题一并消失。
+- **分帧沿用 LSP 式 `Content-Length`**：单次注入块可达数十 KB 且含 markdown 代码块，换行分帧不安全；协议不改，载体为 stdio 管道。
+- **两个宿主共用同一座桥**（Node 与 Bun 的 stdio 行为一致）；二进制定位为 PATH 查找 `specrune`，`SPECRUNE_BIN` 可覆盖（req:cli-contract#env-contract-table）。
+- **`context.compile` 不走桥**：非逐轮，仍走 CLI 进程内实现（req:subagent-dispatch#subagent-dispatch）。
+
+验证：go test ./internal/cli（`TestHookServeRoundTrip`）；node --test plugins/pi/test/package.test.mjs plugins/opencode/test/package.test.mjs。
 
 ### 预算分档在桥这一侧统一 {#bridge-budget-tiers}
 
-**分档数字沿用 req:injection-chain#budget-tier-contract（不重新裁决）**：`session.context` **800ms**，其余方法（`workflow.state` 等）
-**200ms**。变的是**生效点**：
+分档数字沿用 req:injection-chain#budget-tier-contract：`session.context` 800ms，其余方法 200ms。变的是生效点：档位表只存在于 Go 侧；TS 侧不再自带 deadline 常数，只保留「等不到响应就降级」的超时兜底（此前 Pi 的 `session.context` 对所有方法用单一 200ms 常数而每轮静默超时，现两宿主同吃 800ms 档）。
 
-- 档位表**只存在于 Go 侧**（`cli/hookserve.go` 侧按方法查表）。
-- **TS 侧不再自带 deadline 常数**：`plugin.ts` 的 `DEFAULT_BUDGET_MS` / `SESSION_CTX_BUDGET_MS`
-  与 `extension.ts` 的 `CONTEXT_DEADLINE_MS` 一并删除。扩展只保留「等不到响应就降级」的
-  超时兜底，**不是**一个决定成败的预算值。
-- **这顺带修掉一个活 bug**：`extension.ts` 的 `send()` 对所有方法统一用单一 200ms 常数，
-  故 Pi 侧的 `session.context` **至今仍在每轮静默超时**（实测成本 372ms，req:injection-chain#budget-tier-background）——按
-  req:injection-chain#budget-tier-background 自己的推理，Pi 的稳定段与易变段每轮都在丢。改造后 Pi 与 OpenCode 首次吃到同一份
-  800ms 档。
-- **超时的实现形态随进程形态一并改写**（2026-09-28）：per-call 下不存在「等下一帧」，
-  于是**不再设任何读 deadline**——「给等下一帧的读设截止时间」正是 req:architecture#bridge-no-cache 列出的
-  「读 deadline 杀死常驻桥」那类 bug 的成因。真正的取消落在两处：桥侧
-  `serveHookRequest` 按方法查表判定耗时，超预算即结束服务（**进程退出**才是真取消，
-  管道随之关闭、宿主挂起的读被解除，不做 `context` 竞速 + 假装取消）；宿主侧
-  `BRIDGE_FALLBACK_MS` 到期即杀子进程。
-- 桥**只给「写一帧响应」**设尽力而为的 deadline（`SetWriteDeadline`，5s）：载体是
-  Windows 上从父进程继承来的管道句柄，不支持时静默跳过，且**正确性不依赖它成立**
-  （2026-09-27 实测返回 `file type does not support deadline`）。
-- **超预算回一个专用退出码 `3`**（`hookServeBudgetMissExitCode`）。不写响应帧依旧成立（写出去就是
-  把成本原样付给宿主），但「什么都不说」会让宿主把「按预算主动放弃」与「安装坏了」当成同一
-  件事，结果是每一次正常降级都计入熔断、三次就招一条磨断告警，规范注入白白掉 30 秒。
-  宿主
-  见码 3 即判本轮 `reason="budget"`：不告警、不计熔断、不杀树（req:core/ipc-protocol#frame-loop）。
-- **失败原因必须落到宿主日志**（`SPECRUNE_PLUGIN_DEBUG=1`）且直接写 stderr 而不走异步队列：
-  超预算那次进程立刻退出，异步写的采样行根本来不及落盘——最需要日志的那一次恰好没日志。- **没有「销毁并重起」**：per-call 没有可重起的常驻实例，下一轮自然是另一个新进程
-  （同 req:architecture#bridge-degradation-contract）。**不在坏流上继续读**这一条保留（`cli/hookserve.go` 的既有口径）。
-- **验收口径**：Pi 侧 e2e 首次出现「注入 STABLE / 易变段」两行，而不再只有面包屑
-  （req:injection-chain#budget-tier-background 描述的正是这个症状）。
+超时形态随进程形态改写：**不设任何读 deadline**；取消落在两处——桥侧按方法查表判定耗时，超预算即结束服务（进程退出才是真取消，不做 context 竞速假装取消）；宿主侧兜底到期即杀子进程。桥只给写一帧响应设尽力而为的 deadline（不支持 deadline 的管道句柄静默跳过，正确性不依赖它）。**超预算回专用退出码 3**：宿主见码 3 判本轮 `reason="budget"`——不告警、不计熔断、不杀树（req:core/ipc-protocol#frame-loop）；否则正常降级会被计入熔断、规范注入白掉 30 秒。失败原因必须落到宿主日志且直写 stderr 不走异步队列（超预算那次进程立刻退出，异步行来不及落盘）。per-call 没有可重起的实例，下一轮自然是新进程；不在坏流上继续读。
+
+验证：go test ./internal/cli（budget 退出码 3 与 hook-serve 分档断言）。
 
 ### 无缓存：每次调用现开进程 {#bridge-no-cache}
 
-**每次调用现开进程，进程内无缓存、无 TTL、无哨兵失效**——进程内缓存恒为空，也就没有
-任何东西会陈旧。每次调用付一次完整成本（约 360ms：进程启动约 18–40ms + `BuildSessionContext`
-约 320ms（单仓）/约 530ms（带两个包子仓，与包数无关——git 采集按仓库并发）），这是**诚实的价码**，不是退化；缓存 TTL 1s 而轮次间隔秒到分钟，常驻缓存永不可能
-命中（推翻常驻的实测见会话记录）。
+每次调用现开进程，进程内无缓存、无 TTL、无哨兵失效——没有状态就没有陈旧。每次付一次完整成本（约 360ms），这是诚实的价码；缓存 TTL 1s 而轮次间隔秒到分钟，常驻缓存永不可能命中（推翻常驻的实测见会话记录）。
 
-**这是「长命进程里的状态需要保持新鲜」整类 bug 的根因修复**：常驻版曾有读 deadline 杀死
-常驻桥、哨兵失效空操作、漏掉的写路径三条同族缺陷；新进程没有状态，就不需要新鲜。**per-call
-是根因修复，不是绕过。**
+这是「长命进程里的状态需要保持新鲜」整类 bug 的根因修复：常驻版的读 deadline 杀死桥、哨兵失效空操作、漏掉的写路径三条同族缺陷，新进程没有状态就不需要新鲜。
 
-**关键取值**：
+关键取值：`session.context` 全仓只有 1 个调用点（插件的逐轮注入，`mode=split` 一次拿两段），每轮一次；`workflow.state` 走纯读盘路径，不进缓存；TS 侧微缓存是失败降级路径，必须保留（req:architecture#bridge-degradation-contract），上限两侧各自写、不跨进程共享。
 
-- `session.context` 全仓只有 1 个调用点（`plugin.ts` 的 `injectContext`，`mode=split` 一次拿两段），
-  每轮一次；`workflow.state` 走纯读盘路径，不进缓存。
-- **TS 侧的微缓存不受影响**：`stableCache` / `lastTurn` 是**失败降级路径**，不是加速器——
-  桥不可用时用它兜底，必须保留（req:architecture#bridge-degradation-contract）；
-  上限分两侧写（pi 16 条 / OpenCode 64 条），不跨进程共享。
+验证：go test ./internal/cli（`TestHookServeCallsAreIndependent`、`TestHookServeNewProcessAfterChildKilled`）。
 
 ### 无常驻状态：N 个宿主彼此独立 {#bridge-no-resident-state}
 
-没有任何跨调用的进程内状态需要持有，N 个宿主完全独立——常驻版「N 个宿主 = N 份缓存」的
-性能退化点不再存在。**不做的事**：不引入跨窗口共享状态（那等于把刚删掉的全局单例换个名字请回来）。
+没有任何跨调用的进程内状态需要持有，N 个宿主完全独立。不做的事：不引入跨窗口共享状态（那等于把刚删掉的全局单例换个名字请回来）。
+
+验证：go test ./internal/cli（`TestPiExtensionHasNoResidentBridgeState`）。
 
 ### 降级契约 {#bridge-degradation-contract}
 
-沿用既有熔断语义（`extension.ts` / `plugin.ts` 的 `MAX_SPAWN_FAILURES = 3`、
-`RETRY_COOLDOWN_MS = 30_000`）：
+- 子进程不可用 → 静默降级到 TS 微缓存（有限条 LRU），无微缓存则跳过本轮注入。**绝不阻塞 Agent 的推理循环**——per-call 下每次调用都是一次 spawn，这条降级路径承担全部容错责任。
+- **连续 3 次 spawn 失败 → 冷却 30s**，冷却期内不再重试并显式告警，不静默失败。per-call 下二进制缺失会让每轮都失败，熔断是唯一止血手段。
+- **「失败」判定口径完整**：spawn 抛错、挂住不回（超时）、退出而一帧未给、响应流解帧失败，四类都计熔断（旧实现漏了「退出而一帧未给」，计数永远停在零）；唯一不计的是退出码 3（按预算主动放弃）。
+- 降级也要留日志（req:guides/logging-guidelines）：微缓存回退、跳过注入、熔断进入冷却都是静默失败，不记无法归因。
+- 子进程死了就是那一次调用失败，不存在「重起」，不在坏流上恢复；看板侧随控制台删除，不进本节契约。
 
-- **子进程不可用 → 静默降级到 TS 微缓存**（16 条 LRU，`stableCache` / `lastTurn`），
-  无微缓存则跳过本轮注入。**绝不阻塞 Agent 的推理循环**——这是 req:architecture#daemon-process-retired「注入不依赖常驻进程
-  的可用性」升级后的硬契约。per-call 之后**每一次调用都是一次 spawn**，所以这条降级路径
-  承担全部容错责任，没有常驻进程兜底了。
-- **连续 3 次 spawn 失败 → 冷却 30s**，冷却期内不再重试并显式告警，不静默失败
-  （req:architecture#daemon-lifecycle-retired 健壮性改写后的落点）。per-call 下熔断**比常驻版更要紧**：常驻版一次会话只 spawn
-  一次，per-call 每轮都 spawn，二进制缺失会让每轮都失败——熔断是唯一的止血手段。
-- **「失败」的判定口径要完整**：spawn 抛错、挂住不回（超时）、退出而一帧未给、响应流解帧失败，
-  四类都计熔断——尤其「退出而一帧未给」：旧实现在 stdout close 时不计数，于是每轮都静默失败
-  而计数永远停在零，熔断永不触发，告警也不会出现。唯一**不**计的是退出码 `3`（按预算主动
-  放弃，见上文 req:architecture#bridge-budget-tiers）。
-- **降级也要留日志**（`.specrune/spec/guides/logging-guidelines.md`）：微缓存回退、
-  跳过注入、熔断进入冷却，都是「功能还在跑但少了东西」的静默失败，不记就无法归因。
-- **子进程死了就是那一次调用失败，不存在「重起」**：per-call 没有可重起的常驻实例，
-  下一轮自然是全新进程。**不在坏流上恢复**（`cli/hookserve.go` 既有口径：
-  出现不可恢复的解帧错误即结束服务）。
-- **看板侧**：看板随 v0.4.0 控制台删除，不进本节契约。
+验证：go test ./internal/cli（降级口径文本断言：`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS`）；node --test plugins/pi/test/package.test.mjs。
 
 ### 非目标 {#bridge-non-goals}
 
-- 不改 `specrune` 包的领域逻辑（任务、会话、快照、git 读取）。（**2026-09-28 追加**：req:injection-runtime#per-round-session-snapshot 的会话快照属该条之后经 req:injection-runtime#per-round-session-snapshot 授权的新增领域逻辑，不在此非目标之列。）
-- 不改 Pi 扩展的注入语义（它已经是 stdio，只在必要时对齐协议细节）。
-- 不改子代理派发链路（派发就是模型对宿主工具的一次普通调用，req:subagents#subagent-host-dispatch）。
-- **不优化 `BuildSessionContext` 本身的 372ms**——per-call 之后每次调用都要付满这笔钱
-  （原设计的缓存从未命中，见 req:architecture#bridge-no-cache），但**降级契约（微缓存 / 跳过）已经兜住了它**：
-  真要提速，省下的是单次 git 成本，而超预算的后果是本轮注入丢失。收益与风险的比值
-  不支持在本次改造里动它。
-- 不动 OpenCode 上游的 plugin API。
-- 不引入跨窗口共享状态（见 req:architecture#bridge-no-resident-state）。
+不改 `specrune` 包的领域逻辑（req:injection-runtime#per-round-session-snapshot 的会话快照属其后授权的新增领域逻辑，不在非目标之列）；不改 Pi 扩展的注入语义；不改子代理派发链路（req:subagents#subagent-host-dispatch）；不优化 `BuildSessionContext` 本身的耗时（降级契约已兜住）；不动 OpenCode 上游插件 API；不引入跨窗口共享状态。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 守护机制 {#bridge-guard-mechanism}
 
-- **往返测试扩自 `TestHookServeRoundTrip`**（`cli/hookserve_test.go`）——它是全仓唯一真跑
-  往返的测试（已退役的 `plugin_contract_test.go` 的 7 条全是**文本断言**，换 transport 一条都不会红）。
-- **`sessionctxcache_test.go` 整体删除**（连同 `sessionctxcache.go`）：per-call 之后
-  进程内不存在缓存，没有可测的对象。**这是删除的正确性证据，不是测试缺口。**
-- **per-call 的专属用例**（替代原缓存/哨兵用例）。前两条是真跑的 Go 用例，第三条
-  不是——宿主侧（TS）在本仓库没有运行时，**只能文本断言，不存在行为级覆盖**：
-  - 连续两次调用各自拿到**正确且独立**的结果，不存在跨调用污染
-    （`TestHookServeCallsAreIndependent`；断言方向与常驻版相反——第二次必须报改后的值）；
-  - 子进程在两次调用之间被杀掉，**下一次调用照常工作**（`TestHookServeNewProcessAfterChildKilled`，
-    无「重起」逻辑需要测）；
-  - 熔断与微缓存降级**仅有文本断言**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS` /
-    冷却告警的字面存在），**没有行为级用例**。这是本仓 TS 无运行时留下的已知缺口，
-    由 e2e 兜底，**不得**被当作已验证项。
-- **文本断言方向反转**：TS 侧**不得**再出现预算常数，也不得出现常驻复用结构，由
-  `TestPiExtensionHasNoBudgetConstant` / `TestPiExtensionHasNoResidentBridgeState`
-  （`core/internal/cli/pi_extension_bridge_test.go`）强制。
-- **端到端**：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须出现
-  「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不再只有面包屑。
-- **降级路径**：子进程不可用时注入链**完整工作**（微缓存 / 跳过），Agent 不阻塞。
-- **连续两轮注入时 volatile 段的 GIT STATUS 必然是最新**——不再需要验证失效管道，
-  **每个进程都是全新的，没有任何可陈旧的状态**。这正是 per-call 相对常驻版
-  唯一且确定的正确性收益。
+- 往返测试以 `TestHookServeRoundTrip` 为唯一真跑往返的用例（文本断言换 transport 一条都不会红）；进程内缓存代码与其测试整体删除是删除的正确性证据，不是测试缺口。
+- per-call 专属用例：连续两次调用各自拿到正确且独立的结果（`TestHookServeCallsAreIndependent`）；两次调用之间杀掉子进程，下一次照常工作（`TestHookServeNewProcessAfterChildKilled`）；熔断与微缓存降级仅有文本断言，无行为级用例——TS 无运行时留下的已知缺口，由 e2e 兜底，不得当作已验证项。
+- 文本断言方向反转：TS 侧不得再出现预算常数或常驻复用结构（`TestPiExtensionHasNoBudgetConstant` / `TestPiExtensionHasNoResidentBridgeState`，`core/internal/cli/pi_extension_bridge_test.go`）。
+- 端到端：调试开关下 `opencode run` 必须出现「注入 STABLE N 字节」与「注入易变段 N 字节」两行；降级路径下注入链完整工作、Agent 不阻塞。
+- 连续两轮注入时 volatile 段的 GIT STATUS 必然最新——每个进程全新，没有可陈旧的状态。
+
+验证：go test ./internal/cli（`TestHookServeRoundTrip`、`TestHookServeCallsAreIndependent`、`TestHookServeNewProcessAfterChildKilled`、`TestPiExtensionHasNoBudgetConstant`）。
 
 ---
 
@@ -212,60 +98,34 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 完整映射差异的调查留在任务/会话；当前适用路径与映射规则见契约。
 
+验证：人工审阅（背景指针）。
+
 ### 实测的分叉面 {#disk-key-case-forks}
 
 历史对照样本仅用于解释为何必须使用完整映射；可执行规则与测试见契约和守护。
 
+验证：人工审阅（历史对照）。
+
 ### 契约 {#disk-key-contract}
 
-- **落盘键的大小写映射一律用 `jscompat.LowerCase`**（完整映射 + ASCII 快路径）。
-  禁止在这些路径上直接用 `strings.ToLower`，与 req:engineering#go-engineering-constraints 的 jscompat 铁律同源。
-  `jscompat.LowerCase` 的包注释已点名 U+0130 分叉作为其存在理由。
-  **判据不是「值域看起来像 ASCII」，而是「这个值从哪来、下游流到哪」**——
-  `platform.go` 那处紧挨着全 ASCII 的探测表，恰恰是最容易误判为安全的一处。
-- **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`core/internal/specrune/initbootstrap.go` 的 `lowerCaser`）是
-  绕开唯一出处的既有写法，本节**不把它作为范本**，新代码走 `jscompat`。
-- **`Slugify` 与 `SlugifyDeveloperName` 的其余规则不必相同**：后者额外做 NFKD 分解并
-  保留 Unicode 字母数字（`SlugifyDeveloperName` 是全 Unicode 目录名）。`Slugify` 本身
-  已随 slug 推导废除而删除（req:task-lifecycle#slug-explicit-contract），本文不再有
-  「ASCII slug」一侧可对。**统一的只有大小写映射这一项**，统一它是因为它决定
-  「读不读得懂上游写下的键」，而非外观一致性。
-- **`Slugify` 的一整条裁决已被取代**：原先的「首尾连字符裁剪、空串语义不变、
-  以空串守卫报错要求显式 `--slug`」已由 req:task-lifecycle#slug-explicit-contract 取代——
-  `--slug` 现在是必填输入，`CreateTask` 不再推导、`Slugify` 已删除。
-  那段正文保留在 git 历史与 `task-lifecycle.md` 的裁决记录里，本节不再声称有 slug 折叠。
-- **`SanitizeKey` 掩不住映射差异**：它的正则 `[^A-Za-z0-9._-]+` 只把 U+0307 换成
-  `_`，`i_stanbul` 与 `istanbul` 照样是两个键。**不要因为「后面还有一层清洗」
-  就认为差异被吸收了**。
-- **存量键不迁移**：slug 只在 `task create` 建目录时使用，不参与查找；平台/会话键
-  虽参与查找，但只有当 `SPECRUNE_PLATFORM` 被设成含 U+0130 类字符的值时才会有存量分叉——实践中无人如此设置。两处都**不写迁移**。
-- **`platformProjectEnv` 回退路径不变**：那张表的值是 ASCII 字面量，
-  env 分支的优先级顺序也**维持现状**：`SPECRUNE_PLATFORM` 权威，未设置时走
-  `*_PROJECT_DIR` 探测。本节只改映射、不改探测与优先级。
+- **落盘键的大小写映射一律用 `jscompat.LowerCase`**（完整映射 + ASCII 快路径），禁止直接用 `strings.ToLower`（U+0130 分叉，判据不是「值域看起来像 ASCII」，而是「这个值从哪来、下游流到哪」——`platform.go` 紧挨全 ASCII 探测表恰是最易误判处）。
+- 不是 `cases.Lower` 直调：开发者名 slug 的既有写法不作范本，新代码走 `jscompat`。
+- 开发者名 slug 与已删除的标题推导 slug 的其余规则不必相同；统一的只有大小写映射这一项（它决定读不读得懂上游写下的键）。
+- `--slug` 现在必填，`CreateTask` 不再推导、标题推导函数已删除（req:task-lifecycle#slug-explicit-contract），本节不再声称有 slug 折叠。
+- `SanitizeKey` 掩不住映射差异：不要因为后面还有一层清洗就认为差异被吸收。
+- 存量键不迁移（slug 不参与查找；平台/会话键只有被设成含 U+0130 类字符才会分叉，实践中无人如此设置）。
+- `platformProjectEnv` 回退路径与优先级不变：`SPECRUNE_PLATFORM` 权威，未设置时走项目目录探测；本节只改映射。
+
+验证：go test ./internal/specrune（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`）。
 
 ### 守护机制 {#disk-key-guard}
 
-- `specrune` 包 `TestDetectPlatformFullCaseMapping`：U+0130 → `i_stanbul`，
-  外加 ASCII 快路径；`TestDetectPlatformEnvPrecedence` 锁住两个 env 变量的取值顺序。
-- **`Slugify` 已删除，`TestSlugify` 随之消失**：它是被 req:task-lifecycle#slug-explicit-contract
-  整体废除的（slug 不再推导），不是改成调 `SlugifyDeveloperName`——后者只给开发者工作
-  区与 join 任务命名，两件事没有继承关系。本节不再声称有 slug 折叠覆盖。
-  仍活着的 slug 用例只有 `TestSlugifyDeveloperName`（`initbootstrap_test.go`）。
-- **U+03A3 在 `DetectPlatform` 上不可观测，测试不覆盖它**（见 28.2 第 2 类）：
-  `SanitizeKey` 正则把 `σ` / `ς` 一并换成 `_`。
-- 变异验证：`TestDetectPlatformFullCaseMapping` 的 U+0130 子用例必须能区分完整映射与简单映射，
-  否则等于没测。
-  **变异必须连带处理 import**：只改调用点会留下未使用的 `jscompat` 导入导致编译失败，
-  **那叫编译不过，不叫测试变红**。
-- `TestSlugifyDeveloperName`（`initbootstrap_test.go`）不回归。
+`TestDetectPlatformFullCaseMapping`（U+0130 → `i_stanbul` + ASCII 快路径）与 `TestDetectPlatformEnvPrecedence` 锁住映射与优先级；标题推导 slug 的测试随函数一起删除（不是改成调开发者名 slug，两件事没有继承关系）；U+03A3 在平台探测上不可观测（被清洗正则换掉），测试不覆盖；变异验证要求 U+0130 子用例能区分完整映射与简单映射，且变异必须连带处理 import（只改调用点会因未使用导入编译不过，那叫编译不过不叫测试变红）；`TestSlugifyDeveloperName` 不回归。
+
+验证：go test ./internal/specrune（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`、`TestSlugifyDeveloperName`）。
 
 ### 非目标 {#disk-key-non-goals}
 
-- 不改 `--slug` 显式传入的路径（用户自己给的名字，不做映射）。
-- 不改归档目录（`archive/<YYYY-MM>/`）与日期前缀 `MM-DD`。
-- 不给开发者名 slug 补 ASCII-only 约束（那是 `SlugifyDeveloperName` 的既有设计）。
-- 不改 `platformProjectEnv` 的表内容与探测顺序，不改 env 变量的优先级。
-- 不尝试还原上游 slugify 的实现细节（clean-room 拿不到上游语料），
-  只对齐**可验证的语义差**（大小写映射）。
+不改 `--slug` 显式传入的路径（用户自己给的名字不做映射）；不改归档目录与日期前缀；不给开发者名 slug 补 ASCII-only 约束；不改 `platformProjectEnv` 表内容与探测顺序、不改 env 优先级；不还原上游 slugify 的实现细节，只对齐可验证的语义差（大小写映射）。
 
----
+验证：人工审阅（边界声明，不可机械判定）。

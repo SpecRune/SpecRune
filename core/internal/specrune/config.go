@@ -112,6 +112,17 @@ func (c *Config) DispatchMode() string {
 	}
 }
 
+// SpecCheckStrict reports whether new advisory spec quality checks should gate.
+// Existing deterministic checks keep their own exit-code contract; this switch
+// only affects opt-in reports such as `specs --verify`.
+func (c *Config) SpecCheckStrict() bool {
+	if c == nil {
+		return false
+	}
+	v, ok := c.lookup("spec_check", "strict")
+	return ok && IsTrueConfigValue(v)
+}
+
 // DispatchPhase 返回某阶段的派发方式（inline / subagent）。
 //
 // phase 取 research / implement / check。阶段缺省、auto 或非法值都跟随全局

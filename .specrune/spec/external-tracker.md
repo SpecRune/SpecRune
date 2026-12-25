@@ -32,6 +32,8 @@
 - 回滚 = 把 `mode` 改回 `local`（`specrune init --tracker local` 只改这一行）；
   `task doc --refresh` 或 `task tracker adopt --remove` 之后本地 md 可随时由缓存重建。
 
+验证：go test ./internal/cli ./internal/tracker（两种模式与文档缓存断言）。
+
 ## 命令面 {#tracker-command-surface}
 
 `task tracker` 自成一级子命令族，清单只有 `trackerSubcommands`
@@ -122,6 +124,8 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - **在线模式下 `pr_url` 记 issue URL**：看板拿它做可点链接，`meta.tracker` 是结构化身份
   （`平台:owner/project#号码`）。两者同源，`pr_url` 不再是「PR 专用」。
 
+验证：go test ./internal/cli ./internal/tracker（命令面、平台判定与在线模式断言）。
+
 ## Azure DevOps 的 URL 形态 {#ado-url-shapes}
 
 `external_tracker.base_url` 的语义只有一条：**到 collection 之前为止的前缀**。
@@ -141,6 +145,8 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
   也不校验类型是否存在（由端点回答）。`tracker init --work-item-type` 首写，`specrune init --tracker-work-item-type`
   对已有段只能补空位 / 校验一致，不能覆盖已有值。
 - 交互式 `init` 会追问空 `base_url`（回车 = 云）。
+
+验证：go test ./internal/tracker（ADO URL 形态断言）。
 ## 令牌来源与 host 闸 {#tracker-credentials}
 
 令牌只来自两处，**永远不读 `config.yaml`**：`external_tracker.token_env` 指向的环境变量，
@@ -194,6 +200,8 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - **空令牌直接拒绝**：`Credential.normalize` 不接受空令牌，不悄悄退化成匿名请求
   （匿名访问私有 issue 只会得到 404，诊断成本远高于提前报错）。
 
+验证：go test ./internal/tracker ./internal/cli（令牌来源顺序与 host 闸断言）。
+
 ## 正文分节与漂移 {#tracker-body-sections}
 
 在线模式下三份正文按固定顺序拼在一个 issue body 里，每节以 marker 开头：
@@ -234,8 +242,12 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
   （GitHub/GitLab 的 `open`/`opened`、Azure 的 `New`/`Active`/…，判据是「不在已收尾黑名单里」），
   追加一条「收尾请跑 `task tracker push`」warning；归档**不联网**，也不自动推状态。
 
+验证：go test ./internal/tracker ./internal/cli（正文分节与漂移判定断言）。
+
 ## 附录 {#tracker-credentials-appendix}
 
 - **AAD 与「云」的判据（来历）**：`base_url` 的 host 后缀（`dev.azure.com` / `*.visualstudio.com` / `*.azure.com`）只是「是不是云」的推断，不是事实：云 ADO 走公司网关时 host 不是云域，内网 Server 本来就只认 PAT——两种都不是 host 名能裁定的，所以裁定权交给端点。
 - **子进程收尾（来历）**：只杀直接子进程不够——凭据助手的孙进程握着继承来的 stdout 管道时 `cmd.Run` 会一直挂在读管道上，5 秒预算形同虚设。git 缺凭据时直接读 `/dev/tty`（重定向 stdin 拦不住），GCM 还会弹 GUI，在 agent 里那等于永久挂起；凭据助手出错时常把整条 URL 回显进诊断句，所以用户信息段要抹掉。
 - **host 闸与裸旗标（来历）**：`config.yaml` 是入库文件，一条 PR 就能把 `base_url` 改到任意主机，本机已登录的令牌不该跟着走。裸 `--token-source` 静默落 `auto` 等于按兜底链换来源，正是该旗标要消灭的事（与裸 `--pr` 同一处置）。
+
+验证：人工审阅（凭据来源背景记录）。

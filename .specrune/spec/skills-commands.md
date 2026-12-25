@@ -5,6 +5,8 @@
 
 ## 技能安装模式与 `skills` 子命令 {#skills-install-modes}
 
+验证：go test ./internal/cli ./internal/specrune（`skills` 安装模式与落点断言）。
+
 ### 两种模式 {#skills-two-modes}
 
 `specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
@@ -29,6 +31,8 @@ project 仍要求目标目录已初始化。
 - 同一宿主 global / project 互斥：两处同时启用会重复注入；`init` / `update` 检测到
   两处都有受管技能时只提示迁移，不自动搬。
 
+验证：go test ./internal/cli（两种模式落点与 project 前置断言）。
+
 ### 命令契约 {#skills-command-contract}
 
 ```text
@@ -52,6 +56,8 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
 - 额外落点优先目录链接，失败回退真实副本并记录 `mode=symlink|copy`；DSH 路径由
   安装器传入，CLI 不猜。复制回退的副本不随共享根走，刷新规则见下。
+
+验证：go test ./internal/cli（`skills` 命令四子命令、退出码与 JSON 稳定字段断言）。
 
 #### 复制形态副本的逐文件刷新 {#skills-copy-refresh}
 
@@ -94,6 +100,8 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - **输出**：逐文件说明走 `warnings[]`，点名「落点/技能/文件」。`doctor` 只是把落后
   的副本报成「落后」并给刷新出路（不叫不可用、不报漂移）；与漂移并存时分开点名。
 
+验证：go test ./internal/specrune ./internal/cli（副本逐文件刷新与基线证据断言）。
+
 ### `migrate` 的先写后删 {#skills-migrate-contract}
 
 1. 读源 scope 清单；源不存在或不含技能且目标也未受管 → 明确报「没有可迁移的受管技能」，
@@ -107,6 +115,8 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 `--dry-run` 只输出计划。迁移不做自动备份：「先写后删」保证失败时源仍在，重跑收敛。
 切换模式不要求删除项目 `.specrune/`。
 
+验证：go test ./internal/cli（migrate 先写后删、dry-run 与 --force 断言）。
+
 ### 禁用、旧副本与 setup {#skills-disabled-legacy-setup}
 
 - 判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`。标记只影响自动
@@ -119,3 +129,5 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - `specrune-setup` 是 explicit-only 初始化入口：Claude / Pi / OpenCode 用
   `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
   `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底（已知边界）。
+
+验证：go test ./internal/cli ./internal/specrune（禁用标记、旧副本清理与 setup explicit-only 断言）。

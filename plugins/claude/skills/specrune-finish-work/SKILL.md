@@ -39,13 +39,13 @@ window's:
 ## Step 3: Record the session
 
 Before recording, handle every structured decision summary — including `Promote:`
-candidates a review round recorded in `review.md`. Promote only a cross-task,
-long-lived, verifiable, currently valid rule when its target spec, conflict
-result, and supersedes relation are clear; otherwise keep it in the task record
-and prompt. Controlled promotion goes through `specrune-update-spec`, writes
-only the summary to an existing spec, preserves the source task and
-`取代：req:<file>#<slug>`, and never scans the whole design or writes
-session/mem. A failed or ambiguous promotion must not block finish or archive.
+candidates in `review.md`. Promote only a cross-task, long-lived, verifiable,
+currently valid behavior rule when target spec, conflict result and supersedes
+relation are clear; otherwise keep the detail in the task record and prompt. Route
+mechanical facts to tests/assertions and leave a verification pointer in the
+spec block. Use `specrune-update-spec`; preserve the source task and
+`取代：req:<file>#<slug>`; never scan the whole design or write session/mem.
+Failed or ambiguous promotion must not block finish or archive.
 
 Verify every acceptance criterion in `prd.md` first — the summary claims what
 happened. Claim only checks you ran; an unverified criterion is recorded as

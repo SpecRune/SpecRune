@@ -33,6 +33,8 @@
 **跨 major 冻结**：插件可以只认自己声明支持的 major。同一 major 内，下面列出的
 命令、字段与错误语义不得删除或改变含义；只允许追加。
 
+验证：go test ./internal/specrune ./internal/cli（协议版本常量与升级规则断言）。
+
 ---
 
 ## 命令面 {#command-surface}
@@ -50,11 +52,13 @@
 | `specrune task` | 任务全生命周期 | 子命令 + 任务引用 | 文本或 JSON | 未知子命令 → 2；任务不存在 → 1 |
 | `specrune session` | 会话记录读写 | `record` / `log` | 文本或 JSON | 缺 `--title` → 2；记录不存在 → 1 |
 | `specrune mem` | 宿主原始对话检索 | `list` / `search` / `context` / `extract` / `projects` | 文本或 JSON | 参数错 → 2；会话不存在 → 1 |
-| `specrune specs` | 规范清单与校验 | `--package` `--check` `--fix` `--json` | 文本或 JSON | `--check` 真错误 → 1 |
+| `specrune specs` | 规范清单与校验 | `--package` `--check` `--fix` `--impact` `--since` `--files` `--verify` `--strict` `--json` | 文本或 JSON | `--check` 真错误 → 1；`--impact` 恒 0；`--verify` 仅严格模式缺失验证 → 1 |
 | `specrune doctor --json` | 安装/契约自检 | `--json` `--fix` | JSON | errors>0 → 1 |
 
 退出码语义见 req:core/cli-command-surface#exit-code-table：`0` 成功、`1`
 执行/环境错误、`2` 用法错误。**退出码与 `--json` 无关**——两侧必须相同。
+
+验证：go test ./internal/cli（命令面退出码与 `--json` 一致性断言）。
 
 ### `context` 与 `context compile` {#context-fields}
 
@@ -84,6 +88,8 @@
 | `warnings` | string[]? | 编译期告警（如包名拼错）；无告警时缺省 |
 
 预算触顶只写 stderr 告警，不改 stdout 契约与退出码。
+
+验证：go test ./internal/cli ./internal/specrune（context 与 compile 稳定字段断言）。
 
 ### `task` / `session` / `mem` / `specs` 的稳定字段 {#group-fields}
 
@@ -125,6 +131,8 @@
 > `plugins/`，宿主安装状态归各自安装器的 `status`）。旧消费方读该字段会得到
 > `undefined`，按「没有诊断」处理即可；手工清理指引见各插件 README。
 
+验证：go test ./internal/cli（`task` / `session` / `mem` / `specs` 稳定 JSON 字段断言）。
+
 ---
 
 ## `hook-serve` 帧协议 {#hook-serve-frames}
@@ -164,6 +172,8 @@
 - 方法超预算 → **不写响应**，进程退出；迟到答案与「本轮没拿到」等价
   （req:injection-chain#injection-pipeline-hard-constraints）。
 
+验证：go test ./internal/cli（`hook-serve` 帧往返、错误语义与超预算退出断言）。
+
 ---
 
 ## 兼容规则 {#compatibility}
@@ -176,6 +186,8 @@
 4. **`--json` 与文本同源**：同一命令两种输出形态的退出码与数据语义必须一致。
 5. **不把内部字段当契约**：`context compile` 的 `entries` / `dropped` 等诊断字段
    不在稳定面内；插件需要它们时应显式登记到本文。
+
+验证：人工审阅（兼容规则声明）与 go test ./internal/cli（协议演进断言）。
 
 ---
 
@@ -191,3 +203,5 @@
 
 **变异验证**：删掉 `hookResponse` 的 `Protocol` 字段或本文的一条命令行，对应测试
 必须变红；恢复后全绿。只在文档改数字、不改常量同样会红——两者共用一个来源。
+
+验证：go test ./internal/specrune ./internal/cli（本文契约测试锚点表所列断言）；node --test plugins/*/test/*.test.mjs（跨侧行为测试）。
