@@ -11,13 +11,15 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 # Match the installer when tests run via an x64 Python under Rosetta.
 TARGET = subprocess.check_output(
     ["node", "-p", 'process.platform + "-" + process.arch'], text=True
 ).strip()
-NATIVE = Path(__file__).resolve().parents[2] / "native" / TARGET
+PACKAGE = Path(__file__).resolve().parents[2]
+NATIVE = PACKAGE / "native" / TARGET
 GUARD = Path(os.environ.get("SPECRUNE_GOAL_BIN") or NATIVE / "specrune-goal").resolve()
 BINARY = os.environ.get("SPECRUNE_TEST_BIN") or shutil.which("specrune")
 TASKS = ".specrune/tasks"
@@ -557,6 +559,143 @@ class IsolationTests(unittest.TestCase):
             return False
         finally:
             os.close(fd)
+
+    def installer(self, *args, binary=BINARY):
+        return subprocess.run(
+            ["node", PACKAGE / "bin/specrune-codex.mjs", *args],
+            cwd=self.repo,
+            env=dict(self.environment, SPECRUNE_BIN=str(binary)),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            text=True,
+        )
+
+    def pause_cli(self, command):
+        wrapper = self.root / "pause-cli"
+        wrapper.write_text(
+            "#!/bin/sh\nset -eu\n"
+            + f'if [ "$1 ${{2:-}}" = "{command}" ]; then\n'
+            + self.barrier()
+            + "\nfi\nexec "
+            + shlex.quote(str(BINARY))
+            + ' "$@"\n'
+        )
+        wrapper.chmod(0o755)
+        return wrapper
+
+    @contextmanager
+    def paused(self, run, *args, binary):
+        ready = self.root / "ready"
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(run, *args, binary=binary)
+            try:
+                self.wait_for(lambda: ready.exists() or future.done(), "CLI barrier")
+                if future.done():
+                    self.fail(f"Process exited before barrier: {future.result()}")
+                yield future
+            finally:
+                (self.root / "release").touch()
+
+    def race_installer(self, action, *args):
+        wrapper = self.pause_cli(
+            "task current" if action == "pin" else "task " + action
+        )
+        if action != "pin":
+            self.expect(self.guard("pin", binary=wrapper), "running")
+        if action == "archive":
+            self.expect(self.guard("finish", binary=wrapper), "finished")
+            self.git("add", REF)
+            self.git("commit", "-qm", "Record completion evidence")
+
+        def assets():
+            return [
+                snapshot(self.repo / ".codex"),
+                snapshot(self.repo / ".agents"),
+                snapshot(self.repo / ".specrune/.state"),
+                snapshot(Path(self.environment["CODEX_HOME"])),
+            ]
+
+        with self.paused(self.guard, action, binary=wrapper) as operation:
+            self.assertTrue(self.lock_held())
+            if action == "pin":
+                self.assertEqual(snapshot(self.receipts), {})
+            before = assets()
+            result = self.installer(*args)
+            self.assertEqual(result.returncode, 1, result)
+            self.assertIn("Goal 工作树锁", result.stderr)
+            self.assertTrue(assets() == before, "Installer changed protected assets")
+        phase = {"pin": "running", "finish": "finished", "archive": "archived"}
+        self.expect(operation.result(), phase[action])
+        return wrapper
+
+    def install_project(self):
+        installed = self.installer("install", "--scope", "project")
+        self.assertEqual(installed.returncode, 0, installed)
+        hooks = self.repo / ".codex/hooks.json"
+        self.assertIn("PreToolUse", json.loads(hooks.read_bytes())["hooks"])
+
+    def test_installer_project_uninstall_while_pinning(self):
+        self.install_project()
+        self.race_installer("pin", "uninstall", "--scope", "project")
+
+    def test_installer_plugin_upgrade_while_pinning(self):
+        shim = (PACKAGE / "test/fake-codex.mjs").as_uri()
+        codex = self.root / "codex"
+        codex.write_text(
+            self.command(
+                "node",
+                "--input-type=module",
+                "-e",
+                f'import {{shim}} from "{shim}"; process.stdout.write(shim)',
+            )
+        )
+        codex.chmod(0o755)
+        self.environment["PATH"] = (
+            str(self.root) + os.pathsep + self.environment["PATH"]
+        )
+        old = self.root / "old-cli"
+        old.symlink_to(BINARY)
+        installed = self.installer("plugin", "install", binary=old)
+        self.assertEqual(installed.returncode, 0, installed)
+
+        # Changing the CLI path forces replacement of the managed plugin and cache.
+        def check_cli(path):
+            status = self.installer("plugin", "status", "--json")
+            self.assertEqual(status.returncode, 0, status)
+            hooks = Path(json.loads(status.stdout)["path"])
+            (group,) = json.loads(hooks.read_bytes())["hooks"]["SessionStart"]
+            expected = json.dumps(str(path), ensure_ascii=False) + " codex-hook"
+            self.assertEqual(group["hooks"][0]["command"], expected)
+
+        check_cli(old)
+        wrapper = self.race_installer("pin", "plugin", "install")
+        self.expect(self.guard("release", binary=wrapper), "released")
+        upgraded = self.installer("plugin", "install")
+        self.assertEqual(upgraded.returncode, 0, upgraded)
+        check_cli(BINARY)
+
+    def test_installer_project_install_during_finish(self):
+        self.race_installer("finish", "install", "--scope", "project")
+
+    def test_installer_project_install_during_archive(self):
+        self.race_installer("archive", "install", "--scope", "project")
+        self.install_project()
+
+    def test_installer_blocks_first_pin_until_uninstall_completes(self):
+        self.install_project()
+        wrapper = self.pause_cli("skills remove")
+        with self.paused(
+            self.installer, "uninstall", "--scope", "project", binary=wrapper
+        ) as operation:
+            self.assertFalse(self.receipts.exists())
+            result = self.guard("pin")
+            self.assertEqual(result.returncode, 1, result)
+            self.assertIn("worktree busy", json.loads(result.stdout)["reason"])
+            self.assertEqual(snapshot(self.receipts), {})
+        result = operation.result()
+        self.assertEqual(result.returncode, 0, result)
+        self.assertFalse((self.repo / ".codex/skills/specrune-goal").exists())
 
     def interrupt(self, action, phase, binary=BINARY, *, whole_stage=False):
         (receipt,) = self.receipts.glob("*.json")

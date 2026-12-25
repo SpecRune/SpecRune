@@ -21,7 +21,7 @@ const parse = (file) => JSON.parse(content(file));
 const target = process.platform + "-" + process.arch;
 const supported = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].includes(target);
 if (supported) {
-  for (const entry of ["package.json", "bin", "src", "goal", "assets", "hooks.json"]) {
+  for (const entry of ["package.json", "bin", "src", "goal", "assets", "agents", "hooks.json"]) {
     cpSync(join(source, entry), join(pkg, entry), { recursive: true });
   }
   buildGoal(pkg, parse(join(pkg, "package.json")).version, [target]);
@@ -230,4 +230,37 @@ test("重复安装修复二进制执行位，未变化时避免改写", posix, (
   assert.equal(info.mode & 0o777, 0o755);
   invoke("install");
   assert.equal(statSync(file).ino, info.ino);
+});
+
+test("独立 Goal 安装与卸载拒绝 hooks.json 重复键，保留原文和已装资产", posix, (t) => {
+  const { hooks, skill, invoke } = project(t);
+  const manifest = join(skill, ".install.json");
+  invoke("install");
+  const installed = content(manifest);
+  const original = content(hooks);
+  for (const duplicate of [
+    '"hooks":{"Stop":[]}',
+    '"user":[{"command":"a","command":"b"}]',
+    '"user":{"name":"a","na\\u006de":"b"}',
+  ]) {
+    const raw = Buffer.from('{' + duplicate + ',' + original.slice(1));
+    write(hooks, raw);
+    for (const action of ["install", "uninstall"]) {
+      invoke(action, 1);
+      assert.deepEqual(readFileSync(hooks), raw);
+      assert.equal(content(manifest), installed);
+      assert.ok(existsSync(join(skill, "scripts/specrune-goal")));
+    }
+  }
+});
+
+test("独立 Goal 安装拒绝没有项目清单的 codex-hook，包括同名裸命令", posix, (t) => {
+  const { hooks, skill, invoke } = project(t);
+  for (const command of ['"/other/specrune" codex-hook', "specrune codex-hook"]) {
+    const template = content(join(pkg, "hooks.json")).replaceAll('"specrune codex-hook"', JSON.stringify(command));
+    write(hooks, template);
+    invoke("install", 1);
+    assert.equal(content(hooks), template);
+    assert.ok(!existsSync(skill));
+  }
 });

@@ -239,6 +239,30 @@ func waitLock(file *os.File, timeout time.Duration) {
 	}
 }
 
+// Guard the first pin before its receipt directory exists. Runtime requests
+// share this lock and still serialize on stateDir, including inherited stages.
+func worktreeLease() *os.File {
+	dir := must(os.Open("."))
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		_ = dir.Close()
+		panic(fmt.Errorf("worktree busy: cannot acquire Goal lock: %w", err))
+	}
+	return dir
+}
+
+// Node keeps its copy of the open directory descriptor until all installer
+// writes (or rollback) finish. Never LOCK_UN the shared file description here.
+func installLock() error {
+	var info syscall.Stat_t
+	if err := syscall.Fstat(3, &info); err != nil {
+		return err
+	}
+	if info.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+		return errors.New("expected a directory for Goal lock")
+	}
+	return syscall.Flock(3, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
 func request(args []string) (output doc) {
 	defer func() {
 		if lock != nil {
@@ -263,6 +287,8 @@ func request(args []string) (output doc) {
 	if len(args) == 3 {
 		ref = args[2]
 	}
+	lease := worktreeLease()
+	defer func() { _ = lease.Close() }()
 	prepare(action)
 	state := execute(action, ref)
 	output = doc{"ok": true}
@@ -281,6 +307,13 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "_install-lock":
+			if err := installLock(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Println("locked")
+			return
 		case "hook":
 			runHook(os.Stdin, os.Stdout)
 			return

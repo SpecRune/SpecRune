@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -329,4 +332,65 @@ test("合法回执允许各对象独立使用同名字段及含转义引号的�
     note: '😀 } "phase": "running" { \\',
   }));
   assert.match(run(["plugin", "install", "--dry-run"]), /specrune@specrune-local/);
+});
+
+test("没有回执时，工作树或回执目录锁仍阻止所有安装入口，解锁后可重试", {
+  skip: !supported && "当前平台无可安装的 Goal 组件",
+}, (t) => {
+  const { cwd, run, codex, status } = fixture(t);
+  const nested = join(cwd, "src");
+  const state = join(cwd, ".specrune/.runtime/codex-goal");
+  const hooks = join(cwd, ".codex/hooks.json");
+  const binary = join(cwd, ".codex/skills/specrune-goal/scripts/specrune-goal");
+  mkdirSync(nested);
+  write(join(cwd, ".specrune/workflow.md"), "# workflow");
+  run(["goal", "install"]);
+  const before = readFileSync(hooks);
+  for (const dir of [cwd, state]) {
+    mkdirSync(dir, { recursive: true });
+    const fd = openSync(dir, "r");
+    try {
+      const owner = spawnSync(binary, ["_install-lock"], { stdio: ["ignore", "pipe", "pipe", fd] });
+      assert.equal(owner.status, 0, String(owner.stderr));
+      for (const verb of ["install", "uninstall"]) {
+        for (const args of [
+          ["goal", verb, "--dir", cwd], [verb, "--scope", "project", "--dir", cwd, "--force"],
+          ["plugin", verb], [verb, "-g", "--force"],
+        ]) {
+          assert.match(run(args, 1, nested), /Goal 工作树锁/);
+        }
+      }
+      assert.equal(status().installed, false);
+      assert.deepEqual(readFileSync(hooks), before);
+      assert.deepEqual(readdirSync(codex), []);
+    } finally {
+      closeSync(fd);
+    }
+    run(["goal", "install"]);
+  }
+  run(["goal", "uninstall"]);
+  assert.equal(existsSync(hooks), false);
+});
+
+test("安装包缺少锁程序或程序未确认加锁时，卸载不退化为扫描回执", {
+  skip: !supported && "当前平台无可安装的 Goal 组件",
+}, (t) => {
+  const { cwd, env, run } = fixture(t);
+  write(join(cwd, ".specrune/workflow.md"), "# workflow");
+  run(["goal", "install"]);
+  const hooks = join(cwd, ".codex/hooks.json");
+  const before = readFileSync(hooks);
+  const pkg = join(cwd, "partial");
+  for (const dir of ["bin", "src"]) cpSync(join(dirname(bin), "..", dir), join(pkg, dir), { recursive: true });
+  const helper = join(pkg, "native", process.platform + "-" + process.arch, "specrune-goal");
+  for (const stub of [null, "#!/bin/sh\nexit 0\n"]) {
+    if (stub) write(helper, stub);
+    const result = spawnSync(process.execPath, [join(pkg, "bin/specrune-codex.mjs"), "goal", "uninstall"], {
+      cwd, env, encoding: "utf8",
+    });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /Goal 工作树锁/);
+    assert.deepEqual(readFileSync(hooks), before);
+  }
+  run(["goal", "uninstall"]);
 });

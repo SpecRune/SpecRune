@@ -56,24 +56,19 @@ function projectConfigs(start) {
 }
 
 // 全局插件只能检查调用目录可见的项目，不推测其他仓库的运行状态。
-export function checkVisibleGoals(cwd) {
-  for (const dir of projectConfigs(cwd)) checkActiveGoal(dirname(dir));
+export function checkVisibleGoals(cwd, locks) {
+  for (const dir of projectConfigs(cwd)) {
+    const root = dirname(dir);
+    if (statSync(root, { throwIfNoEntry: false })) checkActiveGoal(root, locks);
+  }
 }
 
-// JSON.parse 会覆盖同一对象中的重复键。先让它校验语法，再按完整字符串和
-// 容器边界逐层核对键名，使安装器和 Go 运行时对歧义回执的处理一致。
-function readGoalReceipt(file) {
-  const bytes = readFileSync(file);
-  if (bytes.length > 1024 * 1024) throw Error("Goal 回执过大，请核对 " + file);
-  const invalid = () => Error("Goal 回执无效或含重复字段，请核对 " + file);
-  let text, state;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    state = JSON.parse(text);
-  } catch {
-    throw invalid();
-  }
-  if (!state || Array.isArray(state) || typeof state !== "object") throw invalid();
+// JSON.parse 会覆盖重复键。先校验语法，再按对象边界核对解码后的键名。
+export function parseUniqueJSON(raw, file = "hooks.json") {
+  const text = typeof raw === "string"
+    ? raw
+    : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
+  const value = JSON.parse(text);
   const stack = [];
   const tokens = /"(?:[^"\\]|\\.)*"\s*:?|[{}\[\]]|[^\s{}\[\],":]+/g;
   for (const [token] of text.matchAll(tokens)) {
@@ -81,20 +76,36 @@ function readGoalReceipt(file) {
       stack.pop();
       continue;
     }
-    if (stack.length > 128) throw invalid();
+    if (stack.length > 128) throw Error(file + " 嵌套过深");
     if (token === "{") stack.push(new Set());
     else if (token === "[") stack.push(null);
     else if (token.endsWith(":")) {
       const key = JSON.parse(token.slice(0, -1));
       const keys = stack.at(-1);
-      if (keys.has(key) || /[\ud800-\udfff]/u.test(key)) throw invalid();
+      if (keys.has(key) || /[\ud800-\udfff]/u.test(key)) throw Error(file + " 含重复或无效字段，请先核对");
       keys.add(key);
     }
   }
-  return state;
+  return value;
 }
 
-export function checkActiveGoal(root) {
+function readGoalReceipt(file) {
+  const bytes = readFileSync(file);
+  if (bytes.length > 1024 * 1024) throw Error("Goal 回执过大，请核对 " + file);
+  try {
+    const state = parseUniqueJSON(bytes, file);
+    if (state && !Array.isArray(state) && typeof state === "object") return state;
+  } catch {
+    // 不把回执内容带进解析错误。
+  }
+  throw Error("Goal 回执无效或含重复字段，请核对 " + file);
+}
+
+export function checkActiveGoal(root, locks) {
+  // 首次 pin 尚未创建回执目录。先锁工作树根，再与既有运行时及其子进程共享目录锁。
+  // 只有显式预览传 null。直接调用底层 adapter 也不能跳过互斥。
+  if (locks === undefined) throw Error("缺少 Goal 工作树锁，请通过 Codex 安装器执行");
+  locks?.acquire(root);
   let dir = root;
   for (const part of [".specrune", ".runtime", "codex-goal"]) {
     dir = join(dir, part);
@@ -102,6 +113,7 @@ export function checkActiveGoal(root) {
     if (!stat) return;
     if (!stat.isDirectory()) throw Error("Goal 状态路径不是目录或为符号链接，请核对 " + dir);
   }
+  locks?.acquire(dir);
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue;
     const file = join(dir, name);
@@ -121,9 +133,21 @@ export function isGoalHookCommand(command) {
     /(?:^|[/\\])skills[/\\]specrune-goal[/\\]scripts[/\\](?:hook\.py|specrune-goal)\b/.test(command);
 }
 
+// 文件模式遇到语法错误时保留原文并告警。语法合法但有歧义的文件必须阻止写入。
+export function readHookEvents(path, keepInvalid, raw = readConfig(path)) {
+  if (!raw.trim()) return {};
+  try {
+    return parseUniqueJSON(raw, path)?.hooks ?? {};
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    if (keepInvalid) return {};
+    throw Error("无法解析 Codex Hooks，请先核对 " + path);
+  }
+}
+
 // 两种入口共享同一套来源检查。文件安装只允许在目标文件中更新已认领的命令。
 export function checkHookSources({
-  root, cwd, user = root, ownsFileHook, sameRoot, allowProjectGoal = false,
+  root, cwd, user = root, ownsFileHook, sameRoot, allowProjectGoal = false, targetHooks,
 }) {
   const directories = new Set([root, user, ...projectConfigs(cwd)]);
   for (const dir of directories) {
@@ -138,22 +162,15 @@ export function checkHookSources({
         throw Error("已有 codex-hook 或 Goal Hook，请先处理以免重复注入。配置文件 " + config);
     }
     const path = join(dir, "hooks.json");
-    const raw = readConfig(path);
-    if (!raw.trim()) continue;
-    let events;
-    try {
-      events = JSON.parse(raw)?.hooks ?? {};
-    } catch {
-      // 文件模式遇到不可解析的目标文件会保留原文并告警。
-      if (dir === root && ownsFileHook) continue;
-      throw Error("无法解析 Codex Hooks，请先核对 " + path);
-    }
+    const events = dir === root
+      ? readHookEvents(path, Boolean(ownsFileHook), targetHooks)
+      : readHookEvents(path);
     for (const [event, groups] of Object.entries(events)) {
       if (!Array.isArray(groups)) continue;
       for (const group of groups) {
         if (!Array.isArray(group?.hooks)) continue;
         for (const entry of group.hooks) {
-          if (/\bcodex-hook\b/.test(entry?.command) && !(dir === root && ownsFileHook?.(entry)))
+          if (/\bcodex-hook\b/.test(entry?.command) && !(dir === root && ownsFileHook?.(entry, event, group)))
             throw Error("已有 codex-hook，请先处理以免重复注入。配置文件 " + path);
           if (isGoalHookCommand(entry?.command) && !(allowProjectGoal && dir === root && event === "PreToolUse"))
             throw Error("已有 Goal Hook，请先处理以免重复注入。配置文件 " + path);
@@ -209,7 +226,7 @@ export function nativeHooks({ root, version, cli, env, defaultHooks, hookCommand
   };
 }
 
-export function pluginCommand(args, { core, version, defaultHooks, hookCommandForBinary, sameRoot }) {
+export function pluginCommand(args, { core, locks, version, defaultHooks, hookCommandForBinary, sameRoot }) {
   const [verb, flag] = args;
   if (args.length === 1 && ["-h", "--help"].includes(verb)) {
     console.log(pluginUsage);
@@ -224,7 +241,7 @@ export function pluginCommand(args, { core, version, defaultHooks, hookCommandFo
     return 2;
   }
   const root = userRoot();
-  if (verb !== "status") checkVisibleGoals(process.cwd());
+  if (verb !== "status") checkVisibleGoals(process.cwd(), flag ? null : locks);
   if (verb === "install") {
     checkHookSources({ root, cwd: process.cwd(), sameRoot });
   }

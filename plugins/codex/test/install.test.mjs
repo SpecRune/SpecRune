@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -1995,3 +1997,107 @@ test("在可见项目的 Goal 运行期间禁止修改全局原生插件，查�
   invoke(["uninstall", "-g"]);
   assert.equal(status().installed, false);
 });
+
+test("宿主拒绝 hooks.json 重复键，在初始化、写入和卸载前停止", () => {
+  const root = tempDir("codex-duplicate-hooks-");
+  const hooks = join(root, ".codex/hooks.json");
+  const agent = join(root, ".codex/agents/specrune-check.toml");
+  const manifest = join(root, ".specrune/.state/plugins/codex.json");
+  const log = join(root, "calls.log");
+  const blocked = (action, raw) => {
+    write(hooks, raw);
+    const result = run([action, "--dir", root, "--force"], { env: { SPECRUNE_FAKE_CLI_LOG: log } });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /hooks\.json.*重复/);
+    assert.deepEqual(readFileSync(hooks), Buffer.from(raw));
+    assert.ok(!cliCalls(log).some(([cmd]) => cmd === "init" || cmd === "skills"));
+  };
+  blocked("install", '{"hooks":{"Stop":[]},"h\\u006foks":{}}');
+  assert.ok(!existsSync(join(root, ".specrune")));
+  assert.ok(!existsSync(agent));
+  unlinkSync(hooks);
+  const installed = run(["install", "--dir", root]);
+  assert.equal(installed.status, 0, installed.stderr);
+  const original = readFileSync(hooks, "utf8");
+  const state = readFileSync(manifest);
+  blocked("uninstall", '{"user":{"a":1,"a":2},' + original.slice(1));
+  assert.deepEqual(readFileSync(manifest), state);
+  assert.ok(existsSync(agent));
+});
+
+test("独立 Goal 只接受项目清单和模板能核实的会话 Hook，并保留同组用户命令", posixGoal, () => {
+  const root = projectDir("codex-goal-session-hooks-");
+  const hooks = join(root, ".codex/hooks.json");
+  const state = join(root, ".specrune/.state/plugins/codex.json");
+  const skill = join(root, ".codex/skills/specrune-goal");
+  const source = fakeSkillsCli(tempDir("codex cli with spaces-"));
+  const installed = run(["install", "--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(installed.status, 0, installed.stderr);
+  const goal = (action) => run(["goal", action, "--dir", root]);
+  assert.equal(goal("uninstall").status, 0);
+  const doc = readJson(hooks);
+  const manifest = readJson(state);
+  doc.hooks.SessionStart[0].hooks.push({ type: "command", command: "echo user" });
+  write(hooks, JSON.stringify(doc));
+  const valid = goal("install");
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.deepEqual(readJson(hooks).hooks.SessionStart, doc.hooks.SessionStart);
+  assert.equal(goal("uninstall").status, 0);
+  for (const change of [
+    (events, entry) => { entry.command = expectedGlobalHookCommand(DEFAULT_CLI); },
+    (events, entry) => { entry.command += " --other"; },
+    (events, entry) => { entry.command = "echo changed"; },
+    (events, entry) => { entry.timeout++; },
+    (events, entry) => { entry.type = "other"; },
+    (events) => { events.Stop = events.SessionStart; delete events.SessionStart; },
+    (events) => { events.SubagentStart[0].matcher = ".*"; },
+    (events, entry) => { events.SessionStart[0].hooks.push(entry); },
+    (events, entry, record) => { record.cliPath = DEFAULT_CLI; },
+    (events, entry, record) => { record.files[0].path = "other.toml"; },
+    (events, entry, record) => { record.files[0].sha256 = "bad"; },
+    (events, entry, record) => { record.host = "codex"; record.hookMode = "file"; },
+    (events, entry, record) => { record.protocol++; },
+  ]) {
+    const copy = structuredClone(doc);
+    const record = structuredClone(manifest);
+    change(copy.hooks, copy.hooks.SessionStart[0].hooks[0], record);
+    const raw = JSON.stringify(copy);
+    write(hooks, raw);
+    write(state, JSON.stringify(record));
+    const blocked = goal("install");
+    assert.equal(blocked.status, 1, String(change));
+    assert.match(blocked.stderr, /codex-hook|清单/);
+    assert.equal(readFileSync(hooks, "utf8"), raw);
+    assert.ok(!existsSync(skill));
+  }
+});
+
+for (const action of ["install", "uninstall"]) {
+  test(`跨项目沿用全局清单时，${action} 同时检查调用目录和 --dir 的 Goal 锁与回执`, posixGoal, () => {
+    const { cwd, invoke, status, skills } = nativeHost();
+    const other = projectDir("codex-goal-other-");
+    const binary = join(INSTALLER_ROOT, "native", target, "specrune-goal");
+    invoke(["install", "-g"]);
+    const original = status();
+    const calls = skills();
+    const args = [action, "--dir", other];
+    for (const project of [other, cwd]) {
+      const fd = openSync(project, "r");
+      try {
+        const owner = spawnSync(binary, ["_install-lock"], { stdio: ["ignore", "pipe", "pipe", fd] });
+        assert.equal(owner.status, 0, String(owner.stderr));
+        assert.match(invoke(args, 1), /Goal 工作树锁/);
+      } finally {
+        closeSync(fd);
+      }
+      const receipt = join(project, ".specrune/.runtime/codex-goal/thread.json");
+      write(receipt, '{"phase":"running"}');
+      assert.match(invoke(args, 1), /仍有活动/);
+      write(receipt, '{"phase":"released"}');
+    }
+    assert.deepEqual(skills(), calls);
+    assert.deepEqual(status(), original);
+    invoke(args);
+    assert.equal(status().installed, action === "install");
+  });
+}

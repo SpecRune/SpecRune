@@ -81,7 +81,7 @@ npx specrune-codex plugin uninstall
 
 > 用 $specrune:specrune-goal 推进当前已批准的任务。先核对分支、任务、验收标准和工作流。只允许实现和验证。不要结束任务、提交、归档或写入外部系统。
 
-通过宿主安装器执行 `status --json`，检查 `goal.installed`、`goal.hook`、`goal.supported` 和 `goal.runtime`。已登记的处理器仍需由用户在 Codex 中审阅。升级旧项目组件时仅清理清单中可验证的旧脚本。升级或卸载全局插件前，先确认使用它的其他工作树没有活动任务或待恢复记录。安装器无法遍历所有仓库。
+通过宿主安装器执行 `status --json`，检查 `goal.installed`、`goal.hook`、`goal.supported` 和 `goal.runtime`。已登记的处理器仍需由用户在 Codex 中审阅。升级旧项目组件时仅清理清单中可验证的旧脚本。安装器与 Goal 共用工作树锁。如果提示锁被占用，等当前操作结束后再试。升级或卸载全局插件前，先确认使用它的其他工作树没有活动任务或待恢复记录。安装器无法遍历所有仓库。
 
 ### 自有本地市场
 
@@ -169,6 +169,9 @@ npx specrune-codex bundle --out ./plugins/specrune --cli "$(command -v specrune)
   }
 }
 ```
+
+如果同一对象中有重复键（包括写成 Unicode 转义的同名键），安装和卸载都会停止。请先核对并合并重复项，再重试。
+单独执行 `goal install` 时，已有的会话 Hook 必须与项目安装清单中的 CLI 路径和包内事件模板匹配。遇到来源冲突时，请先检查命令、参数和 matcher。
 
 用户自己的其它事件、分组与顶层键原样保留。同一事件里已经有本工具组且
 matcher 与模板一致时只更新命令，不重复追加；升级（路径变化）也只会替换旧
