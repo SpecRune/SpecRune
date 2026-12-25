@@ -23,8 +23,6 @@ package mem
 //  6. 压缩边界（compaction）标记。
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,57 +165,6 @@ func seedParityCodex(t *testing.T, id string) string {
 	return file
 }
 
-// seedParityGrok 铺一份 Grok 会话：summary.json + chat_history.jsonl。
-func seedParityGrok(t *testing.T, id string) string {
-	t.Helper()
-	dir := filepath.Join(grokProjectDirFromCwd(parityCwd), id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	summary := map[string]any{
-		"info":            map[string]any{"id": id, "cwd": parityCwd},
-		"created_at":      "2026-07-01T10:00:00.000Z",
-		"updated_at":      "2026-07-01T10:00:05.000Z",
-		"session_summary": "parity grok session",
-	}
-	raw, err := json.Marshal(summary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "summary.json"), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	file := filepath.Join(dir, "chat_history.jsonl")
-	writeJSONL(t, file, []any{
-		map[string]any{
-			"type": "user", "timestamp": "2026-07-01T10:00:01.000Z",
-			"content": []any{
-				map[string]any{"type": "text", "text": parityUserText},
-			},
-		},
-		map[string]any{
-			"type": "assistant", "timestamp": "2026-07-01T10:00:02.000Z",
-			"content": []any{
-				map[string]any{"type": "text", "text": parityAssistantA},
-				map[string]any{"type": "reasoning", "text": "internal"},
-				map[string]any{"type": "text", "text": parityDropAfterClean},
-				map[string]any{"type": "text", "text": parityAssistantB},
-			},
-			"tool_calls": []any{
-				map[string]any{"name": "run_terminal_command",
-					"arguments": map[string]any{"cmd": parityShellCommand()}},
-			},
-		},
-		// 引导注入：原始长度超阈值 → 整轮不出现。
-		map[string]any{
-			"type": "user", "timestamp": "2026-07-01T10:00:03.000Z",
-			"content": parityBootstrapBlocks("text"),
-		},
-	})
-	return file
-}
-
 // seedParityOpencode 铺一个 OpenCode v2 库。
 //
 // text 分片里夹一个清洗后为空的 —— OpenCode **条件**收录，所以它不产生空行；
@@ -244,57 +191,6 @@ func seedParityOpencode(t *testing.T, id string) {
 		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
 			` ('m4', '` + id + `', 'assistant', 4, 4000, 4000, '{"time":{"created":4000},"content":[{"type":"text","text":"` +
 			escapeSQLString(parityNoiseLong) + `"}]}' )`,
-	}
-	createSQLiteDB(t, path, stmts...)
-}
-
-// seedParityDevin 铺一个 Devin CLI 库：主链 user / assistant（含 exec）。
-//
-// 注意 Devin **没有**分片循环——message_nodes 的 chat_message 已经是扁平文本，
-// devinBuildTurn 直接处理 node.Text。R1 不动它，这里只保证输出参与对照。
-func seedParityDevin(t *testing.T, id string) {
-	t.Helper()
-	path := devinDBPath()
-
-	assistantMsg, err := json.Marshal(map[string]any{
-		"role":    "assistant",
-		"content": parityAssistantA + "\n\n" + parityAssistantB,
-		"tool_calls": []any{map[string]any{
-			"name":      "exec",
-			"arguments": map[string]any{"command": parityShellCommand()},
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	userMsg, err := json.Marshal(map[string]any{
-		"role":     "user",
-		"content":  parityUserText,
-		"metadata": map[string]any{"is_user_input": true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 引导注入：原始长度超阈值 → 这一轮不出现（Devin 只对 user 轮判）。
-	noiseMsg, err := json.Marshal(map[string]any{
-		"role":     "user",
-		"content":  parityNoiseLong,
-		"metadata": map[string]any{"is_user_input": true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stmts := []string{
-		`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT, created_at INTEGER, last_activity_at INTEGER, title TEXT, main_chain_id INTEGER, hidden INTEGER)`,
-		`CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, parent_node_id INTEGER, chat_message TEXT, created_at INTEGER)`,
-		`INSERT INTO sessions (id, working_directory, created_at, last_activity_at, title, main_chain_id, hidden) VALUES ('` + id + `', '` + parityCwd + `', 1000, 9000, 'parity devin', 3, 0)`,
-		`INSERT INTO message_nodes (session_id, node_id, parent_node_id, chat_message, created_at) VALUES` +
-			` ('` + id + `', 1, NULL, '` + escapeSQLString(string(userMsg)) + `', 1000)`,
-		`INSERT INTO message_nodes (session_id, node_id, parent_node_id, chat_message, created_at) VALUES` +
-			` ('` + id + `', 2, 1, '` + escapeSQLString(string(assistantMsg)) + `', 2000)`,
-		`INSERT INTO message_nodes (session_id, node_id, parent_node_id, chat_message, created_at) VALUES` +
-			` ('` + id + `', 3, 2, '` + escapeSQLString(string(noiseMsg)) + `', 3000)`,
 	}
 	createSQLiteDB(t, path, stmts...)
 }
