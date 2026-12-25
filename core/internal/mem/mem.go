@@ -484,35 +484,6 @@ func walkDir(root string) []string {
 	return out
 }
 
-// dirEntry 是一个目录项的极简视图（os.DirEntry 会随 Close 失效，这里复制出来）。
-type dirEntry struct {
-	Name  string
-	IsDir bool
-	// IsFile 为真当且仅当这是一个**普通文件**。
-	//
-	// 符号链接为假——上游用的是 `Dirent.isFile()`，它同样把符号链接排除在外。
-	// 这里刻意不加「顺着链接找过去」的宽容，否则指向别处的 `.jsonl` 会被当成
-	// 会话文件读进来，而它的内容并不属于这个项目目录。
-	IsFile bool
-}
-
-// os.ReadDir 保证按名字排序，输出因此可复现。
-func readDirEntries(dir string) []dirEntry {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	out := make([]dirEntry, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, dirEntry{
-			Name:   e.Name(),
-			IsDir:  e.IsDir(),
-			IsFile: e.Type().IsRegular(),
-		})
-	}
-	return out
-}
-
 func codexSessionsDir() string {
 	return filepath.Join(homeDir(), ".codex", "sessions")
 }
@@ -666,13 +637,6 @@ func obj(v any) map[string]any {
 func arr(v any) []any {
 	a, _ := v.([]any)
 	return a
-}
-
-// isTrue 对应 JS 里的 `x === true`：只有真正的布尔真才算，字符串 "true"
-// 或数字 1 都不算。
-func isTrue(v any) bool {
-	b, ok := v.(bool)
-	return ok && b
 }
 
 // isFiniteNumber 对应 JS 的 `Number.isFinite`：NaN 与 ±Inf 都不算，
