@@ -3,7 +3,7 @@
   "name": "codex-goal-install-review",
   "title": "修复 PR #212 的 Codex Goal 安装互斥与 Hook 保护",
   "description": "按 #212 的 F1–F3 评审修复安装与运行时竞态、重复 JSON 键与会话 Hook 来源校验，并补回归和复审记录",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,21 +11,35 @@
   "creator": "52mzd",
   "assignee": "52mzd",
   "createdAt": "2026-12-25",
-  "completedAt": null,
+  "completedAt": "2026-12-25",
   "branch": "feature/codex-goal-plugin",
   "base_branch": "main",
   "worktree_path": "/Users/Dae/Downloads/codes/SpecRune/.worktrees/codex/pr212",
-  "commit": null,
+  "commit": "3a5f1dfa9d8730c64e4907ed35ab3fface6d8268",
   "pr_url": "https://github.com/SpecRune/SpecRune/issues/214",
   "subtasks": [],
   "children": [],
   "parent": null,
   "decompose_reason": "三项评审修复都在同一个安装事务中生效，合并验证和交付。",
-  "relatedFiles": [],
+  "relatedFiles": [
+    ".specrune/spec/codex-host.md",
+    "npm/stage.test.mjs",
+    "plugins/codex/README.md",
+    "plugins/codex/goal-runtime/main.go",
+    "plugins/codex/src/goal-install.mjs",
+    "plugins/codex/src/goal-lock.mjs",
+    "plugins/codex/src/install.mjs",
+    "plugins/codex/src/native-command.mjs",
+    "plugins/codex/src/session-hooks.mjs",
+    "plugins/codex/test/goal-install.test.mjs",
+    "plugins/codex/test/goal/test_isolation.py",
+    "plugins/codex/test/install.test.mjs",
+    "plugins/codex/test/native-command.test.mjs"
+  ],
   "notes": "",
   "meta": {
     "pr_ref": "github:SpecRune/SpecRune#212",
     "tracker": "github:SpecRune/SpecRune#214",
-    "tracker_remote_state": "open"
+    "tracker_remote_state": "closed"
   }
 }
