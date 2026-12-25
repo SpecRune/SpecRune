@@ -260,7 +260,7 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
   assert.equal(parent.version, "1.2.3");
   assert.deepEqual(parent.bin, { specrune: "bin/specrune.js" });
   assert.equal(parent.engines.node, ">=18");
-  assert.equal(parent.license, "MIT");
+  assert.equal(parent.license, "SEE LICENSE IN LICENSE");
   assert.equal(parent.private, undefined, "源模板的 private 必须在产物里摘掉，否则发不出去");
   assert.match(parent.repository.url, /github\.com\/SpecRune\/SpecRune/);
   assert.ok(Array.isArray(parent.files) && parent.files.includes("lib"), "父包 files 必须带上 lib/launcher.js");
