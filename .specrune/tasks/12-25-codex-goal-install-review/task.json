@@ -1,0 +1,31 @@
+{
+  "id": "codex-goal-install-review",
+  "name": "codex-goal-install-review",
+  "title": "修复 PR #212 的 Codex Goal 安装互斥与 Hook 保护",
+  "description": "按 #212 的 F1–F3 评审修复安装与运行时竞态、重复 JSON 键与会话 Hook 来源校验，并补回归和复审记录",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-25",
+  "completedAt": null,
+  "branch": "feature/codex-goal-plugin",
+  "base_branch": "main",
+  "worktree_path": "/Users/Dae/Downloads/codes/SpecRune/.worktrees/codex/pr212",
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/214",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "三项评审修复都在同一个安装事务中生效，合并验证和交付。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#212",
+    "tracker": "github:SpecRune/SpecRune#214",
+    "tracker_remote_state": "open"
+  }
+}

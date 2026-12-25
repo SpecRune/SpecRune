@@ -1,0 +1,5 @@
+{"file":".specrune/spec/codex-host.md","reason":"核对 Codex 安装、Goal 并发、兼容与打包测试边界"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对 Codex 安装、Goal 并发、兼容与打包测试边界"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"核对 Codex 安装、Goal 并发、兼容与打包测试边界"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"核对 Codex 安装、Goal 并发、兼容与打包测试边界"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"核对 Codex 安装、Goal 并发、兼容与打包测试边界"}

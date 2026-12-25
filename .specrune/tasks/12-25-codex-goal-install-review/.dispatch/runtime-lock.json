@@ -1,0 +1,412 @@
+{
+  "slug": "runtime-lock",
+  "task": "/Users/Dae/Downloads/codes/SpecRune/.worktrees/codex/pr212/.specrune/tasks/12-25-codex-goal-install-review",
+  "agent": "research",
+  "revision": "363555c324ba9917eccff25dd29b4157ae66f861",
+  "created_at": "2026-12-25T00:04:40.705527Z",
+  "context": {
+    "hash": "9e7908ba86e7a097c6059ff3d1aeaa0b6f56c427aabb83b3101be7e76150530d",
+    "bytes": 4973,
+    "entries": [
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/index.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 63
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/architecture.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 49
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/breadcrumb-routing.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 61
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/breadcrumb-task-placeholder.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 92
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/cli-commands.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 59
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/cli-contract.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 47
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/codex-host.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 53
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/consistency.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 51
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/engineering.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 57
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/external-tracker.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 59
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/injection-chain.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 67
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/injection-runtime.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 57
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/mem-search-scoring.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 80
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/naming-review.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 56
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/phase2-review.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 92
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/runtime-artifact-example.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 91
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/scope.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 45
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/sessions-memory.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 67
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/skills-commands.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 80
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/spec-assertion.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 68
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/spec-health.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 63
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/subagent-dispatch.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 78
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/subagents.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 43
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/task-decomposition.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 64
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/task-lifecycle.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 57
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/task-set-status-pathway.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 93
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/task-validate-contract.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 81
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/task-workflow.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 59
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/upgrade-contract.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 95
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/workflow-surface-consistency.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 107
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/write-time-conflict.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 92
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/cli-command-surface.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 84
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/index.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 74
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/npm/npm-distribution.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 55
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/plugins/dsh-panel-state.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 79
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/directory-structure.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 76
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/agent-plugin-contract.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 93
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/disk-format.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 90
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/cli-command-inventory.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 85
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/error-handling.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 56
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/logging-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 71
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/injection-chain-impl.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 90
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/platform-registry.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 107
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/ipc-protocol.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 92
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/quality-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 62
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/jscompat-primitives.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 89
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/skill-docs-package.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 114
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/manifest-diff.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 73
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/guides/testing-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 68
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/memory-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 85
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/memory-hosts-jsonl.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 113
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/memory-hosts-sqlite.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 100
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/package-symmetry.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 109
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/sqlite-reader.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 85
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/storage-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 69
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/ui-guidelines.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 83
+      },
+      {
+        "kind": "navigation",
+        "file": ".specrune/spec/core/workflow-templates.md",
+        "reason": "规范导航，正文按需读取",
+        "source": "scope",
+        "bytes": 115
+      }
+    ]
+  }
+}
