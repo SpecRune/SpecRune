@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// doctor_cli.go 检查五个宿主是否都指向同一份共享 CLI。
+// doctor_cli.go 检查四个宿主是否都指向同一份共享 CLI。
 //
 // 插件包不再自带二进制之后，hook 命令、注入路径、状态 cliPath 都该指向同一个
 // 可执行文件。doctor 不 spawn 任何外部程序，也不假设"当前进程的路径 == 宿主

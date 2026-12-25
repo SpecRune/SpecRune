@@ -2,7 +2,7 @@ package mem
 
 // 只读 SQLite 读取器
 //
-// 三个平台的会话库是 SQLite（OpenCode / ZCode / Devin CLI），而且都跑在 WAL
+// 两个平台的会话库是 SQLite（OpenCode / Devin CLI），而且都跑在 WAL
 // 模式下、通常**还开着一个写连接**。这决定了读取策略：
 //
 //   - **必须能看到未 checkpoint 的数据**。WAL 里可能躺着刚提交的整段对话，

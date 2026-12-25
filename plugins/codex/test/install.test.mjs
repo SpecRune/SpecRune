@@ -1112,7 +1112,7 @@ test("全局 --dir 指向其它宿主清单时，查询、安装与卸载都拒�
   const root = tempDir("specrune-codex-other-host-");
   const path = "agents/specrune-check.md";
   const manifest = join(root, "specrune-install.json");
-  const data = JSON.stringify({ host: "claude", files: [{ path, sha256: contentHash("agent") }] });
+  const data = JSON.stringify({ host: "opencode", files: [{ path, sha256: contentHash("agent") }] });
   write(manifest, data);
   write(join(root, path), "agent");
   for (const command of ["status", "install", "uninstall"]) {

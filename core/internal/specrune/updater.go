@@ -508,8 +508,8 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 				}
 				// 目标存在时不再搬源覆盖目标：源是未改动的旧副本就只清掉源。
 				// 受管目标（.agents / .specrune）要求内容等于当前模板，防止把
-				// 用户改过的目标当成模板升级；历史宿主根（.opencode / .pi /
-				// .claude）的命令与 agent 文件已不由 CLI 分发，模板集合里没有
+				// 用户改过的目标当成模板升级；历史宿主根（.opencode / .pi）的命令与
+				// agent 文件已不由 CLI 分发，模板集合里没有
 				// 它们，无法判定「改没改」——DropSource 本来就不碰目标，按外部
 				// 文件保留即可。
 				targetSafe := !IsManagedPath(item.To) || fileSafeToReplace(cwd, item.To, templates)
@@ -530,7 +530,7 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 			newInfo, _ := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.To)))
 			if newInfo != nil {
 				// DropSource 只删源、不碰目标，所以源必须证明可安全丢弃；目标侧
-				// 只要不是受管路径（.pi / .claude 等历史宿主根），本工具本就无权
+				// 只要不是受管路径（.pi 等历史宿主根），本工具本就无权
 				// 判定其内容，保留即可。受管目标（.agents/skills）要求内容等于
 				// 当前模板或清单记过且未改动，否则留给用户合并。
 				targetSafe := !IsManagedPath(item.To) ||

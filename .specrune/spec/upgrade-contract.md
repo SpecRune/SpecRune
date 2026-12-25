@@ -99,7 +99,7 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 
 **信任边界**：adapter 名来自项目目录里的 `.specrune/.state/plugins/<adapter>.json`，
 项目目录不可信（克隆来的仓库可以带任意文件）。CLI 只对内置白名单里的 adapter 调 npx：
-`pi` → `specrune-pi`、`claude` → `specrune-claude`、`codex` → `specrune-codex`、
+`pi` → `specrune-pi`、`codex` → `specrune-codex`、
 `opencode` → `specrune-opencode`。包名不从状态文件读，也不按 `specrune-<adapter>` 推导。
 `dsh` 不在白名单里：它是标准组合包，更新权归 DSH 插件管理器（`selfManagedPluginAdapters`
 ——`upgrade` 与后台跟随链遇到 dsh 都跳过并给指引）。名单外的 adapter 跳过并说明原因
@@ -126,7 +126,7 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 
 - 项目骨架落后：`CompareVersions(当前 CLI, .specrune/.version) > 0`。
 - 宿主插件落后：某 `.specrune/.state/plugins/<adapter>.json` 的 `version` 低于当前 CLI，
-  **且该安装仍有实物**。实物判据：宿主根（`claude` `.claude` / `codex` `.codex` /
+  **且该安装仍有实物**。实物判据：宿主根（`codex` `.codex` /
   `opencode` `.opencode` / `pi` `.pi`）存在，且状态文件 `files[].path` 里至少一个文件
   在项目里还在（`path` 相对宿主根，越界或绝对路径不算证据；没有 `files` 的旧状态只认
   目录）。`dsh` 不在 npx 宿主白名单里（标准组合包，归 DSH 插件管理器），没有项目级

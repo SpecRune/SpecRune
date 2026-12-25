@@ -56,7 +56,6 @@ var domainExemptions = map[string]map[string][2]string{
 	"misc.go": {
 		"pi":       {"死声明", "platformInitFlagNames() 动态注册（init --pi 等）"},
 		"opencode": {"死声明", "同上"},
-		"claude":   {"死声明", "同上"},
 		"codex":    {"死声明", "同上"},
 		"dsh":      {"死声明", "同上"},
 		"g":        {"死声明", "帮助里的 `npm i -g` 是 npm 的全局安装旗标，不是 specrune flag"},

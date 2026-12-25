@@ -5,16 +5,15 @@ package mem
 // 本文件只提供**输入**与一份规范化渲染，供 parity_dump_test.go 在抽取前后
 // 各跑一次并逐字节比对。
 //
-// 为什么要有它：`go test` 全绿**证明不了输出没变**。本仓的 7 个平台适配器里
-// 绝大多数分支没有断言（例如「ZCode 无条件收录清洗后为空的文本分片」这一条
+// 为什么要有它：`go test` 全绿**证明不了输出没变**。本仓的平台适配器里
+// 绝大多数分支没有断言（例如「清洗后为空的分片收不收」这一条
 // 在抽取前没有任何用例覆盖——漏掉它，重构照样全绿，而输出已经变了）。
 //
 // 夹具刻意包含这些**能区分实现的形态**，而不是随手编的正常样本：
 //
 //  1. 一条消息里多个 text 分片，且中间夹一个**清洗后为空**的分片
-//     （<system-reminder>…</system-reminder>）——ZCode 无条件收录它、
-//     OpenCode 条件收录，于是 join 出来的空行数不同。这是 keepEmpty 唯一的
-//     可观测后果。
+//     （<system-reminder>…</system-reminder>）——OpenCode 条件收录，
+//     空行数由此决定。这是 keepEmpty 唯一的可观测后果。
 //  2. 清洗后为空但**原始长度很大**的分片：它能区分「按清洗后文本判引导轮次」
 //     与「按原始长度判」两种写法。
 //  3. 非 text 类型的分片（reasoning / tool / tool_use）与 text 混排。
@@ -70,41 +69,6 @@ func parityBootstrapBlocks(kind string) []any {
 // 并且能验证事件在列表里的先后顺序。
 func parityShellCommand() string {
 	return parityTaskCreate + "\n" + parityTaskStart
-}
-
-// seedParityClaude 铺一份 Claude 会话：user / assistant（含工具调用）/ 压缩边界。
-func seedParityClaude(t *testing.T, id string) string {
-	t.Helper()
-	file := filepath.Join(claudeProjectDirFromCwd(parityCwd), id+".jsonl")
-	writeJSONL(t, file, []any{
-		map[string]any{
-			"type": "user", "cwd": parityCwd, "timestamp": "2026-04-15T10:00:00.000Z",
-			"message": map[string]any{"role": "user", "content": parityUserText},
-		},
-		map[string]any{
-			"type": "assistant", "timestamp": "2026-04-15T10:00:01.000Z",
-			"message": map[string]any{"role": "assistant", "content": []any{
-				map[string]any{"type": "text", "text": parityAssistantA},
-				map[string]any{"type": "text", "text": parityDropAfterClean},
-				map[string]any{"type": "text", "text": parityAssistantB},
-				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{
-					"command": parityShellCommand(),
-				}},
-				map[string]any{"type": "text", "text": parityAssistantText},
-			}},
-		},
-		map[string]any{
-			"type": "user", "timestamp": "2026-04-15T10:00:02.000Z",
-			"isCompactSummary": true,
-			"message":          map[string]any{"role": "user", "content": "parity compacted summary"},
-		},
-		// 引导注入：清洗后很干净，但原始长度超阈值 → 整轮不出现。
-		map[string]any{
-			"type": "user", "timestamp": "2026-04-15T10:00:03.000Z",
-			"message": map[string]any{"role": "user", "content": parityNoiseLong},
-		},
-	})
-	return file
 }
 
 // seedParityPi 铺一份 Pi 会话：user / assistant（含 bashExecution）/ toolCall。
@@ -257,7 +221,7 @@ func seedParityGrok(t *testing.T, id string) string {
 // seedParityOpencode 铺一个 OpenCode v2 库。
 //
 // text 分片里夹一个清洗后为空的 —— OpenCode **条件**收录，所以它不产生空行；
-// 这与 ZCode 的无条件收录正好相反，是 keepEmpty 参数必须表达的另一半。
+// 这与 OpenCode 的条件收录正好相反，是 keepEmpty 参数必须表达的另一半。
 func seedParityOpencode(t *testing.T, id string) {
 	t.Helper()
 	path := filepath.Join(opencodeDataDir(), "opencode.db")
@@ -280,65 +244,6 @@ func seedParityOpencode(t *testing.T, id string) {
 		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
 			` ('m4', '` + id + `', 'assistant', 4, 4000, 4000, '{"time":{"created":4000},"content":[{"type":"text","text":"` +
 			escapeSQLString(parityNoiseLong) + `"}]}' )`,
-	}
-	createSQLiteDB(t, path, stmts...)
-}
-
-// seedParityZcode 铺一个 ZCode 库。
-//
-// 分片形态与 OpenCode 同构（type=text 的 part 行），但收录规则相反：
-// **无条件**收录清洗结果，于是中间那个空分片会在 join 后留下两段空行。
-func seedParityZcode(t *testing.T, id string) {
-	t.Helper()
-	path := zcodeDBPath()
-
-	// 每条 part 单独一行、时间戳各不相同：ZCode 按 time_created 稳定排序，
-	// 时间相同的行靠扫描顺序兜底，两种情况都要能跑出确定结果。
-	part := func(msgID string, seq int, data map[string]any) string {
-		return `INSERT INTO part (message_id, data, time_created) VALUES ('` +
-			msgID + `', '` + sqlJSON(t, data) + `', ` + itoa(seq) + `)`
-	}
-
-	stmts := []string{
-		`CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, task_type TEXT, time_created INTEGER, time_updated INTEGER)`,
-		`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT, time_created INTEGER)`,
-		`CREATE TABLE part (message_id TEXT, data TEXT, time_created INTEGER)`,
-		`INSERT INTO session (id, directory, title, task_type, time_created, time_updated) VALUES ('` + id + `', '` + parityCwd + `', 'parity zcode', 'main', 1000, 9000)`,
-		`INSERT INTO message (id, session_id, data, time_created) VALUES` +
-			` ('z1', '` + id + `', '` + sqlJSON(t, map[string]any{"role": "user"}) + `', 1000)`,
-		`INSERT INTO message (id, session_id, data, time_created) VALUES` +
-			` ('z2', '` + id + `', '` + sqlJSON(t, map[string]any{"role": "assistant"}) + `', 2000)`,
-		`INSERT INTO message (id, session_id, data, time_created) VALUES` +
-			` ('z3', '` + id + `', '` + sqlJSON(t, map[string]any{"role": "user"}) + `', 3000)`,
-		// 压缩摘要消息：它的**唯一**文本分片清洗后为空串。
-		`INSERT INTO message (id, session_id, data, time_created) VALUES` +
-			` ('z4', '` + id + `', '` + sqlJSON(t, map[string]any{"role": "assistant"}) + `', 4000)`,
-		part("z1", 1000, map[string]any{"type": "text", "text": parityUserText}),
-		// 引导注入：原始长度超阈值 → 这一轮不出现。
-		part("z3", 3000, map[string]any{"type": "text", "text": parityNoiseLong}),
-		// 同一个消息里三个 text 分片，中间一个清洗后为空。
-		part("z2", 2000, map[string]any{"type": "text", "text": parityAssistantA}),
-		part("z2", 2001, map[string]any{"type": "text", "text": parityDropAfterClean}),
-		part("z2", 2002, map[string]any{"type": "text", "text": parityAssistantB}),
-		// 空串分片：ZCode 显式跳过 txt == ""（与「清洗后为空」是两回事）。
-		part("z2", 2003, map[string]any{"type": "text", "text": ""}),
-		// text 键不是字符串：类型断言分支。
-		part("z2", 2005, map[string]any{"type": "text", "text": 42}),
-		// 非 text 类型的分片。
-		part("z2", 2006, map[string]any{"type": "reasoning", "text": "internal"}),
-		// task.py 调用所在的 Bash 工具分片。
-		part("z2", 2004, map[string]any{"type": "tool", "tool": "Bash",
-			"state": map[string]any{"input": map[string]any{"command": parityShellCommand()}}}),
-		// 压缩摘要消息的唯一文本分片：**清洗后为空串**（不是缺失、也不是空串分片）。
-		//
-		// 这一对分片是 collectTextParts 第三个返回值（收录到的分片数）的唯一判别器：
-		// keepEmpty 让它照样入列，于是出现「收录数 == 1 而 merged == ""」。ZCode 必须按
-		// **收录数**判丢弃——改判 merged 会把这条压缩边界整个吞掉，因为它的摘要分支
-		// 排在末尾的空白判定**之前**。这个区分是折成两个返回值也躲不掉的，所以
-		// 必须钉在断言上而不是只写在注释里。
-		part("z4", 4000, map[string]any{"type": "text", "text": parityDropAfterClean}),
-		// 让 z4 成为压缩摘要消息的标记分片。
-		part("z4", 4001, map[string]any{"type": "compaction", "tail_start_id": "z1"}),
 	}
 	createSQLiteDB(t, path, stmts...)
 }
@@ -392,20 +297,6 @@ func seedParityDevin(t *testing.T, id string) {
 			` ('` + id + `', 3, 2, '` + escapeSQLString(string(noiseMsg)) + `', 3000)`,
 	}
 	createSQLiteDB(t, path, stmts...)
-}
-
-// sqlJSON 把任意值编成 JSON 字面量并转义成可直接拼进 SQL 的字符串。
-//
-// 刻意走 json.Marshal 而不是手拼：task.py 命令里含**真实换行**，手拼进 JSON
-// 字符串会让整段 JSON 非法，parseChatMessage 静默丢掉这一行——fixture 看着
-// 铺好了，事件却一条都不产生，正是「测试全绿但没覆盖到」的那种假象。
-func sqlJSON(t *testing.T, v any) string {
-	t.Helper()
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return escapeSQLString(string(raw))
 }
 
 func escapeSQLString(s string) string { return strings.ReplaceAll(s, "'", "''") }

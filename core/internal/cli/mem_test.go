@@ -49,7 +49,7 @@ func isolateMemHome(t *testing.T) string {
 }
 
 func TestMemParseArgs(t *testing.T) {
-	flags := parseArgs([]string{"memory", "leak", "--platform", "claude", "--global", "--limit", "10"},
+	flags := parseArgs([]string{"memory", "leak", "--platform", "codex", "--global", "--limit", "10"},
 		"json", "global", "include-children", "help", "h")
 	if got := flags.arg(0); got != "memory" {
 		t.Fatalf("第一个位置参数 = %q", got)
@@ -57,7 +57,7 @@ func TestMemParseArgs(t *testing.T) {
 	if got := flags.arg(1); got != "leak" {
 		t.Fatalf("第二个位置参数 = %q", got)
 	}
-	if got := flags.flag("platform"); got != "claude" {
+	if got := flags.flag("platform"); got != "codex" {
 		t.Fatalf("--platform = %q", got)
 	}
 	if !flags.boolFlag("global") {
@@ -242,26 +242,24 @@ func TestMemSessionIDPadding(t *testing.T) {
 	}
 }
 
-func seedCLIClaude(t *testing.T, cwd string) string {
+func seedCLIPi(t *testing.T, cwd string) string {
 	t.Helper()
 	const id = "deadbeef-1234-5678-9abc-def012345678"
-	// 复刻 Claude 的项目目录命名规则：分隔符、冒号、下划线、点都变成 `-`。
-	safe := strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-", ".", "-").Replace(cwd)
-	dir := filepath.Join(mem.HomeDir(), ".claude", "projects", safe)
+	dir := piFixtureDir(mem.HomeDir(), cwd)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	lines := []string{
-		`{"type":"user","cwd":` + jsonString(cwd) + `,"timestamp":"2026-04-15T10:00:00Z","message":{"role":"user","content":"I want to debug a memory leak"}}`,
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Memory leaks usually come from unbounded caches."}]}}`,
-		`{"type":"user","message":{"role":"user","content":"great, can you find the cache in our heap dump?"}}`,
+		`{"type":"session","version":3,"id":` + jsonString(id) + `,"timestamp":"2026-04-15T10:00:00.000Z","cwd":` + jsonString(cwd) + `}`,
+		piMessageLine("message", "u1", "null", "user", "I want to debug a memory leak", "2026-04-15T10:00:00.000Z"),
+		piMessageLine("message", "a1", `"u1"`, "assistant", "Memory leaks usually come from unbounded caches.", "2026-04-15T10:00:01.000Z"),
+		piMessageLine("message", "u2", `"a1"`, "user", "great, can you find the cache in our heap dump?", "2026-04-15T10:00:02.000Z"),
 	}
-	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "2026-04-15_"+id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return id
 }
-
 func jsonString(s string) string {
 	raw, _ := json.Marshal(s)
 	return string(raw)
@@ -270,7 +268,7 @@ func jsonString(s string) string {
 func TestMemCLIList(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "list", "--cwd", cwd)
 	if res.Code != 0 {
@@ -297,7 +295,7 @@ func TestMemCLIList(t *testing.T) {
 	if len(parsed) != 1 || parsed[0]["id"] != id {
 		t.Fatalf("解析结果 = %v", parsed)
 	}
-	if parsed[0]["platform"] != "claude" {
+	if parsed[0]["platform"] != "pi" {
 		t.Fatalf("platform = %v", parsed[0]["platform"])
 	}
 }
@@ -322,7 +320,7 @@ func TestMemCLIListEmptyStillPrintsCount(t *testing.T) {
 func TestMemCLISearch(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "search", "memory", "--cwd", cwd)
 	if res.Code != 0 {
@@ -364,13 +362,13 @@ func TestMemCLISearch(t *testing.T) {
 func TestMemCLIContext(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "context", id[:8], "--cwd", cwd, "--grep", "memory")
 	if res.Code != 0 {
 		t.Fatalf("退出码 = %d, stderr=%s", res.Code, res.Stderr)
 	}
-	if !strings.Contains(res.Stdout, "# context: [claude] "+id) {
+	if !strings.Contains(res.Stdout, "# context: [pi] "+id) {
 		t.Fatalf("输出应含会话标题行，得到:\n%s", res.Stdout)
 	}
 	if !strings.Contains(res.Stdout, "← hit") {
@@ -396,7 +394,7 @@ func TestMemCLIContext(t *testing.T) {
 func TestMemCLIExtract(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "extract", id, "--cwd", cwd)
 	if res.Code != 0 {
@@ -460,7 +458,7 @@ func TestMemCLIExtract(t *testing.T) {
 func TestMemCLIProjects(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	seedCLIClaude(t, cwd)
+	seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "projects")
 	if res.Code != 0 {
@@ -469,7 +467,7 @@ func TestMemCLIProjects(t *testing.T) {
 	if !strings.Contains(res.Stdout, "active projects") {
 		t.Fatalf("输出应含标题，得到:\n%s", res.Stdout)
 	}
-	if !strings.Contains(res.Stdout, "claude:1") {
+	if !strings.Contains(res.Stdout, "pi:1") {
 		t.Fatalf("输出应含平台计数，得到:\n%s", res.Stdout)
 	}
 
@@ -490,7 +488,7 @@ func TestMemCLIProjects(t *testing.T) {
 func TestMemCLIExitCodes(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	cases := []struct {
 		name string
@@ -537,7 +535,7 @@ func TestMemCLIHelp(t *testing.T) {
 	}
 
 	res := runMemCLI(t, cwd, "help")
-	if !strings.Contains(res.Stdout, "claude|codex|devin|dsh|grok|opencode|pi|zcode|all") {
+	if !strings.Contains(res.Stdout, "codex|devin|dsh|grok|opencode|pi|all") {
 		t.Fatalf("帮助应列出全部平台，得到:\n%s", res.Stdout)
 	}
 	for _, sub := range memSubcommands {
@@ -551,7 +549,7 @@ func TestMemCLIHelp(t *testing.T) {
 func TestMemCLIDefaultsToList(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	seedCLIClaude(t, cwd)
+	seedCLIPi(t, cwd)
 
 	bare := runMemCLI(t, cwd)
 	explicit := runMemCLI(t, cwd, "list")
@@ -593,7 +591,7 @@ func TestMemCLIRegisteredInDispatcher(t *testing.T) {
 func TestMemCLIJSONIsPipeClean(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	for _, args := range [][]string{
 		{"list", "--cwd", cwd, "--json"},
@@ -614,7 +612,7 @@ func TestMemCLIJSONIsPipeClean(t *testing.T) {
 func TestMemCLIProjectScopeDefault(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	seedCLIClaude(t, cwd)
+	seedCLIPi(t, cwd)
 
 	res := runMemCLI(t, cwd, "list")
 	if !strings.Contains(res.Stdout, "scope: project=") {
@@ -638,7 +636,7 @@ func TestMemCLIProjectScopeDefault(t *testing.T) {
 func TestMemCLISinceUntilFiltering(t *testing.T) {
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 
 	// fixture 的 created 是 2026-04-15，updated 是文件 mtime（今天）。
 	// 用区间相交判断，所以「窗口完全在 created 之前」才会被排除。

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/platform-registry.md","reason":"核对宿主面移除完整"}
+{"file":".specrune/spec/upgrade-contract.md","reason":"核对旧状态文件降级行为"}
+{"file":".specrune/spec/core/memory-guidelines.md","reason":"核对 mem 宿主计数与来源"}

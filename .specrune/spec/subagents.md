@@ -32,7 +32,7 @@
 
 项目与全局 agent 定义仍是角色定义的唯一载体（同名优先级：项目 > 用户 > 内置），文件名即类型名。frontmatter 收敛为两家解析器交集字段的扁平标量（`name` / `description` / `tools` / `model` / `thinking` / `max_turns`，禁用块标量）；正文即 system prompt，必须自带「先编译自己的上下文」这一步：`specrune context compile --role <implement|check|research> --task <ref> --json`，单行 JSON 的 `context` 字段即 curated context、`snapshotId` 记下交了什么；命令失败、CLI 缺失或 `context` 为空时先报缺口、不要靠猜补上下文。research 无任务时走规范目录树概览（req:injection-chain#injection-snapshot 的快照契约不变）。
 
-验证：go test ./internal/cli ./internal/specrune（`TestPiAgentDefinitionsIntersectionFrontmatter`、`TestAgentInstallCopiesMatchPluginSources`、`TestSkillCopiesMatchClaudePlugin`）。
+验证：go test ./internal/cli ./internal/specrune（`TestPiAgentDefinitionsIntersectionFrontmatter`、`TestAgentInstallCopiesMatchPluginSources`、`TestSkillCopiesMatchEmbeddedSourceEverywhere`）。
 
 ### 守护机制 {#host-dispatch-guard}
 
@@ -94,6 +94,6 @@ check 子代理只做**一轮** fresh 复审，循环由主会话驱动；账本
 - 改过代码/规范/任务工件的一轮不能判绿（写 `review.md` 不算），确认修好的标 `verified`——修复改变了运行时行为的 blocker/major 还要核对修复方留下的 `Proof:` 行（先红或变异，见 req:phase2-review#phase2-review-contract R7），check 只读证据不重做变异；修不完整的标 `reopened`。
 - 只报 `Candidate: green|red`：不写最终 `Verdict`、不宣布任务 green/finished、不运行 `specrune task finish`；主会话确认候选并负责收尾。
 
-五宿主模板与安装副本都必须带这段边界；specrune-review 技能是账本格式与 green 判定的权威。
+四宿主模板与安装副本都必须带这段边界；specrune-review 技能是账本格式与 green 判定的权威。
 
 验证：go test ./internal/specrune（`TestReviewSkillSupportsCheckSubagent`）。

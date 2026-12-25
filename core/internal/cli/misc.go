@@ -248,7 +248,7 @@ func hasAnyExplicitInitIntent(flags *argSet, developer, typeFlag string, package
 // 察觉。这里只针对这六个名字收紧，不改变 parseArgs 的全局策略。
 func removedPlatformInitFlags(flags *argSet) []string {
 	var out []string
-	for _, name := range []string{"platform", "opencode", "pi", "dsh", "claude", "codex"} {
+	for _, name := range []string{"platform", "opencode", "pi", "dsh", "codex"} {
 		_, hasValue := flags.raw(name)
 		if hasValue || flags.bools[name] {
 			out = append(out, "--"+name)
@@ -283,12 +283,11 @@ func (a *App) initHelp() {
 --package / --tracker*）跳过预览屏，按旗标直接执行。屏幕上的宿主 / 技能那一行
 只读：init 不安装技能也不写宿主文件，需要时自己跑下一步那条命令。
 
-平台适配（OpenCode / Pi / Claude Code / Codex）已迁到独立 npm 包，
+平台适配（OpenCode / Pi / Codex）已迁到独立 npm 包，
 init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件，
 经 npx 取用，不需要先全局安装：
   npx specrune-opencode install
   npx specrune-pi install
-  npx specrune-claude install
   npx specrune-codex install
     （已全局安装时的等价做法：npm i -g specrune-<包> && specrune-<host> install）
 
@@ -303,8 +302,8 @@ npx specrune-codex help。项目级安装缺 .specrune/ 时会自动初始化。
 两种安装模式（同一宿主二选一，避免每轮重复注入）：
   project（Codex 使用 --scope project） 技能落 <项目>/.agents/skills；插件与技能都在项目内
   global（用 -g；skills 子命令仍默认 global） 技能落 ~/.agents/skills；项目里只有 .specrune/
-  opencode / pi / claude / codex 的插件和技能都支持两种范围，dsh 仅 global。
-  （skills --adapter 五个都收；npx 宿主安装器只有前四个，DSH 走 Plugins 页）
+  opencode / pi / codex 的插件和技能都支持两种范围，dsh 仅 global。
+  （skills --adapter 四个都收；npx 宿主安装器只有前三个，DSH 走 Plugins 页）
   切换范围时先卸载原范围的插件。例如 Codex 从项目级切到全局，可在项目根依次运行
     npx specrune-codex uninstall --scope project
     npx specrune-codex install -g

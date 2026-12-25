@@ -119,10 +119,10 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	}
 	taskRef := time.Now().Format("01-02") + "-disp2"
 
-	// newDispatchApp 已清理外层身份；本例声明 Claude 原生身份，并验证
-	// 环境值解析成 claude_<id> 后，task current 与 dispatch 使用同一绑定。
-	t.Setenv("CLAUDE_CODE_SESSION_ID", "test-dispatch-session")
-	key := "claude_test-dispatch-session"
+	// newDispatchApp 已清理外层身份；本例声明 Codex 原生身份，并验证
+	// 环境值解析成 codex_<id> 后，task current 与 dispatch 使用同一绑定。
+	t.Setenv("CODEX_THREAD_ID", "test-dispatch-session")
+	key := "codex_test-dispatch-session"
 	if err := os.MkdirAll(filepath.Dir(specrune.SessionPath(root, key)), 0o755); err != nil {
 		t.Fatal(err)
 	}

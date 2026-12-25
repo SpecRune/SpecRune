@@ -39,11 +39,6 @@ Skills are deliberately not installed under `.opencode/skills/`: OpenCode v2
 discovers the shared `.agents/skills/` layer. A same-ID skill there would shadow
 skill updates silently.
 
-## Claude Code — global `~/.claude/` (or project `.claude/` with `--scope project`)
-
-The installer writes agents, commands, skills and merges the `hooks` / `env`
-entries in `settings.json`, preserving user keys.
-
 ## Codex — global `~/.codex/` or project `.codex/`
 
 A fresh `npx specrune-codex install` uses the native `specrune@specrune-local`

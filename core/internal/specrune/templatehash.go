@@ -18,7 +18,7 @@ import (
 // 它不是缓存，而是**所有权边界**：`uninstall` 按清单逐条 unlink，`update` 按
 // 清单判断「这份文件是被用户改过、还是只是模板升级了」。清单一旦污染（把用户
 // 自己的文件记成模板），uninstall 就会删掉用户数据——上游真出过这个事故
-// （早期版本盲扫 `.codex/` / `.claude/`，把会话 JSONL 收进了清单），所以这里
+// （早期版本盲扫 `.codex/` 等宿主目录，把会话 JSONL 收进了清单），所以这里
 // 的三条规则都是硬约束：
 //
 //  1. 键恒为 POSIX 风格（`/`），任何平台都不出现 `\`。
@@ -273,8 +273,8 @@ type InitializeHashesOptions struct {
 //
 // 两段式的理由很重要：
 //
-//   - **平台/根级**只哈希 TrackedPaths。历史上这里是盲扫 `.codex/` / `.claude/`
-//     递归目录，结果把 `.codex/sessions/*`、`.claude/projects/*.jsonl` 这类
+//   - **平台/根级**只哈希 TrackedPaths。历史上这里是盲扫 `.codex/`
+//     递归目录，结果把 `.codex/sessions/*` 这类
 //     平台运行时数据收进清单，uninstall 逐条 unlink 就删掉了聊天记录。
 //     改成「只记本次写出的」之后，用户放在同一目录里的文件永远不会被记。
 //

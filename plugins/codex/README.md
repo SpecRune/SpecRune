@@ -82,7 +82,7 @@ npx specrune-codex plugin uninstall
 通过 npx 可直接运行 `npx specrune-codex status`、`npx specrune-codex uninstall` 等命令。
 `npm i -g specrune-codex` 只把安装器加入 PATH。随后运行 `specrune-codex install` 才会安装宿主。
 
-### 安装模式与五宿主矩阵
+### 安装模式与四宿主矩阵
 
 同一宿主应选一种安装范围，避免重复注入和同名技能。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
 
@@ -90,7 +90,6 @@ npx specrune-codex plugin uninstall
 |---|---|---|---|
 | `opencode` | `specrune-opencode` | ✓ | ✓ |
 | `pi` | `specrune-pi` | ✓ | ✓ |
-| `claude` | `specrune-claude` | ✓ | ✓ |
 | `codex` | `specrune-codex` | ✓ | ✓ |
 | `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
 

@@ -127,12 +127,12 @@ func npxInstallLine(t *testing.T, line, pkgAndVersion, repoRoot string) {
 	}
 }
 
-// npmProject 造一个装了 pi@piVersion 与 claude@0.12.1 两个插件的项目，返回项目根。
+// npmProject 造一个装了 pi@piVersion 与 codex@0.12.1 两个插件的项目，返回项目根。
 // 机器上不需要任何全局安装：宿主插件一律经 npx 取用。
 func npmProject(t *testing.T, piVersion string) string {
 	t.Helper()
 	repoRoot := t.TempDir()
-	for adapter, version := range map[string]string{"pi": piVersion, "claude": "0.12.1"} {
+	for adapter, version := range map[string]string{"pi": piVersion, "codex": "0.12.1"} {
 		writeAutoUpdatePluginState(t, repoRoot, adapter, version)
 	}
 	return repoRoot
@@ -200,7 +200,7 @@ func TestUpgradeNpmChannelCheckOnlyReportsAndRunsNothing(t *testing.T) {
 		t.Fatalf("--check 不得安装任何包，got %v", npm.installs)
 	}
 	out := stdoutOf(app)
-	for _, want := range []string{"可升级: v0.12.1 -> 0.13.0", "specrune-pi: 0.12.1 -> 0.13.0", "specrune-claude: 0.12.1 -> 0.13.0"} {
+	for _, want := range []string{"可升级: v0.12.1 -> 0.13.0", "specrune-pi: 0.12.1 -> 0.13.0", "specrune-codex: 0.12.1 -> 0.13.0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("--check 输出应含 %q，got %q", want, out)
 		}
@@ -208,7 +208,7 @@ func TestUpgradeNpmChannelCheckOnlyReportsAndRunsNothing(t *testing.T) {
 }
 
 // 宿主插件全部经 npx 取用并钉到 CLI 目标版本：不 npm i -g 插件，不要求机器上装过
-// 安装器；claude 与 pi 这两个宿主各跑一条命令，版本就是 CLI 的目标版本。
+// 安装器；codex 与 pi 这两个宿主各跑一条命令，版本就是 CLI 的目标版本。
 func TestUpgradeNpmChannelInstallsPluginsThroughNpx(t *testing.T) {
 	server, hits := zeroRequestServer(t)
 	repoRoot := npmProject(t, "0.12.1")
@@ -231,9 +231,9 @@ func TestUpgradeNpmChannelInstallsPluginsThroughNpx(t *testing.T) {
 	}
 	lines := readFakeNpxArgs(t, npx)
 	if len(lines) != 2 {
-		t.Fatalf("pi 与 claude 各跑一条 npx 命令，got %d: %q", len(lines), lines)
+		t.Fatalf("pi 与 codex 各跑一条 npx 命令，got %d: %q", len(lines), lines)
 	}
-	npxInstallLine(t, lines[0], "specrune-claude@0.13.0", repoRoot)
+	npxInstallLine(t, lines[0], "specrune-codex@0.13.0", repoRoot)
 	npxInstallLine(t, lines[1], "specrune-pi@0.13.0", repoRoot)
 	if out := stdoutOf(app); !strings.Contains(out, "升级 specrune-pi 0.12.1 -> 0.13.0（npx --yes specrune-pi@0.13.0 install --scope project --dir "+repoRoot+"）") {
 		t.Fatalf("应原样打印将执行的 npx 命令，got %q", out)
@@ -242,7 +242,7 @@ func TestUpgradeNpmChannelInstallsPluginsThroughNpx(t *testing.T) {
 
 func TestUpgradeNpmChannelAlreadyLatestStillPinsOlderPlugin(t *testing.T) {
 	server, _ := zeroRequestServer(t)
-	// CLI 已是 latest，但项目里的 pi 还停在 0.12.0：只钉它，不动 CLI，也不碰已对齐的 claude。
+	// CLI 已是 latest，但项目里的 pi 还停在 0.12.0：只钉它，不动 CLI，也不碰已对齐的 codex。
 	repoRoot := npmProject(t, "0.12.0")
 	npm := &fakeNpm{latest: "0.12.1"}
 	npx := writeFakeNpx(t, "0", "", 0)
@@ -287,7 +287,7 @@ func TestUpgradeNpmChannelSkipsUnknownPluginAdapter(t *testing.T) {
 	}
 	lines := readFakeNpxArgs(t, npx)
 	if len(lines) != 2 {
-		t.Fatalf("名单外的 adapter 不得调 npx（只应有 claude 与 pi），got %q", lines)
+		t.Fatalf("名单外的 adapter 不得调 npx（只应有 codex 与 pi），got %q", lines)
 	}
 	if out := stdoutOf(app); !strings.Contains(out, "evil: "+unknownPluginReason) || strings.Contains(out, "specrune-evil") {
 		t.Fatalf("应点名 evil 被跳过且不拼出包名，got %q", out)
@@ -314,7 +314,7 @@ func TestUpgradeNpmChannelSkipsOrphanPluginState(t *testing.T) {
 	}
 	lines := readFakeNpxArgs(t, npx)
 	if len(lines) != 2 {
-		t.Fatalf("孤儿不得调 npx（只应有 claude 与 pi），got %q", lines)
+		t.Fatalf("孤儿不得调 npx（只应有 codex 与 pi），got %q", lines)
 	}
 	for _, line := range lines {
 		if strings.Contains(line, "specrune-opencode") {
@@ -340,11 +340,11 @@ func TestUpgradeNpmChannelNpxFailureIsReportedNotSwallowed(t *testing.T) {
 	}
 
 	err := app.runUpgrade(false, deps)
-	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-pi") || strings.Contains(err.Error(), "specrune-claude") {
+	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-pi") || strings.Contains(err.Error(), "specrune-codex") {
 		t.Fatalf("只有 pi 失败时汇总里只能有 pi，got %v", err)
 	}
 	if len(readFakeNpxArgs(t, npx)) != 2 {
-		t.Fatal("pi 失败后仍应轮到 claude")
+		t.Fatal("pi 失败后仍应轮到 codex")
 	}
 	if errs := stderrOf(app); !strings.Contains(errs, "! specrune-pi: npx 退出 1") {
 		t.Fatalf("stderr 应带出失败的宿主与退出码，got %q", errs)
@@ -370,7 +370,7 @@ func TestUpgradeNpmChannelMissingNpxGivesManualCommands(t *testing.T) {
 		t.Fatalf("CLI 自己的升级不受影响，got %v", npm.installs)
 	}
 	errs := stderrOf(app)
-	for _, pkg := range []string{"specrune-claude", "specrune-pi"} {
+	for _, pkg := range []string{"specrune-codex", "specrune-pi"} {
 		want := "! " + pkg + ": " + npxMissingHint + "；手动执行: npx --yes " + pkg + "@0.13.0 install --scope project --dir " + quoteDisplayArg(repoRoot)
 		if !strings.Contains(errs, want) {
 			t.Fatalf("每个宿主应各给一行手工命令（缺 %q），got %q", want, errs)
@@ -392,7 +392,7 @@ func TestUpgradeNpmChannelNpxTimeoutIsInjectedPerPlugin(t *testing.T) {
 	}
 
 	err := app.runUpgrade(false, deps)
-	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-claude、specrune-pi") {
+	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-codex、specrune-pi") {
 		t.Fatalf("两个宿主都超时应全部进汇总，got %v", err)
 	}
 	if len(readFakeNpxArgs(t, npx)) != 2 {

@@ -127,12 +127,6 @@ func (a *App) Run(args []string) int {
 		err = a.cmdHookServe(rest)
 	case "import":
 		err = a.cmdImport(rest)
-	case "hook-claude":
-		if len(rest) > 0 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
-			a.hookClaudeHelp()
-			return 0
-		}
-		err = a.cmdHookClaude(rest)
 	case "codex-hook":
 		err = a.cmdCodexHook(rest)
 	case "packages":
@@ -232,7 +226,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            留空按磁盘线索探测（探测不出按 fullstack）
                            平台适配已迁到独立 npm 包，init 不再装宿主文件；
                            用 npx specrune-opencode install（其它宿主同理：
-                           specrune-pi / specrune-claude / specrune-codex）
+                           specrune-pi / specrune-codex）
                            DSH 是标准组合包：在 DSH 的 Plugins 页安装/更新/卸载
                            specrune-dsh-host，不走 npx 安装器
                            对已初始化项目重跑时先给一屏预览（改一项就输序号），
@@ -240,9 +234,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   安装模式（同一宿主二选一，避免每轮重复注入）:
     project（宿主安装器新装默认） 技能落 <项目>/.agents/skills，插件与技能都在项目内
     global（-g）    技能落 ~/.agents/skills，项目里只有 .specrune/
-    opencode/pi/claude/codex 的插件和技能都支持两种范围，dsh 仅 global
-    <adapter> 是宿主适配器（opencode/pi/claude/codex/dsh），不是 OS
-    （skills --adapter 五个都收；npx 宿主安装器只有前四个）
+    opencode/pi/codex 的插件和技能都支持两种范围，dsh 仅 global
+    <adapter> 是宿主适配器（opencode/pi/codex/dsh），不是 OS
+    （skills --adapter 四个都收；npx 宿主安装器只有前三个）
     Windows: npx specrune-opencode install --scope project
     （specrune-windows-* 是平台二进制包，不是安装器）
   skills install --adapter <adapter> [--scope global|project]
@@ -274,7 +268,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                              [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   hook-serve               注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）
-  hook-claude              Claude Code 事件注入桥：stdin 事件 JSON → stdout 注入块（内部）
   codex-hook               Codex 原生事件适配：单事件 JSON 输入输出（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check] [--fix] [--verbose]

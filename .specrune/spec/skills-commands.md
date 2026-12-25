@@ -11,7 +11,7 @@
 
 `specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
 `specrune skills`，技能与宿主遵循相同的 `--scope`。首次无参数安装时
-Codex 默认 global，OpenCode / Pi / Claude 默认 project，DSH 仅 global。
+Codex 默认 global，OpenCode / Pi 默认 project，DSH 仅 global。
 项目安装缺 `.specrune/workflow.md` 时会先自动调用
 `specrune init --dir <项目根> [--developer <名字>]`；`-g` 等价 `--scope global`
 且与 `--scope` 互斥。`specrune skills` 子命令的 `--scope` 默认值仍是 global，
@@ -19,11 +19,11 @@ project 仍要求目标目录已初始化。
 
 | 模式 | 技能落点 | 项目内资产 |
 |---|---|---|
-| `global`（默认） | `~/.agents/skills/`；Claude 额外 `~/.claude/skills/`，DSH 额外 `$DSH_HOME/skills/` 或 `--skills-dir` | 只有 `.specrune/` |
-| `project` | `<项目>/.agents/skills/`；Claude 额外 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录 |
+| `global`（默认） | `~/.agents/skills/`；DSH 额外 `$DSH_HOME/skills/` 或 `--skills-dir` | 只有 `.specrune/` |
+| `project` | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录 |
 
-- `--adapter` 取 `opencode` / `pi` / `claude` / `codex` / `dsh`，是**宿主适配器标识**，
-  不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Claude / Codex 双 scope；
+- `--adapter` 取 `opencode` / `pi` / `codex` / `dsh`，是**宿主适配器标识**，
+  不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Codex 双 scope；
   DSH 只 global（project 自动纠正）。纠正发生在插件安装器层，必须输出实际 scope。
   独立的 `specrune-codex plugin` 命令只管理 Hooks（req:codex-host#codex-native-plugin）。
 - project scope 要求目标目录已有 `.specrune/`；缺失时 fail-closed 并提示
@@ -122,11 +122,11 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - 判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`。标记只影响自动
   注入与宿主插件，`task` / `context` / `session` 等显式命令照常可用；`doctor` 报告
   `disabled` 状态与原因。
-- 旧版项目在 `.agents/skills` / `.claude/skills` / `.pi/skills` 留下的
+- 旧版项目在 `.agents/skills` / `.pi/skills` 留下的
   `specrune-spec-bootstrap` 旧副本由 `update` 的 rename-dir 迁移自动清理：源未改动才删，
   目标已存在时只删源、不改目标；用户改过的副本保留并报告（Conflict），直到用户处理。
-  `doctor` 对 `.claude/skills` / `.pi/skills` 里的残留副本另行告警。
-- `specrune-setup` 是 explicit-only 初始化入口：Claude / Pi / OpenCode 用
+  `doctor` 对 `.pi/skills` 里的残留副本另行告警。
+- `specrune-setup` 是 explicit-only 初始化入口：Pi / OpenCode 用
   `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
   `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底（已知边界）。
 

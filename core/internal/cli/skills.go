@@ -234,7 +234,7 @@ func (a *App) skillsHelp() {
   migrate                  把源 scope 的整份清单搬到 --scope 指定的目标；先写目标后删源
 
 选项:
-  --adapter <adapter>      宿主适配器：opencode / pi / claude / codex / dsh
+  --adapter <adapter>      宿主适配器：opencode / pi / codex / dsh
                            （是宿主适配器标识，不是 OS / 机器名）
   --scope global|project   安装范围，默认 global；migrate 时是目标 scope
   --dir <路径>             项目根（project scope 用；缺省当前目录）
@@ -250,12 +250,11 @@ func (a *App) skillsHelp() {
   global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
   project         技能落 <项目>/.agents/skills；宿主文件与 .specrune/ 都在项目内
 
-  opencode / pi / claude / codex 的插件和技能都支持两种范围。
+  opencode / pi / codex 的插件和技能都支持两种范围。
   宿主安装器新装默认 project，技能随插件安装。dsh 仅支持 global（project 纠正为 global）。
 
 落点:
   opencode / pi / codex    共享根（global: ~/.agents/skills；project: <dir>/.agents/skills）
-  claude                   共享根 + ~/.claude/skills 或 <dir>/.claude/skills（链接优先，复制回退）
   dsh                      共享根 + <DSH_HOME>/skills（project scope 纠正为 global）
 
 切换示例:

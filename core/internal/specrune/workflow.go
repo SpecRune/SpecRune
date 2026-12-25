@@ -267,7 +267,7 @@ func normalizePlatform(s string) string {
 }
 
 // platformMarkerLabels 处理 id 与标签不一致的平台。
-var platformMarkerLabels = map[string]string{"claude": "Claude Code",
+var platformMarkerLabels = map[string]string{
 	"kimi": "Kimi Code",
 	"omp":  "Oh My Pi",
 	"dsh":  "DeepSeek Harness",
@@ -276,7 +276,7 @@ var platformMarkerLabels = map[string]string{"claude": "Claude Code",
 // ResolveEffectivePlatform 把平台 id 映射成 workflow.md 标记里使用的名字。
 //
 // 只对 inline 形态加 `-inline` 后缀：subagent 形态保持原标签，避免破坏
-// 现有 `[Claude Code]` 这类平台块的匹配。Codex 的两种形态各有固定标签
+// 现有 `[Cursor]` 这类平台块的匹配。Codex 的两种形态各有固定标签
 // （`codex-sub-agent` / `codex-inline`）——两者的工作流步骤完全不同。
 //
 // 形态按当前 status 对应的阶段判定：planning 看 research，in_progress 只有
@@ -474,7 +474,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		}
 	}
 
-	// 平台标记块（`[Claude Code, Cursor]`）在面包屑里也要切分：同一件事对不同平台写法不同。
+	// 平台标记块（`[Cursor, DeepSeek Harness]`）在面包屑里也要切分：同一件事对不同平台写法不同。
 	if effective := ResolveEffectivePlatform(in.Platform, in.Status, cfg); effective != "" {
 		if filtered := strings.TrimSpace(FilterPlatform(body, effective)); filtered != "" {
 			body = filtered

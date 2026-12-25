@@ -11,19 +11,19 @@
 
 AI 写代码很快，但没人管它「该做什么、做到了哪、是不是真的做对了」。SpecRune 把这件事变成一条轨道：需求先落成规格，实现对照清单，每轮会话自动注入该注入的上下文，注入过程全程可回放。
 
-单静态二进制（Go，`CGO_ENABLED=0`），支持 Pi、OpenCode、Claude Code、Codex、DSH 五种宿主接入（DSH 的集成装在机器级 `~/.dsh/`，不写进项目目录）。技能与宿主插件分 **global / project** 两种安装模式，同一宿主在同一台机器上二选一。
+单静态二进制（Go，`CGO_ENABLED=0`），支持 Pi、OpenCode、Codex、DSH 四种宿主接入（DSH 的集成装在机器级 `~/.dsh/`，不写进项目目录）。技能与宿主插件分 **global / project** 两种安装模式，同一宿主在同一台机器上二选一。
 
 ## 核心特性
 
 | 能力 | 说明 |
 | --- | --- |
 | 规格驱动工作流 | `.specrune/spec/` 项目规范 + `.specrune/tasks/` 任务四件套（prd → design → implement → record），勾选进度即真实进度 |
-| 自动上下文注入 | 宿主钩子/插件拉起注入桥（Pi / OpenCode / DSH 共用 `hook-serve`，Claude Code / Codex 走专用事件适配），每轮注入开发者身份、git 状态、活跃任务、工作流阶段 |
+| 自动上下文注入 | 宿主钩子/插件拉起注入桥（Pi / OpenCode / DSH 共用 `hook-serve`，Codex 走专用事件适配），每轮注入开发者身份、git 状态、活跃任务、工作流阶段 |
 | 注入可观测 | 每份注入落快照（含命中原因与裁剪原因），`snapshot list / show / diff` 可回放任意两轮 |
 | 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
-| 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译，五个宿主各自接线 |
-| 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode / Claude Code 另有斜杠命令，DSH 另有无人值守驱动 |
-| 记忆与检索 | `session record` 记录会话，`mem search` 检索八家宿主（Claude Code / Codex / Devin / DSH / Grok / OpenCode / Pi / ZCode）的历史对话 |
+| 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译，四个宿主各自接线 |
+| 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode 另有斜杠命令，DSH 另有无人值守驱动 |
+| 记忆与检索 | `session record` 记录会话，`mem search` 检索六家宿主（Codex / Devin / DSH / Grok / OpenCode / Pi）的历史对话 |
 | 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
 | 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm，再经 npx 把已装的宿主插件升到同一版本）、`uninstall`、`ablate` / `restore` |
 
@@ -36,10 +36,10 @@ npm i -g specrune
 specrune version
 ```
 
-- `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
+- `specrune` 启动器需要 **Node.js >= 18**；四个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
 - 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：首次经 npx 运行时启动器会自动补装同版本的 `specrune`。项目内安装（`npm i specrune`）仍不支持。
-- 五个宿主插件包不带 CLI，整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，这时先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
-- npm 下升级也用 `specrune upgrade`（`--check` 只报告）。宿主安装器自己没有 `upgrade`：只想重装一个宿主，就带上版本号重跑安装命令（`npx <npm 包>@<版本> install`；`<npm 包>` 见下文五宿主能力矩阵的「npm 包」列）。
+- 四个宿主插件包不带 CLI，整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，这时先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
+- npm 下升级也用 `specrune upgrade`（`--check` 只报告）。宿主安装器自己没有 `upgrade`：只想重装一个宿主，就带上版本号重跑安装命令（`npx <npm 包>@<版本> install`；`<npm 包>` 见下文四宿主能力矩阵的「npm 包」列）。
 
 ### 方式二：独立二进制（GitHub Releases）
 
@@ -68,16 +68,15 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 | 模式 | 适用场景 | 技能落点 | 项目里有什么 |
 |---|---|---|---|
-| **global**（`-g`，Codex 默认，DSH 仅此范围） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
-| **project**（OpenCode、Pi、Claude Code 默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
+| **global**（`-g`，Codex 默认，DSH 仅此范围） | 一台机器多个项目共用 | `~/.agents/skills/`；DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
+| **project**（OpenCode、Pi 默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
 
-五宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
+四宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
 
 | 适配器 | npm 包 | 插件安装 | 技能 `--scope` | 说明 |
 |---|---|---|---|---|
 | `opencode` | `specrune-opencode` | global / project | global / project | |
 | `pi` | `specrune-pi` | global / project | global / project | |
-| `claude` | `specrune-claude` | global / project | global / project | 通过 `.claude/skills` 链接/副本发现技能 |
 | `codex` | `specrune-codex` | global / project | global / project | [原生插件](plugins/codex/README.md) 默认管理三个 Hooks，技能和子代理全局安装。安装后在 Codex 的 `/hooks` 审阅并信任 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
@@ -108,11 +107,11 @@ specrune init --developer 你的名字   # global 安装不创建项目核心，
 npx specrune-opencode install -g   # -g 等价 --scope global
 ```
 
-第一行的 `specrune` 是**整机唯一一份**，五个宿主共用它；`specrune-opencode`
+第一行的 `specrune` 是**整机唯一一份**，四个宿主共用它；`specrune-opencode`
 之类的插件包只放宿主 glue 与安装器。
 
 `-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
-`npx specrune-pi install -g`、`npx specrune-claude install -g`、`npx specrune-codex install -g`。DSH 是标准组合包，在 DSH 的 Plugins 页安装（或 `dsh plugin --profile <profile> add specrune-dsh-host`，只有 global）。
+`npx specrune-pi install -g`、`npx specrune-codex install -g`。DSH 是标准组合包，在 DSH 的 Plugins 页安装（或 `dsh plugin --profile <profile> add specrune-dsh-host`，只有 global）。
 
 首次运行 `npx specrune-codex install` 时，Codex 默认使用原生插件管理 Hooks，需要支持本地插件市场的 Codex CLI。
 已有安装沿用原方式。需要直接写入 `hooks.json` 时，全局安装用 `install -g --hooks file`，项目安装用 `install --scope project`。
@@ -141,7 +140,7 @@ specrune task start do-something
 | `specrune-setup` / `specrune-spec-health` / `specrune-update-spec` | 项目初始化与规范建立 / 规范体检 / 经验沉淀 |
 | `specrune-board` / `specrune-break-loop` / `specrune-meta` | 离线看板 / 复发复盘 / 机制说明 |
 
-Pi、OpenCode、Claude Code 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。Codex 与 DSH 没有斜杠命令。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能，但 `specrune-setup` 只能由用户显式调用。
+Pi、OpenCode 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。Codex 与 DSH 没有斜杠命令。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能，但 `specrune-setup` 只能由用户显式调用。
 
 ## 技能、禁用与模式切换
 
@@ -171,7 +170,7 @@ specrune-opencode install --scope project   # 缺 .specrune/ 会自动 init
 
 ### 旧技能副本清理
 
-旧版 init 可能在项目里留下 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`（现名 `specrune-setup`）。被改过的副本会保留，确认不再需要后手工删除。
+旧版 init 可能在项目里留下 `.pi/skills/specrune-spec-bootstrap`（现名 `specrune-setup`）。被改过的副本会保留，确认不再需要后手工删除。
 
 ## 常用命令
 

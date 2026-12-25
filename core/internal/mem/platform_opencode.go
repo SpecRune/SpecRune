@@ -234,8 +234,7 @@ const opencodeCompactionDetail = "context compacted here; the turns above are st
 // reasoning / tool 不是对话，
 // 扫描阶段已过滤。清洗后没有文本存活的消息被丢掉（含只调了工具没说话的 assistant 轮）。
 func opencodeBuildTextTurn(msg opencodeMessageRow, parts []opencodePartRow) (Turn, bool) {
-	// keepEmpty=false：与 ZCode 相反，这里只收录清洗后非空的分片。两边输出必须各自与上游
-	// 逐字节相同，不能「顺手修正」成一致。
+	// keepEmpty=false：这里只收录清洗后非空的分片。
 	merged, totalRaw, collected := collectTextParts(parts, opencodePartData, textKind, false)
 	if collected == 0 {
 		return Turn{}, false

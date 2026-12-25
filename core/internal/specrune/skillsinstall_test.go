@@ -57,20 +57,6 @@ func TestResolveSkillsTargetsMatrix(t *testing.T) {
 			wantShared: filepath.Join(project, ".agents", "skills"),
 		},
 		{
-			name:       "claude global 额外 ~/.claude/skills",
-			opts:       SkillsOptions{Adapter: "claude", Scope: SkillsScopeGlobal, Dir: project},
-			wantScope:  SkillsScopeGlobal,
-			wantShared: filepath.Join(home, ".agents", "skills"),
-			wantExtras: []string{filepath.Join(home, ".claude", "skills")},
-		},
-		{
-			name:       "claude project 额外 <dir>/.claude/skills",
-			opts:       SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: project},
-			wantScope:  SkillsScopeProject,
-			wantShared: filepath.Join(project, ".agents", "skills"),
-			wantExtras: []string{filepath.Join(project, ".claude", "skills")},
-		},
-		{
 			name:       "dsh project 纠正为 global",
 			opts:       SkillsOptions{Adapter: "dsh", Scope: SkillsScopeProject, Dir: project, SkillsDir: filepath.Join(project, "dsh-skills")},
 			wantScope:  SkillsScopeGlobal,
@@ -87,7 +73,7 @@ func TestResolveSkillsTargetsMatrix(t *testing.T) {
 		},
 	}
 	t.Setenv("DSH_HOME", filepath.Join(home, "dsh-home"))
-	cases[5].wantExtras = []string{filepath.Join(home, "dsh-home", "skills")}
+	cases[3].wantExtras = []string{filepath.Join(home, "dsh-home", "skills")}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -385,7 +371,7 @@ func TestInstallSkillExtraFallsBackToCopy(t *testing.T) {
 	t.Cleanup(func() { skillSymlink = old })
 	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
 
-	target := filepath.Join(t.TempDir(), "claude-skills", "specrune-next")
+	target := filepath.Join(t.TempDir(), "extra-host", "specrune-next")
 	got, err := InstallSkillExtra(shared, target, nil, nil, nil, false, false)
 	if err != nil {
 		t.Fatal(err)
@@ -436,10 +422,11 @@ func TestInstallSkillExtraRebuildsDanglingLink(t *testing.T) {
 func TestBuildProjectSkillsRemovalSkipsGlobalRoots(t *testing.T) {
 	home := skillsTestHome(t)
 	root := skillsTestProject(t)
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeGlobal, Dir: root}); err != nil {
+	dshSkills := filepath.Join(home, "dsh-skills")
+	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, SkillsDir: dshSkills}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -448,25 +435,18 @@ func TestBuildProjectSkillsRemovalSkipsGlobalRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	globalRoot := filepath.Join(home, ".agents", "skills")
-	globalExtra := filepath.Join(home, ".claude", "skills")
 	for rel := range removal.Files {
-		if strings.Contains(rel, globalRoot) || strings.Contains(rel, globalExtra) {
+		if strings.Contains(rel, globalRoot) || strings.Contains(rel, dshSkills) {
 			t.Fatalf("项目删除面混入全局路径: %s", rel)
 		}
 	}
 	for _, dir := range removal.Dirs {
-		if strings.Contains(dir, globalRoot) || strings.Contains(dir, globalExtra) {
+		if strings.Contains(dir, globalRoot) || strings.Contains(dir, dshSkills) {
 			t.Fatalf("项目删除面混入全局额外落点: %s", dir)
 		}
 	}
-	hasProjectExtra := false
-	for _, dir := range removal.Dirs {
-		if strings.Contains(dir, ".claude/skills") {
-			hasProjectExtra = true
-		}
-	}
-	if !hasProjectExtra {
-		t.Fatalf("项目内额外落点应纳入删除面，实际 dirs=%v", removal.Dirs)
+	if len(removal.Files) == 0 {
+		t.Fatal("项目共享根技能应纳入删除面")
 	}
 }
 
@@ -504,7 +484,7 @@ func TestInspectSkillInstallDetectsDanglingLinkToShared(t *testing.T) {
 func TestRemoveSkillsKeepsSharedFilesUntilLastAdapter(t *testing.T) {
 	skillsTestHome(t)
 	root := skillsTestProject(t)
-	for _, adapter := range []string{"opencode", "claude"} {
+	for _, adapter := range []string{"opencode", "pi"} {
 		if _, err := InstallSkills(SkillsOptions{Adapter: adapter, Scope: SkillsScopeProject, Dir: root}); err != nil {
 			t.Fatal(err)
 		}
@@ -514,17 +494,17 @@ func TestRemoveSkillsKeepsSharedFilesUntilLastAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(shared); err != nil {
-		t.Fatal("还有 claude 在用共享技能时不得删除共享文件")
+		t.Fatal("还有 pi 在用共享技能时不得删除共享文件")
 	}
 	manifest, ok, err := LoadSkillsManifest(ProjectSkillsManifestPath(root))
 	if err != nil || !ok {
 		t.Fatalf("清单应保留: ok=%v err=%v", ok, err)
 	}
-	if slices.Contains(manifest.Adapters, "opencode") || !slices.Contains(manifest.Adapters, "claude") {
+	if slices.Contains(manifest.Adapters, "opencode") || !slices.Contains(manifest.Adapters, "pi") {
 		t.Fatalf("adapters 应只摘掉 opencode，实际 %v", manifest.Adapters)
 	}
 
-	if _, err := RemoveSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	if _, err := RemoveSkills(SkillsOptions{Adapter: "pi", Scope: SkillsScopeProject, Dir: root}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(shared); !os.IsNotExist(err) {
@@ -540,7 +520,7 @@ func TestRemoveSkillsKeepsSharedFilesUntilLastAdapter(t *testing.T) {
 func TestRemoveSkillsProjectRefusesExtraOutsideRoot(t *testing.T) {
 	skillsTestHome(t)
 	root := skillsTestProject(t)
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -557,12 +537,12 @@ func TestRemoveSkillsProjectRefusesExtraOutsideRoot(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("项目清单应存在: ok=%v err=%v", ok, err)
 	}
-	manifest.Extras = []SkillsExtra{{Adapter: "claude", Root: outside, Mode: SkillsModeCopy}}
+	manifest.Extras = []SkillsExtra{{Adapter: "opencode", Root: outside, Mode: SkillsModeCopy}}
 	if err := SaveSkillsManifest(ProjectSkillsManifestPath(root), manifest); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := RemoveSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root})
+	res, err := RemoveSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root})
 	if err == nil || !strings.Contains(err.Error(), "不在项目") {
 		t.Fatalf("项目外额外落点应拒绝移除，实际 res=%v err=%v", res, err)
 	}

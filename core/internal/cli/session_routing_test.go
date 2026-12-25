@@ -14,7 +14,7 @@ import (
 func clearRoutingEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		specrune.EnvContextID, "DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_THREAD_ID",
+		specrune.EnvContextID, "DSH_SESSION_ID", "CODEX_THREAD_ID",
 		"GEMINI_SESSION_ID", "QODER_SESSION_ID", "KIRO_SESSION_ID", "COPILOT_SESSION_ID", "COPILOT_SESSIONID", "SNOW_SESSION_ID",
 		"CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID", "CURSOR_TRANSCRIPT_PATH", "GEMINI_TRANSCRIPT_PATH", "FACTORY_TRANSCRIPT_PATH",
 		"DROID_TRANSCRIPT_PATH", "QODER_TRANSCRIPT_PATH", "CODEBUDDY_TRANSCRIPT_PATH",
@@ -57,7 +57,7 @@ func TestCLICodexAutomaticSession(t *testing.T) {
 
 func TestCLISessionConflictNoWrites(t *testing.T) {
 	for _, conflict := range []struct{ name, value string }{
-		{"DSH_SESSION_ID", "outer"}, {"CLAUDE_CODE_SESSION_ID", "outer"},
+		{"DSH_SESSION_ID", "outer"}, {"GEMINI_SESSION_ID", "outer"},
 	} {
 		t.Run(conflict.name, func(t *testing.T) {
 			clearRoutingEnvironment(t)
@@ -213,7 +213,6 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 func TestCLIGenericSessionOverride(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv(specrune.EnvContextID, "pi_inner")
-	t.Setenv("CLAUDE_CODE_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "outer")
 	root, app := initProject(t)
 	taskName := createTestTask(t, root)

@@ -55,7 +55,7 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 
 ## 子代理技能加载 {#subagent-skill-loading}
 
-验证：go test ./internal/specrune（五平台模板与技能兜底断言）。
+验证：go test ./internal/specrune（四平台模板与技能兜底断言）。
 
 ### 契约 {#subagent-skill-load-contract}
 
@@ -73,27 +73,26 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 - `specrune-before-dev` 正文必须有 implement 子代理边界：任务路径来自父代理
   或 curated context，不靠 `task current` 推断；不建/不切/不结任务、
   不 commit；上下文缺失先报告。
-- 五平台（Pi / OpenCode / Claude Code / Codex / DSH）同义；文案可因载体不同，
+- 四平台（Pi / OpenCode / Codex / DSH）同义；文案可因载体不同，
   角色名与技能名必须一致。
 - 派发路径另有兜底：Pi 侧落在 agent 定义正文（子代理开工先读 `.pi/agents/specrune-*.md`
   并按它加载角色技能）、Codex `SubagentStart`、DSH 角色 prompt / system prelude、OpenCode
   子代理 system 段在派发或首轮注入同一技能名与不可用停止指令。旧模板或用户自定义模板不会
-  让约束静默消失。Claude Code 没有 SubagentStart hook，模板是它的唯一落点。
 
-验证：go test ./internal/specrune（`TestSubagentDispatchInjectsRoleSkill` 与五平台模板断言）。
+验证：go test ./internal/specrune（`TestSubagentDispatchInjectsRoleSkill` 与四平台模板断言）。
 
 ### 守护机制 {#subagent-skill-guard}
 
-- `agents_consistency_test.go` 锁五平台 implement / check 模板都含技能名、
+- `agents_consistency_test.go` 锁四平台 implement / check 模板都含技能名、
   `.agents/skills/` 文件兜底与 `skill unavailable` 停止指令；任一平台漏掉即红。
 - `agents_consistency_test.go` 与 `codex_hook_test.go` 锁派发路径的兜底注入
   （Pi agent 定义正文 / OpenCode / DSH 源码、Codex 渲染结果），并锁点名技能的
   交接文案。
-- 技能三处副本（embedded / `.agents` / Claude plugin）逐字节一致；
+- 技能两处副本（embedded / `.agents`）逐字节一致；
   `specrune-review` description 不含 `main session only`。
-- 现有 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 继续锁
-  embedded 与 `.agents`；新增断言覆盖 Claude plugin 副本与 agent 模板
-  源/安装副本。
+- 现有 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 与
+  `TestSkillCopiesMatchEmbeddedSourceEverywhere` 锁嵌入源与安装副本一致；
+  `agents_consistency_test.go` 覆盖 agent 模板源/安装副本。
 
 验证：go test ./internal/specrune（`agents_consistency_test.go`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。
 
