@@ -16,13 +16,13 @@ Pi 安装器落在自动发现目录的 extensions/prompts 不再写入 Pi 的 s
 
 ### 安装器包名 {#installer-package-names}
 
-提示与文档中的安装器包名只能取白名单（opencode/pi/claude/codex）；命令占位符用 `<包名>`，不用 `<host>`/`<adapter>`。`dsh` 是标准组合包，不是 npx 安装器；提示必须与白名单同源。
+提示与文档中的安装器包名只能取白名单（opencode/pi/codex）；命令占位符用 `<包名>`，不用 `<host>`/`<adapter>`。`dsh` 是标准组合包，不是 npx 安装器；提示必须与白名单同源。
 
 验证：go test ./internal/cli（`installerPackageNames` 白名单同源断言）。
 
 ## 运行时身份 {#signatures}
 
-`SPECRUNE_PLATFORM` 权威；未设置时按 `*_PROJECT_DIR` 探测（共享别名 `CLAUDE_PROJECT_DIR` 最后检查），再退化到可执行路径点目录名；认不出返回空串，不猜。会话键大小写映射走 `jscompat.LowerCase`，是落盘格式一部分。环境同时出现多个不同身份时拒绝猜测并要求 `--context-key`。
+`SPECRUNE_PLATFORM` 权威；未设置时按各平台自己的 `*_PROJECT_DIR` 探测（不登记共享兼容别名），再退化到可执行路径点目录名；认不出返回空串，不猜。会话键大小写映射走 `jscompat.LowerCase`，是落盘格式一部分。环境同时出现多个不同身份时拒绝猜测并要求 `--context-key`。
 
 验证：go test ./internal/specrune ./internal/cli（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence` 与优先级断言）。
 

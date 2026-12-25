@@ -1,7 +1,7 @@
-// 安装器共享核心：五个宿主安装器只保留 adapter 差异，通用编排集中在这里。
+// 安装器共享核心：四个宿主安装器只保留 adapter 差异，通用编排集中在这里。
 //
 // 本文件的唯一出处是仓库的 npm/cli/lib/，两个消费者各自拿一份：父包按
-// npm/cli/package.json 的 files 发布 lib/；五个插件包由 npm/stage.mjs 复制成
+// npm/cli/package.json 的 files 发布 lib/；四个插件包由 npm/stage.mjs 复制成
 // `<插件包>/lib/installer-core.mjs`，插件从包内相对路径导入——插件不再依赖
 // `specrune` 包，CLI 是机器上的全局共享二进制。只依赖 Node 标准库。
 //

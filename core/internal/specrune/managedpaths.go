@@ -35,7 +35,7 @@ const agentsSharedDir = ".agents"
 // SharedSkillDir 是跨平台共享技能的落盘目录（仓库内 POSIX 相对路径）。
 //
 // 技能正文平台无关，只落这一份：各宿主按自己的发现路径读它（Pi / OpenCode
-// 读 `.agents/skills`，Claude / Codex 的插件包自带副本）。
+// 读 `.agents/skills`，Codex 的插件包自带副本）。
 const SharedSkillDir = agentsSharedDir + "/skills"
 
 // UpdateTemplateSet 组装 `specrune update` 本次应当落盘的完整模板集合。

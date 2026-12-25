@@ -157,10 +157,10 @@ func TestCodexDispatchInvalidBindingAndIdentity(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "conflict":
-				t.Setenv("CLAUDE_CODE_SESSION_ID", "other")
+				t.Setenv("DSH_SESSION_ID", "other")
 			case "explicit flag conflict":
 				t.Setenv("CODEX_THREAD_ID", "")
-				t.Setenv("CLAUDE_CODE_SESSION_ID", "other")
+				t.Setenv("GEMINI_SESSION_ID", "other")
 				t.Setenv("DSH_SESSION_ID", "outer")
 				args = append(args, "--codex")
 			case "other platform":
@@ -204,7 +204,7 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 			case "pi":
 				t.Setenv(specrune.EnvContextID, "pi_parent")
 			case "noncodex conflict":
-				t.Setenv("CLAUDE_CODE_SESSION_ID", "one")
+				t.Setenv("GEMINI_SESSION_ID", "one")
 				t.Setenv("DSH_SESSION_ID", "two")
 			case "explicit override":
 				t.Setenv("CODEX_THREAD_ID", "parent")
@@ -218,7 +218,7 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 				args = append(args, "--context-key", "codex_parent")
 				want = 1
 			case "codex env wins":
-				t.Setenv("CLAUDE_CODE_SESSION_ID", "other")
+				t.Setenv("GEMINI_SESSION_ID", "other")
 				t.Setenv(specrune.EnvContextID, "codex_parent")
 				want = 1
 			}

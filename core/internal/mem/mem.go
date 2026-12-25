@@ -1,8 +1,7 @@
 // Package mem 实现跨会话记忆召回：只读索引各 AI 编码平台自己的会话日志。
 //
 // 这里没有「记忆库」。所谓跨会话记忆，全部来自平台已经写在磁盘上的东西——
-// Claude Code 的 `~/.claude/projects/**/*.jsonl`、Codex 的 rollout 文件、
-// Pi 的会话记录、以及几个平台的 SQLite。本包只做三件事：找到它们、把各家的
+// Codex 的 rollout 文件、Pi 的会话记录、以及几个平台的 SQLite。本包只做三件事：找到它们、把各家的
 // 格式归一成同一种「对话轮次」、在归一后的文本上做检索与窗口提取。
 //
 // 这样设计的原因很实际：任何「再存一份」的方案都会与平台自身的会话记录
@@ -30,14 +29,12 @@ import (
 type SourceKind string
 
 const (
-	SourceClaude   SourceKind = "claude"
 	SourceCodex    SourceKind = "codex"
 	SourceDevin    SourceKind = "devin"
 	SourceDsh      SourceKind = "dsh"
 	SourceGrok     SourceKind = "grok"
 	SourceOpencode SourceKind = "opencode"
 	SourcePi       SourceKind = "pi"
-	SourceZcode    SourceKind = "zcode"
 )
 
 // SourceKinds 是平台全集，顺序固定。
@@ -45,8 +42,8 @@ const (
 // 顺序会影响 `listAll` 的扇出顺序，进而影响排序相同时的稳定性。固定它，
 // 两次运行才会给出同样的列表。
 var SourceKinds = []SourceKind{
-	SourceClaude, SourceCodex, SourceDevin, SourceDsh, SourceGrok,
-	SourceOpencode, SourcePi, SourceZcode,
+	SourceCodex, SourceDevin, SourceDsh, SourceGrok,
+	SourceOpencode, SourcePi,
 }
 
 // IsSourceKind 判断是否是可识别的平台名。
@@ -490,20 +487,6 @@ func walkDir(root string) []string {
 	return out
 }
 
-func listDirs(root string) []string {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, e := range entries {
-		if e.IsDir() {
-			out = append(out, filepath.Join(root, e.Name()))
-		}
-	}
-	return out
-}
-
 // dirEntry 是一个目录项的极简视图（os.DirEntry 会随 Close 失效，这里复制出来）。
 type dirEntry struct {
 	Name  string
@@ -533,16 +516,8 @@ func readDirEntries(dir string) []dirEntry {
 	return out
 }
 
-func claudeProjectsDir() string {
-	return filepath.Join(homeDir(), ".claude", "projects")
-}
-
 func codexSessionsDir() string {
 	return filepath.Join(homeDir(), ".codex", "sessions")
-}
-
-func zcodeDBPath() string {
-	return filepath.Join(homeDir(), ".zcode", "cli", "db", "db.sqlite")
 }
 
 func grokSessionsDir() string {
@@ -673,17 +648,6 @@ func readPiSettingsSessionDir(settingsFile string) string {
 	}
 	return filepath.Join(filepath.Dir(settingsFile), expanded)
 }
-
-// claudeProjectDirFromCwd 复刻 Claude 把 cwd 转成项目目录名的规则。
-//
-// 实测（`~/.claude/projects/`）：路径分隔符、盘符冒号、`_`、`.` 都变成 `-`。
-// 于是 `/Users/x/.codex/...` 得到 `-Users-x--codex-...`，`snap_note` 得到
-// `snap-note`。看着奇怪，但这是 Claude 自己写的名字——猜错就找不到目录。
-func claudeProjectDirFromCwd(cwd string) string {
-	return filepath.Join(claudeProjectsDir(), claudeCwdEscapeRe.ReplaceAllString(cwd, "-"))
-}
-
-var claudeCwdEscapeRe = regexp.MustCompile(`[/\\:_.]`)
 
 // grokProjectDirFromCwd 复刻 Grok 用 URL 编码 cwd 命名项目目录的规则。
 func grokProjectDirFromCwd(cwd string) string {

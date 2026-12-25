@@ -163,13 +163,12 @@ func TestDoctorInstalledSkillsMissingFile(t *testing.T) {
 	}
 }
 
-// TestDoctorWarnsLegacyBootstrapCopies：旧 .claude/skills / .pi/skills 里的
+// TestDoctorWarnsLegacyBootstrapCopies：旧 .pi/skills 里的
 // specrune-spec-bootstrap 副本由 doctor 告警（未改动的副本由 update 的迁移清理）。
 func TestDoctorWarnsLegacyBootstrapCopies(t *testing.T) {
 	isolateDoctorHome(t)
 	root := t.TempDir()
 	for _, dir := range []string{
-		filepath.Join(root, ".claude", "skills", "specrune-spec-bootstrap"),
 		filepath.Join(root, ".pi", "skills", "specrune-spec-bootstrap"),
 	} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -188,10 +187,10 @@ func TestDoctorWarnsLegacyBootstrapCopies(t *testing.T) {
 			count++
 		}
 	}
-	if count != 2 {
-		t.Fatalf("应报告两条旧副本告警，实际 %d：%v", count, res.Warnings)
+	if count != 1 {
+		t.Fatalf("应报告一条旧副本告警，实际 %d：%v", count, res.Warnings)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "specrune-spec-bootstrap")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".pi", "skills", "specrune-spec-bootstrap")); err != nil {
 		t.Fatal("doctor 不得自动删除旧副本")
 	}
 }
@@ -244,17 +243,17 @@ func TestDoctorInstalledSkillsGlobalScopeAndDuplicate(t *testing.T) {
 // TestDoctorInstalledSkillsCopyDriftAndDanglingLink 锁住额外落点的两种失效：
 // 副本漂移是 warning（可能是用户定制），链接目标失效是 error（宿主看不到技能）。
 func TestDoctorInstalledSkillsCopyDriftAndDanglingLink(t *testing.T) {
-	skillsTestHome(t)
+	home := skillsTestHome(t)
 	root := skillsTestProject(t)
 
 	old := skillSymlink
 	t.Cleanup(func() { skillSymlink = old })
 	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	extraRoot := filepath.Join(home, ".dsh", "skills")
+	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, SkillsDir: extraRoot}); err != nil {
 		t.Fatal(err)
 	}
 
-	extraRoot := filepath.Join(root, ".claude", "skills")
 	if err := os.WriteFile(filepath.Join(extraRoot, "specrune-next", "SKILL.md"), []byte("custom"), 0o644); err != nil {
 		t.Fatal(err)
 	}

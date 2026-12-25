@@ -17,7 +17,7 @@ import (
 // skillsinstall.go 是 `specrune skills` 的数据层：scope 解析、落点矩阵、
 // 受管清单与幂等的 install / remove / status。
 //
-// 技能正文只有一份权威来源（assets/skills）；共享根是真实文件所在，Claude /
+// 技能正文只有一份权威来源（assets/skills）；共享根是真实文件所在，
 // DSH 的额外落点优先用目录链接指向共享根，链接不可用时回退真实副本。
 // 两种 scope 各有一份清单：
 //
@@ -42,7 +42,7 @@ const (
 )
 
 // SkillsAdapters 是 skills 子命令接受的宿主适配器标识。
-var SkillsAdapters = []string{"opencode", "pi", "claude", "codex", "dsh"}
+var SkillsAdapters = []string{"opencode", "pi", "codex", "dsh"}
 
 // SkillsExtra 是一个额外落点的描述。Mode 为 symlink / copy。
 //
@@ -248,19 +248,6 @@ func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 	}
 
 	switch adapter {
-	case "claude":
-		if strings.TrimSpace(opts.SkillsDir) != "" {
-			t.Warnings = append(t.Warnings, "--skills-dir 仅对 dsh 生效，已忽略")
-		}
-		if t.Scope == SkillsScopeGlobal {
-			home, herr := os.UserHomeDir()
-			if herr != nil {
-				return nil, fmt.Errorf("无法确定用户家目录，不能定位 Claude 技能目录")
-			}
-			addExtra(filepath.Join(home, ".claude", "skills"))
-		} else {
-			addExtra(filepath.Join(projectRoot, ".claude", "skills"))
-		}
 	case "dsh":
 		skillsDir := strings.TrimSpace(opts.SkillsDir)
 		if skillsDir == "" {

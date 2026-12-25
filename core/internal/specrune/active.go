@@ -82,10 +82,10 @@ var (
 // knownPlatforms 是会被认作上下文键前缀的平台名：钩子没报平台时从 `<platform>_` 前缀反推，
 // 使会话文件的 platform 字段不退化成 "session"。
 var knownPlatforms = map[string]bool{
-	"claude": true, "codex": true, "cursor": true, "opencode": true,
+	"codex": true, "cursor": true, "opencode": true,
 	"gemini": true, "droid": true, "qoder": true, "codebuddy": true,
 	"kiro": true, "copilot": true, "pi": true, "trae": true,
-	"grok": true, "kimi": true, "zcode": true, "snow": true, "dsh": true,
+	"grok": true, "kimi": true, "snow": true, "dsh": true,
 }
 
 // envKeyTable 是「平台 → 该平台导出的环境变量名」的有序表。
@@ -104,8 +104,6 @@ type envKeyTable []struct {
 // 已知当前会话身份的调用方应显式传 ContextKeyOverride，而不是依赖表序。
 var envSessionKeys = envKeyTable{
 	{"dsh", []string{"DSH_SESSION_ID"}},
-	// 未进文档但在 Claude Code 的 bash 子进程环境里可见；CLAUDE_SESSION_ID 实测不存在。
-	{"claude", []string{"CLAUDE_CODE_SESSION_ID"}},
 	// codex-cli 注入到 shell 子进程；原生 Codex Hook 由事件 session_id 定位，不回退到此表。
 	{"codex", []string{"CODEX_THREAD_ID"}},
 	// 只有钩子作用域可见：钩子运行器会设置，shell 工具不会带进子进程。
@@ -116,9 +114,6 @@ var envSessionKeys = envKeyTable{
 	{"kiro", []string{"KIRO_SESSION_ID"}},
 	// 未经证实，保留历史名作为兜底。
 	{"copilot", []string{"COPILOT_SESSION_ID", "COPILOT_SESSIONID"}},
-	// ZCode 闭源，命名上向 Claude 看齐：平台限定的查找保证它只在已判定为 zcode 时生效，
-	// 与上面 claude 的条目不会互相抢。
-	{"zcode", []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"}},
 	// Snow 按设计导出（它的 sessionIdentityEnv.ts 明确为上游准备）。
 	{"snow", []string{"SNOW_SESSION_ID"}},
 }
@@ -141,18 +136,13 @@ var envTranscriptKeys = envKeyTable{
 }
 
 var envPlatformAliases = map[string]string{
-	"claude-code":    "claude",
 	"factory":        "droid",
 	"factory-ai":     "droid",
 	"github-copilot": "copilot",
 }
 
 // contextKeyPlatformAliases 把上下文键里的平台名归一。
-//
-// ZCode 刻意复用 Claude 的会话环境变量名：钩子知道宿主是 ZCode，而后来的 shell 命令
-// 只看得见共用名。两条路径必须落到同一个运行时文件名上，否则会写出没人再读的会话文件。
 var contextKeyPlatformAliases = map[string]string{
-	"zcode": "claude",
 	// Factory Droid 的配置目录是 `.factory/`，按安装目录自称的平台会报 factory，兄弟钩子报 droid。
 	"factory": "droid",
 }
@@ -420,7 +410,7 @@ func ResolveContextKeyFull(o ResolveOptions) string {
 
 // iterEnvKeys 把一张环境变量表收窄到某个平台，或原样返回。
 //
-// 只有环境阶段的平台名可能带别名（"claude-code" → "claude"）；表里的
+// 只有环境阶段的平台名可能带别名（例如 "factory" → "droid"）；表里的
 // 名字是规范名。平台在表里没有条目时返回空——**这是正常情况不是错误**：
 // 没有可靠变量名的平台本就该缺席。
 func iterEnvKeys(table envKeyTable, platformName string) envKeyTable {
@@ -449,9 +439,8 @@ func envPlatformName(platformName string) string {
 
 // lookupEnvContextKey 依次在会话 / 对话 / transcript 三张表里找环境变量。
 //
-// 注意上下文键用的是**表里的平台名**（`e.Platform`），不是传入的平台名：
-// ZCode 的场景下平台名是 zcode，而变量名是 Claude 的，若用传入名会得到
-// `zcode_<id>`，与钩子写下的 `claude_<id>` 对不上。
+// 注意上下文键用的是**表里的平台名**（`e.Platform`），不是传入的平台名，
+// 使归一后的平台名与钩子路径写出同一个运行时文件名。
 func lookupEnvContextKey(env func(string) string, platformName string) string {
 	scoped := envPlatformName(platformName)
 
@@ -1049,7 +1038,7 @@ func ResolveActiveTask(repoRoot, contextKey string) ActiveTask {
 type ContextKeyParams struct {
 	// Explicit 由扩展侧直接给出（最可靠，优先使用）
 	Explicit string
-	// Platform 是平台标识，如 "pi" / "claude" / "codex"
+	// Platform 是平台标识，如 "pi" / "codex" / "dsh"
 	Platform string
 	// Env 允许注入自定义环境（测试用）；为 nil 时读进程环境
 	Env func(string) string

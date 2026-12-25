@@ -42,14 +42,14 @@ var FullBackupExcludePatterns = []string{
 // 备份面必须含它们（「回到导入前」的恢复语义），报告面如实列出。
 var KnownUnmanagedPlatformDirs = []string{
 	".cursor", ".codex", ".gemini", ".copilot", ".kiro", ".qoder",
-	".codebuddy", ".trae", ".zcode", ".factory", ".grok", ".kimi-code",
+	".codebuddy", ".trae", ".factory", ".grok", ".kimi-code",
 }
 
-// knownHostConfigDirs 是五个宿主插件的项目级配置目录。
+// knownHostConfigDirs 是四个宿主插件的项目级配置目录。
 //
 // 平台适配已迁出 CLI，它们不再属于 uninstall 的受管面；但 import 的接管前
 // 全量快照仍必须包含它们——「回到导入前」的语义与谁负责卸载无关。
-var knownHostConfigDirs = []string{".claude", ".pi", ".opencode", ".codex", ".dsh"}
+var knownHostConfigDirs = []string{".pi", ".opencode", ".codex", ".dsh"}
 
 // 与 ShouldExcludeFromBackup 同法：`\` → `/` 归一，Windows 反斜杠
 // 相对路径才能命中模式。
@@ -286,14 +286,6 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 		}
 		if _, err := os.Lstat(abs); err != nil {
 			continue // 现场也没有（从未补缺/已移除）
-		}
-		// `.claude/settings.json` 是混合所有权文件：装配清单只记「我们动过它」，
-		// 整删会把用户导入后自己加的键一并带走。平台擦除已随安装层下线，
-		// CLI 不再认这份文件里哪条是本工具的 hook——保留原文件并留下手工
-		// 清理指引，比替用户猜要安全。
-		if rel == ".claude/settings.json" {
-			res.Removed = append(res.Removed, rel+"（混合所有权文件，保留原文件；请手工移除 specrune hook 条目）")
-			continue
 		}
 		if dryRun {
 			res.Removed = append(res.Removed, filepath.ToSlash(rel))

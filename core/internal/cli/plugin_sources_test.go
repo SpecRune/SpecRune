@@ -23,7 +23,7 @@ func readPluginFile(t *testing.T, rel string) string {
 }
 
 // 命令模板随插件
-// 分发（OpenCode `commands/`、Pi `prompts/`、Claude `commands/`），CLI 不再
+// 分发（OpenCode `commands/`、Pi `prompts/`），CLI 不再
 // embed 副本；命令面一致性断言因此直接读这些文件，避免「Go 里的旧副本全绿、
 // 真正安装的插件模板引用已删除命令」。
 func readPluginCommandDocs(t *testing.T) map[string]string {
@@ -32,7 +32,6 @@ func readPluginCommandDocs(t *testing.T) map[string]string {
 	for _, dir := range []string{
 		"opencode/commands",
 		"pi/prompts",
-		"claude/commands",
 	} {
 		entries, err := os.ReadDir(filepath.Join(pluginSourceDir, filepath.FromSlash(dir)))
 		if err != nil {

@@ -572,14 +572,6 @@ func TestJSTrimCoverage(t *testing.T) {
 	}
 }
 
-func TestClaudeProjectDirEscaping(t *testing.T) {
-	got := claudeProjectDirFromCwd("/tmp/mem-api-project")
-	want := filepath.Join(claudeProjectsDir(), "-tmp-mem-api-project")
-	if absClean(got) != absClean(want) {
-		t.Fatalf("= %q, want %q", got, want)
-	}
-}
-
 func TestGrokCwdRoundTrip(t *testing.T) {
 	cwd := "/Users/me/my project/子目录"
 	dir := grokProjectDirFromCwd(cwd)
@@ -621,7 +613,7 @@ func TestHomeDirHonoursEnv(t *testing.T) {
 	if got := homeDir(); got != fake {
 		t.Fatalf("homeDir() = %q, want %q", got, fake)
 	}
-	if got := claudeProjectsDir(); got != filepath.Join(fake, ".claude", "projects") {
-		t.Fatalf("claudeProjectsDir() = %q", got)
+	if got := codexSessionsDir(); got != filepath.Join(fake, ".codex", "sessions") {
+		t.Fatalf("codexSessionsDir() = %q", got)
 	}
 }

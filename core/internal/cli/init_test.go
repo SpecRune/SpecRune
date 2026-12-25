@@ -38,7 +38,7 @@ func TestInitCreatesCoreOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {
 		t.Errorf("init 不应再安装技能（.agents 应不存在）")
 	}
-	for _, dir := range []string{".pi", ".opencode", ".claude", ".codex", ".dsh"} {
+	for _, dir := range []string{".pi", ".opencode", ".codex", ".dsh"} {
 		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
 			t.Errorf("init 不应再写平台目录 %s", dir)
 		}
@@ -165,7 +165,7 @@ func TestInitHelpHasNoPlatformFlags(t *testing.T) {
 		t.Fatal(code)
 	}
 	out := app.Stdout.(*strings.Builder).String()
-	for _, banned := range []string{"--platform", "--pi", "--opencode", "--claude", "--codex", "--dsh"} {
+	for _, banned := range []string{"--platform", "--pi", "--opencode", "--codex", "--dsh"} {
 		if strings.Contains(out, banned) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
@@ -184,7 +184,6 @@ func TestInitRejectsRemovedPlatformFlags(t *testing.T) {
 	cases := [][]string{
 		{"--pi"},
 		{"--opencode"},
-		{"--claude"},
 		{"--codex"},
 		{"--dsh"},
 		{"--platform", "opencode"},
@@ -217,7 +216,7 @@ func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
 	app.Stdin = strings.NewReader("bob\n")
 	hashes := specrune.LoadHashes(root)
 	hashes[".dsh/plugin.js"] = "stale"
-	hashes[".claude/settings.json"] = "stale"
+	hashes[".pi/settings.json"] = "stale"
 	hashes[".codex/hooks.json"] = "stale"
 	if err := specrune.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
@@ -227,12 +226,12 @@ func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
 		t.Fatalf("旧项目重设开发者身份不应失败：%v", err)
 	}
 	got := specrune.LoadHashes(root)
-	for _, key := range []string{".dsh/plugin.js", ".claude/settings.json", ".codex/hooks.json"} {
+	for _, key := range []string{".dsh/plugin.js", ".pi/settings.json", ".codex/hooks.json"} {
 		if got[key] != "stale" {
 			t.Errorf("重设身份不应摘掉旧清单键 %s", key)
 		}
 	}
-	for _, dir := range []string{".dsh", ".claude", ".codex"} {
+	for _, dir := range []string{".dsh", ".pi", ".codex"} {
 		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
 			t.Errorf("重设身份不得写项目 %s/", dir)
 		}

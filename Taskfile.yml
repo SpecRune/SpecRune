@@ -56,12 +56,12 @@ tasks:
       - node npm/stage.mjs --tag {{.VERSION}}
 
   npm:test:
-    desc: npm 打包、发布脚本、迁移冒烟、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
+    desc: npm 打包、发布脚本、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
     cmds:
-      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/migration.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
+      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
   plugins:test:
-    desc: 插件包测试（OpenCode / Pi / DSH / Claude / Codex 安装器 e2e 与状态文件）
+    desc: 插件包测试（OpenCode / Pi / DSH / Codex 安装器 e2e 与状态文件）
     # 显式列文件而不是用 shell 通配：task 在 Windows 上的默认 shell 不保证
     # 展开 glob，漏跑的测试与通过的测试在输出里长得一样。
     cmds:
@@ -70,7 +70,6 @@ tasks:
       # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs plugins/dsh/test/bridge-timeout-count.test.mjs plugins/dsh/test/hook-bridge.test.mjs
-      - node --test plugins/claude/test/package.test.mjs plugins/claude/test/install.test.mjs
       - node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
 
   lint:

@@ -12,17 +12,12 @@ import (
 
 // platformProjectEnv 是各平台用来声明「项目根在哪」的环境变量。
 //
-// 顺序是有意的：`CLAUDE_PROJECT_DIR` 被好几个宿主当作兼容别名一起设置
-// （CodeBuddy、ZCode、Trae 都这么做），所以它必须排在**最后**检查。
-// 否则这些平台全部会被识别成 claude，会话键变成 `claude_<它们的会话id>`，
-// 既不匹配 `task start` 按真实平台名写下的会话文件，也让子代理在
-// 「指针明明在磁盘上」的情况下拿到空任务上下文。
+// 顺序即优先级；共享兼容别名不在这里登记，只认各平台自己的变量。
 var platformProjectEnv = []struct {
 	Env      string
 	Platform string
 }{
 	{"PI_PROJECT_DIR", "pi"},
-	{"ZCODE_PROJECT_DIR", "zcode"},
 	{"CURSOR_PROJECT_DIR", "cursor"},
 	{"CODEBUDDY_PROJECT_DIR", "codebuddy"},
 	{"FACTORY_PROJECT_DIR", "droid"},
@@ -34,8 +29,6 @@ var platformProjectEnv = []struct {
 	{"OPENCODE_PROJECT_DIR", "opencode"},
 	{"GROK_PROJECT_DIR", "grok"},
 	{"KIMI_CODE_PROJECT_DIR", "kimi"},
-	// 最后：共享兼容别名，只有在没有任何厂商变量命中时才有意义。
-	{"CLAUDE_PROJECT_DIR", "claude"},
 }
 
 // DetectPlatform 推断当前进程运行在哪个平台里。
@@ -61,7 +54,7 @@ func DetectPlatform() string {
 			return entry.Platform
 		}
 	}
-	// 退一步：从可执行文件路径里认目录名（`.claude/`、`.pi/` 等）。
+	// 退一步：从可执行文件路径里认目录名（`.pi/` 等）。
 	if exe, err := os.Executable(); err == nil {
 		parts := strings.Split(filepath.ToSlash(exe), "/")
 		for _, name := range slices.Backward(parts) {
@@ -70,8 +63,8 @@ func DetectPlatform() string {
 			}
 			key := strings.TrimPrefix(name, ".")
 			switch key {
-			case "claude", "pi", "cursor", "gemini", "qoder", "codebuddy",
-				"factory", "kiro", "zcode", "trae", "opencode", "grok", "kimi-code":
+			case "pi", "cursor", "gemini", "qoder", "codebuddy",
+				"factory", "kiro", "trae", "opencode", "grok", "kimi-code":
 				if key == "factory" {
 					key = "droid"
 				}
@@ -109,7 +102,7 @@ func ResolveSessionFor(o ResolveOptions) (platform, contextKey string, err error
 }
 
 // checkSessionEnvironment 比较规范化后的最终键，而不是变量值或平台目录。
-// 同一个变量可能有多个平台映射（Claude / ZCode）；沿用其首个映射，
+// 同一个变量可能有多个平台映射（例如 Factory 的别名）；沿用其首个映射，
 // 同平台别名变量则分别检查，避免旧顺序静默隐藏冲突。
 func checkSessionEnvironment(env func(string) string) error {
 	keys := make(map[string]bool)

@@ -14,7 +14,7 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// skillslink.go 负责 Claude / DSH 额外落点的目录链接与复制回退。
+// skillslink.go 负责 DSH 额外落点的目录链接与复制回退。
 //
 // 优先建目录链接：真实文件只有共享根一份，额外落点不会随版本漂移。Windows
 // 无创建符号链接权限时（普通用户默认如此）回退为真实副本，并把 mode=copy

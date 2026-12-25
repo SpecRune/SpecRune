@@ -729,7 +729,7 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 	}
 }
 
-// TestUpdateCleansBootstrapAfterRename：端到端锁住 bootstrap 改名迁移的三个安装落位。
+// TestUpdateCleansBootstrapAfterRename：端到端锁住 bootstrap 改名迁移的两个安装落位。
 // 旧 bootstrap 目录与新的 setup 目录同时存在时，只删旧目录，目标内容不动。
 func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
 	root, app := initProject(t)
@@ -746,7 +746,7 @@ func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
 	}
 
 	const legacyBody = "# legacy spec-bootstrap skill\n"
-	roots := []string{".agents/skills", ".claude/skills", ".pi/skills"}
+	roots := []string{".agents/skills", ".pi/skills"}
 	for _, skillsRoot := range roots {
 		oldRel := skillsRoot + "/specrune-spec-bootstrap/SKILL.md"
 		oldAbs := filepath.Join(root, filepath.FromSlash(oldRel))

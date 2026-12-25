@@ -20,35 +20,61 @@ import (
 	"specrune/internal/specrune"
 )
 
-// seedClaudeSessions 在同一项目目录下造 n 个 Claude 会话，每个会话有多轮
+// piFixtureDir 按 Pi 的项目目录规则（去首分隔符，/ \ : 换 -，外层 --…--）算落点。
+func piFixtureDir(home, cwd string) string {
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		abs = filepath.Clean(cwd)
+	}
+	safe := strings.TrimPrefix(abs, "/")
+	safe = strings.TrimPrefix(safe, `\`)
+	safe = strings.NewReplacer("/", "-", `\`, "-", ":", "-").Replace(safe)
+	return filepath.Join(home, ".pi", "agent", "sessions", "--"+safe+"--")
+}
+
+func piFixtureTime(minute int) string {
+	return fmt.Sprintf("2026-04-15T10:%02d:00.000Z", minute)
+}
+
+// piMessageLine 拼一条 Pi 对话条目（user 文本 / assistant 文本块）。
+func piMessageLine(kind, id, parent, role, text, ts string) string {
+	content := jsonString(text)
+	if role == "assistant" {
+		content = `[{"type":"text","text":` + jsonString(text) + `}]`
+	}
+	return `{"type":"message","id":` + jsonString(id) + `,"parentId":` + parent + `,"timestamp":` + jsonString(ts) +
+		`,"message":{"role":` + jsonString(role) + `,"content":` + content + `}}`
+}
+
+// seedPiSessions 在同一项目目录下造 n 个 Pi 会话，每个会话有多轮
 // 含关键词的对话（保证 brief 的「每会话一条摘录」与 full 的「全部摘录」有差别）。
-func seedClaudeSessions(t *testing.T, home, cwd string, n int) []string {
+func seedPiSessions(t *testing.T, home, cwd string, n int) []string {
 	t.Helper()
-	safe := strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-", ".", "-").Replace(cwd)
-	dir := filepath.Join(home, ".claude", "projects", safe)
+	dir := piFixtureDir(home, cwd)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ids := make([]string, 0, n)
 	for i := range n {
 		id := fmt.Sprintf("sess%04d-1234-5678-9abc-def012345678", i)
+		start := piFixtureTime(i)
 		lines := []string{
-			`{"type":"user","id":"` + id + `","cwd":` + jsonString(cwd) + `,"timestamp":"2026-04-15T10:0` + fmt.Sprint(i%10) + `:00Z","message":{"role":"user","content":"I want to debug a memory leak number ` + fmt.Sprint(i) + `"}}`,
-			`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Memory leaks usually come from unbounded caches. ` + strings.Repeat("detail ", 40) + `"}]}}`,
-			`{"type":"user","message":{"role":"user","content":"another memory question about the heap dump"}}`,
+			`{"type":"session","version":3,"id":` + jsonString(id) + `,"timestamp":"2026-04-15T10:00:00.000Z","cwd":` + jsonString(cwd) + `}`,
+			piMessageLine("message", "u1", "null", "user", "I want to debug a memory leak number "+fmt.Sprint(i), start),
+			piMessageLine("message", "a1", `"u1"`, "assistant", "Memory leaks usually come from unbounded caches. "+strings.Repeat("detail ", 40), piFixtureTime(i+1)),
+			piMessageLine("message", "u2", `"a1"`, "user", "another memory question about the heap dump", piFixtureTime(i+2)),
 		}
-		if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "2026-04-15_"+id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
 	}
 	return ids
 }
-
 func TestMemSearchBriefDefaultAndFull(t *testing.T) {
 	home := isolateMemHome(t)
 	cwd := t.TempDir()
-	ids := seedClaudeSessions(t, home, cwd, 4)
+	ids := seedPiSessions(t, home, cwd, 4)
 
 	brief := runMemCLI(t, cwd, "search", "memory", "--cwd", cwd)
 	if brief.Code != 0 {
@@ -123,21 +149,20 @@ func TestMemSearchBriefDefaultAndFull(t *testing.T) {
 func TestMemSearchBriefClipsLongExcerpt(t *testing.T) {
 	home := isolateMemHome(t)
 	cwd := t.TempDir()
-	safe := strings.NewReplacer("/", "-", "\\", "-", ":", "-", "_", "-", ".", "-").Replace(cwd)
-	dir := filepath.Join(home, ".claude", "projects", safe)
+	dir := piFixtureDir(home, cwd)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	id := "sesslong-1234-5678-9abc-def012345678"
 	long := strings.Repeat("内存泄漏", 100) // 400 runes
 	lines := []string{
-		`{"type":"user","id":"` + id + `","cwd":` + jsonString(cwd) + `,"timestamp":"2026-04-15T10:00:00Z","message":{"role":"user","content":"` + long + `"}}`,
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"` + long + `"}]}}`,
+		`{"type":"session","version":3,"id":` + jsonString(id) + `,"timestamp":"2026-04-15T10:00:00.000Z","cwd":` + jsonString(cwd) + `}`,
+		piMessageLine("message", "u1", "null", "user", long, "2026-04-15T10:00:00.000Z"),
+		piMessageLine("message", "a1", `"u1"`, "assistant", long, "2026-04-15T10:00:01.000Z"),
 	}
-	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "2026-04-15_"+id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
 	brief := runMemCLI(t, cwd, "search", "内存泄漏", "--cwd", cwd)
 	if brief.Code != 0 {
 		t.Fatalf("brief 退出码 = %d, stderr=%s", brief.Code, brief.Stderr)

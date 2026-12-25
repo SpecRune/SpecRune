@@ -40,20 +40,20 @@ func writeCLIRecord(t *testing.T, repoRoot, adapter, cliPath string) {
 func TestReadPluginCLIRecordsSortsAndSkipsJunk(t *testing.T) {
 	root := t.TempDir()
 	writeCLIRecord(t, root, "pi", "/opt/specrune")
-	writeCLIRecord(t, root, "claude", "/opt/specrune")
+	writeCLIRecord(t, root, "opencode", "/opt/specrune")
 	// 坏 JSON、非适配器名（备份文件）、缺 cliPath 的旧记录都要能读下去。
 	writePluginRecord(t, root, "codex", `{ not json`)
-	writePluginRecord(t, root, "claude.json.bak", `{"cliPath":"/x"}`)
+	writePluginRecord(t, root, "opencode.json.bak", `{"cliPath":"/x"}`)
 	writePluginRecord(t, root, "dsh", `{"version":"1.0.0"}`)
 
 	records := ReadPluginCLIRecords(root)
 	if len(records) != 3 {
 		t.Fatalf("期望 3 条记录，得到 %d: %+v", len(records), records)
 	}
-	if records[0].Adapter != "claude" || records[1].Adapter != "dsh" || records[2].Adapter != "pi" {
+	if records[0].Adapter != "dsh" || records[1].Adapter != "opencode" || records[2].Adapter != "pi" {
 		t.Fatalf("应按 adapter 名排序，得到 %+v", records)
 	}
-	if records[1].CLIPath != "" {
+	if records[0].CLIPath != "" {
 		t.Fatalf("缺 cliPath 应原样留空，得到 %q", records[1].CLIPath)
 	}
 }
@@ -65,7 +65,7 @@ func TestDoctorSharedCLIReportsMismatchAndLegacyLeftover(t *testing.T) {
 		t.Fatalf("write shared: %v", err)
 	}
 	// 旧版把 CLI 装在插件包的嵌套依赖里，删依赖后这里会留下空壳。
-	pkgModules := filepath.Join(root, "node_modules", "specrune-claude", "node_modules")
+	pkgModules := filepath.Join(root, "node_modules", "specrune-opencode", "node_modules")
 	legacyCLI := filepath.Join(pkgModules, "specrune-linux-x64", "bin", "specrune")
 	if err := os.MkdirAll(pkgModules, 0o755); err != nil {
 		t.Fatalf("mkdir modules: %v", err)
@@ -74,7 +74,7 @@ func TestDoctorSharedCLIReportsMismatchAndLegacyLeftover(t *testing.T) {
 		t.Fatalf("mkdir leftover: %v", err)
 	}
 
-	writePluginRecord(t, root, "claude", mustRecord(t, map[string]string{"version": "0.9.0", "cliPath": legacyCLI}))
+	writePluginRecord(t, root, "opencode", mustRecord(t, map[string]string{"version": "0.9.0", "cliPath": legacyCLI}))
 	writeCLIRecord(t, root, "pi", shared)
 	writePluginRecord(t, root, "codex", `{"version":"1.0.0"}`)
 
@@ -85,7 +85,7 @@ func TestDoctorSharedCLIReportsMismatchAndLegacyLeftover(t *testing.T) {
 	if !strings.Contains(joined, "各宿主指向的 CLI 不一致（") {
 		t.Fatalf("应报告跨宿主落点分歧，得到 %q", joined)
 	}
-	if !strings.Contains(joined, "claude→"+legacyCLI) || !strings.Contains(joined, "pi→"+shared) {
+	if !strings.Contains(joined, "opencode→"+legacyCLI) || !strings.Contains(joined, "pi→"+shared) {
 		t.Fatalf("不一致提示要点名谁指向哪里，得到 %q", joined)
 	}
 	if !strings.Contains(joined, "遗留的旧版 CLI 副本: "+filepath.Join(pkgModules, "specrune")) {
@@ -108,7 +108,7 @@ func TestDoctorSharedCLISilentWhenHostsAgree(t *testing.T) {
 	if err := os.Symlink(shared, link); err != nil {
 		t.Skipf("symlink 不可用: %v", err)
 	}
-	writeCLIRecord(t, root, "claude", shared)
+	writeCLIRecord(t, root, "opencode", shared)
 	// 同一个文件换个写法（symlink）也算一致。
 	writeCLIRecord(t, root, "pi", link)
 
