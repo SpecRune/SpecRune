@@ -88,13 +88,6 @@ var Platforms = map[SourceKind]PlatformAdapter{
 		Search:         func(s Session, kw string, _ *Warnings) Hit { return DshSearch(s, kw) },
 		Collect:        collectAdapter(func(s Session, _ *Warnings) ([]Turn, []TaskEvent) { return CollectDshTurnsAndEvents(s) }),
 	},
-	SourceGrok: {
-		PhaseSupported: true,
-		List:           func(f Filter, _ *Warnings) []Session { return GrokListSessions(f) },
-		Extract:        GrokExtractDialogue,
-		Search:         func(s Session, kw string, _ *Warnings) Hit { return GrokSearch(s, kw) },
-		Collect:        collectAdapter(CollectGrokTurnsAndEvents),
-	},
 	SourceOpencode: {
 		// OpenCode 的会话表里没有等价于 task.py 事件的东西，而它的 part 表
 		// 记录的是子智能体内部工具调用。硬凑一组窗口只会给出看起来像
@@ -115,15 +108,6 @@ var Platforms = map[SourceKind]PlatformAdapter{
 		Extract:        func(s Session, _ *Warnings) []Turn { return PiExtractDialogue(s) },
 		Search:         func(s Session, kw string, _ *Warnings) Hit { return PiSearch(s, kw) },
 		Collect:        collectAdapter(func(s Session, _ *Warnings) ([]Turn, []TaskEvent) { return CollectPiTurnsAndEvents(s) }),
-	},
-	SourceDevin: {
-		PhaseSupported: true,
-		List:           DevinListSessions,
-		Extract:        DevinExtractDialogue,
-		Search:         DevinSearch,
-		Collect:        collectAdapter(CollectDevinTurnsAndEvents),
-		Prepare:        PrepareDevinSessionStore,
-		Release:        ReleaseDevinSessionStore,
 	},
 }
 

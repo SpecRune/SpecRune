@@ -572,20 +572,6 @@ func TestJSTrimCoverage(t *testing.T) {
 	}
 }
 
-func TestGrokCwdRoundTrip(t *testing.T) {
-	cwd := "/Users/me/my project/子目录"
-	dir := grokProjectDirFromCwd(cwd)
-	if got := grokCwdFromProjectDir(filepath.Base(dir)); got != absClean(cwd) {
-		t.Fatalf("往返 = %q, want %q", got, absClean(cwd))
-	}
-}
-
-func TestGrokCwdFromInvalidDirName(t *testing.T) {
-	if got := grokCwdFromProjectDir("bad%zz"); got != "" {
-		t.Fatalf("非法百分号编码应返回空串，得到 %q", got)
-	}
-}
-
 func TestExpandHome(t *testing.T) {
 	home := homeDir()
 	cases := map[string]string{

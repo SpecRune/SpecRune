@@ -1,6 +1,6 @@
 # 会话记忆读取（`internal/mem`）
 
-> 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。JSONL 四宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 两宿主详表在 req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的签名、桥接协议、校验矩阵、反例与必测项在 req:core/sqlite-reader#signatures，实现侧判据留在本文 `#sqlite-reader`。不覆盖 JS 语义原语（req:core/jscompat-primitives#scope-and-triggers）与注入链（req:core/injection-chain-impl#modes-and-blocks）。
+> 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。JSONL 三宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 宿主（OpenCode）详表在 req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的签名、桥接协议、校验矩阵、反例与必测项在 req:core/sqlite-reader#signatures，实现侧判据留在本文 `#sqlite-reader`。不覆盖 JS 语义原语（req:core/jscompat-primitives#scope-and-triggers）与注入链（req:core/injection-chain-impl#modes-and-blocks）。
 
 ---
 
@@ -22,21 +22,21 @@
 
 ## 签名 {#signatures}
 
-抽象是「函数字段结构体」而非 interface（每个平台一个文件、函数签名全部对齐，差异收进 `Prepare` / `Release`，跨平台公共逻辑走统一读取框架；签名一律带警告收集器——给平台加一条警告不需要改表改调用方）。六个 SourceKind 的顺序有语义（见 req:core/memory-guidelines#source-kinds-order）。具体签名以 `core/internal/mem/platforms.go`、`core/internal/mem/mem.go`、`core/internal/mem/filter.go` 源码为准，JSONL 与 SQLite 的签名另见 req:core/memory-hosts-jsonl#jsonl-signatures 与 req:core/sqlite-reader#signatures。
+抽象是「函数字段结构体」而非 interface（每个平台一个文件、函数签名全部对齐，差异收进 `Prepare` / `Release`，跨平台公共逻辑走统一读取框架；签名一律带警告收集器——给平台加一条警告不需要改表改调用方）。四个 SourceKind 的顺序有语义（见 req:core/memory-guidelines#source-kinds-order）。具体签名以 `core/internal/mem/platforms.go`、`core/internal/mem/mem.go`、`core/internal/mem/filter.go` 源码为准，JSONL 与 SQLite 的签名另见 req:core/memory-hosts-jsonl#jsonl-signatures 与 req:core/sqlite-reader#signatures。
 
 验证：go test ./internal/mem（平台抽象与适配器签名断言）。
 
 ---
 
-## 六宿主适配器矩阵 {#adapter-matrix}
+## 四宿主适配器矩阵 {#adapter-matrix}
 
-六宿主按存储格式分两组，宿主详表落在两份文件：JSONL 四家（Codex、DSH、Grok CLI、Pi Agent）见 req:core/memory-hosts-jsonl#jsonl-hosts；SQLite 两家（Devin CLI、OpenCode v2）见 req:core/memory-hosts-sqlite#sqlite-hosts。
+四宿主按存储格式分两组，宿主详表落在两份文件：JSONL 三家（Codex、DSH、Pi Agent）见 req:core/memory-hosts-jsonl#jsonl-hosts；SQLite 一家（OpenCode v2）见 req:core/memory-hosts-sqlite#sqlite-hosts。
 
 ### 三条不对称性
 
 `PhaseSupported` 只有 OpenCode 为 false（其余为 true，会话表里没有等价事件，硬凑窗口只会给出看起来像实际不是的下标）。
 
-验证：go test ./internal/mem（三平台适配器断言）。
+验证：go test ./internal/mem（各平台适配器断言）。
 
 ### `SourceKinds` 顺序有语义 {#source-kinds-order}
 
@@ -78,11 +78,11 @@
 
 ### 三条策略（`core/internal/mem/sqlite.go`）
 
-前提事实：两个平台的会话库是 SQLite 且都跑 WAL、通常还开着写连接。① **必须能看到未 checkpoint 的数据**（`immutable=1` 会静默忽略 WAL 返回陈旧快照）；② **必须永不写源库**（不加锁、不 checkpoint、不覆写）；③ **快照必须自洽**（读前后各取指纹，不一致整轮重来最多 3 次，再不行报「快照不稳定」——这与「文件损坏」是两种失败，调用方要给不同提示）。
+前提事实：OpenCode 的会话库是 SQLite，跑 WAL、通常还开着写连接。① **必须能看到未 checkpoint 的数据**（`immutable=1` 会静默忽略 WAL 返回陈旧快照）；② **必须永不写源库**（不加锁、不 checkpoint、不覆写）；③ **快照必须自洽**（读前后各取指纹，不一致整轮重来最多 3 次，再不行报「快照不稳定」——这与「文件损坏」是两种失败，调用方要给不同提示）。
 
 实现取舍：引擎放进内嵌 Node 脚本（`sqlite_bridge.mjs` + `node:sqlite` 行级桥接）——真引擎天然满足前两点，核心 Go 二进制不链接 SQLite 驱动；第三条用文件指纹补上。Go 侧保留全部适配器、schema 校验、行解析与对拍夹具，JS 只做打开/表清单/流式扫描。
 
-Node 前提与降级：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `node:sqlite`）；探测经一次缓存并做特性检查（加载模块 + 语句具备流式迭代），缺失/不可用时记一条去重的 `sqlite-node-unavailable` 告警并跳过这两家；四家 JSONL 宿主不依赖 Node。
+Node 前提与降级：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `node:sqlite`）；探测经一次缓存并做特性检查（加载模块 + 语句具备流式迭代），缺失/不可用时记一条去重的 `sqlite-node-unavailable` 告警并跳过；三家 JSONL 宿主不依赖 Node。
 
 唯一能力落差：源库目录不可写且无 `-shm` 时只读连接读不了 WAL → 临时副本兜底（只复制、绝不回写；副本以读写模式交给驱动，源库始终只读打开）。
 
@@ -123,13 +123,11 @@ Node 前提与降级：SQLite 宿主需要 PATH 上有 Node.js 22.13+（含 `nod
 | 路径 | 覆盖变量未设 + 默认根不存在 | 列出空列表 | 静默（正常） |
 | 路径 | OpenCode 库路径空或不存在 | 返回 nil，不告警 | 静默（正常） |
 | 路径 | cwd 快路径目录不存在 | 退回全量扫描，不返 0 | — |
-| 路径 | 目录名非法百分号编码 | 返空串不抛错 | 静默 |
 | JSONL | 行首非对象起始字节 / 顶层不是对象 | 跳过（不付完整解析代价） | — |
 | JSONL | 单行超长 | 重同步到下一行 | 静默 |
 | 时间 | ISO 串无时区且是日期形 | 按 UTC（req:core/jscompat-primitives#timezone-fork） | — |
 | 时间 | epoch 为 0 | 判为没有时间戳而非 1970 | — |
 | 过滤 | 时间戳坏或缺 | 放行（不过滤） | — |
-| Devin | 主链 tip 缺失 | 不猜，报缺失提示 | 告警 |
 | Pi | 父指针成环 | 已见集合截断 | 静默 |
 
 验证：go test ./internal/mem（错误矩阵与过滤边界断言）。

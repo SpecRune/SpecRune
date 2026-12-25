@@ -100,8 +100,6 @@ func TestParityDump(t *testing.T) {
 		seed func(t *testing.T)
 	}{
 		{"codex", SourceCodex, func(t *testing.T) { seedParityCodex(t, "parity-codex") }},
-		{"devin", SourceDevin, func(t *testing.T) { seedParityDevin(t, "parity-devin") }},
-		{"grok", SourceGrok, func(t *testing.T) { seedParityGrok(t, "parity-grok") }},
 		{"opencode", SourceOpencode, func(t *testing.T) { seedParityOpencode(t, "parity-opencode") }},
 		{"pi", SourcePi, func(t *testing.T) { seedParityPi(t, "parity-pi") }},
 	}

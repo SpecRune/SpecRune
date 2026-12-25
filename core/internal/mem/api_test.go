@@ -30,13 +30,10 @@ func isolateHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
-	// Windows 上 Devin CLI 走 %APPDATA% 而不是 XDG。
-	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("OPENCODE_DB", "")
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
-	t.Setenv("DEVIN_DB_PATH", "")
 	return home
 }
 
@@ -698,7 +695,7 @@ func TestAPIListMemProjects(t *testing.T) {
 		if ours.ByPlatform[SourcePi] != 1 {
 			t.Fatalf("pi 计数 = %d, want 1", ours.ByPlatform[SourcePi])
 		}
-		for _, kind := range []SourceKind{SourceOpencode, SourceDevin, SourceCodex} {
+		for _, kind := range []SourceKind{SourceOpencode, SourceCodex} {
 			if ours.ByPlatform[kind] != 0 {
 				t.Fatalf("%s 计数 = %d, want 0", kind, ours.ByPlatform[kind])
 			}

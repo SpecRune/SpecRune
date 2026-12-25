@@ -85,7 +85,7 @@ var knownPlatforms = map[string]bool{
 	"codex": true, "cursor": true, "opencode": true,
 	"gemini": true, "droid": true, "qoder": true, "codebuddy": true,
 	"kiro": true, "copilot": true, "pi": true, "trae": true,
-	"grok": true, "kimi": true, "snow": true, "dsh": true,
+	"kimi": true, "snow": true, "dsh": true,
 }
 
 // envKeyTable 是「平台 → 该平台导出的环境变量名」的有序表。

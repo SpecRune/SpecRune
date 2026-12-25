@@ -48,7 +48,7 @@ func parseDialogueRole(v any) (Role, bool) {
 //     用空格连接）
 //   - 一个原始对象，形状同上
 //
-// 恢复不出来时返回 ok=false。Grok 也用同一套编码，所以这个函数是导出的。
+// 恢复不出来时返回 ok=false。
 func CommandFromCodexArguments(argsRaw any) (string, bool) {
 	fromObject := func(o map[string]any) (string, bool) {
 		if s, ok := o["cmd"].(string); ok {

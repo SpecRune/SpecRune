@@ -128,7 +128,7 @@ func WriteTaskJSON(path string, data map[string]any) error {
 }
 
 // SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。不在此列的平台
-// （Kilo / Antigravity / Devin）通过 skill 加载规范。
+// （Kilo / Antigravity）通过 skill 加载规范。
 //
 // 判据只看目录存在，不看 dispatch 配置：`.codex` 在 inline 模式下仍由主会话
 // 按 manifest 规划上下文，任务创建时照常生成 implement.jsonl / check.jsonl。
@@ -145,7 +145,6 @@ var SubagentConfigDirs = []string{
 	".pi",        // Pi Agent
 	".trae",      // Trae IDE
 	".omp",       // Oh My Pi
-	".grok",      // Grok Build
 	".kimi-code", // Kimi Code
 }
 

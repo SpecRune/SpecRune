@@ -1,7 +1,7 @@
 // Package mem 实现跨会话记忆召回：只读索引各 AI 编码平台自己的会话日志。
 //
 // 这里没有「记忆库」。所谓跨会话记忆，全部来自平台已经写在磁盘上的东西——
-// Codex 的 rollout 文件、Pi 的会话记录、以及几个平台的 SQLite。本包只做三件事：找到它们、把各家的
+// Codex 的 rollout 文件、Pi 的会话记录、以及 OpenCode 的 SQLite。本包只做三件事：找到它们、把各家的
 // 格式归一成同一种「对话轮次」、在归一后的文本上做检索与窗口提取。
 //
 // 这样设计的原因很实际：任何「再存一份」的方案都会与平台自身的会话记录
@@ -30,9 +30,7 @@ type SourceKind string
 
 const (
 	SourceCodex    SourceKind = "codex"
-	SourceDevin    SourceKind = "devin"
 	SourceDsh      SourceKind = "dsh"
-	SourceGrok     SourceKind = "grok"
 	SourceOpencode SourceKind = "opencode"
 	SourcePi       SourceKind = "pi"
 )
@@ -42,8 +40,7 @@ const (
 // 顺序会影响 `listAll` 的扇出顺序，进而影响排序相同时的稳定性。固定它，
 // 两次运行才会给出同样的列表。
 var SourceKinds = []SourceKind{
-	SourceCodex, SourceDevin, SourceDsh, SourceGrok,
-	SourceOpencode, SourcePi,
+	SourceCodex, SourceDsh, SourceOpencode, SourcePi,
 }
 
 // IsSourceKind 判断是否是可识别的平台名。
@@ -487,41 +484,8 @@ func walkDir(root string) []string {
 	return out
 }
 
-// dirEntry 是一个目录项的极简视图（os.DirEntry 会随 Close 失效，这里复制出来）。
-type dirEntry struct {
-	Name  string
-	IsDir bool
-	// IsFile 为真当且仅当这是一个**普通文件**。
-	//
-	// 符号链接为假——上游用的是 `Dirent.isFile()`，它同样把符号链接排除在外。
-	// 这里刻意不加「顺着链接找过去」的宽容，否则指向别处的 `.jsonl` 会被当成
-	// 会话文件读进来，而它的内容并不属于这个项目目录。
-	IsFile bool
-}
-
-// os.ReadDir 保证按名字排序，输出因此可复现。
-func readDirEntries(dir string) []dirEntry {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	out := make([]dirEntry, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, dirEntry{
-			Name:   e.Name(),
-			IsDir:  e.IsDir(),
-			IsFile: e.Type().IsRegular(),
-		})
-	}
-	return out
-}
-
 func codexSessionsDir() string {
 	return filepath.Join(homeDir(), ".codex", "sessions")
-}
-
-func grokSessionsDir() string {
-	return filepath.Join(homeDir(), ".grok", "sessions")
 }
 
 // OpenCode 在所有平台都遵循 XDG 规则（没有 Windows 的 %LOCALAPPDATA% 分支），
@@ -570,25 +534,6 @@ func opencodeDBPath() string {
 }
 
 var opencodeChannelDBRe = regexp.MustCompile(`^opencode-.+\.db$`)
-
-// Windows 与 Unix 不同：官方日志路径在 `%APPDATA%\devin\cli`，而不是 XDG 下。
-func devinCliDataDir() string {
-	if isWindows() {
-		appData := strings.TrimSpace(os.Getenv("APPDATA"))
-		if appData == "" {
-			appData = filepath.Join(homeDir(), "AppData", "Roaming")
-		}
-		return filepath.Join(appData, "devin", "cli")
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
-		return filepath.Join(xdg, "devin", "cli")
-	}
-	return filepath.Join(homeDir(), ".local", "share", "devin", "cli")
-}
-
-func devinDBPath() string {
-	return resolveDBPath(os.Getenv("DEVIN_DB_PATH"), devinCliDataDir(), "sessions.db")
-}
 
 func piAgentDir() string {
 	if dir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); dir != "" {
@@ -649,24 +594,6 @@ func readPiSettingsSessionDir(settingsFile string) string {
 	return filepath.Join(filepath.Dir(settingsFile), expanded)
 }
 
-// grokProjectDirFromCwd 复刻 Grok 用 URL 编码 cwd 命名项目目录的规则。
-func grokProjectDirFromCwd(cwd string) string {
-	abs := absClean(cwd)
-	return filepath.Join(grokSessionsDir(), encodePathComponent(abs))
-}
-
-// grokCwdFromProjectDir 是 grokProjectDirFromCwd 的逆。
-//
-// 目录名不是合法百分号编码时返回空串，而不是抛错：一个手工创建的目录不该
-// 让整次枚举失败。
-func grokCwdFromProjectDir(dirName string) string {
-	decoded, err := decodePathComponent(dirName)
-	if err != nil {
-		return ""
-	}
-	return decoded
-}
-
 // piProjectDirFromCwd 复刻 Pi 用 `--<cwd 去首分隔符并把分隔符换成 ->--` 命名
 // 项目目录的规则。
 func piProjectDirFromCwd(cwd string) string {
@@ -712,17 +639,18 @@ func arr(v any) []any {
 	return a
 }
 
-// isTrue 对应 JS 里的 `x === true`：只有真正的布尔真才算，字符串 "true"
-// 或数字 1 都不算。
-func isTrue(v any) bool {
-	b, ok := v.(bool)
-	return ok && b
-}
-
 // isFiniteNumber 对应 JS 的 `Number.isFinite`：NaN 与 ±Inf 都不算，
 // 且非数字类型一律为假（不像全局的 isFinite 会先做类型转换）。
 func isFiniteNumber(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+func asFiniteNumber(v any) (float64, bool) {
+	n, ok := v.(float64)
+	if !ok || !isFiniteNumber(n) {
+		return 0, false
+	}
+	return n, true
 }
 
 // Warnings 收集单次命令内出现的所有降级提示。

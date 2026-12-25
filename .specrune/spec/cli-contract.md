@@ -51,7 +51,7 @@
 | `GITHUB_TOKEN` / `GH_TOKEN` | `core/internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌，`GITHUB_TOKEN` 优先（req:upgrade-contract#upgrade-behavior-contract）；测试直接注入 deps 不读真环境 |
 | `*_PROJECT_DIR`（各宿主） | `core/internal/specrune/platform.go` | host-native | 宿主声明项目根的原生变量；表序敏感：优先检查厂商专属变量，共享兼容别名不登记 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `core/internal/mem` | host-native | 平台数据目录定位 |
-| `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `core/internal/mem` | host-native | 第三方会话库定位 |
+| `OPENCODE_DB` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `core/internal/mem` | host-native | 第三方会话库定位 |
 | `DSH_HOME` | `core/internal/specrune/skillsinstall.go` | host-native | DSH 数据根；`skills` 未传 `--skills-dir` 时的额外落点定位 |
 
 读取点随功能删除时登记行一并删除，不留「曾存在」记录。

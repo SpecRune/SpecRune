@@ -30,8 +30,8 @@ var (
 //
 // 三个参数各自对应一处真实的平台差异：
 //
-//   - parts / dataOf：分片来源。JSONL 系（Grok / Pi / Codex）的分片是
-//     `[]any`，取数据要过 obj()；SQLite 系（OpenCode / Devin）的分片行自带
+//   - parts / dataOf：分片来源。JSONL 系（Pi / Codex）的分片是
+//     `[]any`，取数据要过 obj()；SQLite 系（OpenCode）的分片行自带
 //     `Data map[string]any`。
 //   - kinds：哪些 `type` 算文本分片。
 //   - keepEmpty：清洗后为空的分片收不收。**这是刻意保留的行为差异，不是笔误**：

@@ -2,8 +2,8 @@ package mem
 
 // 只读 SQLite 读取器
 //
-// 两个平台的会话库是 SQLite（OpenCode / Devin CLI），而且都跑在 WAL
-// 模式下、通常**还开着一个写连接**。这决定了读取策略：
+// OpenCode 的会话库是 SQLite，而且跑在 WAL 模式下、通常**还开着一个
+// 写连接**。这决定了读取策略：
 //
 //   - **必须能看到未 checkpoint 的数据**。WAL 里可能躺着刚提交的整段对话，
 //     此刻 `-wal` 还没合并回主库。用 `immutable=1` 会静默忽略 WAL、返回陈旧

@@ -23,7 +23,7 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 | 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
 | 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译，四个宿主各自接线 |
 | 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode 另有斜杠命令，DSH 另有无人值守驱动 |
-| 记忆与检索 | `session record` 记录会话，`mem search` 检索六家宿主（Codex / Devin / DSH / Grok / OpenCode / Pi）的历史对话 |
+| 记忆与检索 | `session record` 记录会话，`mem search` 检索四家宿主（Codex / DSH / OpenCode / Pi）的历史对话 |
 | 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
 | 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm，再经 npx 把已装的宿主插件升到同一版本）、`uninstall`、`ablate` / `restore` |
 
