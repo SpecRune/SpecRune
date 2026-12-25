@@ -108,6 +108,8 @@ has-count .specrune/workflow.md [/workflow-state: 10
 守护为 `TestSkillMainDocsBudget`（`prompt_surface_test.go`）与 `TestAgentTextBudgets`
 （`agenttext_gate_test.go`）；三处副本逐字节一致由既有技能副本测试守护。
 
+验证：go test ./internal/specrune（`TestBreadcrumbSurfaceBudget`、`TestSkillMainDocsBudget`、`TestAgentTextBudgets`）。
+
 ---
 
 ## 两种占位符：形态相近，语义相反 {#placeholders}
@@ -165,3 +167,5 @@ req:task-workflow#validate-workflow-contract R1。
 **必测项**：每条豁免各有一个用例（**同族形态逐条列全**）——只测其中一条时，漏改的那条**必然
 全绿**。见 `terminal_reachable_test.go`；模板三处副本逐字一致由 `workflow_consistency_test.go` 的
 `TestInstalledCanceledBlockMatchesTemplates` 锁住。
+
+验证：go test ./internal/specrune（`ValidateWorkflow` 必测项、`terminal_reachable_test.go` 与 `workflow_consistency_test.go`）。

@@ -15,6 +15,8 @@
 机制只保证「**检索过 + 留了痕**」，不保证「判对了」。语义裁决是人 / agent 写入时的判断，
 不进 CI。
 
+验证：人工审阅（目标声明，不可机械判定）。
+
 ## 契约 {#write-time-contract}
 
 **R1 写入前检索两层，命令可执行**
@@ -52,6 +54,8 @@
 使用，不负责发现新别名；`--terms` 读 `.specrune/spec/` 整棵树（含 `guides/`），
 但 commit message、代码注释、spec 树之外的文档不在其内；`term-` 是约定前缀，不是保留命名空间。
 
+验证：go test ./internal/cli（`specs --terms` 投影与围栏排除断言）。
+
 新块取代旧块时：
 
 - **新块内**写一行 `取代：req:<file>#<slug>`（多个用逗号分隔；跨层写
@@ -60,6 +64,8 @@
   `> 已被 req:<file>#<slug> 取代（YYYY-MM-DD）；正文保留为历史。`。
 
 形态取「块内一行 + 旧块墓碑」而非外挂数据结构：正文本身是权威，取代关系必须**就地**可读。
+
+验证：go test ./internal/specrune（`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`）。
 
 ## 校验与错误矩阵 {#write-time-validation}
 
@@ -73,6 +79,8 @@
 「死指针拦截」——这落在 req:consistency#check-scope-classes 的 anchor-ref 校验面上，
 不新增闸门类别。链的语义需要跨块全局分析或语义裁决，见「非目标」。
 
+验证：go test ./internal/specrune（取代行 anchor-ref 正负例断言）。
+
 ## 非目标 {#write-time-non-goals}
 
 - **不做矛盾的自动语义裁决**（LLM 判断，不进 CI）。机制只保证检索过、留了痕。
@@ -80,6 +88,8 @@
   （req:consistency#check-scope-classes）。
 - 不强制取代链互指，也不做成环检测——那需要判断「这条取代边是否该存在」，属语义层；
   与「闸门只查存在性」的立场（req:consistency#check-non-goals）一致。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ## 守护机制 {#write-time-guard}
 
@@ -92,3 +102,5 @@
   `{#write-time-contract}`、`{#write-time-non-goals}` 等锚点与检索命令。
 - **技能副本一致**：同文件的 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 锁
   `.agents/skills/**` 与嵌入源逐字节一致（改技能必须同步安装副本）。
+
+验证：go test ./internal/specrune（`TestSupersedesLineAnchorIsChecked`、`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。

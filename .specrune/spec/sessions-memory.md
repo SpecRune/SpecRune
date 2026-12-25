@@ -4,294 +4,156 @@
 
 ### 契约 {#archive-path-contract}
 
-- SESSION CONTEXT 文本 `## PATHS` 段在 Spec 行后追加静态一行：
-  `Archive: .specrune/tasks/archive/<YYYY-MM>/`。静态文本不触碰 req:injection-chain#injection-pipeline-hard-constraints 的
-  前缀逐字节稳定约束。
-- **登记偏差**：这是对「SESSION CONTEXT 与上游 get_context.py 逐字对齐」
-  约定的显式偏离，先例为 v0.1.2「上游一致性让位于零使用事实」——一行静态
-  路径消灭一类反复出现的路径幻觉，收益大于逐字一致的边际价值。
-  sessionctx.go 头注同步标注，防止后人当对齐缺口「修」回去。
-- 仅改文本渲染（`RenderSessionText`）；`--json` 模式不动（控制台已
-  随 v0.4.0 删除），二者本就经 `ArchiveDir` 自行定位。
+SESSION CONTEXT 的 `## PATHS` 段在 Spec 行后追加静态一行 `Archive: .specrune/tasks/archive/<YYYY-MM>/`；静态文本不破坏稳定段逐字节不变（req:injection-chain#injection-pipeline-hard-constraints）。这是对「与上游逐字对齐」约定的显式偏离（登记偏差）：一行静态路径消灭一类反复出现的路径幻觉，收益大于逐字一致的边际价值。仅改文本渲染，`--json` 不动。
+
+验证：go test ./internal/specrune（RenderSessionText 的 PATHS 四行断言）。
 
 ### 非目标 {#archive-path-non-goals}
 
-- 不改 workflow.md 与技能文档（路径已写对）。
-- 不给 `task list-archive` 帮助文本加路径——注入块覆盖高频场景，CLI 帮助
-  属 req:cli-contract#cli-self-discovery-contract 范畴，按需另行处理。
-- 不在注入文本里列归档内容（易变状态禁入注入块）。
+不改 workflow.md 与技能文档；不给 `task list-archive` 帮助加路径（属 req:cli-contract#cli-self-discovery-contract 范畴）；不在注入文本里列归档内容（易变状态禁入注入块）。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 守护机制 {#archive-path-guard}
 
-`internal/specrune` 渲染测试：最小 SessionContext 渲染全文，断言 PATHS 段
-Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契约文本。
-四行缺一即红——Archive 行被当「对齐缺口」删掉时，测试负责拦下。
+渲染测试断言 PATHS 段 Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契约文本；缺一即红——防后人把它当对齐缺口删回去。
+
+验证：go test ./internal/specrune（PATHS 渲染断言）。
 
 ## workspace 会话 journal 的读侧：时间线注入 + `session log` {#workspace-session-journal-read}
 
 ### 角色定位与机制 {#journal-read-role}
 
-**角色：跨会话时间线**——回答「做过什么、属于哪个任务、结果如何、接到哪」。与
-`.specrune/spec/`（该怎么做，规范化）、`tasks/`（这次做什么）三者语域不重叠。
+**角色：跨会话时间线**——做过什么、属于哪个任务、结果如何、接到哪。与活规格（该怎么做）、tasks（这次做什么）语域不重叠。机制是「注入指针 + 下钻命令」：只注入则轮转后的跨文件拼接留给模型，只加命令则写了没人读。
 
-**机制：注入指针 + 下钻命令**，两者缺一不可——只注入则轮转后的跨文件拼接留给
-模型；只加命令则重蹈「写了没人叫它读」的覆辙（本节 33.1 即其后果）。
+- 注入面走 volatile 段：两条 hook 路径都走 stable/volatile 拆分，不经过 default；时间线不能进 stable——记录会被并行会话或手动写入改动，而 stable 在 system prompt 里，一次变化让整段重算。
+- default 逐字节不变（与上游对齐），因此不登记为上游偏差。
+- 段名用 `## RECENT SESSIONS`，避开 stable 禁用词。
+- `session log` 排序复用既有 journal 排序（按数字后缀升序），不重写第二份实现；选项 `-n` / `--grep` / `--session` / `--json`。
 
-- **注入面走 volatile 段**。依据：OpenCode 插件发 `session.context` + `mode: "split"`
-  （`TestHookServeSplitModeInOneCall` 在 Go 侧锁死一次调用拿两段），pi 走 hook-serve 同理——两条 hook 路径都
-  **不经过 default**。时间线不能进 stable：记录会被并行会话收尾或手动 `session record`
-  写入，长会话中途就会变，而 stable 在 system prompt 里（issue #199：一次 record 让
-  29 万 token 全量重算）。每轮多付约 300 字节换前缀稳定。
-- **default 逐字节不变**：`TestRenderSessionTextDefaultByteStable` 锁死且注明与上游
-  `get_context.py` 对齐，因此**不登记本节为上游偏差**。
-- **段名不叫 `JOURNAL FILE`**：那个字样属于 volatile，且被
-  `TestRenderSessionStableExcludesVolatile` 列为 stable 禁用词。用 `## RECENT SESSIONS`
-  （同样在 stable 禁用词里）。
-- **`specrune session log`**：`session` 族第二个子命令。排序**复用 `journalFiles()`**
-  （已按数字后缀升序）——重写等于引入第二份可能分叉的实现。选项 `-n` / `--grep` /
-  `--session` / `--json`。
+验证：go test ./internal/specrune ./internal/cli（时间线注入与 session log 排序断言）。
 
 ### 字段取舍与体积 {#journal-read-fields}
 
-实测注入段 **462 字节**（验收线 300–500），初版 822——三处修正，每处先站得住、顺带省字节：
+注入段约 300–500 字节：`task=` 只在与标题不同时输出（写入侧常填标题副本）；`next:` 只挂最新一条（更早的是历史事实，显示会诱导执行过期动作）；提示语合并为一行（选项形式在 help）。两条教训：去重判据必须是**原文**相等，截断只用于显示；`Task` 并非恒等于标题，归属实际由标题承载。摘要不进注入正文；`Next Steps` 缺失静默省略。
 
-| 修正 | 省 | 依据 |
-|---|---|---|
-| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把任务填成标题副本（`core/internal/specrune/session.go` 的 `AddSession`）；本仓标题全中文，一个字 3 字节 |
-| `next:` 只挂最新一条 | ~90 B | 更早的 Next Steps 是历史事实而非待办，显示它会诱导模型执行过期动作 |
-| 提示语合并为一行 | ~78 B | 注入职责是指路，选项形式在 `session log --help` |
-
-两条实测教训：
-
-1. **去重一度完全失效**：拿**截断后**的串比较，而标题与任务的 rune 上限不同（28 / 24），
-   截断后长度必然不等。判据必须是**原文**相等，截断只用于显示。
-2. **`Task` 并非恒等于标题**：「按构造相同」只对**当前写入侧**成立——实测有历史条目的标题
-   与 Task 在 fork 后缀处不同。指不出覆盖历史条目的依据就写「待核实」，别写「刻意如此」
-   （req:guides/quality-guidelines#comment-doc-conventions）。据此归属实际由**标题**承载，
-   `task=` 栏在多数条目上不提供额外信息。
-
-摘要**不注入正文**（最长的能占一整屏）；`Next Steps` 缺失静默省略不告警——36 条历史里 25
-条没有，回填成本高于收益。
+验证：go test ./internal/specrune ./internal/cli（注入字段与体积断言）。
 
 ### 与 `mem` 的分工 {#journal-read-vs-mem}
 
-写侧同步补 `--next-step`（`finish-work.md` 第 4 步此前只传 title/commit/summary，flag 存在
-却从不传；填充率 11/36 是**写侧缺口**，不是数据缺失）。跨会话回忆的分工顺序不可颠倒：
+写侧同步传 `--next-step`（此前 flag 存在却从不传，填充率低是写侧缺口）。跨会话回忆顺序不可颠倒：`session log`（已蒸馏、进版本库、跨机器）答「做过什么/结果如何」；`specrune mem`（原始对话、单机、宿主私有）答「当初为什么那么定」。路由只在 `specrune-update-spec` 第 3 步一处，其它步骤回指。
 
-- **`session log`**（已蒸馏 / 进版本库 / 跨机器跨宿主）：做过什么、属于哪个任务、
-  结果如何、接到哪。
-- **`specrune mem`**（原始对话 / 单机 / 宿主私有 / 可被清理）：当初**为什么**那么定。
-
-顺序错了两边都拿不到最优答案：记录摘要有损，mem 跨库搜索常捞出无关会话。路由只有一处
-（`specrune-update-spec` 的第 3 步），其它步骤只留一行指回。
+验证：人工审阅（路由约定，不可机械判定）。
 
 ### 磁盘格式未变 {#journal-read-disk-format}
 
-`Next Steps` 的渲染代码早已存在，本节只让命令开始传值，落盘形态不变；`index.md` 的摘要表
-**不改**——改它是磁盘格式变更（fork 直读），且对注入零帮助（摘要从记录正文解析）。模板哈希
-**有意不刷新**：同批手改安装副本会让哈希记录陈旧，而 `update --yes` 会连带重写本节不涉及的
-文档，代价不对等。
+`Next Steps` 渲染早已存在，本节只让命令开始传值；落盘形态与 `index.md` 摘要表不改（改它是磁盘格式变更且对注入零帮助）。模板哈希有意不刷新：同批手改安装副本会让哈希记录陈旧，而 `update --yes` 会连带重写无关文档。
+
+验证：go test ./internal/specrune（磁盘格式与模板哈希断言）。
 
 ### 守护机制 {#journal-read-guard}
 
-- **接线必须有测试**：解析层与渲染层各自为政时，中间那行赋值没人测——变异验证（注释掉它）
-  曾让两个包全套仍绿，而真实注入里静悄悄地少掉整段。所以要从磁盘出发走真实入口断言，
-  并分别断言 volatile 有、default 无。
-- **顺序要按数值不按字典序**：改回字典序时两条测试双双变红，而字典序输出是
-  `… #2 #12 #11 #10 #1`——条数齐全、字段完整，**看起来完全正常而顺序全错**。
-- **skill frontmatter 必须宿主可解析**：`description` 是 YAML plain scalar，出现 `: `
-  （冒号加空格）会让宿主解析失败并**静默不注册该技能**（2026-10-02 实测：当时某个技能直接
-  从宿主列表消失，而全套测试全绿）。断言同时校验 `name` 与目录名一致——宿主以 name 注册，
-  不一致会加载成另一个 ID。
-- **退出码**：查无结果 = 0 + 提示（不是失败）；`--session` 未命中 = 1（履行不了请求，非用法
-  错误）；参数组合非法 = 2。
-- **`--json` 空值形状统一**：零命中时列表与检索两个分支都归一成 `[]` 而非 `null`。
+接线必须有从磁盘出发的真实入口测试（解析层与渲染层各自为政时中间赋值没人测，变异验证曾让两包全绿而注入少整段），并分别断言 volatile 有、default 无；顺序按数值不按字典序（字典序条数齐全而顺序全错，看起来正常）；skill frontmatter 的 `description` 必须宿主可解析（`: ` 会让宿主静默不注册技能）且 `name` 与目录名一致；退出码：查无结果 0 + 提示，`--session` 未命中 1，参数组合非法 2；`--json` 空值归一成 `[]`。
+
+验证：go test ./internal/specrune ./internal/cli（时间线接线、顺序、frontmatter、退出码与空值形状断言）。
 
 ### 写侧已废弃 {#journal-write-side-retired}
 
-**写侧**已废弃：`journal-N.md` 不再追加、`<dev>/index.md` 不再生成、轮转与跨分支取号一并删除。
-会话收尾改写全局逐会话记录（req:sessions-memory#session-record-authoritative）；既有 journal 由一次性转换
-迁走，读侧收敛为单代、只认记录（req:sessions-memory#read-side-single-generation）。本节的**读侧**接口与输出
-形状继续有效。
+`journal-N.md` 不再追加、开发者 `index.md` 不再生成、轮转与跨分支取号删除。会话收尾改写逐会话记录（req:sessions-memory#session-record-authoritative），既有 journal 由一次性转换迁走，读侧只认记录（req:sessions-memory#read-side-single-generation）。本节读侧接口与输出形状继续有效。
+
+验证：人工审阅（废弃声明；行为由 go test ./internal/specrune 的 journal 转换与读侧断言覆盖）。
 
 ### JOURNAL FILE 注入段已删 {#journal-injection-removed}
 
-`appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` + `Line count`）已随存储改造删除：
-journal 不再追加、不再轮转，「写到第几行」既无意义（那是轮转预算，对逐会话记录不适用）也没有
-读者，三个渲染面都不再出现该段。随之成为孤儿的 `ActiveJournalFile` / `CountLines` 一并删除。
-判据：**一个注入段的读者消失时，段与它唯一的数据源一起删**，别留「也许以后有用」的空壳。
+`## JOURNAL FILE` / `Active file` / `Line count` 注入段随存储改造删除：journal 不再追加与轮转，行数无意义，三个渲染面都不再出现；随之成为孤儿的取活跃文件与数行函数一并删除。判据：一个注入段的读者消失时，段与它唯一的数据源一起删，不留空壳。
+
+验证：go test ./internal/specrune（稳定/易变段不含 JOURNAL FILE 断言）。
 
 ---
 
 ## 任务记录 worktree 路径 {#task-worktree-path-record}
 
-来源 issue #12 的收敛版：只做「记录 + 展示」，**不**建树、不清场、不设门禁。
-本仓的 workflow 约定「所有修改新开 worktree」，但开完之后没有任何工具记得住
-「这个任务在哪棵树」；三天后回来只能翻 shell 历史或逐个 `git worktree list`。
-任务单上的 `worktree_path` 字段本就存在且恒为 `null`，把它用起来是一次启动
-写入就能拿到的信息。
+来源 issue #12：只做「记录 + 展示」，**不**建树、不清场、不设门禁。
 
 ### 行为 {#worktree-path-behavior}
 
-- **写入**：`specrune task start` 时，若当前 checkout 是 linked git worktree
-  且该任务 `worktree_path` 为空，则写入**当前 worktree 根的绝对路径**
-  （`filepath.Clean` 兜底）。
-- **不写**：在主检出内 `start` 不动该字段，保持 `null`。
-- **不覆盖**：字段非空时绝不改写，与 `branch` 同纪律——手工或先前写下的值
-  必须挺过后续 `start`。
-- **宽容失败**：写入失败不得让 `start` 失败（退出码仍为 0），以 `Warnings`
-  如实报告；此时 `worktree_path` 未被改动，与分支写失败同一形态。
-- **展示**：`context`（default / volatile / split 的 `CURRENT TASK` 段）、
-  `task show`、`task start` 人读输出在有值时各增一行；`context --json` 的
-  `CurrentTask` 与 `task show --json` / `task list --json` 的 `TaskSummary`
-  增加 `worktreePath` 键，空值省键（`omitempty`）。**无值时所有输出与改动前
-  逐字节相同**。
+- **写入**：`task start` 时若当前 checkout 是 linked git worktree 且该任务 `worktree_path` 为空，写入当前 worktree 根的绝对路径。
+- **不写**：主检出内 `start` 不动该字段（保持 `null`）。
+- **不覆盖**：非空时绝不改写，与 `branch` 同纪律。
+- **宽容失败**：写入失败不让 `start` 失败（退出码 0），以警告报告，字段未改动。
+- **展示**：`context`、`task show`、`task start` 人读输出在有值时各增一行；`context --json` 与任务摘要 JSON 增加 `worktreePath`，空值省键；无值时所有输出与改动前逐字节相同。
+
+验证：go test ./internal/specrune ./internal/cli（worktree 识别、写入与展示断言）。
 
 ### 判据与锚点 {#worktree-path-criteria}
 
-- **判定**：`MainWorktreeRoot(repoRoot) != ""`（`core/internal/specrune/worktree.go`）——它只作
-  **探测器**，写入的值始终是 `repoRoot` 本身，且**只填空值**。
-- **唯一写入点**：`recordStartState`（`core/internal/specrune/store.go`），与 `branch` 同一次
-  读写、同一个容错。
-- **展示**：会话上下文读原始 JSON 的 `worktree_path`，`TaskSummaryOf` 在值非空时附上。
-- **磁盘语义**：以 req:core/disk-format#task-json-keys 的 `worktree_path` 行为准。
+判定用 `MainWorktreeRoot` 作探测器；写入值始终是 `repoRoot` 且只填空值；唯一写入点是 `recordStartState`（与 `branch` 同一次读写、同一容错）；展示读原始 JSON 的 `worktree_path`。磁盘语义以 req:core/disk-format#task-json-keys 为准。
+
+验证：go test ./internal/specrune ./internal/cli（单一写入点与判定断言）。
 
 ### 明确不做（Out of Scope） {#worktree-path-out-of-scope}
 
-- CLI 开 / 删 git worktree。
-- 归档时自动清场，或报告「worktree 仍在 / 分支未合并」。
-- `start` 时检测「另一 worktree 已占用同一任务」并提示或阻止（无锁，不做门禁）。
-- 相对路径 / 便携化 / 跨机器路径解析（owner 已选绝对路径）。
-- 新增 CLI 子命令或开放 `task set-field worktree_path`（只由 `start` 自动写）。
+不开删 git worktree；归档不自动清场或报告残留；`start` 不检测「另一 worktree 已占用同一任务」；不做相对路径便携化；不加 CLI 子命令或开放手工改该字段（只由 `start` 自动写）。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 风险与留痕 {#worktree-path-risks}
 
-- **可见性**：记录写进「发起 `start` 的那个 checkout」的 `task.json`。任务在
-  worktree 内创建时，主检出于合并前看不到该记录——依赖「`start` 在 worktree
-  内执行、记录随之提交」这一使用假设。
-- **绝对路径含机器本地信息**（用户名 / 盘符），进 git 后对他人无意义；与
-  `creator` / `assignee` 已是本地信息同量级，用户已接受。
-- 回滚：纯新增字段值，老代码读 `task.json` 忽略该键；`worktree_path` 是既有
-  键、无需迁移。回滚后已写入的值成为「无人读的占位」，无数据损坏。
+可见性：记录写进发起 `start` 的 checkout 的 `task.json`，依赖「在 worktree 内执行 start、记录随任务提交」的使用假设。绝对路径含机器本地信息，与 creator/assignee 同量级，用户已接受。回滚：纯新增字段值，老代码忽略该键，无数据损坏。
+
+验证：人工审阅（风险记录，不可机械判定）。
 
 ## `mem search` 评分与作用域契约
 
-> 本节已拆到 req:mem-search-scoring#mem-search-scoring——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
+> 已拆到 req:mem-search-scoring#mem-search-scoring。
 
 ## 逐会话权威记录与派生读取投影 {#session-record-authoritative}
 
 ### 背景与定位 {#record-background-positioning}
 
-旧存储层把一次会话收尾写进共享的 `workspace/<dev>/journal-N.md`（追加）与
-`workspace/<dev>/index.md`（整体重写）。前者有轮转上限，后者无合并规则、跨
-worktree 靠人工择一侧；同 worktree 多会话并行时 index 是 last-writer-wins。
-本节以**逐会话独立记录**取代这两者：每条记录是一个可稳定寻址的文件，并行会话
-与 worktree 合并退化为「合并两个不同的文件集合」，冲突面归零。
+旧存储层把会话收尾写进共享 journal（追加、有轮转上限）与开发者 index（整体重写、跨 worktree 人工择一侧、并行 last-writer-wins）。本节以**逐会话独立记录**取代两者：每条记录可稳定寻址，并行会话与 worktree 合并退化为「合并两个不同文件集合」，冲突面归零。
 
-- **记录是权威记忆**；不再有索引文件，浏览/检索走 `specrune session log`，
-  机器上下文走注入段。
-- **显示序号 `#N` 是投影视图**，不是存储值：读取端按时间排序后派生。稳定 ID 才是唯一寻址。
-- **身份降为记录内元数据**：记录路径不含开发者名；无身份时 `developer` 字段为空，
-  记录照常可写（延续 req:injection-chain#injection-core-mechanisms 的无身份优雅降级）。
+- 记录是权威记忆；不再有索引文件，浏览/检索走 `session log`，机器上下文走注入段。
+- 显示序号 `#N` 是投影视图，不是存储值；稳定 ID 才是唯一寻址。
+- 身份降为记录内元数据：记录路径不含开发者名；无身份时 `developer` 为空，记录照常可写（延续 req:injection-chain#injection-core-mechanisms 的无身份优雅降级）。
 
-写侧表述的废弃与读侧收敛为单代见 req:sessions-memory#journal-write-side-retired 与
-req:sessions-memory#read-side-single-generation。
+验证：人工审阅（存储模型说明；行为由 go test ./internal/specrune 的记录测试覆盖）。
 
 ### 记录契约 {#record-contract}
 
-路径：`.specrune/sessions/<id>.md`，`<id>` = `YYYYMMDDTHHMMSS-<4hex>`（UTC；
-文件名排序即时间序；同秒冲突靠 4hex 随机位，写入前查重，存在则换随机位重生成）。
+路径 `.specrune/sessions/<id>.md`，`<id>` 为 UTC 时刻 + 4 位随机 hex（文件名排序即时间序，同秒冲突查重换随机位）。记录 = YAML 风格键值 frontmatter（`schema` / `id` / `session` / `created` / `developer` / `platform` / `branch` / `task` / `status` / `title`） + 与旧 journal 同构的正文章节（Git Commits / Summary / Main Changes / Testing / Next Steps）。frontmatter 是无嵌套键值子集，未知键读侧保留；结构版本不兼容变更时递增，读侧对未知版本尽力解析；畸形记录（缺闭合定界或 id）读取时跳过该条、不整体失败（用户数据可能被手改）。
 
-记录 = YAML 风格 frontmatter + 与 journal 同构的正文章节：
-
-```markdown
----
-schema: 1
-id: 20261008T073045-a1b2
-session: <宿主会话标识，可空>
-created: 2026-10-08T15:30:45+08:00
-developer: Jia Sui          ← 可空
-platform: opencode          ← 可空
-branch: master
-task: 10-08-session-record-store   ← 可空
-status: Completed           ← Completed | Pending
-title: 会话记录存储改造
----
-
-### Git Commits
-
-| Commit | Message |
-|--------|---------|
-| `2a2eb25` | ... |
-
-### Summary
-
-### Main Changes
-
-### Testing
-
-### Next Steps
-```
-
-- frontmatter 是**键值子集**（无嵌套、无引号语义）：`key: value`，值里的第一个
-  冒号是分隔符，其余原样保留。未知键读侧保留、不整体丢弃（键集不封死）。
-- 正文章节名与 journal 条目同构（`Git Commits` / `Summary` / `Main Changes` /
-  `Testing` / `Next Steps`），读侧的字段抽取规则原样复用；`Status` 取自
-  frontmatter（正文可缺 `### Status`）。
-- 结构版本 `schema` 不兼容变更时递增；读侧对未知版本仍尽力解析。
-- 畸形记录（缺闭合 `---`、缺 `id`）在读取时**跳过该条**，不整体失败——记录是
-  可能被手改的用户数据。
+验证：go test ./internal/specrune（记录格式、未知键与畸形记录断言）。
 
 ### 无索引文件 {#record-no-index-file}
 
-**不生成任何索引文件**。旧 `workspace/<dev>/index.md` 与工作区总索引
-`workspace/index.md` 一并解除跟踪：追加 gitignore 规则 `workspace/index.md` 与
-`workspace/*/index.md`（前者覆盖总索引，后者覆盖按开发者索引）+ `git rm --cached`
-（先 `git ls-files` 判在跟踪中），本地文件与 git 历史保留。理由：index 是 journal 的派生投影、无脚本消费，信息源
-全部保留，删除跟踪零信息损失。不新建任何缓存；浏览/查询直接读记录与旧 journal。
+不生成任何索引文件：旧开发者 index 与工作区总索引一并解除跟踪（加 gitignore 规则并 `git rm --cached`，本地文件与 git 历史保留）。理由：index 是 journal 的派生投影、无脚本消费，删除跟踪零信息损失。不新建缓存，查询直接读记录与旧 journal。
+
+验证：go test ./internal/specrune（不生成索引与 gitignore 规则断言）。
 
 ### 写侧流程与重试收敛 {#record-write-flow-retry}
 
-会话收尾（`session record`）：
+会话收尾：组记录 → 重试收敛（记录头带 `session`；已有同 `session` 且 `status` 为 `Pending` 的记录则覆盖同一条文件、沿用原 id 与 created，否则新生成；同 session 的 `Completed` 不动——它不是重试）→ 首次写入才建 `.specrune/sessions/`，原子写 → 自动提交只 stage 新记录与当前任务目录 → 默认 `Completed`，自动提交被 gitignore 挡住或失败时改写 `Pending`（落盘未提交），重跑同 session 覆盖并重试；当前在任务的 `base_branch` 上而任务记着另一工作分支时同样跳过自动提交（收尾提交随任务 PR 落地，req:task-lifecycle#wrapup-rides-the-pr）：落盘、`Pending`、命令非零退出，回工作分支重跑即收敛。不再：追加 journal、生成 index、跨分支取号、并行 worktree 告警。
 
-1. 组记录内容（复用 `SessionRecordOptions` 的字段提取）。
-2. **重试收敛**：记录头带 `session`（宿主会话标识 / contextKey 派生，可空）。
-   已有同 `session` **且 `status` 为 `Pending`** 的记录（多条取最新）→ 覆盖同一条
-   文件（沿用原 `id` 与 `created`）；否则新生成 ID。同 `session` 的 `Completed`
-   记录不动——它是一条已完成的记录，不是重试。替代原 journal 内指纹标记机制。
-3. `MkdirAll .specrune/sessions/`，原子写 `<id>.md`。首次写入才建目录，init 不预建。
-4. 自动提交只 stage **新记录文件 + 当前任务目录**（`SafePathsToAdd` 扩展
-   sessions 路径、移除 workspace 路径），提交与「无改动即跳过」幂等机制照旧。
-5. 记录默认 `status: Completed`；自动提交被 gitignore 挡住或失败时改写为
-   `status: Pending`（记录已落盘但未提交），重跑同 session 覆盖并重试提交。
-   当前在任务的 `base_branch` 上而任务记着另一个工作分支时同样跳过自动提交
-   （收尾提交随任务 PR 落地，req:task-lifecycle#wrapup-rides-the-pr）：落盘、`Pending`、命令非零退出，
-   回到工作分支重跑即收敛。
-
-不再：追加 journal、生成 index、跨分支取号、并行 worktree 告警。
+验证：go test ./internal/specrune ./internal/cli（重试收敛、Pending 与分支跳过断言）。
 
 ### 读侧双代聚合与投影序 {#record-read-dual-generation}
 
-> **已废弃（2026-10-09）：** 本节的双代聚合方案由 req:sessions-memory#read-side-single-generation
-> 取代——`collectTimeline` 只聚合 `.specrune/sessions/<id>.md`，不再读旧 journal。历史留档见
-> `.specrune/sessions/` 与本文件 git 历史。
+已废弃（2026-10-09）：双代聚合由 req:sessions-memory#read-side-single-generation 取代，读侧只聚合 `.specrune/sessions/<id>.md`。
+
+验证：人工审阅（废弃记录；现行行为见单代读侧断言）。
 
 ### init 与迁移 {#record-init-migration}
 
-- **fresh 安装**不再铺设 journal/index 模板，不再写 `.gitattributes` 的 journal
-  `merge=union` 规则；不预建 `.specrune/sessions/`（首次写入 `MkdirAll`）。
-- **既有仓库**：旧 journal 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，
-  迁移后读侧收敛为单代（req:sessions-memory#read-side-single-generation）——不再有「无回填 +
-  读取端双代合并」的口径；旧 index 按 req:sessions-memory#record-no-index-file 解除跟踪。
-- **`import` / `update` 撤除旧 `.gitattributes` 归并规则**（req:engineering#legacy-merge-union-removed）：
-  journal 不再写入，本工具不再分发任何 `.gitattributes` 规则。
+fresh 安装不铺 journal/index 模板、不写 `.gitattributes` 归并规则、不预建 sessions 目录。既有仓库：旧 journal 一次性迁移为记录（req:sessions-memory#journal-to-session-conversion），读侧收敛为单代（req:sessions-memory#read-side-single-generation），旧 index 解除跟踪（req:sessions-memory#record-no-index-file）。`import` / `update` 撤除旧归并规则（req:engineering#legacy-merge-union-removed）。
+
+验证：go test ./internal/specrune（init 不预建、.gitattributes 撤除断言）。
 
 ### 身份元数据化 {#record-identity-metadata}
 
-`Developer()` 职责收窄为：记录内 `developer` 元数据、任务 assignee 默认值、
-MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、与开发者名无关。
-清空 `.specrune/.developer` 且无 `SPECRUNE_DEVELOPER` 时，
-finish-work 仍能写记录，`developer` 字段为空。
+`Developer()` 职责收窄为：记录内 `developer` 元数据、任务 assignee 默认值、MY TASKS 过滤。不再路由任何写入路径——记录目录全局、与开发者名无关。清空开发者文件且无环境变量时收尾仍能写记录，`developer` 字段为空。
+
+验证：go test ./internal/specrune ./internal/cli（无身份写记录断言）。
 
 ---
 
@@ -299,31 +161,26 @@ finish-work 仍能写记录，`developer` 字段为空。
 
 ### 定位 {#conversion-positioning}
 
-结构化搬迁之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话记录（记录格式见
-req:sessions-memory#record-contract 与 req:core/disk-format#session-record-file）。这是「保留历史 + 硬切新格式」的落地：
-journal 语料的解析知识只留在这次一次性转换里，运行期读路径不再需要它。
+`import` 把旧 journal 逐块转成逐会话记录（格式见 req:sessions-memory#record-contract 与 req:core/disk-format#session-record-file）。journal 语料的解析知识只留在这次一次性转换里，运行期读路径不再需要它。
+
+验证：人工审阅（定位说明，不可机械判定）。
 
 ### 契约 {#conversion-contract}
 
-- **来源**：枚举 `.specrune/workspace/*/journal-*.md`（多开发者目录全部遍历），`developer` 取
-  目录名；解析复用读侧的同一个解析器，条目定义与迁移前读侧完全一致。
-- **逐字保留**：每个可解析块转成 `<id>.md`，正文是该块**原文**（含标题行与头部字段），不做
-  摘要或改写；frontmatter 只搬 `title` / `Task` / `Branch` / `Status`，`Date` 派生 `created`
-  （缺 `Date` 时合成最旧日期）。commits 留在正文，读侧从正文解析，与正文同源。
-- **保序**：合成的 `created` 严格递增，迁移后读侧排序与迁移前逐条一致（跨天按 `Date`，同天
-  按文件号 + 块序）；无 `Date` 的块排最前，与 legacy 读侧「无日期者排前」一致。
-- **幂等**：记录 frontmatter 记来源键 `legacy_source: <developer>|<fileNum>|<seq>`，已存在即
-  跳过；重复转换不新增、不改写。
-- **坏块不拖垮整批，也不删源**：无标题或文件内无块的跳过并**逐条**计进 import 报告（来源 +
-  块序 + 原因）。**含坏块的源文件保留不删**——坏块已报出，但报告 ≠ 保护，删了用户拿不回
-  内容；保留按**文件粒度**，同文件内好块照常转换。清理成功后 workspace 整树删除（`index` 是
-  journal 的派生投影，不另迁移），**`Retained` 非空时整棵保留现场**并如实报「已保留未删除」。
-- **触发**：旧根与新根两条 `import` 路径各执行一次。
+- **来源**：枚举 `.specrune/workspace/*/journal-*.md`（多开发者全遍历），`developer` 取目录名；解析复用读侧同一个解析器。
+- **逐字保留**：每个可解析块转成一条记录，正文是该块原文；frontmatter 只搬 title/Task/Branch/Status，Date 派生 created（缺 Date 合成最旧日期）。
+- **保序**：created 严格递增，迁移后排序与迁移前逐条一致；无 Date 的块排最前。
+- **幂等**：frontmatter 记来源键（developer|fileNum|seq），已存在即跳过；重复转换不新增、不改写。
+- **坏块不拖垮整批，也不删源**：无标题或文件内无块跳过后逐条计进 import 报告（来源 + 块序 + 原因）。含坏块的源文件保留不删，保留按文件粒度，同文件好块照常转换；清理成功后 workspace 整树删除（index 是派生投影不另迁移），有保留项时整棵保留现场并如实报告。
+- **触发**：旧根与新根两条 `import` 路径各执行一次（新根见 req:sessions-memory#specrune-repo-conversion）。
+
+验证：go test ./internal/specrune ./internal/cli（转换逐字保留、排序、幂等与坏块保留断言）。
 
 ### `--dry-run` {#conversion-dry-run}
 
-旧根 `--dry-run` 在既有报告外追加「将转换 N 条 journal 记录；将跳过 M 个坏块」，
-不落盘。
+`--dry-run` 在既有报告外追加「将转换 N 条记录；将跳过 M 个坏块」，不落盘。
+
+验证：go test ./internal/cli（dry-run 报告与不落盘断言）。
 
 ---
 
@@ -331,76 +188,44 @@ journal 语料的解析知识只留在这次一次性转换里，运行期读路
 
 ### 读路径只认逐会话记录 {#read-single-generation}
 
-迁移（req:sessions-memory#journal-to-session-conversion）落地后，运行期读路径**不再读旧 journal**：`collectTimeline` 只聚合
-`.specrune/sessions/<id>.md`，按 `created` 稳定排序投影 `#N`（记录缺 `created`
-时视为最旧，同刻以记录 ID 兜底）。`RecentTimeline` / `AllTimelineEntries` /
-`TimelineEntryBody` 签名不变；`TimelineEntryBody` 恒返回记录文件全文（不再有
-legacy 区块原文这一支）。legacy journal 的解析（`journalFiles` /
-`splitTimelineEntries` / `parseTimelineEntry` 等）**只保留在一次性转换器
-`legacyjournal.go` 内**，读侧不再引用。
+运行期读路径不再读旧 journal：时间线只聚合 `.specrune/sessions/<id>.md`，按 created 稳定排序投影 `#N`（缺 created 视为最旧，同刻以记录 ID 兜底）。既有查询函数签名不变，正文恒返回记录文件全文。legacy journal 解析只保留在一次性转换器内，读侧不再引用。
+
+验证：go test ./internal/specrune（单代读路径与排序投影断言）。
 
 ### `.specrune` 仓库的转换入口 {#specrune-repo-conversion}
 
-req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImportLegacy`）**由本节取代**：任何已是 `.specrune`
-的仓库跑 `import`，也在备份之后、补缺之前执行**幂等**的 journal→记录转换——
-只要 `.specrune/workspace/*/journal-*.md` 还在（例如已硬切 `.specrune` 但尚未迁移
-历史的仓库，含本仓自身）。幂等判据仍是记录 frontmatter 的 `legacy_source`；已转换
-条目跳过，源 journal 仍移除（原件在 import 全量备份中）。新根路径的 `--dry-run`
-同样追加「将转换 N 条 / 将跳过 M 个坏块」预览，不落盘。
+任何已是 `.specrune` 的仓库跑 `import`，也在备份之后、补缺之前执行幂等的 journal→记录转换——只要旧 journal 还在（含本仓自身）。幂等判据仍是来源键；已转换条目跳过，源 journal 仍移除（原件在 import 全量备份中）。新根 `--dry-run` 同样追加转换预览，不落盘。
+
+验证：go test ./internal/cli ./internal/specrune（新根 import 转换与 dry-run 断言）。
 
 ### `sessions/` 的保护与清单排除 {#sessions-protection-manifest-exclusion}
 
-`.specrune/sessions/` 是**用户数据**（权威记忆），与 `workspace/` / `tasks/` / `spec/`
-同级，必须：
+`.specrune/sessions/` 是用户数据（权威记忆），与 workspace/tasks/spec 同级：进 `ProtectedPaths`（任何模板/迁移动作不得触碰）；进哈希排除模式（不进 `.template-hashes.json`，故 `update` 的「不再分发」差集不会误报记录为孤儿）。
 
-- 进 `ProtectedPaths`：`update` 的任何模板/迁移动作都不得触碰；
-- 进 `hashExcludePatterns`：不进 `.template-hashes.json`，因而 `update` 的
-  「不再分发」差集不会把记录误报为孤儿（修 R7 缺口）。
+验证：go test ./internal/specrune（保护路径与哈希排除断言）。
 
 ---
 
 ## session log 时间线视图：`--timeline` {#timeline-view-contract}
 
-`specrune session log --timeline` 是同一批会话条目的**升序（旧→新）**视图：一记录一行，
-行格式 `<日期> <#编号> <状态> <标题>`，空字段省略、标题**不截断**（截断会切掉 grep 要找的词）。
+`session log --timeline` 是同一批会话条目的升序（旧→新）视图：一记录一行，行格式 `<日期> <#编号> <状态> <标题>`，空字段省略、标题不截断（截断会切掉 grep 要找的词）。默认全部条数（列表默认 3 条）；显式 `-n N` 取最近 N 条仍正序；`--grep` 命中集与既有相同，只换渲染，零命中仍是 0 + 提示；`--json` 输出升序数组，复用列表检查点（req:core/cli-command-surface#json-bypass-discipline 计数不变）；`--timeline` 与 `--session` 同用、`-n` 非法均为用法错 2；无记录 0；非 TTY 或 `--json` 零 ANSI。
 
-- **默认全部条数**（列表默认 3 条）；显式 `-n N` 取**最近 N 条**，仍正序。
-- `--grep` 命中集与既有 `--grep` **相同**（判据同为富摘要行含关键词），只换渲染；
-  零命中仍是查询结果（0 + 提示）。
-- `--json` 输出 `[]TimelineEntry`（升序），复用列表的 `--json` 检查点
-  （req:core/cli-command-surface#json-bypass-discipline 计数不变）。
-- `--timeline` 与 `--session` 用法错（2）；`-n` 非法 2；无记录 0；非 TTY / `--json` 零 ANSI。
+不引入存储侧「首行前缀契约」：记录首行是 frontmatter 定界，前缀会冲突并造出第二格式；可 grep 的稳定形态落在视图上，磁盘格式零改动。
 
-**不引入存储侧「首行前缀契约」**：记录首行是 frontmatter 定界 `---`（req:sessions-memory#record-contract），
-前缀与它冲突、且会造出平行的第二格式。可 grep 的稳定形态落在**视图**上（`#N` 同为投影，
-req:sessions-memory#session-record-authoritative），磁盘格式零改动。裁决与备选见
-`.specrune/tasks/archive/2026-10/10-10-session-log-timeline/design.md`（任务已归档）。
+验证：go test ./internal/cli（timeline 渲染、-n/-grep/--json 与退出码断言）。
 
 ## 附录
 
-> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+> 来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
 
 ### 背景 {#archive-path-background}
 
-2026-09-26 实录：agent 要读已归档任务的 `task.json`，从注入上下文的
-「Tasks: .specrune/tasks/」外推出 `.specrune/tasks-archive/2026-09/<task>/task.json`
-——路径不存在，命令失败。归档真实位置 `.specrune/tasks/archive/<YYYY-MM>/`
-只写在 workflow.md 与 specrune-meta 技能文档里；每会话必达的注入文本没有它，
-`task list-archive` 帮助也只说「列出已归档任务」不给位置。agent 冷启动时
-没有任何高可见度信号，只能猜——与 req:cli-contract#cli-self-discovery-contract 同类，自我纠错的第一跳踏空。
+2026-09-26 实录：agent 要读已归档任务的 task.json，从注入的「Tasks: .specrune/tasks/」外推出不存在的归档路径而失败；真实路径只写在 workflow.md 与技能文档，每会话必达的注入文本没有它，冷启动只能猜。同类问题见 req:cli-contract#cli-self-discovery-contract。
+
+验证：人工审阅（历史记录）。
 
 ### 背景：journal 此前只写不读 {#journal-read-background}
 
-`.specrune/workspace/<dev>/journal-N.md` 是会话日志，但**从未进入任何后续会话的上下文**。
-逐处核实（2026-10-02）：
+旧 `.specrune/workspace/<dev>/journal-N.md` 从未进入后续会话上下文：注入只给路径与行数，全仓零处读正文，上游同款缺口；代价是每场会话白付一次自动提交、一次索引重生成与轮转判断。调查记录留在会话历史。
 
-- **注入只给路径与行数**：`sessionctx.go` 的 `appendJournalSection` 输出 `## JOURNAL
-  FILE` + `Active file` + `Line count`，default / stable / volatile 三个渲染面都调它。
-- **全仓零处读正文**：`workspace` 仅出现在 `specrune-meta`（讲目录结构）与
-  `finish-work`（写）。唯一跨会话回忆机制 `specrune-session-insight` 全文只指向
-  `specrune mem`，而 mem 读的是宿主本地会话库（Pi JSONL / OpenCode SQLite）。
-- **上游同款缺口，非 fork 所致**：上游 `common/session_context.py` 的
-  `get_context_text` 同样在该段收尾。而上游文档写着 "the AI knows what you did
-  yesterday"，架构图把 session history 画进输入端——宣传与实现不符。
-- **代价是白付的**：每场会话为这份没人读的文件付一次自动提交、一次索引重生成、
-  一次轮转判断；`journal-1.md` 已 1026 行 / 40KB。
+验证：人工审阅（历史记录）。

@@ -1,0 +1,30 @@
+{
+  "id": "improve-spec-quality",
+  "name": "improve-spec-quality",
+  "title": "提升 spec 生成与维护的质量",
+  "description": "把高重复率、不可收敛的规范体检，收敛为更可靠的 spec 生成、机械守护与复检机制；具体范围待产品意图确认。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-25",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-25-spec-boundary-rules",
+    "12-25-spec-quality-tooling",
+    "12-25-spec-repo-migration"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

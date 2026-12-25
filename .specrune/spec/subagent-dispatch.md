@@ -51,7 +51,11 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 - **派发指引必须无条件注入**：桥不可用也要注入（req:subagents#host-dispatch-brief）——派发不依赖 SpecRune
   二进制在场；探不到任何一家工具时明说「就地做」，并禁止声称派发过子代理。
 
+验证：go test ./internal/cli ./internal/specrune（派发指引、递归闸门与派发步骤断言）。
+
 ## 子代理技能加载 {#subagent-skill-loading}
+
+验证：go test ./internal/specrune（五平台模板与技能兜底断言）。
 
 ### 契约 {#subagent-skill-load-contract}
 
@@ -76,6 +80,8 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
   子代理 system 段在派发或首轮注入同一技能名与不可用停止指令。旧模板或用户自定义模板不会
   让约束静默消失。Claude Code 没有 SubagentStart hook，模板是它的唯一落点。
 
+验证：go test ./internal/specrune（`TestSubagentDispatchInjectsRoleSkill` 与五平台模板断言）。
+
 ### 守护机制 {#subagent-skill-guard}
 
 - `agents_consistency_test.go` 锁五平台 implement / check 模板都含技能名、
@@ -88,6 +94,8 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 - 现有 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 继续锁
   embedded 与 `.agents`；新增断言覆盖 Claude plugin 副本与 agent 模板
   源/安装副本。
+
+验证：go test ./internal/specrune（`agents_consistency_test.go`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。
 
 ---
 
@@ -103,3 +111,5 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
 check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
 技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
+
+验证：人工审阅（背景与裁决记录）。

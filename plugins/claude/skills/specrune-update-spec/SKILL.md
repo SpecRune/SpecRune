@@ -33,26 +33,19 @@ round only records `Promote:` candidates in `review.md`; it does not write.
 
 ## What a spec may say
 
-A spec states what a reader cannot recover from the source: the constraint, when
-it applies, and what breaks when crossed. If the source already answers the
-question, a block restating it is a copy that rots.
+A living spec is a thin behavior contract: state only what source cannot tell a
+reader — the constraint, when it applies, why it exists, and what breaks when
+crossed. Never copy signatures, field lists, env keys, error codes, counts,
+symbols, versions, line numbers, or internal flow; those belong in code, tests,
+assertions, generated views, or task records (design/implement). If deleting a
+paragraph leaves only a fact, delete it; keep the reason, boundary, exception,
+or consequence.
 
-Write the rule and the path. Do not write signatures, field lists, env key
-inventories, error-code tables, counts, or symbol names: those are source facts
-with no gate behind them. A path reference is checked on every run; a
-transcription is checked by nobody.
-
-**A rule a check can decide is not spec prose.** If a test, linter or the type
-system could decide a rule, land the check first and watch it fail on a
-deliberate violation; a check that never failed proves nothing. The block keeps
-what the check cannot carry: why the rule exists, when to relax it, and one line
-pointing at the check by path or command. Restating a checked rule is the next
-stale assertion.
-
-Write a block when the change leaves a rule that outlives it — a new/changed
-command or API promise, a cross-layer contract, a schema or migration rule, or
-infra wiring whose constraint is invisible in code. Shape:
-[references/code-spec-shape.md](references/code-spec-shape.md).
+**A rule a check can decide is not spec prose.** Land the test, linter, type, or
+assertion first and point at it by path or command; keep why and when to relax
+in the block. A rule earns a block when it outlives the change — a command/API
+promise, cross-layer contract, schema/migration rule, or invisible infra
+constraint. Shape: [references/code-spec-shape.md](references/code-spec-shape.md).
 
 ## Process
 

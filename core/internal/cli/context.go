@@ -523,6 +523,101 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	})
 }
 
+// specsImpact reports which living spec blocks reference changed files and which
+// changed files no living spec references. It is advisory: findings never change
+// the exit code and nothing is written.
+func (a *App) specsImpact(root string, flags *argSet) error {
+	var files []string
+	since := ""
+	if raw := strings.TrimSpace(flags.flag("files")); raw != "" {
+		for f := range strings.SplitSeq(raw, ",") {
+			if f = strings.TrimSpace(f); f != "" {
+				files = append(files, f)
+			}
+		}
+	} else {
+		since = strings.TrimSpace(flags.flag("since"))
+		if since == "" {
+			since = "HEAD"
+		}
+		changed, err := specrune.ChangedFilesSince(root, since)
+		if err != nil {
+			return err
+		}
+		files = changed
+	}
+	report, err := specrune.AnalyzeSpecImpact(root, files)
+	if err != nil {
+		return err
+	}
+	report.Since = since
+	if flags.boolFlag("json") {
+		return a.printJSON(report)
+	}
+	if len(report.ChangedFiles) == 0 {
+		fmt.Fprintln(a.Stdout, "没有变更文件。")
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "spec 影响：%d 个变更文件，%d 条规格引用，%d 个未关联文件\n",
+		len(report.ChangedFiles), len(report.Impacts), len(report.Unreferenced))
+	for _, im := range report.Impacts {
+		block := im.Anchor
+		if block != "" {
+			block = "#" + block
+		} else if im.Heading != "" {
+			block = "「" + im.Heading + "」"
+		} else {
+			block = "-"
+		}
+		fmt.Fprintf(a.Stdout, "  %s -> %s:L%d %s  `%s`\n", im.ChangedFile, im.SpecPath, im.Line, block, im.Ref)
+	}
+	if len(report.Unreferenced) > 0 {
+		fmt.Fprintln(a.Stdout, "未被任何活规格引用（影响分析无法覆盖）:")
+		for _, f := range report.Unreferenced {
+			fmt.Fprintf(a.Stdout, "  %s\n", f)
+		}
+	}
+	return nil
+}
+
+// specsVerify reports anchored contract blocks without an assert fence or an
+// explicit verification pointer. It is advisory by default; --strict or
+// spec_check.strict turns missing associations into exit code 1.
+func (a *App) specsVerify(root string, flags *argSet) error {
+	report, err := specrune.AnalyzeSpecVerification(root)
+	if err != nil {
+		return err
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		return err
+	}
+	strict := flags.boolFlag("strict") || cfg.SpecCheckStrict()
+	if flags.boolFlag("json") {
+		if perr := a.printJSON(report); perr != nil {
+			return perr
+		}
+		if strict && len(report.Missing) > 0 {
+			return &silentExit{code: 1}
+		}
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "验证关联：%d 个契约块，%d 个有关联验证，%d 个缺失\n",
+		report.Total, report.Guarded, len(report.Missing))
+	if len(report.Missing) > 0 {
+		for _, b := range report.Missing {
+			fmt.Fprintf(a.Stdout, "  %s:L%d #%s  %s\n", b.SpecPath, b.Line, b.Anchor, b.Heading)
+		}
+		if !strict {
+			fmt.Fprintln(a.Stdout, "缺失验证仅为报告（--strict 或 spec_check.strict 可开启门禁）")
+		}
+	}
+	if strict && len(report.Missing) > 0 {
+		return &silentExit{code: 1}
+	}
+	return nil
+}
+
 // printTreeBaseline 打印规格树体积基线（req:spec-health#spec-tree-baseline）。
 //
 // 只报告不判定：体积该多大取决于项目。这条的价值在**可 diff**——两次运行的两个数字
@@ -738,7 +833,7 @@ func (a *App) packagesHelp() {
 // cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check），
 // --fix 切换为自愈（修机械可判的引用类腐化，req: 任务 10-27-spec-rot-autofix）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check", "fix", "terms", "verbose", "help", "h")
+	flags := parseArgs(args, "json", "check", "fix", "terms", "impact", "verify", "strict", "verbose", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.specsHelp()
 		return nil
@@ -746,6 +841,12 @@ func (a *App) cmdSpecs(args []string) error {
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
+	}
+	if flags.boolFlag("impact") {
+		return a.specsImpact(root, flags)
+	}
+	if flags.boolFlag("verify") {
+		return a.specsVerify(root, flags)
 	}
 	if flags.boolFlag("check") {
 		return a.specsCheck(root, flags)
@@ -852,12 +953,21 @@ func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
 用法:
-  specrune specs [--package PKG] [--terms] [--check [--verbose]] [--fix] [--json]
+  specrune specs [--package PKG] [--terms] [--check [--verbose]] [--fix] [--impact] [--verify] [--json]
 
 选项:
   --package <包名>         只看某个 monorepo 包下的规范（--terms 同样生效）
   --terms                 列出全部术语块：路径:行号 TAB slug TAB 标题 TAB Avoid 行
                           与 --check 共用标题/锚点解析，围栏内的示例不计入
+  --impact                只读影响分析：把变更文件与活规格中的路径引用匹配，
+                          列出受影响规格块以及未被任何活规格引用的变更文件；
+                          永不改变退出码，不修改文件
+  --since <rev>           --impact 的 git 比较基准（默认 HEAD，含未跟踪文件）
+  --files <a,b>           --impact 直接给定变更文件（逗号分隔，非 git 场景）
+  --verify                只读验证关联报告：统计带锚点的契约块是否有 assert 围栏
+                          或「验证：/验证方式：/Verified by:」指针；默认只报告
+  --strict                与 --verify 同用，缺失验证时退出码 1；也可用
+                          spec_check.strict: true 配置开启
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
   --verbose               列表时显示字节数 / 密度 / index refs（默认只列路径 + 标题）；
                           与 --check 同用时逐条列出文档示例与警告级条目

@@ -101,12 +101,16 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 **inline 新鲜度弱。** 同一会话无法获得全新上下文；账本标注 weaker freshness，
 最终 green 优先切回 subagent。
 
+验证：人工审阅（已知边界）。
+
 ## 非目标 {#phase2-review-non-goals}
 
 - 不改 `task finish` / task schema / CLI；不做硬闸门。
 - 不新增 review 专用 CLI 命令；`review.md` 是普通 markdown。
 - 不新增 Spec/Standards 双轴并行 review 子代理。
 - 不由 check 子代理自动派发下一轮；循环由主会话驱动。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ## 守护机制 {#phase2-review-guard}
 
@@ -127,6 +131,8 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 - `review_mutation_gate_test.go` 的 `TestReviewVerifiedNeedsProofEverywhere`：技能源与两份 references、本文件的
   R1/R7、两套模板的 review 与 fix 步骤、`.specrune/workflow.md` 都含 `Proof:` 规则的 token，且都不引入新的终态词。
 
+验证：go test ./internal/specrune（`TestPhase2ReviewLoopContract`、`TestPhase2BreadcrumbsCarryReviewLoop`、`TestReviewVerifiedNeedsProofEverywhere`）。
+
 ## 兼容与迁移 {#phase2-review-migration}
 
 `workflow sync` 只补缺失块、不改已有块正文；存量项目通过 `specrune update` 的
@@ -137,3 +143,5 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 定制），不手改哈希。未跑过 check 的旧任务没有
 `review.md`；第一轮 check 创建它，trivial 任务不受影响。`Proof:` 行只是账本里的一种事件，存量 `review.md`
 不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。
+
+验证：go test ./internal/specrune ./internal/cli（workflow sync 与模板哈希断言）。

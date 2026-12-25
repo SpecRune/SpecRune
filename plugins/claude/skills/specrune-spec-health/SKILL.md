@@ -32,10 +32,10 @@ Optional: `specrune decide spec-conflict --help` offers candidate signals; consu
 
 ## Process
 
-1. **Scope it** — the layer or topic named. Read `.specrune/spec/<layer>/index.md` for the file inventory.
+1. **Scope it** — default to specs touched by the current change (`specrune specs --impact`); full tree only if named/periodic. Read its index.
 2. **Read whole files, not grep hits** — contradictions live between files.
 3. **Open the code behind every `file:line` you doubt** — an anchor is a claim; inherited anchors are stale until re-checked.
-4. **Report per item**: what is wrong, locations (`file:line` or `req:` anchors), why it matters, suggested resolution — without applying it.
+4. **Report per item**: what is wrong, locations (`file:line` or `req:` anchors), both sides + code/test evidence, impact, suggested resolution — without applying it.
 5. **Separate observation from claim** — "X and Y disagree" is an observation; "Y is correct" is a claim, say how verified.
 6. **Audit agent-facing prose through the reference** — to cut or review spec pages, project skills, references or root rules, follow `references/prose-audit.md`.
 7. **Check vocabulary last** — run `specrune specs --terms` and, for each `Avoid` line, find where the forbidden spelling is used. The listing projects live blocks; it audits recorded entries, not undiscovered synonyms — empty means "nothing recorded", not "nothing drifted". Reusing a word in an unrelated topic is not drift; the write-time table lets it pass.
@@ -43,6 +43,6 @@ Optional: `specrune decide spec-conflict --help` offers candidate signals; consu
 ## Rules
 
 - Never edit specs as a side effect; findings feed a normal `specrune-update-spec` pass.
-- "No contradictions found in <scope>" is a valid result. Do not invent findings.
-- No mechanical replacement — a contradiction is a semantic judgement.
-- Read the surrounding section first: many "contradictions" are intentional de-duplication or version notes.
+- Log findings in `.specrune/.state/spec-health/findings.jsonl` (key: spec+anchor+issue; status: accepted/false-positive/deferred/fixed; evidence; date); check it first, don't reopen rejected/deferred without new evidence. Stop at zero accepted contradictions; advisories do not block.
+- `data gap` / `unguarded rule`: move the fact to code/tests/assertions, not prose.
+- "No contradictions found in <scope>" is valid; do not invent findings or mechanically replace judgment. Some "contradictions" are intentional de-duplication.
