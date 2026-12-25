@@ -341,7 +341,7 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tra
 		}
 		return a.printJSON(initJSONWithTracker{InitResult: res, Tracker: trackerJSONOf(tracker)})
 	}
-	// 下一步只能在那里算：InitTask 是 InitProject 的产物，调用方传入时还不知道。
+	// 下一步只能在那里算：InitTask 是 InitProject 的产物（新同事加入任务），调用方传入时还不知道。
 	opts.NextHint = initNextHint(opts.Host, opts.SkillsReady, res.InitTask)
 	a.printInitResult(res, opts)
 	return a.applyTrackerInit(root, tracker, false)
@@ -442,7 +442,7 @@ func (a *App) printInitResult(res *specrune.InitResult, opts initOutputOptions) 
 	u.Println()
 	u.Println(u.Bold("下一步:"))
 	if res.InitTask != "" {
-		u.Printf("  - 规范目录现在是空骨架，任务 %s 负责把它填成本项目真实的约定：\n"+
+		u.Printf("  - 已创建新同事加入任务 %s，开始它了解项目工作流：\n"+
 			"      specrune task start %s\n", u.Bold(res.InitTask), res.InitTask)
 	}
 	u.Println("  - 编辑 .specrune/workflow.md，让它描述你们真实的工作方式")

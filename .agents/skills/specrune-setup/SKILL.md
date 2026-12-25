@@ -121,9 +121,9 @@ Renaming is mechanical and cheap; leaving it costs every later session:
 
 ## Idempotency
 
-- Never create a second bootstrap task. `specrune init` creates
-  `00-bootstrap-guidelines` only on a fresh project; repeated runs and new
-  developers get no duplicate — do not hand-create one.
+- Never create a bootstrap task. `specrune init` creates no task on a fresh
+  project; repeated runs and new developers get no duplicate — run the spec
+  workflow directly.
 - Read every existing spec file before editing; add or correct only missing and
   stale content; never replace a user-written spec wholesale.
 - Preserve user sections in `.specrune/config.yaml`; do not rewrite the file to

@@ -125,9 +125,9 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		// 禁用标记：只提示，不擅自删除。
 		"`.specrune-disabled` exists",
 		"Leave the marker in place",
-		// 幂等：不重复建引导任务、先读后改、不覆盖 config 用户段落。
-		"Never create a second bootstrap task",
-		"`00-bootstrap-guidelines`",
+		// 幂等：不建引导任务、先读后改、不覆盖 config 用户段落。
+		"Never create a bootstrap task",
+		"`specrune init` creates no task",
 		"never replace a user-written spec wholesale",
 		"`.specrune/config.yaml`",
 		"A second run is a refresh",

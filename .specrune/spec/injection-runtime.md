@@ -1,37 +1,5 @@
 # 注入运行时
 
-## 引导任务的脚手架指令 {#bootstrap-instruction-removal}
-
-`init` 每层只铺一份 `index.md`，不预铺主题文件；引导任务 PRD 必须告诉子代理：脚手架是起点不是契约（换成项目真实约束，本项目没有答案的节连同其 assert 一起删）、默认不扩树，并含一条 "Delete spec sections this project has no answer for" 清单项。
-
-验证：go test ./internal/specrune（initbootstrap 脚手架与清单断言）。
-
-### 契约 {#bootstrap-instruction-contract}
-
-不要把示例块或空节当成项目事实留着——子代理会把未替换的示例当契约，代价是一次基于虚构规则的实现。
-
-验证：go test ./internal/specrune（引导任务 PRD 渲染断言）。
-
-### 层名只有一个出口 {#bootstrap-layer-single-source}
-
-层集合只由一处（`SpecLayersForType`）决定，层 index、清单项、`relatedFiles` 与 PRD 段落全从它推导；再列一遍层名会让某类型拿到与被铺目录不一致的引导任务，而 `specs --check` 只查已存在文件，查不出这种不一致。
-
-验证：go test ./internal/specrune（层集合单源性断言）。
-
-### 非目标 {#bootstrap-instruction-non-goals}
-
-不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的判据；join 任务不涉填规范，不加此指令。注入链路不读 `specrune-setup` 技能。
-
-验证：人工审阅（边界声明，不可机械判定）。
-
-### 守护机制 {#bootstrap-instruction-guard}
-
-清单文案只认一个常量来源；PRD 渲染测试断言其中出现起点声明、删除指令与 `index.md`。
-
-验证：go test ./internal/specrune（initbootstrap 清单与渲染断言）。
-
----
-
 ## OpenCode 逐轮注入的接线 {#opencode-rpc-injection}
 
 > 本节载体已随守护进程废弃，但两条判断仍有效：逐轮注入只能走 stable / volatile 二分；「不对称不是回归」的来历见 req:injection-runtime#rpc-injection-background。
@@ -189,12 +157,6 @@ Go 内建兜底文案与 `workflow.md` 模板块不得对齐成逐字一致：�
 ## 附录
 
 > 来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
-
-### 背景 {#bootstrap-instruction-background}
-
-历史记录留在任务/会话；现行要求见 req:injection-runtime#bootstrap-instruction-contract。
-
-验证：人工审阅（历史记录指针）。
 
 ### 背景 {#rpc-injection-background}
 
