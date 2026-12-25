@@ -42,7 +42,7 @@ var FullBackupExcludePatterns = []string{
 // 备份面必须含它们（「回到导入前」的恢复语义），报告面如实列出。
 var KnownUnmanagedPlatformDirs = []string{
 	".cursor", ".codex", ".gemini", ".copilot", ".kiro", ".qoder",
-	".codebuddy", ".trae", ".factory", ".grok", ".kimi-code",
+	".codebuddy", ".trae", ".factory", ".kimi-code",
 }
 
 // knownHostConfigDirs 是四个宿主插件的项目级配置目录。

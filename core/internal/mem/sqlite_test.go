@@ -284,7 +284,7 @@ func TestSQLiteDeclaresColumn(t *testing.T) {
 		{"type-only-no-match", `CREATE TABLE t(session_id_counter INTEGER)`, "session_id", false,
 			"名字前缀相同但不是一个词，\\b 要挡住"},
 		{
-			"devin-style-line-comment",
+			"line-comment-hidden",
 			"CREATE TABLE t(\n  id TEXT,\n  -- session_id TEXT,\n  data TEXT\n)",
 			"session_id", false,
 			"注释掉的列不算声明",

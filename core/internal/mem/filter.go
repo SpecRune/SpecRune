@@ -1,76 +1,12 @@
 package mem
 
 import (
-	"errors"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
 
 func isWindows() bool { return runtime.GOOS == "windows" }
-
-// URL 组件编解码（等价于 JS 的 encodeURIComponent / decodeURIComponent）
-//
-// 不能直接用 net/url：Go 的 QueryEscape 把空格编成 `+`、PathEscape 对子分隔
-// 字符的处理也不同，而 Grok 的目录名是它自己用 encodeURIComponent 生成的——
-// 猜错一个字符就找不到那个项目的会话。
-
-// uriUnreserved 是 encodeURIComponent 不编码的字符集合。
-const uriUnreserved = "-_.!~*'()"
-
-func encodePathComponent(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9':
-			b.WriteByte(c)
-		case strings.IndexByte(uriUnreserved, c) >= 0:
-			b.WriteByte(c)
-		default:
-			fmt.Fprintf(&b, "%%%02X", c)
-		}
-	}
-	return b.String()
-}
-
-var errURI = errors.New("URI malformed")
-
-func decodePathComponent(s string) (string, error) {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); i++ {
-		if s[i] != '%' {
-			b.WriteByte(s[i])
-			continue
-		}
-		if i+2 >= len(s) {
-			return "", errURI
-		}
-		hi, ok1 := hexVal(s[i+1])
-		lo, ok2 := hexVal(s[i+2])
-		if !ok1 || !ok2 {
-			return "", errURI
-		}
-		b.WriteByte(hi<<4 | lo)
-		i += 2
-	}
-	return b.String(), nil
-}
-
-func hexVal(c byte) (byte, bool) {
-	switch {
-	case c >= '0' && c <= '9':
-		return c - '0', true
-	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10, true
-	case c >= 'A' && c <= 'F':
-		return c - 'A' + 10, true
-	}
-	return 0, false
-}
 
 // inRange 是单点区间判断：`since ≤ t ≤ until`。
 //

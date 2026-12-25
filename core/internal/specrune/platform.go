@@ -27,7 +27,6 @@ var platformProjectEnv = []struct {
 	{"COPILOT_PROJECT_DIR", "copilot"},
 	{"TRAE_PROJECT_DIR", "trae"},
 	{"OPENCODE_PROJECT_DIR", "opencode"},
-	{"GROK_PROJECT_DIR", "grok"},
 	{"KIMI_CODE_PROJECT_DIR", "kimi"},
 }
 
@@ -64,7 +63,7 @@ func DetectPlatform() string {
 			key := strings.TrimPrefix(name, ".")
 			switch key {
 			case "pi", "cursor", "gemini", "qoder", "codebuddy",
-				"factory", "kiro", "trae", "opencode", "grok", "kimi-code":
+				"factory", "kiro", "trae", "opencode", "kimi-code":
 				if key == "factory" {
 					key = "droid"
 				}
