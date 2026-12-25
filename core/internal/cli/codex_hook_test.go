@@ -21,6 +21,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
+	taskName := createTestTask(t, root)
 	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
 		Platform: "codex", PlatformInput: map[string]any{"session_id": "test-codex-session"},
 	})
@@ -35,7 +36,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 	t.Setenv(specrune.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
-	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key}); err != nil {
+	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", key}); err != nil {
 		t.Fatal(err)
 	}
 	for _, event := range []struct{ name, want string }{
@@ -51,7 +52,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 		if strings.Contains(out.String(), "--context-key") || strings.Contains(out.String(), "context-key for this session") {
 			t.Fatalf("%s 不应要求模型传递会话身份: %s", event.name, out.String())
 		}
-		if event.name == "UserPromptSubmit" && !strings.Contains(out.String(), specrune.BootstrapTaskName) {
+		if event.name == "UserPromptSubmit" && !strings.Contains(out.String(), taskName) {
 			t.Fatalf("逐轮上下文没有当前 Codex 会话任务: %q", out.String())
 		}
 		if event.name == "SessionStart" && (!strings.Contains(out.String(), "specrune task current`") || !strings.Contains(out.String(), "specrune context --mode volatile`")) {
@@ -311,10 +312,11 @@ func TestCodexHookStaleTaskLabel(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
+	taskName := createTestTask(t, root)
+	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
 		t.Fatal(err)
 	}
-	task := filepath.Join(root, specrune.DirWorkflow, "tasks", specrune.BootstrapTaskName)
+	task := filepath.Join(root, specrune.DirWorkflow, "tasks", taskName)
 	if err := os.Rename(task, filepath.Join(root, "task-away")); err != nil {
 		t.Fatal(err)
 	}
@@ -343,10 +345,11 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
+	taskName := createTestTask(t, root)
 	t.Setenv(specrune.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
-	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent-session"}); err != nil {
+	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", "codex_parent-session"}); err != nil {
 		t.Fatal(err)
 	}
 	invoke := func(event, session, prompt, role string) string {
@@ -361,7 +364,7 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 		return out.String()
 	}
 	before := invoke("SessionStart", "parent-session", "", "")
-	if strings.Contains(before, specrune.BootstrapTaskName) || strings.Contains(before, "VOLATILE") {
+	if strings.Contains(before, taskName) || strings.Contains(before, "VOLATILE") {
 		t.Fatal("startup includes volatile state")
 	}
 	if err := os.WriteFile(filepath.Join(root, "untracked-state.txt"), []byte("changed"), 0o644); err != nil {
@@ -377,14 +380,14 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 		}
 	}
 	got := decodeCodexOutput(t, invoke("SubagentStart", "parent-session", "", "specrune_implement"))
-	if got.Context == nil || !strings.Contains(got.Context.Text, specrune.BootstrapTaskName) {
+	if got.Context == nil || !strings.Contains(got.Context.Text, taskName) {
 		t.Fatalf("lost parent task: %+v", got)
 	}
 	if strings.Contains(got.Context.Text, "--context-key codex_parent-session") {
 		t.Fatal("parent identity delivered as child CLI identity")
 	}
 	other := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_implement"))
-	if other.Context == nil || other.SystemMessage == "" || strings.Contains(other.Context.Text, specrune.BootstrapTaskName) {
+	if other.Context == nil || other.SystemMessage == "" || strings.Contains(other.Context.Text, taskName) {
 		t.Fatalf("borrowed task from env: %+v", other)
 	}
 	research := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_research"))

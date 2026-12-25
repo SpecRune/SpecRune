@@ -543,7 +543,7 @@ func hostHasSkills(root string) bool {
 // initNextHint 选那一条下一步（req:scope#cli-init-interaction 需求 13）。
 //
 // 顺序即优先级：缺技能时先装技能——没技能的话任务开了也没人接管；
-// 技能就绪就推第一件真活（初始任务）；连初始任务都没有则回到搭流程。
+// 技能就绪就推第一件真活（新同事加入任务）；没有加入任务则回到搭流程。
 // 模板命令带 `--list`：先看有哪些模板再选，不让用户猜 id，也不替人挑。
 func initNextHint(host string, skillsReady bool, initTask string) string {
 	if host != "" && !skillsReady {
@@ -553,7 +553,7 @@ func initNextHint(host string, skillsReady bool, initTask string) string {
 		return "specrune task start " + initTask
 	}
 	if host != "" {
-		// 技能就绪，但引导任务已经被处理过了（重初始化场景）：回到流程本身。
+		// 技能就绪且没有新同事加入任务（全新或重跑 init）：回到流程本身。
 		// 只给「列模板」，不替人选：init 默认铺的就是 native（
 		// core/internal/specrune/workflowtemplates.go 的 NativeWorkflowID），
 		// 建议切到别的模板是需要理由的建议，不是缺省动作。
