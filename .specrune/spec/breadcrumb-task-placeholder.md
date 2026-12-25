@@ -13,6 +13,8 @@ req:injection-runtime#shell-ticket-incidental-findings 记的缺陷：`workflow.
 值本来就在手上：`BreadcrumbInput.TaskID` 由唯一调用方
 `internal/cli/context.go` 填成 `active.BreadcrumbID(root)`，不需要新增接线。
 
+验证：人工审阅（背景说明）。
+
 ### 裁决记录 {#task-placeholder-decision}
 
 | # | 决策点 | 选定 | 否决项与代价 |
@@ -21,6 +23,8 @@ req:injection-runtime#shell-ticket-incidental-findings 记的缺陷：`workflow.
 | 2 | 值填进哪个位置 | **`FilterPlatform` 之后、写进 builder 之前** | 更早的位置（如取块后立刻填）会让槽位在平台标记块分切之前就消失；分切按整行处理，填值时机混进来只会多一处需要推理的耦合 |
 | 3 | 空 `TaskID` 怎么办 | **原样保留 `{task}`** | 填空串会产出 `Active task: `（尾部一个空格、读起来像渲染坏了）。保留槽位与本仓库「刻意让降级可见、不猜内容、不静默跳过」的哲学一致（同 `genericBreadcrumbBody`）：让槽位自己显形，用户看得见并去修 `workflow.md` |
 | 4 | 正文与首行重复怎么办 | **接受这处冗余** | 首行已有 `Task: <id> (<status>)`，正文那行讲的是同一件事。看着冗余，但裁决 1 的约束下「不填」比「重复」更糟——不填是给模型一个假槽位 |
+
+验证：人工审阅（裁决记录）。
 
 ### 契约 {#task-placeholder-contract}
 
@@ -63,6 +67,8 @@ has-count .specrune/workflow.md {task} 8
 `Task: <id>` 推出该填什么），后者是渲染槽位。本节不裁决要不要替换它，**先记为
 边界**；真要替换是另一个决策（会改变交付给模型的命令原文），不在 R1/R2 内。
 
+验证：人工审阅（已知边界）。
+
 ### 守护机制 {#task-placeholder-guard}
 
 - **逐块而非逐状态**：`planning` / `in_progress` / `completed` / `canceled`
@@ -76,3 +82,5 @@ has-count .specrune/workflow.md {task} 8
   错误写法只在这个组合下才现形。
 - **空 `TaskID` 的独立用例**：槽位原样保留，且断言**不是**被填成空串
   （`Active task: ` 是反向特征）。
+
+验证：go test ./internal/specrune（`TestSlotlessBlocksRenderUnchanged` 与逐块用例）。

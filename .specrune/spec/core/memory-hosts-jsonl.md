@@ -18,6 +18,8 @@
 | 排查「会话被 `--since` 丢掉 / 多出来」 | 区间过滤两原语见 JSONL 解析节；会话列表实际用的是 `inRangeOverlap` |
 | 新增一个读 JSONL 的新宿主 | 加宿主四件套见 req:core/memory-guidelines#adding-a-host |
 
+验证：人工审阅（阅读触发说明，不可机械判定）。
+
 ---
 
 ## 五个 JSONL 宿主 {#jsonl-hosts}
@@ -29,6 +31,8 @@
 | **DSH** | `~/.dsh/sessions/<munged-cwd>/<session-id>/session.v4.jsonl.zstd`；cwd 转义与 Pi 同规则（`/ \ :` → `-`，外层包成 `--<x>--`） | **zstd 压缩的 JSONL** | 事件 `{type, seq, time, data}`；首条必须 `type=="session"`；只认 v4 文件名（不读旧的 `session.jsonl.zstd`） | 用户发言必须 `data.source.kind == "user"`——runtime-context / skill-catalog / agent-instructions 都由宿主以 user 角色注入，不筛就把它们当成用户发言；任务事件取工具调用的 bash/shell；`--cwd` 走快路径，否则全树 walk 后按文件名过滤 |
 | **Grok CLI** | `~/.grok/sessions/<url-encoded-cwd>/<id>/chat_history.jsonl` | JSONL | 同级的会话摘要文件取 `info.id` / `info.cwd`；**`synthetic_reason` 判键是否存在**（JSON null 在 JS 里 `!== undefined` 也为真，同样要丢）；`compaction_meta` → 压缩边界；**同级 `session_search.sqlite` 是它自己的检索索引，刻意不读** | 目录名即 cwd 的快路径；**必须存在**该文件；`updated` 空则退回文件 mtime；目录名非法百分号编码返空串**不抛错** |
 | **Pi Agent** | 默认 `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl`；覆盖 `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` + 全局/项目 `.pi/settings.json` 的 `sessionDir` | JSONL | 首条必须 `type=="session"`；条目通过 `id` / `parentId` 构成**树**（回退/分叉过就不止一条链），提取走「最后一个条目所在的那条活跃分支」；`compaction` 条目**指名它保留下来的第一个条目**（更早的都还在活跃路径上，所以提取**不做截断**） | **多个会话根**（默认 + env + 全局 + 项目）按规范化绝对路径去重；同一文件可能从两个根被列出，**必须去重否则同一会话占两个结果位次**；`piActivePath` 有 `seen` 集合兜住**环形 parentId**（日志被截断或手工改过时可能成环，没有这道防线就是死循环） |
+
+验证：go test ./internal/mem（五宿主适配器夹具与过滤断言）。
 
 ---
 
@@ -81,22 +85,15 @@ ASCII 的 `{`。
 `inRange` 的放行语义来自上游：`Number.isNaN(+t)` 为真时直接 `return true`。
 **「时间戳坏了」在这里的表达是「不过滤」不是「过滤掉」。**
 
+验证：go test ./internal/mem（`TestReadJSONLCrossChunkMultibyte`、`TestInRange` 与流式读取断言）。
+
 ---
 
 ## 签名 {#jsonl-signatures}
 
-```go
-// mem/jsonl.go
-const jsonlChunkSize    = 256 * 1024                                // :23
-const jsonlMaxLeftover  = 64 * jsonlChunkSize                       // :31
-const jsonlOpenBrace    = 0x7b                                      // :38
-type JSONLVisitor func(obj map[string]any) bool                     // :43
-func ReadJSONL(file string, visit JSONLVisitor)                     // :51
-func ReadJSONLFirst(file string) (map[string]any, bool)             // :137
-func FindInJSONL(file string, pred func(map[string]any) bool,
-    maxLines int) (map[string]any, bool)                            // :149
-func ReadJSONFile(file string) (any, bool)                          // :170
-```
+具体签名以 `core/internal/mem/jsonl.go` 源码为准，本块不复述。
+
+验证：go test ./internal/mem（流式读取器行为断言）。
 
 ---
 
@@ -109,6 +106,8 @@ func ReadJSONFile(file string) (any, bool)                          // :170
 | 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
 | `FindInJSONL` 上限 | `maxLines <= 0` 走默认 **200** | `jsonwire_test.go` |
 | `inRange` 放行 | 时间戳缺失/不可解析时**返回 true** | `helpers_test.go` 的 `TestInRange` |
+
+验证：go test ./internal/mem（`TestReadJSONLCrossChunkMultibyte`、`TestInRange` 等 JSONL 必测项）。
 
 ---
 
@@ -123,3 +122,5 @@ func inRange(iso string, f Filter) bool {
     ...
 }
 ```
+
+验证：go test ./internal/mem（`TestInRange` 的缺失时间戳放行断言）。

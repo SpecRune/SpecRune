@@ -1,0 +1,31 @@
+{
+  "id": "spec-repo-migration",
+  "name": "spec-repo-migration",
+  "title": "迁移本仓活规格到薄契约模型",
+  "description": "按新边界清理本仓活规格，补验证方式并开启严格模式回归",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-25",
+  "completedAt": "2026-12-25",
+  "branch": "feature/12-25-spec-quality",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "12-25-improve-spec-quality",
+  "depends_on": [
+    "12-25-spec-boundary-rules",
+    "12-25-spec-quality-tooling"
+  ],
+  "decompose_reason": "迁移按同一规则分批推进并共用验证闸门，保持一个任务逐文件收敛并记录基线。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

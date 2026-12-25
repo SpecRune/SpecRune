@@ -4,6 +4,8 @@
 > 判据与语义一字未改；`specs --check` 的退出码分层与扫描面见
 > req:consistency#spec-ref-check 与 req:consistency#example-classification-exit-code。
 
+验证：go test ./internal/specrune ./internal/cli（断言求值与退出码分层断言）。
+
 ## 规格断言（`has-count`） {#spec-assertion}
 
 ### 背景 {#spec-assertion-background}
@@ -15,6 +17,8 @@
 
 本节是 `specs --check` 的**第六类**检查：把契约块内的代码事实变成机器判定，判假即
 退出 1，让规格漂移在提交前可见。
+
+验证：go test ./internal/specrune（CheckSpecRefs 断言引擎用例）。
 
 ### 语法与词法 {#spec-assertion-syntax}
 
@@ -38,6 +42,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 **`has-symbol` 的第三字段是符号名，不是字面量**（req:spec-assertion#spec-assertion-symbol）：
 形态是 Go 标识符，或 `Recv.Method` 形式的接收者限定名。字段数、词法与 `has-count` 完全相同。
 
+验证：go test ./internal/specrune（断言词法与字段数拒绝用例）。
+
 ### 符号断言（`has-symbol`） {#spec-assertion-symbol}
 
 `has-symbol` 数的是**具名声明**的次数，用 `go/ast` + `go/parser` 解析目标文件得出：
@@ -60,6 +66,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 判假输出必须**同时含符号名、目标路径与「实得 N，断言 M」**：一条规格文件里常有
 多个符号断言，只说数字时读者还得回头数行。
 
+验证：go test ./internal/specrune（`has-symbol` 声明计数与判假输出断言）。
+
 ### 求值 {#spec-assertion-eval}
 
 路径按**仓库根**解析，分隔符统一 `/`。计数是目标文件**全部字节**里字面量的
@@ -70,6 +78,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 `path-example` 那条通道（req:consistency#example-classification-exit-code）是给「判不出
 这是不是路径引用」用的（占位模式、机器本地路径），语义是**无法判定**，与**判定为假**
 不同，不套用。
+
+验证：go test ./internal/specrune（断言求值与退出码 1 用例）。
 
 ### 写法错误与判不出的处置 {#spec-assertion-errors}
 
@@ -91,6 +101,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 退出 0」——这是最坏的失败形态，看起来有门禁，实际没有。断言由人**显式**书写、无占位
 歧义，不适用 `path-example` 的「无法判定」豁免。
 
+验证：go test ./internal/specrune（各类写法错误逐条报错的断言）。
+
 ### 作者规矩 {#spec-assertion-authoring}
 
 - **定性写散文，机械写断言**。被迁移的散文**删除**具体数字、改为指向断言；
@@ -105,6 +117,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 - kind 是**开集**：新增 kind 只加分支，**不改旧 kind 语义**。
 - 首批迁移只从**实测为真**的事实里挑，不引入任何需要判假才能发现的历史漂移——
   在阻断语义下发布一条未验证的规则，误报直接打红 CI。
+
+验证：人工审阅（书写规矩，不可机械判定）。
 
 ### 汇总与统计 {#spec-assertion-reporting}
 
@@ -121,6 +135,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 引入第三类「输出但不计退出码」（警告级），减法会立刻把那一类错算进「文档示例」桶，
 而标签仍然言之凿凿。判据同源是这里唯一值得写进契约的东西，减法本身不是 bug。
 
+验证：go test ./internal/cli ./internal/specrune（文本与 JSON 汇总及退出码一致断言）。
+
 ### 已知边界 {#spec-assertion-limits}
 
 - **只支持全文计数**，不做块内计数。叫回条件：出现第一个真实的块内计数目标。
@@ -136,6 +152,8 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
   等于手抄算出的结论，制造第二真相源。留 Go 测试。
 - **散文不得保留具体数字这条无机制强制**——检测它需要 NLP，代价远超收益。这是最大
   残余风险，靠 SKILL / AGENTS 文档与 code review 兜。
+
+验证：人工审阅（已知边界，不可机械判定）。
 
 ### 裸行号引用（`line-anchor`） {#spec-assertion-noline}
 
@@ -157,9 +175,13 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 req:spec-assertion#spec-assertion-symbol 的断言。断言的定位手段是符号名，符号改名/挪走
 会判假——这才是「腐化时能被机械判出」的形态。
 
+验证：go test ./internal/specrune（`line-anchor` 警告级归类与围栏豁免断言）。
+
 ### 守护机制 {#spec-assertion-guard}
 
 - 首批三条断言迁到 req:breadcrumb-task-placeholder#task-placeholder-contract 的 R2 契约块内，
   散文的计数改为指向断言——散文与断言同处，才谈得上「取代」。
 - `speccheck_gate_test.go` 拿**真实规格树**跑 `CheckSpecRefs`，断言检查随既有闸门自动进门，
   CI 无需新增接线。
+
+验证：go test ./internal/specrune（`TestSpecCheckGateRepoGoCommentsAreGreen` 等真实规格树闸门用例）。

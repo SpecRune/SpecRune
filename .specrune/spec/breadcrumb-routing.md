@@ -5,6 +5,8 @@
 
 ## 面包屑路由层：块内容要能驱动 step、唤醒 skill {#breadcrumb-routing}
 
+验证：go test ./internal/specrune（`workflow_test.go` 面包屑块内容断言）。
+
 
 
 ### 背景 {#breadcrumb-background}
@@ -73,6 +75,8 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 
 `task finish` 是 `completed` 块的唯一入口，不点名它，Phase 3 就没有自动入口。
 
+验证：人工审阅（背景统计与分析）。
+
 
 
 ### 裁决记录 {#breadcrumb-decision}
@@ -92,6 +96,8 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 | 4 | `canceled` 块写什么 | **说明「没有收尾指引」+ 三个命令** | 复用 `no_task` 正文：会误导模型去建新任务，而 canceled 任务的正确动作是 `show`/`start`/`archive` |
 
 | 5 | `delegated` | **逐字不动** | 补 step id：它按设计不对应任何 step（纯禁令），硬塞编号是造假 |
+
+验证：人工审阅（裁决记录）。
 
 
 
@@ -283,6 +289,8 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 命中时不落盘。tdd 项目只补 tdd 自己的块，不注入 native 的 inline / mixed 块。
 
+验证：go test ./internal/specrune ./internal/cli（R1–R8 逐条断言：skill 名、step id、task finish、completed 判断规则、canceled 块、每块行数、双份同步、sync 幂等）。
+
 
 
 ### 已知边界 {#breadcrumb-known-limits}
@@ -302,6 +310,8 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 入口只提示读取当前项目 `.specrune/workflow.md`；`completed` 块由该文件提供，
 因此用户修改项目流程后不会留下第二份旧路由。入口通用性由流程一致性测试守护。
 
+验证：go test ./internal/specrune（流程一致性测试）。
+
 
 
 ### 非目标 {#breadcrumb-non-goals}
@@ -319,6 +329,8 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 - 不补 `done` 块——req:task-lifecycle#terminal-state-done-merge 已把它并入 `completed`。
 
 - 不动 step 正文。本节改的是「块指向正文」的质量，不是正文本身。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 
 
@@ -339,3 +351,5 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 - 实跑快照：`DeriveWorkflowStatus` + `BuildBreadcrumb` 对 8 个状态各自产出预期块正文。
 
   只测「块里有没有这个词」不够——要断言渲染出来的**产物**含它。
+
+验证：go test ./internal/specrune（`workflow_test.go` 逐块断言与 `terminal_reachable_test.go`）。
