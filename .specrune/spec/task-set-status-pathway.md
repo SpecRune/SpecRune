@@ -4,6 +4,8 @@
 
 ## 任务状态终结通路（task set-status） {#task-set-status-pathway}
 
+验证：go test ./internal/cli ./internal/specrune（set-status 命令面与状态断言）。
+
 ### 背景 {#set-status-background}
 
 > **本节是 2026-10-05 的现状描述，已被 req:task-lifecycle#terminal-state-done-merge 与 req:task-lifecycle#task-cancel-and-setmeta 改变**：
@@ -19,6 +21,8 @@
 会话身份并非总可得（拿不到身份时 `task current` 返回 `(无)`），依赖活跃指针的写路径
 覆盖不了这类场景；`set-branch` / `set-scope` / `set-meta` 族按任务引用写、不依赖身份，
 是可对齐的先例。于是「置终态 + 记备注 + 解绑会话」此前只能手改 task.json。
+
+验证：人工审阅（背景说明）。
 
 ### 契约 {#set-status-contract}
 
@@ -92,6 +96,8 @@
   是新契约（req:task-lifecycle#terminal-state-done-merge、req:task-lifecycle#terminal-contract）。
 - 同步 req:cli-contract#cli-self-discovery-contract 自发现：`taskSubcommands` 与组帮助、顶层 usage 任务段同时加入 `set-status`。
 
+验证：go test ./internal/cli（`task_set_status_test.go` 与 `task_canceled_test.go` 的契约矩阵断言）。
+
 ### 非目标 {#set-status-non-goals}
 
 - 不做 `note` 独立命令（备注是 `set-status` 的附带参数）；
@@ -101,6 +107,8 @@
 - **不改 `task finish` 的行为，不新增 `task start` 的入口**——`canceled` 捡回已在
   req:task-workflow#start-revives-contract 落地，本节只描述它、不重新定义；不改 workflow.md 模板；
 - 本命令纯进程内、不新增任何跨进程方法面；不迁移存量任务数据。
+
+验证：人工审阅（边界声明，不可机械判定）。
 
 ### 守护机制 {#set-status-guard}
 
@@ -115,3 +123,5 @@
 - `internal/cli` 的帮助一致性测试（清单驱动）：`set-status` 进入 `taskSubcommands` 后，
   「帮助覆盖全部子命令」与「未知子命令报错列出全部子命令」两类断言自动生效，
   清单加项而帮助漏改先红。
+
+验证：go test ./internal/cli（端到端用例与帮助一致性测试）。

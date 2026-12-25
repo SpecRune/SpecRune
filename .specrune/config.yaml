@@ -83,6 +83,9 @@ max_journal_lines: 2000
 # spec_check:
 #   auto_commit: true        # false: fix files but never commit (CI: report only)
 
+spec_check:
+  strict: true               # true: specs --verify missing links return exit 1
+
 #-------------------------------------------------------------------------------
 # Per-Turn Breadcrumb
 #-------------------------------------------------------------------------------

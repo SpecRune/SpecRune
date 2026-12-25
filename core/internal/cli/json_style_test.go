@@ -207,6 +207,16 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			app, _ := jsonProject(t)
 			return jsonCLI(app, "specs", "--terms", "--json")
 		}},
+	{anchor: "context.go:specsImpact#1", kind: jsonGate, note: "变更影响报告（--impact，恒 0 只报告）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "specs", "--impact", "--files", "core/demo.go", "--json")
+		}},
+	{anchor: "context.go:specsVerify#1", kind: jsonGate, note: "验证关联报告（--verify，默认只报告）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "specs", "--verify", "--json")
+		}},
 	{anchor: "doctor.go:cmdDoctor#1", kind: jsonGate, note: "research 校验（载荷先出，退出码后判）",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)
@@ -666,8 +676,8 @@ func TestJSONCheckpointCountsMatchSpec(t *testing.T) {
 			reads++
 		}
 	}
-	if gates != 49 || reads != 6 {
-		t.Errorf("--json 检查点计数：gate %d（spec 写 49）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
+	if gates != 51 || reads != 6 {
+		t.Errorf("--json 检查点计数：gate %d（spec 写 51）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
 	}
 }
 
