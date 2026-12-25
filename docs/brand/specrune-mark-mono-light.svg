@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SpecRune">
-  <title>SpecRune</title>
-  <g fill="#12263F">
-    <path d="M144 158 H292 L306 173 L292 188 H144 Z"/>
-    <path d="M144 226 H268 L282 241 L268 256 H144 Z"/>
-    <path d="M144 294 H244 L258 309 L244 324 H144 Z"/>
-  </g>
-  <path d="M256 309 L324 382 L400 266" fill="none" stroke="#12263F" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>
-</svg>
