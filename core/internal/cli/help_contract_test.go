@@ -138,7 +138,7 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 		t.Fatal(code)
 	}
 	out := app.Stdout.(*bytes.Buffer).String()
-	for _, banned := range []string{"--platform", "--pi", "--opencode", "--claude", "--codex", "--dsh"} {
+	for _, banned := range []string{"--platform", "--pi", "--opencode", "--codex", "--dsh"} {
 		if strings.Contains(out, banned) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}

@@ -24,7 +24,6 @@ const PLATFORM_PACKAGES = [
 ];
 // 插件包与平台包没有发布顺序依赖。
 const PLUGIN_PACKAGES = [
-  "specrune-claude",
   "specrune-codex",
   "specrune-dsh-host",
   "specrune-opencode",
@@ -66,7 +65,7 @@ function makeStagedTree(t, { version = VERSION, omit = [], versions = {}, option
     ),
   });
 
-  // 清单始终列出全部 12 个包：omit 模拟「清单完整但目录丢了」，让 publish 报出
+  // 清单始终列出全部 11 个包：omit 模拟「清单完整但目录丢了」，让 publish 报出
   // 具体缺哪个包，而不是靠数量判断。
   writeJson(path.join(dir, ".specrune-npm-stage"), {
     version,
@@ -174,7 +173,7 @@ test("计划在不完整或版本漂移的 stage 产物上给可操作错误", (
   const missingPlugin = makeStagedTree(t, { omit: ["specrune-pi"] });
   assert.throws(
     () => buildPlan(missingPlugin.dir),
-    (error) => /缺少包 specrune-pi/.test(error.message) && /全部 12 个包/.test(error.message),
+    (error) => /缺少包 specrune-pi/.test(error.message) && /全部 11 个包/.test(error.message),
   );
 
   const drifted = makeStagedTree(t, { versions: { "specrune-linux-x64": "9.9.9" } });
@@ -183,10 +182,10 @@ test("计划在不完整或版本漂移的 stage 产物上给可操作错误", (
     (error) => /9\.9\.9/.test(error.message) && /不一致/.test(error.message),
   );
 
-  const pluginDrift = makeStagedTree(t, { versions: { "specrune-claude": "9.9.9" } });
+  const pluginDrift = makeStagedTree(t, { versions: { "specrune-codex": "9.9.9" } });
   assert.throws(
     () => buildPlan(pluginDrift.dir),
-    (error) => /specrune-claude/.test(error.message) && /不一致/.test(error.message),
+    (error) => /specrune-codex/.test(error.message) && /不一致/.test(error.message),
   );
 
   // 平台包本体版本没漂，但父包声明了另一个版本：发出去会让安装端解析到不存在的版本。
@@ -206,7 +205,7 @@ test("发布计划只信 stage 清单：缺清单、清单缺项、版本漂移�
     (error) => /不是 npm\/stage\.mjs 的产物/.test(error.message) && /npm\/stage\.mjs/.test(error.message),
   );
 
-  // 清单少一个包：即使目录都在，也不能静默按 11 个发。
+  // 清单少一个包：即使目录都在，也不能静默按 10 个发。
   writeJson(path.join(dir, ".specrune-npm-stage"), {
     version: VERSION,
     packages: [PARENT, ...PLATFORM_PACKAGES, ...PLUGIN_PACKAGES.filter((name) => name !== "specrune-pi")],
@@ -214,8 +213,8 @@ test("发布计划只信 stage 清单：缺清单、清单缺项、版本漂移�
   assert.throws(
     () => buildPlan(dir),
     (error) =>
-      /应有 12 个包/.test(error.message) &&
-      /实际 11 个/.test(error.message) &&
+      /应有 11 个包/.test(error.message) &&
+      /实际 10 个/.test(error.message) &&
       /specrune-opencode/.test(error.message) &&
       /npm\/stage\.mjs/.test(error.message),
   );
@@ -316,7 +315,6 @@ test("平台包发布失败立即中止，不碰父包", (t) => {
   );
 
   assert.deepEqual(fake.publishedNames(), [
-    "specrune-claude",
     "specrune-codex",
     "specrune-darwin-arm64",
     "specrune-darwin-x64",

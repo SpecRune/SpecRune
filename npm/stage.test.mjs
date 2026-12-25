@@ -75,19 +75,6 @@ const PLUGINS = [
     ],
   },
   {
-    source: "claude",
-    name: "specrune-claude",
-    binKey: "specrune-claude",
-    binFile: "bin/specrune-claude.mjs",
-    assets: [
-      "settings.json",
-      "agents/specrune-check.md",
-      "commands/specrune-next.md",
-      "skills/specrune-next/SKILL.md",
-      "README.md",
-    ],
-  },
-  {
     source: "codex",
     name: "specrune-codex",
     binKey: "specrune-codex",
@@ -341,7 +328,7 @@ test("stage 产物不带 lifecycle 脚本，启动器不做网络下载", (t) =>
   }
 });
 
-test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入版本", (t) => {
+test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入版本", (t) => {
   const root = tempRoot(t);
   const tag = "v1.2.3";
   const artifactsDir = path.join(root, "bin");
@@ -350,7 +337,7 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
 
   const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /已生成 12 个包/);
+  assert.match(result.stdout, /已生成 11 个包/);
 
   const packages = fs
     .readdirSync(outDir)

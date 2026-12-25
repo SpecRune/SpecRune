@@ -49,7 +49,7 @@
 | `CODEX_THREAD_ID` | `core/internal/specrune/active.go`、`core/internal/cli/dispatch.go` | host-native | Codex shell 原生会话身份；只作当前调用信号，不借给子代理推断父任务（req:codex-host#codex-dispatch-consistency） |
 | `MEM_CASE_CORPUS` / `MEM_TIME_CORPUS` / `MEM_ALLOW_ANY_TZ` / `MEM_UTF8_CORPUS` | `core/internal/mem` 测试 | test-only | 语料路径与严格断言开关 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `core/internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌，`GITHUB_TOKEN` 优先（req:upgrade-contract#upgrade-behavior-contract）；测试直接注入 deps 不读真环境 |
-| `*_PROJECT_DIR`（各宿主） | `core/internal/specrune/platform.go` | host-native | 宿主声明项目根的原生变量；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
+| `*_PROJECT_DIR`（各宿主） | `core/internal/specrune/platform.go` | host-native | 宿主声明项目根的原生变量；表序敏感：优先检查厂商专属变量，共享兼容别名不登记 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `core/internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `core/internal/mem` | host-native | 第三方会话库定位 |
 | `DSH_HOME` | `core/internal/specrune/skillsinstall.go` | host-native | DSH 数据根；`skills` 未传 `--skills-dir` 时的额外落点定位 |

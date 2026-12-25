@@ -1,0 +1,30 @@
+{
+  "id": "remove-claude-and-zcode-support",
+  "name": "remove-claude-and-zcode-support",
+  "title": "移除 Claude Code 与 ZCode 宿主支持",
+  "description": "全量移除 Claude Code 与 ZCode 宿主接入：插件包、hook-claude、平台身份、skills adapter、mem 适配器、npm 分发、文档/规格与测试；旧项目 .claude/ 残留不自动清理。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-26",
+  "completedAt": null,
+  "branch": "feature/12-26-remove-claude-and-zcode-support",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/217",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "跨 Go CLI 与 npm/插件两侧的两个宿主整体移除：Go 测试读 plugins/claude 文件、npm 测试跑 hook-claude，且两者共享同一批平台身份/会话键/适配器表，任一切片先落地都会让另一半门禁变红，切片不独立可绿。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#217",
+    "tracker_remote_state": "open"
+  }
+}

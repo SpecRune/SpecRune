@@ -216,8 +216,8 @@ func AllMigrations() []MigrationItem {
 			Description: "子代理 " + LegacyUpstreamPrefix + "-research 更名为 specrune-research",
 		},
 		// 0.6.7：check 技能让名给同名子代理（技能与代理同名，宿主按名解析无法消歧）。
-		// 技能目录改名统一走 rename-dir，且覆盖三个安装落位：共享根 .agents/skills、
-		// Claude Code 的 .claude/skills，以及 0.1.1 之前的历史根 .pi/skills。
+		// 技能目录改名统一走 rename-dir，覆盖两个安装落位：共享根 .agents/skills，
+		// 以及 0.1.1 之前的历史根 .pi/skills。
 		{
 			Type:        MigrationRenameDir,
 			From:        ".agents/skills/specrune-check",
@@ -232,18 +232,10 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.6.7",
 			Description: "check 技能更名 specrune-review（历史 .pi/skills 根）",
 		},
-		{
-			Type:        MigrationRenameDir,
-			From:        ".claude/skills/specrune-check",
-			To:          ".claude/skills/specrune-review",
-			Version:     "0.6.7",
-			Description: "check 技能更名 specrune-review（Claude Code 技能根）",
-		},
 		// 0.7.5：continue 与 OpenCode 内置 /continue（/sessions 的别名）共享词根，
 		// TUI 补全里并排出现容易误选；技能与命令一起改名 specrune-next，旧名不留别名。
-		// 技能落三个根：共享 .agents/skills、Claude Code 的 .claude/skills
-		// （ccplatform.SkillsDir），以及 0.1.1 之前的历史根 .pi/skills（与 channelSkillRoots
-		// 同一覆盖判据）。命令同样按平台各一份：OpenCode、Pi prompt、Claude。
+		// 技能落两个根：共享 .agents/skills，以及 0.1.1 之前的历史根 .pi/skills（与
+		// channelSkillRoots 同一覆盖判据）。命令同样按平台各一份：OpenCode、Pi prompt。
 		{
 			Type:        MigrationRenameDir,
 			From:        ".agents/skills/specrune-continue",
@@ -259,13 +251,6 @@ func AllMigrations() []MigrationItem {
 			Description: "continue 技能更名 specrune-next（历史 .pi/skills 根）",
 		},
 		{
-			Type:        MigrationRenameDir,
-			From:        ".claude/skills/specrune-continue",
-			To:          ".claude/skills/specrune-next",
-			Version:     "0.7.5",
-			Description: "continue 技能更名 specrune-next（Claude Code 技能根）",
-		},
-		{
 			Type:        MigrationRename,
 			From:        ".opencode/commands/specrune/continue.md",
 			To:          ".opencode/commands/specrune/next.md",
@@ -279,16 +264,9 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.7.5",
 			Description: "continue 命令更名 next（Pi prompt）",
 		},
-		{
-			Type:        MigrationRename,
-			From:        ".claude/commands/specrune-continue.md",
-			To:          ".claude/commands/specrune-next.md",
-			Version:     "0.7.5",
-			Description: "continue 命令更名 next（Claude Code 命令）",
-		},
 		// 0.8.4：spec-bootstrap 扩展为 setup（项目初始化 + 规范 bootstrap/refresh）。
-		// 旧名在三个安装落位都可能留有副本：共享根、Claude Code 技能根与 0.1.1 之前的
-		// 历史根 .pi/skills。统一登记 rename-dir：目标已存在时由 DropSource 清源，
+		// 旧名在两个安装落位都可能留有副本：共享根与 0.1.1 之前的历史根 .pi/skills。
+		// 统一登记 rename-dir：目标已存在时由 DropSource 清源，
 		// 目标不存在时搬过去，不保留别名。
 		{
 			Type:        MigrationRenameDir,
@@ -303,13 +281,6 @@ func AllMigrations() []MigrationItem {
 			To:          ".pi/skills/specrune-setup",
 			Version:     "0.8.4",
 			Description: "spec-bootstrap 技能更名 specrune-setup（历史 .pi/skills 根）",
-		},
-		{
-			Type:        MigrationRenameDir,
-			From:        ".claude/skills/specrune-spec-bootstrap",
-			To:          ".claude/skills/specrune-setup",
-			Version:     "0.8.4",
-			Description: "spec-bootstrap 技能更名 specrune-setup（Claude Code 技能根）",
 		},
 	}
 	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
@@ -415,11 +386,10 @@ var channelSkillFiles = []struct {
 	{"references/workflows.md", "42a37ff220fdec6ae88b7d238fe4f8324c0d787e7ec4e8eb06866b853753b59b"},
 }
 
-// channelSkillRoots 是该 skill 可能落位过的三个根。停得更早的用户（0.1.1 之前、
+// channelSkillRoots 是该 skill 可能落位过的两个根。停得更早的用户（0.1.1 之前、
 // 从未跑过 rename-dir 迁移）文件仍在 .pi/skills 下，只覆盖 .agents 会漏掉他们
-// （req:cli-commands#delete-decision-record 判据 2）；旧版 Claude 安装层又实际
-// 写过 .claude/skills/<name>/…，漏掉它同样的清理会静默失效。
-var channelSkillRoots = []string{".agents/skills", ".claude/skills", ".pi/skills"}
+// （req:cli-commands#delete-decision-record 判据 2）。
+var channelSkillRoots = []string{".agents/skills", ".pi/skills"}
 
 // channelSkillDeletes 生成 specrune-channel 的 18 条 safe-file-delete 条目。
 //

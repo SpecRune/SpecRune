@@ -124,21 +124,19 @@ func TestSkillsInstallProjectKeepsGlobalClean(t *testing.T) {
 	}
 }
 
-func TestSkillsClaudeExtraModeIsSymlinkOrCopy(t *testing.T) {
-	app, root := newSkillsApp(t)
-	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
-		t.Fatal(err)
-	}
-	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "claude", "--scope", "project", "--dir", root, "--json")
+func TestSkillsDshExtraModeIsSymlinkOrCopy(t *testing.T) {
+	app, _ := newSkillsApp(t)
+	home := isolateSkillsHome(t)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
+	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "dsh", "--scope", "global", "--json")
 	if len(res.ExtraRoots) != 1 {
-		t.Fatalf("claude 应有一个额外落点，实际 %#v", res.ExtraRoots)
+		t.Fatalf("dsh 应有一个额外落点，实际 %#v", res.ExtraRoots)
 	}
 	mode := res.ExtraRoots[0].Mode
 	if mode != specrune.SkillsModeSymlink && mode != specrune.SkillsModeCopy {
-		t.Fatalf("claude 额外落点 mode = %q，期望 symlink 或 copy", mode)
+		t.Fatalf("dsh 额外落点 mode = %q，期望 symlink 或 copy", mode)
 	}
-	target := filepath.Join(root, ".claude", "skills", "specrune-next")
+	target := filepath.Join(home, ".dsh", "skills", "specrune-next")
 	info, err := os.Lstat(target)
 	if err != nil {
 		t.Fatalf("额外落点应存在: %v", err)
@@ -149,7 +147,7 @@ func TestSkillsClaudeExtraModeIsSymlinkOrCopy(t *testing.T) {
 	if mode == specrune.SkillsModeCopy && !info.IsDir() {
 		t.Fatalf("清单记 copy，但 %s 不是目录", target)
 	}
-	status := runSkillsJSON(t, app, "skills", "status", "--adapter", "claude", "--scope", "project", "--dir", root, "--json")
+	status := runSkillsJSON(t, app, "skills", "status", "--adapter", "dsh", "--scope", "global", "--json")
 	if len(status.ExtraRoots) != 1 || status.ExtraRoots[0].Mode != mode {
 		t.Fatalf("status 应报告 mode=%q，实际 %#v", mode, status.ExtraRoots)
 	}

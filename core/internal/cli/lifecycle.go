@@ -1388,7 +1388,7 @@ func sortByDepthDesc(paths []string) {
 	}
 }
 
-// `.claude/skills` 这类目录不在受管目录领地里，collectPrunableDirectories 的
+// `.pi/skills` 这类目录不在受管目录领地里，collectPrunableDirectories 的
 // 领地判断会直接跳过它们；这里只按「删除计划是否覆盖其全部子项」判断，绝不
 // 越过项目根。
 func collectPrunableSkillDirs(projectRoot string, plan *specrune.ManagedRemovalPlan, dirs []string) []string {

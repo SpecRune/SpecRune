@@ -27,7 +27,7 @@
 
 ### 依赖选型 {#dependency-selection}
 
-原则：**stdlib 能覆盖的一律用 stdlib；stdlib 明显缺失且社区有稳定实现的，直接用成熟库**。关键取舍：stdio 分帧自写（`hook-serve` 桥在用，req:architecture#injection-bridge-process-shape）；命令行参数手写解析器（`flag` 遇到第一个位置参数即停，见 req:core/cli-command-surface#parse-args）；frontmatter YAML 自写子集解析器（只用到注释、标量、缩进嵌套、序列、引号、布尔整数）；跨平台会话读取用内嵌 Node 桥接 `node:sqlite`（保住静态交叉编译与体积，代价是 SQLite 三宿主需 PATH 上的 Node 22.13+，缺失告警并跳过，JSONL 宿主不依赖 Node，见 req:core/sqlite-reader#bridge-contract）；终端样式与交互组件自写（固定 16 色、编号逐行问答，理由见 req:cli-contract#cli-interaction-style）；终端判定用 `x/sys`（唯一入口 `core/internal/ui`，req:core/ui-guidelines#scope-and-boundaries）；JS 语义兼容用 `x/text`；压缩库供读 zstd 会话。第三方 TUI 库已整体退出。
+原则：**stdlib 能覆盖的一律用 stdlib；stdlib 明显缺失且社区有稳定实现的，直接用成熟库**。关键取舍：stdio 分帧自写（`hook-serve` 桥在用，req:architecture#injection-bridge-process-shape）；命令行参数手写解析器（`flag` 遇到第一个位置参数即停，见 req:core/cli-command-surface#parse-args）；frontmatter YAML 自写子集解析器（只用到注释、标量、缩进嵌套、序列、引号、布尔整数）；跨平台会话读取用内嵌 Node 桥接 `node:sqlite`（保住静态交叉编译与体积，代价是 SQLite 两宿主需 PATH 上的 Node 22.13+，缺失告警并跳过，JSONL 宿主不依赖 Node，见 req:core/sqlite-reader#bridge-contract）；终端样式与交互组件自写（固定 16 色、编号逐行问答，理由见 req:cli-contract#cli-interaction-style）；终端判定用 `x/sys`（唯一入口 `core/internal/ui`，req:core/ui-guidelines#scope-and-boundaries）；JS 语义兼容用 `x/text`；压缩库供读 zstd 会话。第三方 TUI 库已整体退出。
 
 验证：go test ./internal/specrune（依赖与导入面约束断言）。
 

@@ -33,7 +33,7 @@ func e2eCountSkills(t *testing.T, root string) int {
 	}
 	n := 0
 	for _, e := range entries {
-		// Claude 额外落点优先用符号链接；Linux 上 e.IsDir() 对链接返回 false，
+		// 额外落点优先用符号链接；Linux 上 e.IsDir() 对链接返回 false，
 		// 必须 Stat 跟随链接后再判断目标是否为目录。
 		info, ierr := os.Stat(filepath.Join(root, e.Name()))
 		if ierr != nil || !info.IsDir() {
@@ -79,7 +79,7 @@ func TestInstallModesE2EGlobalKeepsProjectClean(t *testing.T) {
 	if got := e2eCountSkills(t, filepath.Join(home, ".agents", "skills")); got != uniqueSkillNames() {
 		t.Fatalf("全局共享根技能数 = %d，期望 %d", got, uniqueSkillNames())
 	}
-	for _, dir := range []string{".agents", ".opencode", ".claude", ".pi", ".codex", ".dsh"} {
+	for _, dir := range []string{".agents", ".opencode", ".pi", ".codex", ".dsh"} {
 		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
 			t.Fatalf("global 安装后项目里不应有 %s", dir)
 		}
@@ -92,13 +92,10 @@ func TestInstallModesE2EGlobalKeepsProjectClean(t *testing.T) {
 func TestInstallModesE2EProjectKeepsEverythingInside(t *testing.T) {
 	app, root, home := e2eApp(t)
 	runE2E(t, app, "init")
-	runE2E(t, app, "skills", "install", "--adapter", "claude", "--scope", "project", "--dir", root, "--json")
+	runE2E(t, app, "skills", "install", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json")
 
 	if got := e2eCountSkills(t, filepath.Join(root, ".agents", "skills")); got != uniqueSkillNames() {
 		t.Fatalf("项目共享根技能数 = %d，期望 %d", got, uniqueSkillNames())
-	}
-	if got := e2eCountSkills(t, filepath.Join(root, ".claude", "skills")); got != uniqueSkillNames() {
-		t.Fatalf("项目 Claude 额外落点技能数 = %d，期望 %d", got, uniqueSkillNames())
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune", ".state", "skills.json")); err != nil {
 		t.Fatalf("项目技能清单应存在: %v", err)
@@ -111,7 +108,7 @@ func TestInstallModesE2EProjectKeepsEverythingInside(t *testing.T) {
 func TestInstallModesE2ESwitchBothDirections(t *testing.T) {
 	app, root, home := e2eApp(t)
 	runE2E(t, app, "init")
-	runE2E(t, app, "skills", "install", "--adapter", "claude", "--scope", "global", "--json")
+	runE2E(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
 
 	runE2E(t, app, "skills", "migrate", "--scope", "project", "--dir", root, "--json")
 	if got := e2eCountSkills(t, filepath.Join(root, ".agents", "skills")); got != uniqueSkillNames() {

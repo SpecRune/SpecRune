@@ -133,7 +133,6 @@ func WriteTaskJSON(path string, data map[string]any) error {
 // 判据只看目录存在，不看 dispatch 配置：`.codex` 在 inline 模式下仍由主会话
 // 按 manifest 规划上下文，任务创建时照常生成 implement.jsonl / check.jsonl。
 var SubagentConfigDirs = []string{
-	".claude",
 	".codex", // Codex
 	".cursor",
 	".kiro",
@@ -146,7 +145,6 @@ var SubagentConfigDirs = []string{
 	".pi",        // Pi Agent
 	".trae",      // Trae IDE
 	".omp",       // Oh My Pi
-	".zcode",     // ZCode
 	".grok",      // Grok Build
 	".kimi-code", // Kimi Code
 }

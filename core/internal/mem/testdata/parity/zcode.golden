@@ -1,5 +1,0 @@
-turn[0] role=user marker=false text="parity user asks about anchors"
-turn[1] role=assistant marker=false text="parity assistant first block\n\n\n\nparity assistant second block"
-turn[2] role=user marker=true text="[compaction boundary] context compacted here; the turns above are still in the ZCode database"
-event[0] action=create ts="1970-01-01T00:00:02.004Z" idx=2 slug="parity-slug" dir=""
-event[1] action=start ts="1970-01-01T00:00:02.004Z" idx=2 slug="" dir=".specrune/tasks/10-05-parity-slug"

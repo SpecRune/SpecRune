@@ -10,7 +10,7 @@ import (
 // projectdisabled_test.go 锁住项目级禁用的统一判据：
 // !isDir(root/.specrune) || exists(root/.specrune-disabled)。
 //
-// 五宿主入口与 Claude/Codex hook 都消费这一个判据；分开实现时最容易出现的
+// 四宿主入口与 Codex hook 都消费这一个判据；分开实现时最容易出现的
 // 失效形态是某个入口只查了 `.specrune/`、忘了标记文件（或反过来）。
 
 func TestProjectDisabledBySpecruneDir(t *testing.T) {

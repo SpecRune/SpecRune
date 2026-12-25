@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const PLUGIN_SOURCES = ["opencode", "pi", "dsh", "claude", "codex"];
+export const PLUGIN_SOURCES = ["opencode", "pi", "dsh", "codex"];
 
 export function readPluginManifests(repoRoot) {
   return PLUGIN_SOURCES.map((source) => {

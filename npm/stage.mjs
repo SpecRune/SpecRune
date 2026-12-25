@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 从 task release 的 6 个平台产物与 plugins/ 的 5 个安装器生成 12 个 npm 包
-// （父包 + 6 个平台包 + 5 个插件包）到 dist/npm/。
+// 从 task release 的 6 个平台产物与 plugins/ 的 4 个安装器生成 11 个 npm 包
+// （父包 + 6 个平台包 + 4 个插件包）到 dist/npm/。
 //
 // 版本唯一来源是 git tag：包版本去掉开头的 v，产物名保留 v（与 Taskfile 的
 // specrune_{{.VERSION}}_<goos>_<goarch> 逐字对应）。

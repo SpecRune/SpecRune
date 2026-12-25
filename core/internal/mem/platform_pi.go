@@ -237,8 +237,7 @@ func piSyntheticTurn(prefix string, raw any) (Turn, bool) {
 	return Turn{Role: RoleUser, Text: prefix + "\n" + text}, true
 }
 
-// 两种形状**都**丢弃清洗后为空的整轮，与 claudeText 的字符串分支不同——那里把
-// 空串交回调用方，由调用方决定。差别是各自调用点决定的，不是 bug。
+// 两种形状**都**丢弃清洗后为空的整轮。
 func piBuildTurn(role Role, content any) (Turn, bool) {
 	merged := ""
 	totalRaw := 0

@@ -13,7 +13,7 @@ import (
 // 公共 API 端到端测试
 //
 // 结构对译自上游 `packages/core/test/mem/api.test.ts`：把「家目录」挪到一个
-// 临时目录，在里面铺一份 Claude fixture（+ 按需铺 Pi / OpenCode / ZCode），
+// 临时目录，在里面铺一份 Pi fixture（+ 按需铺 OpenCode），
 // 然后从对外入口走完整条链路。
 //
 // 与上游的一处差异：上游用 `vi.mock("node:os")` 换掉 homedir；Go 里没有等价
@@ -46,7 +46,7 @@ func isolateHome(t *testing.T) string {
 // 目录名推导函数都先做 absClean，所以两边对「同一个 cwd」的判断仍然一致）。
 const projectCwd = "/tmp/mem-api-project"
 
-const claudeSessionID = "deadbeef-1234-5678-9abc-def012345678"
+const genericSessionID = "deadbeef-1234-5678-9abc-def012345678"
 
 func writeJSONL(t *testing.T, file string, lines []any) {
 	t.Helper()
@@ -67,35 +67,61 @@ func writeJSONL(t *testing.T, file string, lines []any) {
 	}
 }
 
-// seedClaude 铺一份 Claude 会话：三轮对话，含两次 memory 命中。
-func seedClaude(t *testing.T) string {
+type piTurn struct {
+	role     string
+	text     string
+	commands []string
+	at       time.Time
+}
+
+// writePiSession 铺一份 Pi JSONL 会话，返回文件路径。空 at 按 start + i 秒。
+func writePiSession(t *testing.T, id string, start time.Time, turns []piTurn) string {
 	t.Helper()
-	file := filepath.Join(claudeProjectDirFromCwd(projectCwd), claudeSessionID+".jsonl")
-	writeJSONL(t, file, []any{
-		map[string]any{
-			"type":      "user",
-			"cwd":       projectCwd,
-			"timestamp": "2026-04-15T10:00:00Z",
-			"message":   map[string]any{"role": "user", "content": "I want to debug a memory leak"},
-		},
-		map[string]any{
-			"type": "assistant",
-			"message": map[string]any{
-				"role": "assistant",
-				"content": []any{
-					map[string]any{"type": "text", "text": "Memory leaks usually come from unbounded caches."},
-				},
-			},
-		},
-		map[string]any{
-			"type": "user",
-			"message": map[string]any{
-				"role":    "user",
-				"content": "great, can you find the cache in our heap dump?",
-			},
-		},
-	})
+	file := filepath.Join(piProjectDirFromCwd(projectCwd), start.Format("2006-01-02")+"_"+id+".jsonl")
+	lines := []any{map[string]any{
+		"type": "session", "version": 3, "id": id,
+		"timestamp": start.UTC().Format("2006-01-02T15:04:05.000Z"), "cwd": projectCwd,
+	}}
+	var prev any
+	for i, turn := range turns {
+		at := turn.at
+		if at.IsZero() {
+			at = start.Add(time.Duration(i) * time.Second)
+		}
+		entryID := fmt.Sprintf("e%d", i)
+		var content any
+		if turn.role == "user" {
+			content = turn.text
+		} else {
+			blocks := []any{map[string]any{"type": "text", "text": turn.text}}
+			for _, cmd := range turn.commands {
+				blocks = append(blocks, map[string]any{
+					"type": "toolCall", "name": "bash",
+					"arguments": map[string]any{"command": cmd},
+				})
+			}
+			content = blocks
+		}
+		lines = append(lines, map[string]any{
+			"type": "message", "id": entryID, "parentId": prev,
+			"timestamp": at.UTC().Format("2006-01-02T15:04:05.000Z"),
+			"message":   map[string]any{"role": turn.role, "content": content},
+		})
+		prev = entryID
+	}
+	writeJSONL(t, file, lines)
 	return file
+}
+
+// seedSession 铺一份通用会话 fixture（Pi 格式）：三轮对话，含两次 memory 命中。
+func seedSession(t *testing.T) string {
+	t.Helper()
+	start := time.Date(2026, 4, 15, 10, 0, 0, 0, time.UTC)
+	return writePiSession(t, genericSessionID, start, []piTurn{
+		{role: "user", text: "I want to debug a memory leak"},
+		{role: "assistant", text: "Memory leaks usually come from unbounded caches."},
+		{role: "user", text: "great, can you find the cache in our heap dump?"},
+	})
 }
 
 // seedPi 铺一份两轮的 Pi 会话。
@@ -179,18 +205,6 @@ func seedPiPhase(t *testing.T, id string) string {
 	return file
 }
 
-// seedZcodeCorrupt 在 ZCode 的库路径上放一个非 SQLite 文件。
-func seedZcodeCorrupt(t *testing.T) {
-	t.Helper()
-	path := zcodeDBPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("not sqlite"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // seedOpencodeParentChild 建一个 OpenCode v2 库：一个父会话 + 一个子智能体
 // 会话，各含一条用户发言。OpenCode 是唯一有原生 parent_id 的平台，所以
 // `--include-children` 的合并只能在这里端到端验证。
@@ -214,23 +228,6 @@ func seedOpencodeParentChild(t *testing.T) {
 }
 
 func TestAPIListMemSessions(t *testing.T) {
-	t.Run("ZCode 库损坏时给出结构化告警而不是静默空列表", func(t *testing.T) {
-		isolateHome(t)
-		seedZcodeCorrupt(t)
-
-		var codes []string
-		rows := ListMemSessions(
-			Filter{Platform: "zcode"},
-			func(w Warning) { codes = append(codes, w.Code) },
-		)
-		if len(rows) != 0 {
-			t.Fatalf("应返回空列表，得到 %d 条", len(rows))
-		}
-		if len(codes) != 1 || codes[0] != "zcode-db-unreadable" {
-			t.Fatalf("告警码 = %v, want [zcode-db-unreadable]", codes)
-		}
-	})
-
 	t.Run("能列出 Pi 会话", func(t *testing.T) {
 		isolateHome(t)
 		seedPi(t, "pi-list-session")
@@ -247,19 +244,19 @@ func TestAPIListMemSessions(t *testing.T) {
 		}
 	})
 
-	t.Run("按 cwd 限定能列出 Claude 会话", func(t *testing.T) {
+	t.Run("按 cwd 限定能列出会话", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(50)}, nil)
-		if !hasSession(rows, claudeSessionID) {
-			t.Fatalf("未列出 %s，得到 %v", claudeSessionID, sessionIDs(rows))
+		if !hasSession(rows, genericSessionID) {
+			t.Fatalf("未列出 %s，得到 %v", genericSessionID, sessionIDs(rows))
 		}
 	})
 
 	t.Run("limit 为 0 时返回空（而不是回落到默认 50）", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(0)}, nil)
 		if len(rows) != 0 {
@@ -269,7 +266,7 @@ func TestAPIListMemSessions(t *testing.T) {
 
 	t.Run("limit 截断但按 recency 倒序", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(1)}, nil)
 		if len(rows) != 1 {
@@ -304,19 +301,6 @@ func TestAPIListMemSessionsNodeUnavailableSkipsSQLiteOnly(t *testing.T) {
 }
 
 func TestAPISearchMemSessions(t *testing.T) {
-	t.Run("ZCode 库损坏时给告警而不是当作干净的零命中", func(t *testing.T) {
-		isolateHome(t)
-		seedZcodeCorrupt(t)
-
-		result := SearchMemSessions("anything", Filter{Platform: "zcode"}, false)
-		if len(result.Matches) != 0 {
-			t.Fatalf("应无匹配，得到 %d 条", len(result.Matches))
-		}
-		if len(result.Warnings) != 1 || result.Warnings[0].Code != "zcode-db-unreadable" {
-			t.Fatalf("告警 = %v, want [zcode-db-unreadable]", result.Warnings)
-		}
-	})
-
 	t.Run("能检索 Pi 的清洗后对话", func(t *testing.T) {
 		isolateHome(t)
 		seedPi(t, "pi-search-session")
@@ -335,14 +319,14 @@ func TestAPISearchMemSessions(t *testing.T) {
 
 	t.Run("给出带命中计数与总匹配数的排序结果", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result := SearchMemSessions("memory", Filter{Platform: "all", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 1 || result.TotalMatches != 1 {
 			t.Fatalf("匹配数 = %d, totalMatches = %d, want 1/1", len(result.Matches), result.TotalMatches)
 		}
 		m := result.Matches[0]
-		if m.Session.ID != claudeSessionID {
+		if m.Session.ID != genericSessionID {
 			t.Fatalf("会话 id = %q", m.Session.ID)
 		}
 		if m.Hit.Count <= 0 {
@@ -358,7 +342,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 
 	t.Run("无关键词命中时返回空结果", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result := SearchMemSessions("kombucha", Filter{Cwd: projectCwd}, false)
 		if len(result.Matches) != 0 || result.TotalMatches != 0 {
@@ -368,7 +352,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 
 	t.Run("limit 只截断展示，totalMatches 仍是全量", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 		seedPi(t, "pi-search-second")
 
 		result := SearchMemSessions("orchards", Filter{Platform: "all", Cwd: projectCwd, Limit: new(1)}, false)
@@ -381,7 +365,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 		isolateHome(t)
 		injectedID, discussionID := seedSearchRankingFixtures(t)
 
-		result := SearchMemSessions("zebra", Filter{Platform: "claude", Cwd: projectCwd, Limit: new(50)}, false)
+		result := SearchMemSessions("zebra", Filter{Platform: "pi", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 2 {
 			t.Fatalf("匹配数 = %d, want 2", len(result.Matches))
 		}
@@ -405,7 +389,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 		isolateHome(t)
 		denseID, _ := seedSearchDensityFixtures(t)
 
-		result := SearchMemSessions("zebra", Filter{Platform: "claude", Cwd: projectCwd, Limit: new(50)}, false)
+		result := SearchMemSessions("zebra", Filter{Platform: "pi", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 2 {
 			t.Fatalf("匹配数 = %d, want 2", len(result.Matches))
 		}
@@ -421,7 +405,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 	})
 }
 
-// seedSearchRankingFixtures 铺两份用于「广度优先」回归的 Claude 会话，返回
+// seedSearchRankingFixtures 铺两份用于「广度优先」回归的会话，返回
 // （注入型 id, 讨论型 id）。
 //
 //   - 注入型：2 轮，首轮用户把 zebra 连写 300 次，次轮助手无关。轮级计数下
@@ -436,57 +420,43 @@ func seedSearchRankingFixtures(t *testing.T) (injectedID, discussionID string) {
 	t.Helper()
 	injectedID = "search-rank-injected"
 	discussionID = "search-rank-discussion"
+	base := time.Date(2026, 4, 15, 9, 0, 0, 0, time.UTC)
 
-	userLine := func(cwd, text string) map[string]any {
-		return map[string]any{
-			"type": "user", "cwd": cwd,
-			"message": map[string]any{"role": "user", "content": text},
-		}
-	}
-	asstLine := func(text string) map[string]any {
-		return map[string]any{
-			"type": "assistant",
-			"message": map[string]any{"role": "assistant", "content": []any{
-				map[string]any{"type": "text", "text": text},
-			}},
-		}
-	}
-
-	writeJSONL(t, filepath.Join(claudeProjectDirFromCwd(projectCwd), injectedID+".jsonl"), []any{
-		userLine(projectCwd, strings.Repeat("zebra ", 300)),
-		asstLine("no relevant keyword here"),
+	writePiSession(t, injectedID, base, []piTurn{
+		{role: "user", text: strings.Repeat("zebra ", 300)},
+		{role: "assistant", text: "no relevant keyword here"},
 	})
 
 	userHit := map[int]bool{0: true, 2: true, 4: true, 6: true, 8: true, 10: true}
 	asstHit := map[int]bool{1: true, 3: true, 5: true, 7: true, 9: true, 11: true, 13: true, 15: true}
-	var discussion []any
+	discussion := make([]piTurn, 0, 40)
 	for i := range 40 {
 		if i%2 == 0 {
 			text := fmt.Sprintf("filler user turn %d", i)
 			if userHit[i] {
 				text = fmt.Sprintf("zebra topic user turn %d", i)
 			}
-			discussion = append(discussion, userLine(projectCwd, text))
+			discussion = append(discussion, piTurn{role: "user", text: text})
 			continue
 		}
 		text := fmt.Sprintf("filler assistant turn %d", i)
 		if asstHit[i] {
 			text = fmt.Sprintf("zebra topic assistant turn %d", i)
 		}
-		discussion = append(discussion, asstLine(text))
+		discussion = append(discussion, piTurn{role: "assistant", text: text})
 	}
-	writeJSONL(t, filepath.Join(claudeProjectDirFromCwd(projectCwd), discussionID+".jsonl"), discussion)
+	writePiSession(t, discussionID, base, discussion)
 
 	return injectedID, discussionID
 }
 
-// seedSearchDensityFixtures 铺两份广度相同、密度不同的 Claude 会话，返回
+// seedSearchDensityFixtures 铺两份广度相同、密度不同的会话，返回
 // （高密度 id, 低密度 id）。
 //
 //   - 高密度：3 轮，1 个用户命中轮 → 广度 3、密度 3/3=1.0。
 //   - 低密度：30 轮，1 个用户命中轮 → 广度 3、密度 3/30=0.1。
 //
-// 两份广度相同，唯一能区分先后的是密度破平。低密度那份文件 mtime 更晚
+// 两份广度相同，唯一能区分先后的是密度破平。低密度那份消息时间更晚
 // （Recency 更近），所以一旦排序丢掉密度这一级，Recency 会把低密度推到首位，
 // 用例即红。
 func seedSearchDensityFixtures(t *testing.T) (denseID, sparseID string) {
@@ -494,56 +464,27 @@ func seedSearchDensityFixtures(t *testing.T) (denseID, sparseID string) {
 	denseID = "search-density-dense"
 	sparseID = "search-density-sparse"
 
-	userLine := func(text string) map[string]any {
-		return map[string]any{
-			"type": "user", "cwd": projectCwd,
-			"message": map[string]any{"role": "user", "content": text},
-		}
-	}
-	asstLine := func(text string) map[string]any {
-		return map[string]any{
-			"type": "assistant",
-			"message": map[string]any{"role": "assistant", "content": []any{
-				map[string]any{"type": "text", "text": text},
-			}},
-		}
-	}
-
-	dir := claudeProjectDirFromCwd(projectCwd)
-	denseFile := filepath.Join(dir, denseID+".jsonl")
-	writeJSONL(t, denseFile, []any{
-		userLine("zebra in a short focused session"),
-		asstLine("filler one"),
-		userLine("filler two"),
+	writePiSession(t, denseID, time.Date(2026, 4, 15, 9, 0, 0, 0, time.UTC), []piTurn{
+		{role: "user", text: "zebra in a short focused session"},
+		{role: "assistant", text: "filler one"},
+		{role: "user", text: "filler two"},
 	})
 
-	sparse := []any{userLine("zebra once in a long rambling session")}
+	sparse := []piTurn{{role: "user", text: "zebra once in a long rambling session"}}
 	for i := range 29 {
-		sparse = append(sparse, asstLine(fmt.Sprintf("filler %d", i)))
+		sparse = append(sparse, piTurn{role: "assistant", text: fmt.Sprintf("filler %d", i)})
 	}
-	sparseFile := filepath.Join(dir, sparseID+".jsonl")
-	writeJSONL(t, sparseFile, sparse)
-
-	// Updated（即 Recency）取自文件 mtime（platform_claude.go），显式钉死它，
-	// 避免两次写入落在同一毫秒时用例变得不确定。
-	base := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(denseFile, base, base); err != nil {
-		t.Fatal(err)
-	}
-	later := base.Add(time.Minute)
-	if err := os.Chtimes(sparseFile, later, later); err != nil {
-		t.Fatal(err)
-	}
+	writePiSession(t, sparseID, time.Date(2026, 4, 15, 10, 0, 0, 0, time.UTC), sparse)
 	return denseID, sparseID
 }
 
 func TestAPIReadMemContext(t *testing.T) {
 	t.Run("在 grep 命中处返回上下文窗口", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result, err := ReadMemContext(ContextOptions{
-			SessionID: claudeSessionID,
+			SessionID: genericSessionID,
 			Filter:    Filter{Cwd: projectCwd},
 			Grep:      "memory",
 			Turns:     new(1),
@@ -552,7 +493,7 @@ func TestAPIReadMemContext(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Session.ID != claudeSessionID {
+		if result.Session.ID != genericSessionID {
 			t.Fatalf("会话 id = %q", result.Session.ID)
 		}
 		if len(result.Turns) == 0 {
@@ -596,7 +537,7 @@ func TestAPIReadMemContext(t *testing.T) {
 
 	t.Run("未知 id 返回 NotFoundError", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		_, err := ReadMemContext(ContextOptions{SessionID: "no-such-id", Filter: Filter{Cwd: projectCwd}})
 		if err == nil {
@@ -613,7 +554,7 @@ func TestAPIReadMemContext(t *testing.T) {
 
 	t.Run("id 前缀也能解析", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result, err := ReadMemContext(ContextOptions{
 			SessionID: "deadbeef",
@@ -622,8 +563,8 @@ func TestAPIReadMemContext(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Session.ID != claudeSessionID {
-			t.Fatalf("会话 id = %q, want %q", result.Session.ID, claudeSessionID)
+		if result.Session.ID != genericSessionID {
+			t.Fatalf("会话 id = %q, want %q", result.Session.ID, genericSessionID)
 		}
 	})
 }
@@ -660,16 +601,16 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 
 	t.Run("导出整份清洗后对话", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result, err := ExtractMemDialogue(ExtractOptions{
-			SessionID: claudeSessionID,
+			SessionID: genericSessionID,
 			Filter:    Filter{Cwd: projectCwd},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Session.ID != claudeSessionID {
+		if result.Session.ID != genericSessionID {
 			t.Fatalf("会话 id = %q", result.Session.ID)
 		}
 		if len(result.Turns) != 3 {
@@ -685,10 +626,10 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 
 	t.Run("grep 在 phase 切片之后过滤", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result, err := ExtractMemDialogue(ExtractOptions{
-			SessionID: claudeSessionID,
+			SessionID: genericSessionID,
 			Filter:    Filter{Cwd: projectCwd},
 			Grep:      "cache",
 		})
@@ -711,10 +652,10 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 
 	t.Run("没有 brainstorm 边界时告警并返回全量对话", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		result, err := ExtractMemDialogue(ExtractOptions{
-			SessionID: claudeSessionID,
+			SessionID: genericSessionID,
 			Filter:    Filter{Cwd: projectCwd},
 			Phase:     PhaseBrainstorm,
 		})
@@ -731,7 +672,7 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 
 	t.Run("非法 id 返回 NotFoundError", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		_, err := ExtractMemDialogue(ExtractOptions{SessionID: "no-such-id", Filter: Filter{Cwd: projectCwd}})
 		var nf *NotFoundError
@@ -744,7 +685,7 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 func TestAPIListMemProjects(t *testing.T) {
 	t.Run("按 cwd 聚合，并给出各平台计数", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		rows := ListMemProjects(Filter{}, nil)
 		ours := findProject(rows, projectCwd)
@@ -754,10 +695,10 @@ func TestAPIListMemProjects(t *testing.T) {
 		if ours.Sessions <= 0 {
 			t.Fatalf("sessions = %d, want > 0", ours.Sessions)
 		}
-		if ours.ByPlatform[SourceClaude] != 1 {
-			t.Fatalf("claude 计数 = %d, want 1", ours.ByPlatform[SourceClaude])
+		if ours.ByPlatform[SourcePi] != 1 {
+			t.Fatalf("pi 计数 = %d, want 1", ours.ByPlatform[SourcePi])
 		}
-		for _, kind := range []SourceKind{SourcePi, SourceZcode, SourceDevin} {
+		for _, kind := range []SourceKind{SourceOpencode, SourceDevin, SourceCodex} {
 			if ours.ByPlatform[kind] != 0 {
 				t.Fatalf("%s 计数 = %d, want 0", kind, ours.ByPlatform[kind])
 			}
@@ -779,14 +720,14 @@ func TestAPIListMemProjects(t *testing.T) {
 		if ours.ByPlatform[SourcePi] != 1 {
 			t.Fatalf("pi 计数 = %d, want 1", ours.ByPlatform[SourcePi])
 		}
-		if ours.ByPlatform[SourceClaude] != 0 {
-			t.Fatalf("claude 计数 = %d, want 0", ours.ByPlatform[SourceClaude])
+		if ours.ByPlatform[SourceOpencode] != 0 {
+			t.Fatalf("opencode 计数 = %d, want 0", ours.ByPlatform[SourceOpencode])
 		}
 	})
 
 	t.Run("恒定全局扫描：即使给了 cwd 也聚合出全部项目", func(t *testing.T) {
 		isolateHome(t)
-		seedClaude(t)
+		seedSession(t)
 
 		rows := ListMemProjects(Filter{Cwd: "/some/other/place"}, nil)
 		if findProject(rows, projectCwd) == nil {
@@ -985,9 +926,9 @@ func TestAPIOpencodeV2Dialogue(t *testing.T) {
 	})
 }
 
-// seedClaudePhase 铺一份带 task.py create/start 边界的 Claude 会话。
+// seedPhaseSession 铺一份带 task.py create/start 边界的 Pi 会话。
 //
-// 五轮对话，边界靠 assistant 消息里的 Bash tool_use 恢复：
+// 五轮对话，边界靠 assistant 消息里的 bash toolCall 恢复：
 //
 //	t0   brainstorm-content-X     —— create 之前，不属于任何窗口
 //	t1   creating task            —— create 就在这一轮里，窗口从它开始
@@ -995,51 +936,25 @@ func TestAPIOpencodeV2Dialogue(t *testing.T) {
 //	t3   starting                 —— start 就在这一轮里，窗口到它为止
 //	t4   implement-content-Z
 //
-// 期望窗口 [1,3)。t1/t3 的 `tool_use` 块与 `text` 块同处一条消息里，这是
-// 真实形状：Claude 会在同一轮里既说话又调工具。
-func seedClaudePhase(t *testing.T, id string) {
+// 期望窗口 [1,3)。
+func seedPhaseSession(t *testing.T, id string) {
 	t.Helper()
-	file := filepath.Join(claudeProjectDirFromCwd(projectCwd), id+".jsonl")
-	writeJSONL(t, file, []any{
-		map[string]any{
-			"type": "user", "cwd": projectCwd, "timestamp": "2026-04-15T11:00:00Z",
-			"message": map[string]any{"role": "user", "content": "brainstorm-content-X"},
-		},
-		map[string]any{
-			"type": "assistant", "timestamp": "2026-04-15T11:00:01Z",
-			"message": map[string]any{"role": "assistant", "content": []any{
-				map[string]any{"type": "text", "text": "creating task"},
-				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{
-					"command": "python3 ./.specrune/scripts/task.py create --slug demo",
-				}},
-			}},
-		},
-		map[string]any{
-			"type": "user", "timestamp": "2026-04-15T11:00:02Z",
-			"message": map[string]any{"role": "user", "content": "brainstorm-content-Y"},
-		},
-		map[string]any{
-			"type": "assistant", "timestamp": "2026-04-15T11:00:03Z",
-			"message": map[string]any{"role": "assistant", "content": []any{
-				map[string]any{"type": "text", "text": "starting"},
-				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{
-					"command": "python3 ./.specrune/scripts/task.py start .specrune/tasks/demo",
-				}},
-			}},
-		},
-		map[string]any{
-			"type": "user", "timestamp": "2026-04-15T11:00:04Z",
-			"message": map[string]any{"role": "user", "content": "implement-content-Z"},
-		},
+	start := time.Date(2026, 4, 15, 11, 0, 0, 0, time.UTC)
+	writePiSession(t, id, start, []piTurn{
+		{role: "user", text: "brainstorm-content-X"},
+		{role: "assistant", text: "creating task", commands: []string{"python3 ./.specrune/scripts/task.py create --slug demo"}},
+		{role: "user", text: "brainstorm-content-Y"},
+		{role: "assistant", text: "starting", commands: []string{"python3 ./.specrune/scripts/task.py start .specrune/tasks/demo"}},
+		{role: "user", text: "implement-content-Z"},
 	})
 }
 
-func TestAPIExtractClaudePhaseWindows(t *testing.T) {
+func TestAPIExtractPhaseWindows(t *testing.T) {
 	const id = "ph45e51ce-0000-1111-2222-333344445555"
 
 	t.Run("brainstorm 只返回 [create, start) 之间的轮次", func(t *testing.T) {
 		isolateHome(t)
-		seedClaudePhase(t, id)
+		seedPhaseSession(t, id)
 
 		result, err := ExtractMemDialogue(ExtractOptions{
 			SessionID: id, Filter: Filter{Cwd: projectCwd}, Phase: PhaseBrainstorm,
@@ -1079,7 +994,7 @@ func TestAPIExtractClaudePhaseWindows(t *testing.T) {
 
 	t.Run("implement 返回所有窗口之外的轮次", func(t *testing.T) {
 		isolateHome(t)
-		seedClaudePhase(t, id)
+		seedPhaseSession(t, id)
 
 		result, err := ExtractMemDialogue(ExtractOptions{
 			SessionID: id, Filter: Filter{Cwd: projectCwd}, Phase: PhaseImplement,

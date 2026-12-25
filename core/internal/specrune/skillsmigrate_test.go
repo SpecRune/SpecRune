@@ -1,7 +1,6 @@
 package specrune
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +45,7 @@ func TestMigrateSkillsGlobalToProject(t *testing.T) {
 	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeGlobal}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeGlobal}); err != nil {
+	if _, err := InstallSkills(SkillsOptions{Adapter: "pi", Scope: SkillsScopeGlobal}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,24 +62,18 @@ func TestMigrateSkillsGlobalToProject(t *testing.T) {
 	if got := countSkillDirs(t, filepath.Join(root, ".agents", "skills")); got != skillAssetCount() {
 		t.Fatalf("项目共享根技能数 = %d，期望 %d", got, skillAssetCount())
 	}
-	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "specrune-next")); err != nil {
-		t.Fatalf("目标 Claude 额外落点缺失: %v", err)
-	}
 	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", GlobalSkillsManifestName)); !os.IsNotExist(err) {
 		t.Fatal("迁移完成后全局清单应删除")
 	}
 	if got := countSkillDirs(t, filepath.Join(home, ".agents", "skills")); got != 0 {
 		t.Fatalf("全局共享根应清空，仍有 %d 个技能", got)
 	}
-	if got := countSkillDirs(t, filepath.Join(home, ".claude", "skills")); got != 0 {
-		t.Fatalf("全局 Claude 额外落点应清空，仍有 %d 个技能", got)
-	}
 }
 
 func TestMigrateSkillsProjectToGlobal(t *testing.T) {
 	home := skillsTestHome(t)
 	root := skillsTestProject(t)
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,9 +86,6 @@ func TestMigrateSkillsProjectToGlobal(t *testing.T) {
 	}
 	if got := countSkillDirs(t, filepath.Join(home, ".agents", "skills")); got != skillAssetCount() {
 		t.Fatalf("全局共享根技能数 = %d，期望 %d", got, skillAssetCount())
-	}
-	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "specrune-next")); err != nil {
-		t.Fatalf("全局 Claude 额外落点缺失: %v", err)
 	}
 	if _, err := os.Stat(ProjectSkillsManifestPath(root)); !os.IsNotExist(err) {
 		t.Fatal("迁移完成后项目清单应删除")
@@ -177,44 +167,6 @@ func TestMigrateSkillsKeepsUserModifiedSourceFile(t *testing.T) {
 	}
 	if _, err := os.Stat(edited); !os.IsNotExist(err) {
 		t.Fatal("--force 应删除用户改过的源文件")
-	}
-}
-
-// TestMigrateSkillsClaudeFallbackCopy：链接不可用时迁移仍能完成，额外落点是
-// 真实副本，doctor 识别为有效 copy（不是漂移）。
-func TestMigrateSkillsClaudeFallbackCopy(t *testing.T) {
-	home := skillsTestHome(t)
-	root := skillsTestProject(t)
-	old := skillSymlink
-	t.Cleanup(func() { skillSymlink = old })
-	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
-
-	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
-		t.Fatal(err)
-	}
-	res, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeGlobal, Dir: root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.ExtraRoots) != 1 || res.ExtraRoots[0].Mode != SkillsModeCopy {
-		t.Fatalf("迁移结果应报告 copy 模式，实际 %#v", res.ExtraRoots)
-	}
-	shared := filepath.Join(home, ".agents", "skills", "specrune-next")
-	target := filepath.Join(home, ".claude", "skills", "specrune-next")
-	mode, valid, detail := InspectSkillInstall(shared, target)
-	if mode != SkillsModeCopy || !valid {
-		t.Fatalf("回退副本应有效: mode=%q valid=%v detail=%s", mode, valid, detail)
-	}
-
-	var doctor DoctorResult
-	doctorInstalledSkills(root, &doctor)
-	if len(doctor.Errors) > 0 {
-		t.Fatalf("回退副本不应让 doctor 报错: %v", doctor.Errors)
-	}
-	for _, warning := range doctor.Warnings {
-		if strings.Contains(warning, "副本漂移") {
-			t.Fatalf("回退副本不应被判漂移: %s", warning)
-		}
 	}
 }
 

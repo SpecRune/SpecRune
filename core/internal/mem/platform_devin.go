@@ -478,7 +478,7 @@ func devinBuildTurn(node slimNode) (Turn, bool) {
 // CollectDevinTurnsAndEvents 单趟走过主链：清洗后的对话，外加 assistant `exec`
 // 工具调用里的 task.py create/start 事件。
 //
-// `turnIndex` 取该节点自身文本入池**之前**的轮数（与 claude / codex 同一约定：
+// `turnIndex` 取该节点自身文本入池**之前**的轮数（与 codex 同一约定：
 // 工具调用是产生下一轮助手输出过程的一部分）。
 func CollectDevinTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 	bundle := readDevinSessionBundle(s.FilePath, s.ID, w)

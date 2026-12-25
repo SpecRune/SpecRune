@@ -45,7 +45,7 @@
 
 **当前共 27 条 `MigrationSafeFileDelete` 条目：channel 18 条 + 退役技能 9 条**
 
-- channel 条目：三个技能根（`.agents/skills/`、`.claude/skills/`、`.pi/skills/`）下各 6 个文件（同一批白名单哈希）。退役技能：`specrune-start` 1 个文件 + `specrune-session-insight` 2 个文件，三个根下共 9 条；由退役登记簿与当前资产表现算，技能回到资产即自动失效。
+- channel 条目：两个技能根（`.agents/skills/`、`.pi/skills/`）下各 6 个文件（同一批白名单哈希），共 12 条。退役技能：`specrune-start` 1 个文件 + `specrune-session-insight` 2 个文件，两个根下共 6 条；由退役登记簿与当前资产表现算，技能回到资产即自动失效。
 - 版本：channel 条目记移除该特性的版本，退役技能条目记登记簿版本；分类用全量迁移而非按版本过滤——safe-file-delete 幂等且哈希受控，每次 update 都重新判定一遍才对。
 - 白名单哈希**必须**由 Go 的 `ComputeHash` 产出：手工复算会因换行与 BOM 差异失配，后果是文件永远不被清理（静默失效不报错）。
 
@@ -55,7 +55,7 @@
 - 受保护路径（`.specrune/{workspace,tasks,spec}` 等）一律不删；当前模板仍拥有的路径不删（后续版本可能恢复）；命中 `update.skip` 的不删。
 - 存量交代补账：旧修订只提旧根目录，漏了三个技能目录，跑一次 `update` 即自愈。
 
-验证：go test ./internal/specrune（`TestChannelSkillDeleteEntriesAreWellFormed`、`TestRetiredSkillDeletesKeepPublishedShape`、`TestRetiredSkillDeletesCoverClaudeRoot`）。
+验证：go test ./internal/specrune（`TestChannelSkillDeleteEntriesAreWellFormed`、`TestRetiredSkillDeletesKeepPublishedShape`）。
 
 ### 退役技能自动登记 {#retired-skill-sweep}
 
@@ -65,7 +65,7 @@
 
 ### 守护机制 {#delete-guard}
 
-守护断言 channel 18 条（6 文件 × 3 根）三个根齐全且版本正确；退役 9 条及字面量版本；`.claude/skills` 根被钉住；脚手架版本未被本节改动。**反向断言（最关键）**：把某个 channel 文件改一个字后必须给出 `skip-modified` 而非删除，执行后该文件仍在——只测「能删」的白名单是废的。缺失路径给 `skip-missing`；受保护路径给 `skip-protected`；当前模板重新拥有的路径不产生条目。`.specrune/.template-hashes.json` 里不再有 channel 键（本仓库实跑 update 后验证）。
+守护断言 channel 12 条（6 文件 × 2 根）两个根齐全且版本正确；退役 6 条及字面量版本；脚手架版本未被本节改动。**反向断言（最关键）**：把某个 channel 文件改一个字后必须给出 `skip-modified` 而非删除，执行后该文件仍在——只测「能删」的白名单是废的。缺失路径给 `skip-missing`；受保护路径给 `skip-protected`；当前模板重新拥有的路径不产生条目。`.specrune/.template-hashes.json` 里不再有 channel 键（本仓库实跑 update 后验证）。
 
 验证：go test ./internal/specrune（`TestChannelSkillDeleteEntriesAreWellFormed` 与反向断言）。
 
@@ -149,7 +149,7 @@
 
 ### 已知边界 {#delete-known-limits}
 
-多数仓库上旧 `.pi/skills/` 的 6 条会命中 `skip-missing`（文件已被迁移搬走，保留条目只为覆盖从未迁移的存量仓库）；channel 的 `.claude/skills/` 6 条同样常 `skip-missing`。本节无法验证「别的仓库」是否真被覆盖：单元测试只能证明分类逻辑正确，真实存量仓库自愈需要外部样本。
+多数仓库上旧 `.pi/skills/` 的 6 条（含 channel 与退役条目）会命中 `skip-missing`（文件已被迁移搬走，保留条目只为覆盖从未迁移的存量仓库）。本节无法验证「别的仓库」是否真被覆盖：单元测试只能证明分类逻辑正确，真实存量仓库自愈需要外部样本。
 
 验证：人工审阅（边界声明，不可机械判定）。
 

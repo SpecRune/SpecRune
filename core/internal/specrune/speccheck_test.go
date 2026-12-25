@@ -448,10 +448,10 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 
 	// 正例：四条判据各自命中
 	for _, tok := range []string{
-		"archive/<YYYY-MM>/",   // ① 占位标记
-		"feature/<主题>",         // ① 占位标记
-		"</workflow-state>",    // ① 占位标记
-		"~/.claude/projects/a", // ② 机器本地路径
+		"archive/<YYYY-MM>/",  // ① 占位标记
+		"feature/<主题>",        // ① 占位标记
+		"</workflow-state>",   // ① 占位标记
+		"~/.codex/sessions/a", // ② 机器本地路径
 		"$XDG_DATA_HOME/opencode",
 		"os/exec",                                // ③ Go 包路径
 		"x/sys",                                  // ③ golang.org/x 简写

@@ -125,7 +125,7 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
   implement-inline 块的 2.3 由主会话就地修，且块内不得再出现
   `dispatch specrune-implement`。
 - `agents_consistency_test.go` 的 `TestCheckAgentsCarryReviewLoopContract`：
-  五宿主源与安装副本都含账本/轮次边界，且锁定 `Candidate:`/`Verdict:` 分工
+  四宿主源与安装副本都含账本/轮次边界，且锁定 `Candidate:`/`Verdict:` 分工
   （check 不写最终 verdict、不运行 `task finish`）；Codex 保持「默认只报告」。
 - `specrune-review` 三份副本逐字节一致（现有技能副本测试）。
 - `review_mutation_gate_test.go` 的 `TestReviewVerifiedNeedsProofEverywhere`：技能源与两份 references、本文件的

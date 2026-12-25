@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 把 npm/stage.mjs 生成的 12 个包发布到 npm：6 个平台包与 5 个插件包按包名排序，
+// 把 npm/stage.mjs 生成的 11 个包发布到 npm：6 个平台包与 4 个插件包按包名排序，
 // 父包 specrune 最后。插件包与平台包互不依赖，排序只是为了输出稳定。
 //
 // 幂等靠 registry 查询而不是本地状态：发布前跑 `npm view <pkg>@<version>`，
@@ -17,9 +17,9 @@ const npmDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.dirname(npmDir);
 
 const STAGE_MARKER = ".specrune-npm-stage";
-// stage 的固定产物数：父包 + 6 个平台包 + 5 个插件包。清单缺项意味着 stage
+// stage 的固定产物数：父包 + 6 个平台包 + 4 个插件包。清单缺项意味着 stage
 // 不完整，不能让它悄悄少发几个包。
-const EXPECTED_PACKAGE_COUNT = 12;
+const EXPECTED_PACKAGE_COUNT = 11;
 
 // npm 在 `npm publish` 里用 `semver.validRange(tag)` 拒掉能被当成版本范围的 tag。
 // 这里不引入 semver 依赖，用等价的保守规则：首字符必须是字母（1.2.3、2024 这类
@@ -108,7 +108,7 @@ function readPackage(pkgDir, pkgName) {
     throw new Error(
       [
         `缺少包 ${pkgName}：${file}`,
-        "先跑 node npm/stage.mjs --tag <tag> 生成全部 12 个包。",
+        "先跑 node npm/stage.mjs --tag <tag> 生成全部 11 个包。",
       ].join("\n"),
     );
   }
@@ -144,7 +144,7 @@ function readStageManifest(dir) {
     throw new Error(
       [
         `${dir} 不是 npm/stage.mjs 的产物：缺少 ${STAGE_MARKER}`,
-        "先跑 node npm/stage.mjs --tag <tag> 生成全部 12 个包。",
+        "先跑 node npm/stage.mjs --tag <tag> 生成全部 11 个包。",
       ].join("\n"),
     );
   }
@@ -156,7 +156,7 @@ function readStageManifest(dir) {
     throw new Error(
       [
         `${file} 不是当前版本 stage 写下的清单。`,
-        "重跑 node npm/stage.mjs --tag <tag> 生成全部 12 个包（不要手工创建标记文件）。",
+        "重跑 node npm/stage.mjs --tag <tag> 生成全部 11 个包（不要手工创建标记文件）。",
       ].join("\n"),
     );
   }
@@ -164,7 +164,7 @@ function readStageManifest(dir) {
     throw new Error(
       [
         `${file} 的 packages 清单为空：stage 没有完成。`,
-        "重跑 node npm/stage.mjs --tag <tag> 生成全部 12 个包。",
+        "重跑 node npm/stage.mjs --tag <tag> 生成全部 11 个包。",
       ].join("\n"),
     );
   }
@@ -188,9 +188,9 @@ export function buildPlan(dir) {
   if (stage.packages.length !== EXPECTED_PACKAGE_COUNT) {
     throw new Error(
       [
-        `stage 清单应有 ${EXPECTED_PACKAGE_COUNT} 个包（父包 + 6 个平台包 + 5 个插件包），实际 ${stage.packages.length} 个：`,
+        `stage 清单应有 ${EXPECTED_PACKAGE_COUNT} 个包（父包 + 6 个平台包 + 4 个插件包），实际 ${stage.packages.length} 个：`,
         ...stage.packages.map((name) => `  ${name}`),
-        "重跑 node npm/stage.mjs --tag <tag> 生成全部 12 个包。",
+        "重跑 node npm/stage.mjs --tag <tag> 生成全部 11 个包。",
       ].join("\n"),
     );
   }

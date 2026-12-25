@@ -46,7 +46,7 @@ var helpGroups = []struct {
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
-	"init", "context", "decide", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
+	"init", "context", "decide", "inject", "hook-serve", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "skills", "doctor", "dispatch", "workflow", "version", "help",

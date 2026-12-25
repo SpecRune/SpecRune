@@ -13,25 +13,22 @@ import (
 
 // pointerHost 描述一个宿主的命令面。
 //
-// 三个宿主的守护必须同一套判据：命令由插件安装器落盘、技能由
+// 两个宿主的守护必须同一套判据：命令由插件安装器落盘、技能由
 // `specrune skills install` 落盘，两条升级路径会各自漂移；`--force` 还会把
-// 用户收敛过的副本覆盖回旧全文。claude 把技能与命令按**同名**并列展示
-// （issue #119）；pi 另外注册 `/skill:<name>`，与命令不同名；opencode 用
-// `specrune/` 命名空间。三者的重复正文同样要收。
+// 用户收敛过的副本覆盖回旧全文。pi 另外注册 `/skill:<name>`，与命令不同名；
+// opencode 用 `specrune/` 命名空间。两家的重复正文同样要收。
 type pointerHost struct {
 	adapter string
 	dir     []string // 仓库根相对的插件命令目录
-	prefix  string   // 插件文件名前缀；claude 的命令名是 `specrune-<name>`
-	// skillRoot 是宿主自己的技能根：命令先指这里，跨宿主的 `.agents/skills`
-	// 只作兜底出现（claude 独有本条，因为只有它额外装一份宿主根）。
+	prefix  string   // 插件文件名前缀
+	// skillRoot 是宿主自己的技能根（两个宿主都指向共享根）。
 	skillRoot string
 }
 
-// sharedSkillRoot 是所有宿主共用的技能根：claude 把宿主根放前面、它作兜底。
+// sharedSkillRoot 是所有宿主共用的技能根。
 const sharedSkillRoot = ".agents/skills"
 
 var pointerHosts = []pointerHost{
-	{adapter: "claude", dir: []string{"plugins", "claude", "commands"}, prefix: "specrune-", skillRoot: ".claude/skills"},
 	{adapter: "opencode", dir: []string{"plugins", "opencode", "commands"}, skillRoot: sharedSkillRoot},
 	{adapter: "pi", dir: []string{"plugins", "pi", "prompts"}, skillRoot: sharedSkillRoot},
 }
@@ -57,18 +54,6 @@ var pointerBannedSteps = []string{
 	"specrune session record",
 	"specrune task archive",
 	"specrune task finish",
-}
-
-// hostByAdapter 按名字取宿主配置，避免测试依赖 pointerHosts 的顺序。
-func hostByAdapter(t *testing.T, adapter string) pointerHost {
-	t.Helper()
-	for _, host := range pointerHosts {
-		if host.adapter == adapter {
-			return host
-		}
-	}
-	t.Fatalf("未登记的宿主 %q", adapter)
-	return pointerHost{}
 }
 
 // specruneCallRe 抓命令正文里对 CLI 的调用：`specrune <子命令> [<二级>]`。
@@ -196,12 +181,6 @@ func TestCommandsAreThinPointers(t *testing.T) {
 					}
 				}
 
-				// 跨宿主根只有 claude 需要：`.agents/skills` 是共享根，单独装
-				// Claude 的项目里可能没有；其它宿主的根就是 `.agents/skills`。
-				if host.adapter == "claude" && !strings.Contains(body, ".agents/skills/"+target+"/SKILL.md") {
-					t.Errorf("claude 指针必须给出 `.agents/skills` 兜底落位：\n%s", body)
-				}
-
 				for _, other := range pointerHosts {
 					if other.adapter == host.adapter {
 						continue
@@ -209,8 +188,7 @@ func TestCommandsAreThinPointers(t *testing.T) {
 					if hint := "--adapter " + other.adapter; strings.Contains(body, hint) {
 						t.Errorf("命令只能给本宿主的安装提示，出现了 %q：\n%s", hint, body)
 					}
-					// `.agents/skills` 是共享根，claude 有意把它列为兜底；opencode 与
-					// pi 的根也是它。只拦既非本宿主根、又非共享根的落位。
+					// 两宿主的技能根都是 `.agents/skills`；只拦既非本宿主根、又非共享根的落位。
 					if other.skillRoot != host.skillRoot && other.skillRoot != sharedSkillRoot {
 						if foreign := other.skillRoot + "/" + target + "/SKILL.md"; strings.Contains(body, foreign) {
 							t.Errorf("命令只能给本宿主的技能落位，出现了别的宿主根 %q：\n%s", foreign, body)
@@ -242,35 +220,8 @@ func TestCommandsAreThinPointers(t *testing.T) {
 	}
 
 	if found != len(pointerHosts)*len(pointerTargets) {
-		t.Fatalf("只检查了 %d 条命令，应为 %d（三宿主 × start/next/finish-work）",
+		t.Fatalf("只检查了 %d 条命令，应为 %d（宿主 × start/next/finish-work）",
 			found, len(pointerHosts)*len(pointerTargets))
-	}
-}
-
-// TestClaudeFinishWorkCommandIsThinPointer 守护 issue #119 的修复边界。
-//
-// 泛化后的 TestCommandsAreThinPointers 已覆盖同一形态，这条保留 claude 侧的
-// 具体落位断言：`.claude/skills` 在前、安装命令不得换成别的 adapter。
-func TestClaudeFinishWorkCommandIsThinPointer(t *testing.T) {
-	command, ok := hostCommands(t, hostByAdapter(t, "claude"))["specrune-finish-work.md"]
-	if !ok {
-		t.Fatal("claude 缺少 specrune-finish-work 命令")
-	}
-
-	for _, want := range []string{
-		"specrune-finish-work",
-		".claude/skills/specrune-finish-work/SKILL.md",
-		"specrune skills install --adapter claude",
-	} {
-		if !strings.Contains(command, want) {
-			t.Errorf("命令必须指向技能正文，缺少 %q", want)
-		}
-	}
-
-	for _, banned := range []string{"specrune context --mode record", "specrune session record", "specrune task archive"} {
-		if strings.Contains(command, banned) {
-			t.Errorf("命令不应复制技能步骤，出现了 %q", banned)
-		}
 	}
 }
 

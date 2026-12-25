@@ -1,6 +1,6 @@
 # Agent 插件后端契约（protocol 1）
 
-> 覆盖插件（OpenCode / Pi，后续 DSH / Claude Code / Codex 同源）依赖的后端
+> 覆盖插件（OpenCode / Pi / Codex / DSH）依赖的后端
 > 命令面、`hook-serve` 帧格式、`--json` 稳定字段、错误语义与协议演进规则。
 > 不覆盖：各命令内部实现（见
 > [cli-command-surface.md](../core/cli-command-surface.md)、

@@ -19,9 +19,8 @@ const (
 
 // 宿主 adapter → npm 包名。这是 Go 侧唯一认得的宿主名单：`.specrune/.state/plugins/`
 // 下的状态文件在项目目录内、内容不可信，只有名单内的 adapter 才会被拼进 npx 命令；
-// 其余一律跳过。dsh 的包名带 `-host` 后缀，与其余四个不同构，所以用表而不是拼接。
+// 其余一律跳过。dsh 的包名带 `-host` 后缀，与其余三个不同构，所以用表而不是拼接。
 var pluginPackages = map[string]string{
-	"claude":   "specrune-claude",
 	"codex":    "specrune-codex",
 	"dsh":      "specrune-dsh-host",
 	"opencode": "specrune-opencode",
@@ -49,7 +48,6 @@ func pluginSelfManaged(adapter string) bool {
 // files[].path 相对这些根。dsh 只支持 global scope，没有 project 落点，故不在表内：
 // 表外的 adapter 不做孤儿判定，沿用原来的版本比较行为。
 var pluginHostRoots = map[string]string{
-	"claude":   ".claude",
 	"codex":    ".codex",
 	"opencode": ".opencode",
 	"pi":       ".pi",

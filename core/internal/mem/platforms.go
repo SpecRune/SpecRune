@@ -73,13 +73,6 @@ func nonNilEvents(items []TaskEvent) []TaskEvent {
 
 // Platforms 是平台到适配器的映射。
 var Platforms = map[SourceKind]PlatformAdapter{
-	SourceClaude: {
-		PhaseSupported: true,
-		List:           func(f Filter, _ *Warnings) []Session { return ClaudeListSessions(f) },
-		Extract:        func(s Session, _ *Warnings) []Turn { return ClaudeExtractDialogue(s) },
-		Search:         func(s Session, kw string, _ *Warnings) Hit { return ClaudeSearch(s, kw) },
-		Collect:        collectAdapter(func(s Session, _ *Warnings) ([]Turn, []TaskEvent) { return CollectClaudeTurnsAndEvents(s) }),
-	},
 	SourceCodex: {
 		PhaseSupported: true,
 		List:           func(f Filter, _ *Warnings) []Session { return CodexListSessions(f) },
@@ -122,15 +115,6 @@ var Platforms = map[SourceKind]PlatformAdapter{
 		Extract:        func(s Session, _ *Warnings) []Turn { return PiExtractDialogue(s) },
 		Search:         func(s Session, kw string, _ *Warnings) Hit { return PiSearch(s, kw) },
 		Collect:        collectAdapter(func(s Session, _ *Warnings) ([]Turn, []TaskEvent) { return CollectPiTurnsAndEvents(s) }),
-	},
-	SourceZcode: {
-		PhaseSupported: true,
-		List:           ZcodeListSessions,
-		Extract:        ZcodeExtractDialogue,
-		Search:         ZcodeSearch,
-		Collect:        collectAdapter(CollectZcodeTurnsAndEvents),
-		Prepare:        PrepareZcodeSessionStore,
-		Release:        ReleaseZcodeSessionStore,
 	},
 	SourceDevin: {
 		PhaseSupported: true,

@@ -23,12 +23,12 @@ paru -S go-task golangci-lint
 ```text
 core/                      Go CLI（独立 module，所有 go 命令在此执行）
 npm/                       npm 启动器、平台包打包与发布脚本
-plugins/                   五个宿主的适配器包（opencode / pi / claude / codex / dsh）
+plugins/                   四个宿主的适配器包（opencode / pi / codex / dsh）
 docs/                      对外文档与品牌资源
 .specrune/spec/            规格层：根目录散文写行为契约，core/ npm/ plugins/ 按代码刀口放实现约定，guides/ 放跨刀口约定
 .specrune/tasks/           任务目录
 .specrune/sessions/        逐会话记录
-.agents/ .pi/ .opencode/ .claude/ .codex/   project 模式的宿主资产
+.agents/ .pi/ .opencode/ .codex/   project 模式的宿主资产
 ```
 
 `.specrune/spec/` 是本仓约定的权威，改行为前先改规格。

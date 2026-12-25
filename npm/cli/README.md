@@ -20,7 +20,7 @@ specrune upgrade --check   # 只报告，不装
 specrune upgrade           # CLI + 当前项目里已装的宿主插件（经 npx 取安装器重装）
 ```
 
-等价的手工做法是 `npm i -g specrune@latest`，再对每个宿主跑 `npx <npm 包>@<版本> install`。`<npm 包>` 是宿主插件包：`specrune-opencode` / `specrune-pi` / `specrune-claude` / `specrune-codex`，DSH 是 `specrune-dsh-host`。
+等价的手工做法是 `npm i -g specrune@latest`，再对每个宿主跑 `npx <npm 包>@<版本> install`。`<npm 包>` 是宿主插件包：`specrune-opencode` / `specrune-pi` / `specrune-codex`，DSH 是 `specrune-dsh-host`。
 
 ## 可选依赖被跳过时
 
