@@ -37,7 +37,7 @@ jobs:
       - name: 交叉编译 6 平台
         run: task release
 
-      # MIT 要求分发二进制时随附版权与许可声明；LICENSE 放在 bin/ 里随 files: bin/* 一起上传。
+      # MITNC-1.1 §1 要求副本保留版权声明、完整许可正文与 SPDX 标识；LICENSE 放在 bin/ 里随 files: bin/* 一起上传。
       # 独立校验文件：用户下载后可核对产物是否被篡改/损坏。
       - name: 复制许可证并生成 checksums
         run: |
