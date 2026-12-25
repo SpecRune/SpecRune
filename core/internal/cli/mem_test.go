@@ -39,12 +39,10 @@ func isolateMemHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("OPENCODE_DB", "")
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
-	t.Setenv("DEVIN_DB_PATH", "")
 	return home
 }
 
@@ -535,7 +533,7 @@ func TestMemCLIHelp(t *testing.T) {
 	}
 
 	res := runMemCLI(t, cwd, "help")
-	if !strings.Contains(res.Stdout, "codex|devin|dsh|grok|opencode|pi|all") {
+	if !strings.Contains(res.Stdout, "codex|dsh|opencode|pi|all") {
 		t.Fatalf("帮助应列出全部平台，得到:\n%s", res.Stdout)
 	}
 	for _, sub := range memSubcommands {

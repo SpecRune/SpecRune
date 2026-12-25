@@ -16,6 +16,7 @@ package mem
 // 全程只读：只做快照与解析，不打开写、不加锁、不做 checkpoint、不覆盖源库。
 
 import (
+	"encoding/json"
 	"sort"
 )
 
@@ -27,6 +28,20 @@ const (
 // opencodeMessageTable 的列契约：id 定位、session_id 归组、type 分派形状、seq 排序、
 // time_created 兜底排序、data 承载内容。
 var opencodeMessageColumns = []string{"id", "session_id", "type", "seq", "time_created", "data"}
+
+// parseChatMessage 解析 `data` 列里的 JSON；坏值返回 nil。
+func parseChatMessage(raw any) map[string]any {
+	s, ok := raw.(string)
+	if !ok {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		return nil
+	}
+	o, _ := v.(map[string]any)
+	return o
+}
 
 // opencodeSessionTable 的列契约：title / parent_id 可空，宽松读取，不进契约。
 var opencodeSessionColumns = []string{"id", "directory", "time_created", "time_updated"}

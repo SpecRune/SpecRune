@@ -102,7 +102,7 @@ func ParseTaskPyCommands(cmd string) []ParsedTaskCommand {
 // 这段本身没有平台差异，差异全在**调用点**——命令从哪取、时间戳从哪来、
 // turnIndex 记在哪一轮，那些由各适配器自己负责。
 //
-// timestamp 传平台给的**原始**时间戳串；平台不给（如 Grok）就传空串。
+// timestamp 传平台给的**原始**时间戳串；平台不给就传空串。
 // turnIndex 的含义各平台不一致，见 TaskEvent 的字段注释——不要试图统一。
 func AppendTaskEvents(events *[]TaskEvent, command, timestamp string, turnIndex int) {
 	for _, parsed := range ParseTaskPyCommands(command) {

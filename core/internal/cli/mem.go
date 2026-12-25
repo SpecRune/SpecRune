@@ -718,7 +718,7 @@ func parsePhaseFlag(raw string) (mem.Phase, error) {
 }
 
 func (a *App) memPrintHelp() {
-	fmt.Fprintf(a.Stdout, `specrune mem — 检索 Codex/Devin/DSH/Grok/OpenCode/Pi 的历史会话
+	fmt.Fprintf(a.Stdout, `specrune mem — 检索 Codex/DSH/OpenCode/Pi 的历史会话
 
 子命令:
   list                     列出会话（不带子命令时默认执行）
@@ -750,9 +750,9 @@ func (a *App) memPrintHelp() {
   --help, -h               显示本帮助
 
 说明:
-  OpenCode / Devin 的会话库是 SQLite，读取它们需要 PATH 上有
-  Node.js 22.13+（含 node:sqlite）；缺失或版本不足时会告警并跳过这两家。
-  其余四家宿主（Codex / DSH / Grok / Pi）不依赖 Node。
+  OpenCode 的会话库是 SQLite，读取它需要 PATH 上有 Node.js 22.13+
+  （含 node:sqlite）；缺失或版本不足时会告警并跳过。
+  其余三家宿主（Codex / DSH / Pi）不依赖 Node。
 
 示例:
   specrune mem

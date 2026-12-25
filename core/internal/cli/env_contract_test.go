@@ -54,7 +54,6 @@ var envContract = map[string]string{
 	"XDG_DATA_HOME":               "host-native",
 	"OPENCODE_DB":                 "host-native",
 	"CODEX_THREAD_ID":             "host-native",
-	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
 	// DSH 桌面宿主自己导出的 profile 名（旧安装清理定位 profile 时读），

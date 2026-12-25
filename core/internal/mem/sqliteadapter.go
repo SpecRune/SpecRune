@@ -1,7 +1,7 @@
 package mem
 
-// OpenCode / Devin CLI 两个适配器共用这套东西：schema 契约校验、
-// 结构化告警、单槽位缓存、以及「降级为空结果」的统一包装。
+// SQLite 适配器的公共件：schema 契约校验、结构化告警、单槽位缓存、
+// 以及「降级为空结果」的统一包装。
 //
 // 分工：平台文件只负责路径、表映射、对话清洗；这些公共件不再各写一份。
 
@@ -19,7 +19,7 @@ type SQLiteWarningCopy struct {
 	UnreadableCode       string
 	SnapshotUnstableCode string
 	// SchemaUnsupportedCode 为空表示该平台没有「schema 不支持」这一档，
-	// 结构不匹配会退化成 UnreadableCode（Devin 就是这么处理的）。
+	// 结构不匹配会退化成 UnreadableCode。
 	SchemaUnsupportedCode string
 
 	WritingMessage     func(dbPath string) string
@@ -60,8 +60,8 @@ var sqliteLineCommentRe = regexp.MustCompile(`--[^\n]*`)
 
 // StripSQLLineComments 去掉 `-- 行注释`。
 //
-// 不这么做的话，「逗号在上一行末尾」那种列定义排版（Devin CLI 的真实 schema
-// 就是那样写的）会让下一列的名字被注释吞掉，从而误判成缺列。
+// 不这么做的话，「逗号在上一行末尾」那种列定义排版会让下一列的名字被注释
+// 吞掉，从而误判成缺列。
 func StripSQLLineComments(sql string) string {
 	return sqliteLineCommentRe.ReplaceAllString(sql, " ")
 }
@@ -159,7 +159,7 @@ func WithSQLiteDB[T any](
 	if err != nil {
 		if AsSQLiteNodeUnavailable(err) {
 			warnings.AddOnce(sqliteNodeUnavailableWarningCode,
-				"Node.js 22.13+ with node:sqlite is required for SQLite session databases (OpenCode/Devin): "+err.Error())
+				"Node.js 22.13+ with node:sqlite is required for SQLite session databases (OpenCode): "+err.Error())
 			return fallback
 		}
 		// 未知错误也按「读不了」处理而不是往上冒：这是只读检索路径，一个平台
