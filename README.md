@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/specrune-lockup-dark.svg">
-    <img src="docs/brand/specrune-lockup.svg" alt="SpecRune" width="520">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/SpecRune/logo/main/specrune-lockup-dark.svg">
+    <img src="https://raw.githubusercontent.com/SpecRune/logo/main/specrune-lockup.svg" alt="SpecRune" width="520">
   </picture>
 </p>
 
