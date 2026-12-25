@@ -2,7 +2,7 @@ package mem
 
 // 抽取前后逐字节对照（R4 的证据）
 //
-// 本文件把 7 个平台适配器的输出渲染成一份**确定性**文本，并与 testdata/parity/
+// 本文件把 5 个平台适配器的输出渲染成一份**确定性**文本，并与 testdata/parity/
 // 下的基线文件逐字节比对。
 //
 // 基线是**抽取之前**用本文件生成的（见 TestParityDump 的 -update 分支），所以
@@ -10,7 +10,7 @@ package mem
 // 证据形态。AC 明写不能只靠「测试没红」：本仓这些分支在抽取前几乎无断言，
 // 漏改一个 `keepEmpty` 之类的东西，重构照样全绿。
 //
-// 渲染刻意引用文本：ZCode 的无条件收录会在 join 后多出空行
+// 渲染刻意引用文本：OpenCode 的条件收录会在 join 后改变空行数
 // （a\n\n\n\nb 与 a\n\nb），不转义就看不出来。
 
 import (
@@ -29,8 +29,8 @@ const parityCwd = "/tmp/mem-parity-project"
 
 // renderParity 把一次 Collect 的结果渲染成确定性文本。
 //
-// 只渲染**抽取**输出（轮次 + 事件 + 告警码）：列表里 updated 一列对 Claude /
-// Codex 恒等于文件 mtime，不是确定值，放进基线只会制造假红。
+// 只渲染**抽取**输出（轮次 + 事件 + 告警码）：列表里 updated 一列对 Codex
+// 恒等于文件 mtime，不是确定值，放进基线只会制造假红。
 func renderParity(turns []Turn, events []TaskEvent, warnings []Warning) string {
 	var b strings.Builder
 	for i, t := range turns {
@@ -99,13 +99,11 @@ func TestParityDump(t *testing.T) {
 		kind SourceKind
 		seed func(t *testing.T)
 	}{
-		{"claude", SourceClaude, func(t *testing.T) { seedParityClaude(t, "parity-claude") }},
 		{"codex", SourceCodex, func(t *testing.T) { seedParityCodex(t, "parity-codex") }},
 		{"devin", SourceDevin, func(t *testing.T) { seedParityDevin(t, "parity-devin") }},
 		{"grok", SourceGrok, func(t *testing.T) { seedParityGrok(t, "parity-grok") }},
 		{"opencode", SourceOpencode, func(t *testing.T) { seedParityOpencode(t, "parity-opencode") }},
 		{"pi", SourcePi, func(t *testing.T) { seedParityPi(t, "parity-pi") }},
-		{"zcode", SourceZcode, func(t *testing.T) { seedParityZcode(t, "parity-zcode") }},
 	}
 
 	for _, c := range cases {

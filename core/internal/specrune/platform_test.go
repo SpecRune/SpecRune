@@ -15,7 +15,7 @@ func TestDetectPlatformFullCaseMapping(t *testing.T) {
 		env  string
 		want string
 	}{
-		{"ASCII 原样", "Claude", "claude"},
+		{"ASCII 原样", "Codex", "codex"},
 		{"ASCII 混合大小写", "OpenCode", "opencode"},
 
 		// 唯一可观测分叉：U+0130 展开成多码点。
@@ -36,10 +36,10 @@ func TestDetectPlatformFullCaseMapping(t *testing.T) {
 
 // TestDetectPlatformEnvPrecedence 环境变量优先于自动探测。
 func TestDetectPlatformEnvPrecedence(t *testing.T) {
-	t.Setenv(EnvPlatform, "Zcode")
+	t.Setenv(EnvPlatform, "Kimi")
 	t.Setenv("PI_PROJECT_DIR", t.TempDir()) // 探测路径本会命中的信号
 
-	if got := DetectPlatform(); got != "zcode" {
+	if got := DetectPlatform(); got != "kimi" {
 		t.Fatalf("SPECRUNE_PLATFORM 应优先于 *_PROJECT_DIR 探测，得到 %q", got)
 	}
 }

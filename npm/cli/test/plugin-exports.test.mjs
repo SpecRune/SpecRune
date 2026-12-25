@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 // dsh 自 0.3.0 起是 DSH 标准组合包：没有 src/install.mjs，安装/更新/卸载归 DSH 插件管理器。
-const HOSTS = ["claude", "codex", "opencode", "pi"];
+const HOSTS = ["codex", "opencode", "pi"];
 // 宿主入口只转发 createInstaller 的导出面：少一个名字，那个子命令在该宿主上就只剩 main 内部路由。
 const COMMANDS = ["install", "uninstall", "status", "parse", "main"];
 

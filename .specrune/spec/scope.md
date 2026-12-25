@@ -57,15 +57,15 @@
 
 ### 做什么 {#what-is-in-scope}
 
-1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落项目 `.agents/skills`，Claude / DSH 的额外落点链接优先、复制回退）。技能命令含 install/remove/status/migrate：migrate 搬整份清单，先写目标 scope 后删源清单内哈希匹配的文件，用户改过的保留并告警；项目与全局同时受管时 init/update 只提示不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / claude / codex / dsh），不是 OS。项目根存在禁用标记或缺少 `.specrune/` 时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 config.yaml 的合并保留用户段落（`TestInitForceMergesConfigPreservingUserSections`）。全新初始化不创建任务（引导由 explicit-only 的 `specrune-setup` 技能或手动 `task create` 驱动，重跑 init 也不补建）；config.yaml 已声明包的重跑不再写仓库根规范目录；规范目录「已存在即用户领地」（含 `--force` 与 monorepo 包目录）由 `TestInitSkipsExistingSpecDir` / `TestInitSkipsExistingSpecDirMonorepo` / `TestInitRecreatesMissingSpecDir` 强制。
+1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落项目 `.agents/skills`，DSH 的额外落点链接优先、复制回退）。技能命令含 install/remove/status/migrate：migrate 搬整份清单，先写目标 scope 后删源清单内哈希匹配的文件，用户改过的保留并告警；项目与全局同时受管时 init/update 只提示不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / codex / dsh），不是 OS。项目根存在禁用标记或缺少 `.specrune/` 时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 config.yaml 的合并保留用户段落（`TestInitForceMergesConfigPreservingUserSections`）。全新初始化不创建任务（引导由 explicit-only 的 `specrune-setup` 技能或手动 `task create` 驱动，重跑 init 也不补建）；config.yaml 已声明包的重跑不再写仓库根规范目录；规范目录「已存在即用户领地」（含 `--force` 与 monorepo 包目录）由 `TestInitSkipsExistingSpecDir` / `TestInitSkipsExistingSpecDirMonorepo` / `TestInitRecreatesMissingSpecDir` 强制。
 2. ~~Go 常驻守护进程~~ — 已废弃并整层删除，承接见 req:architecture#injection-bridge-percall（编号保留）。
 3. 规范索引 + 上下文编译 + 注入快照。
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）。
 5. Pi 扩展薄壳（由安装器落全局宿主目录）：会话开场提示、逐轮注入（稳定内容进 system prompt、逐轮变化走 message 保前缀缓存；派发指引进独立段）、给 bash 带会话标识；**不注册任何模型工具**，CLI 调用全部异步（禁止同步调子进程）。
 6. 子代理派发（implement / check / research）走宿主派发工具，识别与降级正确（探不到就明说、不幻觉工具），子代理按角色定义自行编译上下文，子会话内闸门生效。
 7. ~~只读控制台 / 只读 API~~ — 已废弃并整体删除，本仓库零网络服务面（编号保留）。
-8. **多平台宿主适配** — CLI 核心平台无关，只保留会话身份识别（环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询；Pi / OpenCode / DSH / Claude Code / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件按范围写入宿主目录；两宿主改由同一座 `hook-serve` stdio 桥承载逐轮注入（req:architecture#injection-bridge-process-shape）。
-9. **`mem` 跨平台历史会话检索** — 读各宿主本地会话记录（JSONL / SQLite），提供 list / search（加权讨论广度优先、同广度密度破平，req:mem-search-scoring#mem-search-scoring）/ context / extract / projects；SQLite 三宿主经内嵌 Node 脚本（`node:sqlite`，需 Node 22.13+）读取，Node 不可用告警跳过且不影响 JSONL 宿主；核心不链接 SQLite 驱动。
+8. **多平台宿主适配** — CLI 核心平台无关，只保留会话身份识别（环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询；Pi / OpenCode / DSH / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件按范围写入宿主目录；两宿主改由同一座 `hook-serve` stdio 桥承载逐轮注入（req:architecture#injection-bridge-process-shape）。
+9. **`mem` 跨平台历史会话检索** — 读各宿主本地会话记录（JSONL / SQLite），提供 list / search（加权讨论广度优先、同广度密度破平，req:mem-search-scoring#mem-search-scoring）/ context / extract / projects；SQLite 两宿主经内嵌 Node 脚本（`node:sqlite`，需 Node 22.13+）读取，Node 不可用告警跳过且不影响 JSONL 宿主；核心不链接 SQLite 驱动。
 10. ~~多 Agent channel 运行时~~ — 已移除（编号保留）。
 11. **生命周期管理** — `update`（三向合并：用户改过的文件逐个询问；交互选项覆盖/跳过/生成 .new 副本并可全部生效，批处理走 dry-run/force/skip-all/create-new；路径迁移默认纳入计划，重命名/删除类逐项询问，选项先备份再执行（默认）/直接执行/跳过；只剩迁移冲突时必须明确提示需手工处理且版本戳照常推进）、`uninstall`（移除全部写入文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原）。共享纪律：交互式确认、先备份再写、dry-run 真的不写。
 12. **`workflow` 模板切换** — 列出/切换模板（native / tdd）；交互终端下无 `--template` 时弹选择列表；目标文件被改动时三选一（覆盖/写 .new 副本/跳过），非交互要求 `--force` 或 `--create-new`。外部 marketplace 模板源不在范围（req:scope#explicitly-not-in-scope）。

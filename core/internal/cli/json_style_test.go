@@ -537,7 +537,7 @@ func jsonMemCLI(t *testing.T, sub string, rest ...string) jsonRun {
 	t.Helper()
 	isolateMemHome(t)
 	cwd := t.TempDir()
-	id := seedCLIClaude(t, cwd)
+	id := seedCLIPi(t, cwd)
 	app := &App{
 		Version: "test", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
 		Stdin: strings.NewReader(""), Cwd: cwd,

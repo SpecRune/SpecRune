@@ -17,7 +17,7 @@ import (
 // 不做任何规范化：title 补齐 / workflow 刷新 / scripts 删除都归 specrune update。
 // 补缺面：五个脚手架目录、.gitignore 行级合并、.gitattributes 归并规则、缺失的 .developer。
 
-// 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；其余来自
+// 前三项是 SpecRune 装配面（pi/opencode + .agents 共享根）；其余来自
 // specrune.KnownUnmanagedPlatformDirs（与全量备份共用名单）——import 对非受管平台
 // 零触碰。名单是展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
 // 独立演化。
@@ -25,7 +25,6 @@ var importKnownPlatforms = func() []struct{ dir, note string } {
 	list := []struct{ dir, note string }{
 		{".pi", "SpecRune 装配面"},
 		{".opencode", "SpecRune 装配面"},
-		{".claude", "SpecRune 装配面"},
 		{".agents", "共享技能根（SpecRune 装配面）"},
 	}
 	for _, d := range specrune.KnownUnmanagedPlatformDirs {
@@ -305,9 +304,6 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 	for _, r := range clean.Removed {
 		lg.log("清理 → %s", r)
 	}
-	if clean.SettingsPruned {
-		lg.log("摘除 → .claude/settings.json 老 hook 条目（含被引用脚本）")
-	}
 	if clean.HomeAgentsPruned {
 		lg.log("清理 → ~/AGENTS.md 上游全局块（原文件已入备份）")
 	}
@@ -552,7 +548,7 @@ func (a *App) importAssemble(lg *importLog, root string) {
 		info, err := os.Stat(filepath.Join(root, d))
 		return err == nil && info.IsDir()
 	}
-	if isDir(".claude") || isDir(".pi") || isDir(".opencode") || isDir(".codex") || isDir(".dsh") {
+	if isDir(".pi") || isDir(".opencode") || isDir(".codex") || isDir(".dsh") {
 		run("shared-skills", func() (*specrune.InstallResult, error) {
 			return specrune.InstallSharedSkills(root, false, recorder)
 		})
@@ -871,7 +867,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	lg.log("备份：%s", chosen.Name)
 
 	if !dryRun && !yes {
-		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 迁移/补缺产物（.specrune 下搬迁内容与 .state/、缺失时新建的 .developer/.gitattributes）会被移除，.claude/settings.json 里本工具写的 hook 条目会被条目级擦除（其余键保留）。继续？") {
+		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 迁移/补缺产物（.specrune 下搬迁内容与 .state/、缺失时新建的 .developer/.gitattributes）会被移除。继续？") {
 			return a.requireInteractive("import --restore")
 		}
 	}

@@ -33,7 +33,7 @@ type DoctorResult struct {
 	// 按 global、project 顺序排列。没有清单时为空。
 	SkillsScopes []string
 	// SharedCLI 是当前进程自己的可执行文件路径：插件不再自带二进制之后，
-	// 这就是五个宿主共用的那一份 CLI。
+	// 这就是四个宿主共用的那一份 CLI。
 	SharedCLI string
 	// SharedCLIVersion 是当前 CLI 版本，doctor 信息行用；各宿主记录的
 	// `version` 是插件版本，两者不可比，所以不做版本一致性比对。

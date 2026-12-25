@@ -967,7 +967,7 @@ func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) 
 	if strings.ContainsAny(tok, "<>") {
 		return "文档示例：含 <> 占位标记", true
 	}
-	// ② 机器本地路径：`~/.claude/...`、`$XDG_DATA_HOME/...`、`%APPDATA%\...`。
+	// ② 机器本地路径：`~/.codex/...`、`$XDG_DATA_HOME/...`、`%APPDATA%\...`。
 	//    判据是机器前缀而不是「看起来像用户目录」——后者会连带放过 `.specrune/config.yaml`
 	//    这类真引用。
 	if strings.HasPrefix(tok, "~/") || envLeadRe.MatchString(tok) {

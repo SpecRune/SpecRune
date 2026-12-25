@@ -91,12 +91,11 @@ func TestSetupSkillHasCodexPolicy(t *testing.T) {
 		t.Fatal("嵌入源缺 specrune-setup/agents/openai.yaml")
 	}
 
-	// 三处副本的一致性由 TestSkillCopiesMatchEmbeddedSourceEverywhere 覆盖；
-	// 这里额外确认文件本身真的落到了两个安装副本里，避免资产枚举失效时静默跳过。
+	// 两处副本的一致性由 TestSkillCopiesMatchEmbeddedSourceEverywhere 覆盖；
+	// 这里额外确认文件本身真的落到了安装副本里，避免资产枚举失效时静默跳过。
 	root := filepath.Join("..", "..", "..")
 	for _, rel := range []string{
 		SharedSkillDir + "/specrune-setup/agents/openai.yaml",
-		filepath.Join("plugins", "claude", "skills", "specrune-setup", "agents", "openai.yaml"),
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {

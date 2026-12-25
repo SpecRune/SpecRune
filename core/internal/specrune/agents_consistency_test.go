@@ -1,8 +1,8 @@
 package specrune
 
-// 五平台 specrune-research 证据卡模板的一致性护栏（req:codex-host#codex-delivery-recovery / req:sessions-memory#session-record-authoritative）。
+// 四平台 specrune-research 证据卡模板的一致性护栏（req:codex-host#codex-delivery-recovery / req:sessions-memory#session-record-authoritative）。
 //
-// Pi/OpenCode/Claude Code/DSH 的 Markdown 源与 Codex TOML 源共享证据卡
+// Pi/OpenCode/DSH 的 Markdown 源与 Codex TOML 源共享证据卡
 // 契约；安装副本存在时还需与源逐字节一致。Codex 的有任务写报告、无任务只返回
 // 结论是宿主身份边界下的专属分支，也在此处锁住。
 
@@ -48,7 +48,6 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 	}
 	sources := []source{}
 	for _, host := range []struct{ id, rel string }{
-		{"cc", "claude/agents/specrune-research.md"},
 		{"oc", "opencode/agents/specrune-research.md"},
 		{"pi", "pi/agents/specrune-research.md"},
 		{"dsh", "dsh/agents/specrune-research.md"},
@@ -56,8 +55,8 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 		sources = append(sources, source{host.id, "", filepath.Base(host.rel), readPluginFile(t, host.rel)})
 	}
 	sources = append(sources, source{"codex", "", "specrune-research.toml", readPluginFile(t, "codex/agents/specrune-research.toml")})
-	if len(sources) != 5 {
-		t.Fatalf("五平台应各有 research 模板，实得 %d 份", len(sources))
+	if len(sources) != 4 {
+		t.Fatalf("四平台应各有 research 模板，实得 %d 份", len(sources))
 	}
 
 	// URL 示例行与 req:sessions-memory#session-record-authoritative 指引：主代理照模板派调查员，模板缺了 URL 形态，
@@ -195,7 +194,7 @@ func TestCodexResearchStrictDispatchContract(t *testing.T) {
 	}
 }
 
-// TestSubagentTemplatesLoadRoleSkill 守护五平台 implement / check 模板在行动前
+// TestSubagentTemplatesLoadRoleSkill 守护四平台 implement / check 模板在行动前
 // 点名加载各自角色技能（req:subagents#subagent-skill-loading）。模板里的
 // "Your context has copies" 只在 curated context 完整时成立；技能必须由子代理
 // 主动加载，不能靠父会话继承。
@@ -211,7 +210,6 @@ func TestSubagentTemplatesLoadRoleSkill(t *testing.T) {
 			paths: []string{
 				"pi/agents/specrune-implement.md",
 				"opencode/agents/specrune-implement.md",
-				"claude/agents/specrune-implement.md",
 				"dsh/agents/specrune-implement.md",
 				"codex/agents/specrune-implement.toml",
 			},
@@ -222,7 +220,6 @@ func TestSubagentTemplatesLoadRoleSkill(t *testing.T) {
 			paths: []string{
 				"pi/agents/specrune-check.md",
 				"opencode/agents/specrune-check.md",
-				"claude/agents/specrune-check.md",
 				"dsh/agents/specrune-check.md",
 				"codex/agents/specrune-check.toml",
 			},
@@ -244,7 +241,7 @@ func TestSubagentTemplatesLoadRoleSkill(t *testing.T) {
 // 子代理边界（req:subagents#subagent-skill-loading）。旧描述 "main session only"
 // 会让 check 子代理回避加载。
 func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
-	body := readPluginFile(t, "claude/skills/specrune-review/SKILL.md")
+	body := skillReference(t, "specrune-review", "SKILL.md")
 	desc := ""
 	for line := range strings.SplitSeq(body, "\n") {
 		if strings.HasPrefix(line, "description:") {
@@ -298,7 +295,7 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 	}
 }
 
-// TestCheckAgentsCarryReviewLoopContract 锁五宿主 check agent 的账本/轮次边界
+// TestCheckAgentsCarryReviewLoopContract 锁四宿主 check agent 的账本/轮次边界
 // （req:subagents#check-review-round-boundary）。
 //
 // 技能是权威，agent 模板只加角色边界；但模板若只说「fix what it finds」，
@@ -307,7 +304,6 @@ func TestCheckAgentsCarryReviewLoopContract(t *testing.T) {
 	sources := []string{
 		"pi/agents/specrune-check.md",
 		"opencode/agents/specrune-check.md",
-		"claude/agents/specrune-check.md",
 		"dsh/agents/specrune-check.md",
 		"codex/agents/specrune-check.toml",
 	}
@@ -367,7 +363,7 @@ func TestCheckAgentsCarryReviewLoopContract(t *testing.T) {
 // TestBeforeDevSkillSupportsImplementSubagent 锁 before-dev 的 implement
 // 子代理边界，避免子代理用 task current 猜父任务。
 func TestBeforeDevSkillSupportsImplementSubagent(t *testing.T) {
-	body := readPluginFile(t, "claude/skills/specrune-before-dev/SKILL.md")
+	body := skillReference(t, "specrune-before-dev", "SKILL.md")
 	for _, want := range []string{
 		"## Sub-agent boundaries",
 		"If you are the dispatched `specrune-implement` sub-agent",
@@ -378,26 +374,6 @@ func TestBeforeDevSkillSupportsImplementSubagent(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("specrune-before-dev 缺 implement 子代理边界 %q", want)
-		}
-	}
-}
-
-// TestSkillCopiesMatchClaudePlugin 锁嵌入源与 Claude 插件副本逐字节一致；
-// 现有 TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 只锁 .agents。
-func TestSkillCopiesMatchClaudePlugin(t *testing.T) {
-	for _, name := range []string{"specrune-review", "specrune-before-dev"} {
-		var embedded string
-		for _, s := range assets.Skills() {
-			if s.Name == name && s.Rel == "SKILL.md" {
-				embedded = s.Content
-				break
-			}
-		}
-		if embedded == "" {
-			t.Fatalf("嵌入源缺 %s/SKILL.md", name)
-		}
-		if got := readPluginFile(t, "claude/skills/"+name+"/SKILL.md"); got != embedded {
-			t.Errorf("%s 的 Claude 插件副本与嵌入源不一致", name)
 		}
 	}
 }

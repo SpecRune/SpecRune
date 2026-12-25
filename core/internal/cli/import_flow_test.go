@@ -132,27 +132,27 @@ func TestImportFullFlow(t *testing.T) {
 // （req:engineering#import-assemble-presence-gated）：import 只补核心共享技能，
 // 不再替宿主写平台文件；没用过的平台目录不被凭空造出。
 func TestImportAssemblePresenceGated(t *testing.T) {
-	// a) current 项目没有任何宿主目录：不造 .claude/ 与 .agents/。
+	// a) current 项目没有任何宿主目录：不造 .pi/ 与 .agents/。
 	a := newImportTestApp(t)
 	root := makeUpstreamProject(t)
 	if err := runImport(t, a, "--yes", root); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{".claude", ".agents"} {
+	for _, dir := range []string{".pi", ".agents"} {
 		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
 			t.Fatalf("无宿主目录的项目 import 后不应产生 %s/", dir)
 		}
 	}
 
-	// b) 有 .claude 的 current 项目：补共享技能，但不写 .claude/ 平台文件，
-	// 也不键级改写 settings。
+	// b) 有 .pi 的 current 项目：补共享技能，但不写 .pi/ 平台文件，
+	// 也不改写 .pi 配置。
 	a2 := newImportTestApp(t)
 	root2 := makeUpstreamProject(t)
-	if err := os.MkdirAll(filepath.Join(root2, ".claude"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root2, ".pi"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	beforeSettings := `{"env":{"MY_KEY":"x"},"model":"opus"}`
-	if err := os.WriteFile(filepath.Join(root2, ".claude/settings.json"),
+	beforeSettings := `{"env":{"MY_KEY":"x"}}`
+	if err := os.WriteFile(filepath.Join(root2, ".pi/settings.json"),
 		[]byte(beforeSettings), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -162,28 +162,28 @@ func TestImportAssemblePresenceGated(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root2, ".agents", "skills")); err != nil {
 		t.Fatalf("有宿主目录的项目 import 后应补 .agents/skills: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root2, ".claude", "commands")); !os.IsNotExist(err) {
-		t.Fatal("import 不应再写 .claude/commands（平台适配归插件）")
+	if _, err := os.Stat(filepath.Join(root2, ".pi", "prompts")); !os.IsNotExist(err) {
+		t.Fatal("import 不应再写 .pi/prompts（平台适配归插件）")
 	}
-	raw, err := os.ReadFile(filepath.Join(root2, ".claude/settings.json"))
+	raw, err := os.ReadFile(filepath.Join(root2, ".pi/settings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(raw) != beforeSettings {
-		t.Fatalf("import 不应改写 .claude/settings.json:\n%s", raw)
+		t.Fatalf("import 不应改写 .pi/settings.json:\n%s", raw)
 	}
 
-	// c) legacy 路径：迁移完成不得再造 .claude/（也没有任何宿主目录时
+	// c) legacy 路径：迁移完成不得再造 .pi/（也没有任何宿主目录时
 	// 不装共享技能根）。
 	a3 := newImportTestApp(t)
 	root3 := makeLegacyProject(t)
-	if err := os.RemoveAll(filepath.Join(root3, ".claude")); err != nil {
+	if err := os.RemoveAll(filepath.Join(root3, ".pi")); err != nil {
 		t.Fatal(err)
 	}
 	if err := runImport(t, a3, "--yes", root3); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{".claude", ".agents"} {
+	for _, dir := range []string{".pi", ".agents"} {
 		if _, err := os.Stat(filepath.Join(root3, dir)); !os.IsNotExist(err) {
 			t.Fatalf("legacy 迁移不得再造 %s/", dir)
 		}
@@ -204,8 +204,8 @@ func TestImportAssemblePresenceGated(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root4, ".pi/prompts")); !os.IsNotExist(err) {
 		t.Fatal("import 不应再写 .pi/prompts（平台适配归插件）")
 	}
-	if _, err := os.Stat(filepath.Join(root4, ".claude")); !os.IsNotExist(err) {
-		t.Fatal("只有 .pi 的项目 import 后不应产生 .claude/")
+	if _, err := os.Stat(filepath.Join(root4, ".codex")); !os.IsNotExist(err) {
+		t.Fatal("只有 .pi 的项目 import 后不应产生 .codex/")
 	}
 }
 
@@ -450,7 +450,7 @@ func makeLegacyProject(t *testing.T) string {
 			"### Status\n\n[OK] **Completed**\n")
 	write(".gitattributes", legacy+"/workspace/*/journal-*.md merge=union\n")
 	write(".gitignore", legacy+"/tmp/\n")
-	write(".claude/settings.json", `{"env":{"NOTE":"see `+legacy+`/workflow.md"}}`)
+	write(".pi/settings.json", `{"env":{"NOTE":"see `+legacy+`/workflow.md"}}`)
 	write(".cursor/rules/x.mdc", "上游装配的内容")
 	return root
 }

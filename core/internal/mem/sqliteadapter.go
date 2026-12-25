@@ -1,6 +1,6 @@
 package mem
 
-// OpenCode / ZCode / Devin CLI 三个适配器共用这套东西：schema 契约校验、
+// OpenCode / Devin CLI 两个适配器共用这套东西：schema 契约校验、
 // 结构化告警、单槽位缓存、以及「降级为空结果」的统一包装。
 //
 // 分工：平台文件只负责路径、表映射、对话清洗；这些公共件不再各写一份。
@@ -19,7 +19,7 @@ type SQLiteWarningCopy struct {
 	UnreadableCode       string
 	SnapshotUnstableCode string
 	// SchemaUnsupportedCode 为空表示该平台没有「schema 不支持」这一档，
-	// 结构不匹配会退化成 UnreadableCode（ZCode 就是这么处理的）。
+	// 结构不匹配会退化成 UnreadableCode（Devin 就是这么处理的）。
 	SchemaUnsupportedCode string
 
 	WritingMessage     func(dbPath string) string
@@ -159,7 +159,7 @@ func WithSQLiteDB[T any](
 	if err != nil {
 		if AsSQLiteNodeUnavailable(err) {
 			warnings.AddOnce(sqliteNodeUnavailableWarningCode,
-				"Node.js 22.13+ with node:sqlite is required for SQLite session databases (OpenCode/ZCode/Devin): "+err.Error())
+				"Node.js 22.13+ with node:sqlite is required for SQLite session databases (OpenCode/Devin): "+err.Error())
 			return fallback
 		}
 		// 未知错误也按「读不了」处理而不是往上冒：这是只读检索路径，一个平台

@@ -178,7 +178,7 @@ func TestInlineDispatchRoutesAllHosts(t *testing.T) {
 	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
 	inline := dispatchConfig(map[string]any{"mode": "inline"})
 
-	for _, platform := range []string{"claude", "opencode", "codex"} {
+	for _, platform := range []string{"pi", "opencode", "codex"} {
 		t.Run(platform, func(t *testing.T) {
 			for status, want := range map[string]string{
 				StatusPlanning:   "Phase 1 — Plan (inline mode)",
@@ -215,15 +215,14 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 		{"codex default", "codex", StatusInProgress, nil, "codex-sub-agent"},
 		{"codex inline", "codex", StatusInProgress, inline, "codex-inline"},
 		{"codex legacy key ignored", "codex", StatusInProgress, legacyCodexInlineConfig(), "codex-sub-agent"},
-		{"claude subagent keeps existing marker", "claude", StatusInProgress, auto, "Claude Code"},
-		{"claude inline adds suffix", "claude", StatusInProgress, inline, "Claude Code-inline"},
+		{"mapped label subagent", "kimi", StatusInProgress, auto, "Kimi Code"},
+		{"mapped label inline", "kimi", StatusInProgress, inline, "Kimi Code-inline"},
 		{"other platform subagent", "opencode", StatusInProgress, auto, "opencode"},
 		{"other platform inline", "OpenCode", StatusInProgress, inline, "OpenCode-inline"},
-		{"mapped label inline", "kimi", StatusInProgress, inline, "Kimi Code-inline"},
 		{"empty platform stays empty", "", StatusInProgress, inline, ""},
-		{"planning follows research inline", "claude", StatusPlanning, researchInline, "Claude Code-inline"},
-		{"planning subagent ignores implement", "claude", StatusPlanning, implementInline, "Claude Code"},
-		{"mixed in_progress keeps base label", "claude", StatusInProgress, implementInline, "Claude Code"},
+		{"planning follows research inline", "kimi", StatusPlanning, researchInline, "Kimi Code-inline"},
+		{"planning subagent ignores implement", "kimi", StatusPlanning, implementInline, "Kimi Code"},
+		{"mixed in_progress keeps base label", "kimi", StatusInProgress, implementInline, "Kimi Code"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -235,23 +234,23 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 }
 
 // TestBuildBreadcrumbFiltersInlinePlatformMarkers 钉住平台标记按 inline 形态
-// 切块：subagent 用 `[Claude Code]`，inline 用 `[Claude Code-inline]`。
+// 切块：subagent 用 `[Kimi Code]`，inline 用 `[Kimi Code-inline]`。
 //
 // 只测 ResolveEffectivePlatform 的返回值不够——FilterPlatform 的选择错了，
 // 返回值照样对，模型拿到的却是另一条分支的正文。
 func TestBuildBreadcrumbFiltersInlinePlatformMarkers(t *testing.T) {
 	w := &Workflow{Text: `[workflow-state:in_progress]
-[Claude Code]
+[Kimi Code]
 subagent route
-[/Claude Code]
-[Claude Code-inline]
+[/Kimi Code]
+[Kimi Code-inline]
 inline route
-[/Claude Code-inline]
+[/Kimi Code-inline]
 [/workflow-state:in_progress]
 `}
 
 	t.Run("subagent", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "claude"}, dispatchConfig(map[string]any{"mode": "auto"}))
+		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "auto"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}
@@ -260,7 +259,7 @@ inline route
 		}
 	})
 	t.Run("inline", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "claude"}, dispatchConfig(map[string]any{"mode": "inline"}))
+		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "inline"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}

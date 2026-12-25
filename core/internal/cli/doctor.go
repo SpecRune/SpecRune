@@ -24,7 +24,7 @@ func (a *App) cmdDoctor(args []string) error {
 	if derr != nil {
 		return derr
 	}
-	// 共享 CLI：插件包不再自带二进制，五个宿主的 hook / 注入路径 / 状态 cliPath
+	// 共享 CLI：插件包不再自带二进制，四个宿主的 hook / 注入路径 / 状态 cliPath
 	// 都该指向同一份。这里只报告当前进程的身份（信息行），一致性由
 	// DoctorSharedCLI 在宿主记录之间比对——拿进程路径去比会在 npm 全局安装下
 	// 处处假阳性（进程是平台二进制，记录是启动器 shim）。
@@ -123,8 +123,8 @@ INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
 description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
 报告受管技能 scope（global / project）与清单缺失/漂移，并打印提示面体量
-（面包屑各状态正文、受管技能 SKILL.md、规范树；--json 字段 promptSurface）；项目 .claude/skills
-或 .pi/skills 里残留的 specrune-spec-bootstrap 旧副本只告警——update 会清理
+（面包屑各状态正文、受管技能 SKILL.md、规范树；--json 字段 promptSurface）；项目 .pi/skills
+或宿主私有技能目录里残留的 specrune-spec-bootstrap 旧副本只告警——update 会清理
 未改动的副本，改过的保留。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。

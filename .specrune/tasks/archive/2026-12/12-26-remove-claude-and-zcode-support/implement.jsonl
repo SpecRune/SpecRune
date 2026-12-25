@@ -1,0 +1,4 @@
+{"file":".specrune/spec/guides/platform-registry.md","reason":"宿主适配边界、skills adapter 与平台身份契约"}
+{"file":".specrune/spec/skills-commands.md","reason":"skills 安装落位与 adapter 清单"}
+{"file":".specrune/spec/upgrade-contract.md","reason":"升级信任白名单与旧安装跳过行为"}
+{"file":".specrune/spec/core/memory-guidelines.md","reason":"mem 宿主矩阵与适配器口径"}

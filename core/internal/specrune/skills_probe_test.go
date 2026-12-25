@@ -38,9 +38,9 @@ func TestInstalledSkillsAdaptersUnionOfScopes(t *testing.T) {
 
 	writeSkillsManifestForProbe(t, ProjectSkillsManifestPath(root), SkillsScopeProject, "pi")
 	globalPath := filepath.Join(home, ".agents", "skills", GlobalSkillsManifestName)
-	writeSkillsManifestForProbe(t, globalPath, SkillsScopeGlobal, "claude", "pi")
+	writeSkillsManifestForProbe(t, globalPath, SkillsScopeGlobal, "codex", "pi")
 
-	want := []string{"claude", "pi"}
+	want := []string{"codex", "pi"}
 	if got := InstalledSkillsAdapters(root); !reflect.DeepEqual(got, want) {
 		t.Fatalf("并集 = %v，应为 %v（去重且排序）", got, want)
 	}
@@ -49,7 +49,7 @@ func TestInstalledSkillsAdaptersUnionOfScopes(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("{not json"), 0o644); err != nil {
 		t.Fatalf("写坏清单失败: %v", err)
 	}
-	wantAfter := []string{"claude", "pi"}
+	wantAfter := []string{"codex", "pi"}
 	if got := InstalledSkillsAdapters(root); !reflect.DeepEqual(got, wantAfter) {
 		t.Fatalf("项目清单损坏时应只剩全局结果，得到 %v", got)
 	}

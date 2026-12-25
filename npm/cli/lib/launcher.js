@@ -195,7 +195,7 @@ function run(binPath, args, env = injectLauncherEnv(process.env), spawnImpl = sp
 }
 
 // bootstrapStableCopy：npx 运行时先把这份 specrune 落成 npm 全局安装（判定与落点
-// 都在 installer-core，与五个宿主安装器同一份实现）。返回 null 表示不是 npx 运行；
+// 都在 installer-core，与四个宿主安装器同一份实现）。返回 null 表示不是 npx 运行；
 // 否则 { status, message }。本次命令仍由 npx 这份跑完、不重执行稳定副本：钩子与
 // 安装器各自按 PATH → npm root -g 找稳定副本，不需要「当前进程就是稳定副本」。
 // 异常交给 main 转 fail()：退出 1、不打印堆栈，与平台包缺失同一口径。

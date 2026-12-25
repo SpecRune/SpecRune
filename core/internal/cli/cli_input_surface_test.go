@@ -56,9 +56,9 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 		t.Errorf("--turns 取值 = %q, want \"-1\"", got)
 	}
 
-	ok := parseArgs([]string{"--platform", "claude"}, "json")
-	if got := ok.flag("platform"); got != "claude" {
-		t.Errorf("--platform 取值 = %q, want claude", got)
+	ok := parseArgs([]string{"--platform", "codex"}, "json")
+	if got := ok.flag("platform"); got != "codex" {
+		t.Errorf("--platform 取值 = %q, want codex", got)
 	}
 
 	// 裸 `-` 不是旗标：与 :383 把它当位置参数（留给 stdin 之类）一致，

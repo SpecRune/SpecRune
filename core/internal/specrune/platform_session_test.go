@@ -15,12 +15,10 @@ func TestResolveSessionEnvironment(t *testing.T) {
 	}{
 		{name: "no identity"},
 		{name: "codex", env: map[string]string{"CODEX_THREAD_ID": "inner"}, want: "codex_inner"},
-		{name: "claude shared alias", env: map[string]string{"CLAUDE_CODE_SESSION_ID": "one"}, want: "claude_one"},
 		{name: "generic only", env: map[string]string{EnvContextID: "custom"}, want: "custom"},
 		{name: "generic agrees after normalization", env: map[string]string{EnvContextID: " codex_a b ", "CODEX_THREAD_ID": "a b"}, want: "codex_a_b"},
 		{name: "native conflict", env: map[string]string{"DSH_SESSION_ID": "outer", "CODEX_THREAD_ID": "inner"}, conflict: true},
-		{name: "claude conflict", env: map[string]string{"CLAUDE_CODE_SESSION_ID": "outer", "CODEX_THREAD_ID": "inner"}, conflict: true},
-		{name: "generic override", env: map[string]string{EnvContextID: "pi_inner", "CODEX_THREAD_ID": "outer", "CLAUDE_CODE_SESSION_ID": "outer"}, want: "pi_inner"},
+		{name: "generic override", env: map[string]string{EnvContextID: "pi_inner", "CODEX_THREAD_ID": "outer"}, want: "pi_inner"},
 		{name: "same raw id different platforms", env: map[string]string{"DSH_SESSION_ID": "one", "CODEX_THREAD_ID": "one"}, conflict: true},
 		{name: "native aliases agree", env: map[string]string{"COPILOT_SESSION_ID": "one", "COPILOT_SESSIONID": "one"}, want: "copilot_one"},
 		{name: "native aliases conflict", env: map[string]string{"COPILOT_SESSION_ID": "one", "COPILOT_SESSIONID": "two"}, conflict: true},

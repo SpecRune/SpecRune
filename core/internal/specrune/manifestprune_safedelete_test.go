@@ -27,8 +27,8 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 	if got, want := len(channelSkillFiles), 6; got != want {
 		t.Fatalf("channelSkillFiles = %d 条, want %d", got, want)
 	}
-	if got, want := len(channelSkillRoots), 3; got != want {
-		t.Fatalf("channelSkillRoots = %d 个, want %d（.agents / .claude / .pi 都要覆盖）", got, want)
+	if got, want := len(channelSkillRoots), 2; got != want {
+		t.Fatalf("channelSkillRoots = %d 个, want %d（.agents / .pi 都要覆盖）", got, want)
 	}
 
 	var entries []MigrationItem
@@ -38,7 +38,6 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 			continue
 		}
 		if strings.HasPrefix(m.From, ".agents/skills/specrune-channel/") ||
-			strings.HasPrefix(m.From, ".claude/skills/specrune-channel/") ||
 			strings.HasPrefix(m.From, ".pi/skills/specrune-channel/") {
 			entries = append(entries, m)
 		} else {
@@ -57,7 +56,7 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 		t.Fatal("退役条目为 0：登记簿没生效，下面关于退役条目的断言会空转")
 	}
 	if got := len(retired); got != wantRetired {
-		t.Fatalf("退役技能的 safe-file-delete 条目 = %d 条, want %d（登记簿文件数 × 三个根）", got, wantRetired)
+		t.Fatalf("退役技能的 safe-file-delete 条目 = %d 条, want %d（登记簿文件数 × 两个根）", got, wantRetired)
 	}
 
 	seen := map[string]bool{}
@@ -80,13 +79,11 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 		}
 	}
 
-	// 三个路径根都要覆盖，否则停在旧版本或 Claude 安装层写过的用户会漏掉。
+	// 两个路径根都要覆盖，否则停在旧版本的会漏掉。
 	for _, want := range []string{
 		".agents/skills/specrune-channel/SKILL.md",
-		".claude/skills/specrune-channel/SKILL.md",
 		".pi/skills/specrune-channel/SKILL.md",
 		".agents/skills/specrune-start/SKILL.md",
-		".claude/skills/specrune-start/SKILL.md",
 		".agents/skills/specrune-session-insight/SKILL.md",
 		".agents/skills/specrune-session-insight/references/cli-quick-reference.md",
 	} {
@@ -283,58 +280,6 @@ func TestRetiredSkillDeletesPreserveModifiedCopies(t *testing.T) {
 	}
 }
 
-// TestRetiredSkillDeletesCoverClaudeRoot 钉住 .claude/skills 清理根：旧版 Claude
-// 安装层实际写过这个路径，漏掉根会让未改动副本永远残留。
-func TestRetiredSkillDeletesCoverClaudeRoot(t *testing.T) {
-	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
-	var target retiredSkillSource
-	for _, s := range sweeps {
-		if s.Skill == "specrune-start" {
-			target = s
-			break
-		}
-	}
-	if target.Skill == "" {
-		t.Fatal("登记簿里缺 specrune-start：本用例会空转")
-	}
-	body := target.Files["SKILL.md"]
-	from := ".claude/skills/" + target.Skill + "/SKILL.md"
-
-	t.Run("原样副本被删除", func(t *testing.T) {
-		cwd := newSafeDeleteRepo(t)
-		abs := filepath.Join(cwd, filepath.FromSlash(from))
-		writeFileForTest(t, abs, body)
-
-		got := classifyOne(t, AllMigrations(), cwd, from)
-		if got.Action != "delete" {
-			t.Fatalf("Action = %q, want delete（.claude/skills 根未覆盖？）", got.Action)
-		}
-		if n := ExecuteSafeFileDeletes([]SafeFileDelete{got}, cwd); n != 1 {
-			t.Errorf("ExecuteSafeFileDeletes = %d, want 1", n)
-		}
-		if _, err := os.Stat(abs); !os.IsNotExist(err) {
-			t.Error("未改动的 .claude/skills 退役副本未被删除")
-		}
-	})
-
-	t.Run("改过的副本被保留", func(t *testing.T) {
-		cwd := newSafeDeleteRepo(t)
-		abs := filepath.Join(cwd, filepath.FromSlash(from))
-		writeFileForTest(t, abs, body+"\n用户加了一行")
-
-		got := classifyOne(t, AllMigrations(), cwd, from)
-		if got.Action != "skip-modified" {
-			t.Fatalf("Action = %q, want skip-modified（改过的副本绝不能删）", got.Action)
-		}
-		if n := ExecuteSafeFileDeletes([]SafeFileDelete{got}, cwd); n != 0 {
-			t.Errorf("ExecuteSafeFileDeletes = %d, want 0", n)
-		}
-		if _, err := os.Stat(abs); err != nil {
-			t.Error("用户改过的 .claude/skills 退役副本被删了")
-		}
-	})
-}
-
 // TestRetiredSkillSweepsSkipsRestoredSkill 钉 R7 的撤回语义：技能回到资产即不再清理。
 //
 // 用测试内构造的 sweeps 而非改全局资产——否则改回来失败一次，后续用例全被污染。
@@ -458,12 +403,9 @@ func TestRetiredSkillDeletesKeepPublishedShape(t *testing.T) {
 	// 与改造前手写表（root → skill → rel）的产出顺序逐条一致。
 	want := []string{
 		".agents/skills/specrune-start/SKILL.md",
-		".claude/skills/specrune-start/SKILL.md",
 		".pi/skills/specrune-start/SKILL.md",
 		".agents/skills/specrune-session-insight/SKILL.md",
 		".agents/skills/specrune-session-insight/references/cli-quick-reference.md",
-		".claude/skills/specrune-session-insight/SKILL.md",
-		".claude/skills/specrune-session-insight/references/cli-quick-reference.md",
 		".pi/skills/specrune-session-insight/SKILL.md",
 		".pi/skills/specrune-session-insight/references/cli-quick-reference.md",
 	}

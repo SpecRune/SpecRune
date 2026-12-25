@@ -105,7 +105,7 @@ func TestCoreManagedPaths(t *testing.T) {
 		t.Error(".agents 是受管根，不可删")
 	}
 	// 平台配置目录已不归 CLI 管：它们是插件安装器的领地。
-	for _, p := range []string{".pi/agents/x.md", ".opencode/plugins/x.ts", ".claude/settings.json", ".codex/hooks.json", ".dsh/plugin.js"} {
+	for _, p := range []string{".pi/agents/x.md", ".opencode/plugins/x.ts", ".codex/hooks.json", ".dsh/plugin.js"} {
 		if IsManagedPath(p) {
 			t.Errorf("%s 不再属于 CLI 受管面", p)
 		}
@@ -131,7 +131,7 @@ func TestUpdateTemplateSetCoversCoreAssets(t *testing.T) {
 		}
 	}
 	for p := range set {
-		for _, dir := range []string{".pi/", ".opencode/", ".claude/", ".codex/", ".dsh/"} {
+		for _, dir := range []string{".pi/", ".opencode/", ".codex/", ".dsh/"} {
 			if strings.HasPrefix(p, dir) {
 				t.Errorf("模板集合残留平台落位 %s", p)
 			}
@@ -176,20 +176,18 @@ func TestSkillsMigrationRegistered(t *testing.T) {
 	}
 }
 
-// TestContinueRenameMigrationsRegistered 锁定 0.7.5 更名的六个落位。
+// TestContinueRenameMigrationsRegistered 锁定 0.7.5 更名的四个落位。
 //
 // 漏一条不会报错：旧安装里的 specrune-continue 技能目录或 continue.md 会与新的
 // next 并存，旧 description 仍会响应 /continue——这正是本次改名要消除的冲突。
-// 其中 `.claude/skills` 与 `.pi/skills` 在本仓没有安装副本，只能靠这张表钉住。
+// 其中 `.pi/skills` 在本仓没有安装副本，只能靠这张表钉住。
 // 技能目录走 rename-dir（目录迁移），命令文件仍走 rename。
 func TestContinueRenameMigrationsRegistered(t *testing.T) {
 	want := map[string]string{
 		".agents/skills/specrune-continue":        ".agents/skills/specrune-next",
 		".pi/skills/specrune-continue":            ".pi/skills/specrune-next",
-		".claude/skills/specrune-continue":        ".claude/skills/specrune-next",
 		".opencode/commands/specrune/continue.md": ".opencode/commands/specrune/next.md",
 		".pi/prompts/specrune-continue.md":        ".pi/prompts/specrune-next.md",
-		".claude/commands/specrune-continue.md":   ".claude/commands/specrune-next.md",
 	}
 	got := map[string]string{}
 	for _, m := range AllMigrations() {
@@ -219,14 +217,14 @@ func TestContinueRenameMigrationsRegistered(t *testing.T) {
 }
 
 // TestSkillRenameCoversAllInstallRoots 直接钉 K9：每个技能改名必须在 .agents、
-// .claude、.pi 三个安装落位各有一条迁移。漏一条不会让现有测试变红，只会让
-// 用户侧旧名残留——bootstrap 的 .pi/.claude 遗漏正是这样活下来的。
+// .pi 两个安装落位各有一条迁移。漏一条不会让现有测试变红，只会让
+// 用户侧旧名残留——bootstrap 的 .pi 遗漏正是这样活下来的。
 //
 // 类型同样是契约的一部分：技能目录必须用 rename-dir。登记成文件级 rename 时，
 // 迁移会把整个目录当文件处理（目标已存在时甚至只认「普通文件」而永远 Conflict），
-// 三根齐全也救不回来。
+// 两根齐全也救不回来。
 func TestSkillRenameCoversAllInstallRoots(t *testing.T) {
-	roots := []string{".agents/skills", ".claude/skills", ".pi/skills"}
+	roots := []string{".agents/skills", ".pi/skills"}
 	// 新技能名 → 已登记的源根集合。
 	renames := map[string]map[string]bool{}
 	for _, m := range AllMigrations() {
@@ -269,7 +267,7 @@ func TestSkillRenameCoversAllInstallRoots(t *testing.T) {
 }
 
 func cutSkillMigrationPath(posixPath string) (root, skill string, ok bool) {
-	for _, root := range []string{".agents/skills", ".claude/skills", ".pi/skills"} {
+	for _, root := range []string{".agents/skills", ".pi/skills"} {
 		rest, found := strings.CutPrefix(posixPath, root+"/")
 		if !found {
 			continue

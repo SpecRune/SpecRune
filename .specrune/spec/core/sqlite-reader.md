@@ -1,6 +1,6 @@
 # SQLite 只读读取器（`internal/mem`）
 
-> **这是 memory-guidelines 的 SQLite 子章节**：正文（三条策略、指纹与三轮流程、写禁令）在 req:core/memory-guidelines#sqlite-reader，本文件承载其协议、校验矩阵、反例与必测项。三宿主详表见 req:core/memory-hosts-sqlite#sqlite-hosts。
+> **这是 memory-guidelines 的 SQLite 子章节**：正文（三条策略、指纹与三轮流程、写禁令）在 req:core/memory-guidelines#sqlite-reader，本文件承载其协议、校验矩阵、反例与必测项。两宿主详表见 req:core/memory-hosts-sqlite#sqlite-hosts。
 
 **范围**：任何改动 `sqlite` 读取器、Node 桥接、Node 探测、指纹与重试流程的工作。
 
@@ -19,7 +19,7 @@
 - 引擎在 Node 侧：桥脚本编译进二进制，运行时由 `node` 加载，以只读模式打开源库（临时副本用读写模式），只做表清单与全表扫描，按 JSON-lines 流式返回行。
 - Go 侧保留引擎绑定之外的全部逻辑：头校验、指纹与三轮重试、临时副本兜底、行值归一化、schema 校验、错误分类与适配器解析；JS 只做行级操作，行值协议把 NULL/数字/文本/BLOB/非有限浮点映射成可区分形态，Node 的错误码低 8 位喂回既有分类器。
 - 路径按原样传给驱动（不经 `file:` URI/DSN），含 `#` / `%` / `?` 的路径直接可用。
-- Node 能力探测按能力不按版本号（能加载内置 sqlite 且有流式迭代），结果缓存一次；不可用时跳过 SQLite 宿主并记一条每命令去重的 `sqlite-node-unavailable` 告警降级；JSONL 五家不走这条路径。
+- Node 能力探测按能力不按版本号（能加载内置 sqlite 且有流式迭代），结果缓存一次；不可用时跳过 SQLite 宿主并记一条每命令去重的 `sqlite-node-unavailable` 告警降级；JSONL 四家不走这条路径。
 
 验证：go test ./internal/mem（`TestSQLiteScanTableValueTypes`、`TestWithSQLiteDBDegradesAndWarnsOnce` 等桥接断言）。
 

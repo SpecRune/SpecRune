@@ -276,7 +276,7 @@ func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
 	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".gitignore"), ".developer\n")
 	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
 	writeFile(t, filepath.Join(dir, ".gitignore"), LegacyDirWorkflow+"/tmp/\n")
-	writeFile(t, filepath.Join(dir, ".claude/settings.json"), "{}")
+	writeFile(t, filepath.Join(dir, ".dsh/plugin.js"), "{}")
 	writeFile(t, filepath.Join(dir, ".cursor/rules/x.md"), "upstream")
 	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
 
@@ -300,7 +300,7 @@ func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
 		filepath.Join(LegacyDirWorkflow, ".gitignore"),
 		".gitattributes",
 		".gitignore",
-		".claude/settings.json",
+		".dsh/plugin.js",
 		".cursor/rules/x.md",
 	} {
 		if _, err := os.Stat(filepath.Join(backup, rel)); err != nil {

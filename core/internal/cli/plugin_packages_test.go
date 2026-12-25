@@ -50,7 +50,7 @@ func TestPluginPackagesMatchPluginManifests(t *testing.T) {
 // TestPluginPackagesSortedNamesForHelpText 钉住帮助文案里的包名清单：白名单里的包名
 // 一个不少、按字典序。手抄清单时漏掉的向来是带 -host 后缀的 dsh。
 func TestPluginPackagesSortedNamesForHelpText(t *testing.T) {
-	want := []string{"specrune-claude", "specrune-codex", "specrune-dsh-host", "specrune-opencode", "specrune-pi"}
+	want := []string{"specrune-codex", "specrune-dsh-host", "specrune-opencode", "specrune-pi"}
 	if got := pluginPackageNames(); !slices.Equal(got, want) {
 		t.Fatalf("pluginPackageNames() = %v, want %v", got, want)
 	}
@@ -88,7 +88,7 @@ func TestPluginHostRootsCoverEveryProjectCapableAdapter(t *testing.T) {
 		got = append(got, adapter)
 	}
 	slices.Sort(got)
-	if want := []string{"claude", "codex", "opencode", "pi"}; !slices.Equal(got, want) {
+	if want := []string{"codex", "opencode", "pi"}; !slices.Equal(got, want) {
 		t.Fatalf("有 project 落点的宿主 = %v, want %v", got, want)
 	}
 	if _, ok := pluginHostRoots["dsh"]; ok {

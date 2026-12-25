@@ -1,6 +1,6 @@
-# 会话记忆：JSONL 五宿主与解析契约（`internal/mem`）
+# 会话记忆：JSONL 四宿主与解析契约（`internal/mem`）
 
-> 范围：Claude / Codex / DSH / Grok / Pi 五个 JSONL 宿主的详表，JSONL 解析契约
+> 范围：Codex / DSH / Grok / Pi 四个 JSONL 宿主的详表，JSONL 解析契约
 > （包头两条性质、0x7b 快速拒绝、一句话契约、三个读取器、时间戳三来源、区间过滤两原语），
 > jsonl.go 签名、JSONL 侧必测项与 inRange 基例。
 > 跨宿主总览、三条不对称性、加宿主流程、校验与错误矩阵全表、必测项跨宿主行与 golden 方法论
@@ -12,7 +12,7 @@
 
 | 何时读本文件 | 典型动作 |
 |---|---|
-| 新增或修改 Claude / Codex / DSH / Grok / Pi 适配器 | 对照下表「路径 / 关键 schema / 过滤与特例」三列 |
+| 新增或修改 Codex / DSH / Grok / Pi 适配器 | 对照下表「路径 / 关键 schema / 过滤与特例」三列 |
 | 改 JSONL 读取本身（分块、解码、提前停止） | 见下方 JSONL 解析节 |
 | 排查「宿主装了但 `mem list` 列不出」 | 先对照下表路径列，再查 req:core/memory-guidelines#validation-error-matrix |
 | 排查「会话被 `--since` 丢掉 / 多出来」 | 区间过滤两原语见 JSONL 解析节；会话列表实际用的是 `inRangeOverlap` |
@@ -22,17 +22,16 @@
 
 ---
 
-## 五个 JSONL 宿主 {#jsonl-hosts}
+## 四个 JSONL 宿主 {#jsonl-hosts}
 
 | 宿主 | 路径 | 格式 | 关键 schema | 过滤与特例 |
 |---|---|---|---|---|
-| **Claude** | `~/.claude/projects/<cwd-escaped>/<id>.jsonl`；转义把 `/ \ : _ .` 全换成 `-`（`claudeCwdEscapeRe`） | JSONL | `type`=user/assistant；user 需 `content` 是**字符串**、assistant 需**数组**只取 `text` 块；`isCompactSummary` 标记压缩 | `--cwd` 快路径，**推出的目录不存在则退回全量扫描**（绝不静默返 0 条）；只取 `*.jsonl` 且 `IsFile`（**符号链接为假**，刻意不顺着读）；`sameProject`；`inRangeOverlap` |
 | **Codex** | `~/.codex/sessions/**/rollout-<ts>-<id>.jsonl` | JSONL | 首事件 `payload` 取元数据；事件 `payload.type` = message / function_call / agent_message / compacted | `walkDir` **用栈不用递归**（按日期分层、深度不可控）；文件名 regex 解析 UTC 时间戳；id 三级兜底，**只在取不到时下沉**，故用 `idTaken` 布尔区分「没取到」与「取到空串」 |
 | **DSH** | `~/.dsh/sessions/<munged-cwd>/<session-id>/session.v4.jsonl.zstd`；cwd 转义与 Pi 同规则（`/ \ :` → `-`，外层包成 `--<x>--`） | **zstd 压缩的 JSONL** | 事件 `{type, seq, time, data}`；首条必须 `type=="session"`；只认 v4 文件名（不读旧的 `session.jsonl.zstd`） | 用户发言必须 `data.source.kind == "user"`——runtime-context / skill-catalog / agent-instructions 都由宿主以 user 角色注入，不筛就把它们当成用户发言；任务事件取工具调用的 bash/shell；`--cwd` 走快路径，否则全树 walk 后按文件名过滤 |
 | **Grok CLI** | `~/.grok/sessions/<url-encoded-cwd>/<id>/chat_history.jsonl` | JSONL | 同级的会话摘要文件取 `info.id` / `info.cwd`；**`synthetic_reason` 判键是否存在**（JSON null 在 JS 里 `!== undefined` 也为真，同样要丢）；`compaction_meta` → 压缩边界；**同级 `session_search.sqlite` 是它自己的检索索引，刻意不读** | 目录名即 cwd 的快路径；**必须存在**该文件；`updated` 空则退回文件 mtime；目录名非法百分号编码返空串**不抛错** |
 | **Pi Agent** | 默认 `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl`；覆盖 `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` + 全局/项目 `.pi/settings.json` 的 `sessionDir` | JSONL | 首条必须 `type=="session"`；条目通过 `id` / `parentId` 构成**树**（回退/分叉过就不止一条链），提取走「最后一个条目所在的那条活跃分支」；`compaction` 条目**指名它保留下来的第一个条目**（更早的都还在活跃路径上，所以提取**不做截断**） | **多个会话根**（默认 + env + 全局 + 项目）按规范化绝对路径去重；同一文件可能从两个根被列出，**必须去重否则同一会话占两个结果位次**；`piActivePath` 有 `seen` 集合兜住**环形 parentId**（日志被截断或手工改过时可能成环，没有这道防线就是死循环） |
 
-验证：go test ./internal/mem（五宿主适配器夹具与过滤断言）。
+验证：go test ./internal/mem（四宿主适配器夹具与过滤断言）。
 
 ---
 

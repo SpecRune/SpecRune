@@ -48,7 +48,7 @@ npx specrune-opencode install -g
 并在结果里列出来。确认不需要这些内容后加 `--force`，覆盖前会把原文件备份为
 `<文件名>.bak`。
 
-### 安装模式与五宿主矩阵
+### 安装模式与四宿主矩阵
 
 同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
 
@@ -56,7 +56,6 @@ npx specrune-opencode install -g
 |---|---|---|---|
 | `opencode` | `specrune-opencode` | ✓ | ✓ |
 | `pi` | `specrune-pi` | ✓ | ✓ |
-| `claude` | `specrune-claude` | ✓ | ✓ |
 | `codex` | `specrune-codex` | ✓ | ✓ |
 | `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
 

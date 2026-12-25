@@ -75,7 +75,6 @@ global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` �
 |---|---|---|
 | `opencode` | `specrune-opencode` | `npx specrune-opencode install` |
 | `pi` | `specrune-pi` | `npx specrune-pi install` |
-| `claude` | `specrune-claude` | `npx specrune-claude install` |
 | `codex` | `specrune-codex` | `npx specrune-codex install` |
 | `dsh` | `specrune-dsh-host` | **DSH Plugins 页**（或 `dsh plugin add`）——不是 npx 安装器 |
 
