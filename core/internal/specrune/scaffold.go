@@ -881,7 +881,7 @@ type InitResult struct {
 	Skipped     []string
 	// Updated 是本次被覆写的文件（只有 Force 才会出现）。
 	Updated []string
-	// InitTask 是本次创建的引导/加入任务目录名（未创建时为空）。
+	// InitTask 是本次创建的加入任务目录名（未创建时为空）。
 	InitTask string
 	// Notes 是需要用户看一眼但不构成失败的提示。
 	Notes []string
@@ -968,8 +968,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 
 	// 这两个判断必须取 init 开始前的磁盘状态：本次 init 会自己写出 `.specrune/` 与
-	// `.developer`，等写完再判就永远是「已经初始化过」，首次初始化会被错判成重复 init，
-	// 一个引导任务都不会创建。
+	// `.developer`，等写完再判就永远是「已经初始化过」，新同事的加入任务会被漏掉。
 	workflowRoot := filepath.Join(repoRoot, DirWorkflow)
 	_, statErr := os.Stat(workflowRoot)
 	isFirstInit := os.IsNotExist(statErr)
@@ -1210,29 +1209,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	res.HashedFiles = hashed
 
-	// 引导任务放在最后：前面的步骤失败时不该留下一个指向半成品目录的任务。
-	// 包的类型在这里重新探测一次——上面的循环只在 monorepo 分支里跑，而这里两条分支都要用。
-	initPkgs := make([]InitPackage, 0, len(packages))
-	if len(packages) > 0 {
-		names := make([]string, 0, len(packages))
-		for name := range packages {
-			names = append(names, name)
-		}
-		sortStrings(names)
-		for _, name := range names {
-			initPkgs = append(initPkgs, InitPackage{
-				Name: name,
-				Path: packages[name],
-				Type: resolvePkgSpecProjectType(repoRoot, packages[name]),
-			})
-		}
-	}
-	taskName, terr := EnsureInitTasks(repoRoot, dev, projectType, initPkgs, isFirstInit, hadDeveloperFile)
+	// 加入任务放在最后：前面的步骤失败时不该留下一个指向半成品目录的任务。
+	taskName, terr := EnsureInitTasks(repoRoot, dev, isFirstInit, hadDeveloperFile)
 	if terr != nil {
-		// 引导/加入任务创建失败不该让整个 init 失败：`.specrune/` 已经完整落盘。但此时
+		// 加入任务创建失败不该让整个 init 失败：`.specrune/` 已经完整落盘。但此时
 		// isFirstInit / hadDeveloperFile 的磁盘状态已被本次 init 改写，重跑 init 不会再走进
 		// 任何建任务分支——提示手动创建或删掉重来。
-		res.Notes = append(res.Notes, "引导任务创建失败（可手动 task create，或删除 .specrune 后重新 init）: "+terr.Error())
+		res.Notes = append(res.Notes, "加入任务创建失败（可手动 task create，或删除 .specrune 后重新 init）: "+terr.Error())
 	} else if taskName != "" {
 		res.InitTask = taskName
 	}

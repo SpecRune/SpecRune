@@ -21,8 +21,8 @@ import (
 // initializedWithTasks 判断项目是否「已初始化且任务目录非空」。
 //
 // 任务目录为空只用来决定菜单交互：任务目录非空（项目确实在用）才值得弹
-// 菜单，空目录直接走完整流程。它不再是「中断恢复」的判据——引导任务只在
-// 首次 init 创建（见 EnsureInitTasks），任务目录为空无法区分中断与已归档。
+// 菜单，空目录直接走完整流程。它不再是「中断恢复」的判据——init 在首次
+// 初始化时不建任务（见 EnsureInitTasks），任务目录为空无法区分中断与已归档。
 // 判据与任务读取侧一致：只数「任务目录」，.gitkeep 与 archive/ 不算。
 func (a *App) initializedWithTasks(root string) bool {
 	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)); err != nil {

@@ -34,21 +34,22 @@ func TestCLICodexAutomaticSession(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv("CODEX_THREAD_ID", "inner")
 	root, app := initProject(t)
+	taskName := createTestTask(t, root)
 	for _, args := range [][]string{
-		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", taskName, "--allow-empty-context"},
 		{"task", "current", "--json"},
 		{"context", "--mode", "volatile"},
 		{"task", "finish", "--json"},
 	} {
 		code, out, diagnostics := runRoutingCLI(app, args...)
-		if code != 0 || !strings.Contains(out, specrune.BootstrapTaskName) {
+		if code != 0 || !strings.Contains(out, taskName) {
 			t.Fatalf("%v: code=%d out=%s stderr=%s", args, code, out, diagnostics)
 		}
 		if active := specrune.ResolveActiveTask(root, "codex_inner"); !active.HasTask() {
 			t.Fatal("lost automatic Codex binding")
 		}
 	}
-	task, err := specrune.FindTask(root, specrune.BootstrapTaskName)
+	task, err := specrune.FindTask(root, taskName)
 	if err != nil || task.Status != "completed" {
 		t.Fatalf("finish did not complete task: task=%+v err=%v", task, err)
 	}
@@ -61,7 +62,8 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 		t.Run(conflict.name, func(t *testing.T) {
 			clearRoutingEnvironment(t)
 			root, app := initProject(t)
-			if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_inner"); code != 0 {
+			taskName := createTestTask(t, root)
+			if code, out, diag := runRoutingCLI(app, "task", "start", taskName, "--allow-empty-context", "--context-key", "codex_inner"); code != 0 {
 				t.Fatalf("fixture: %d %s %s", code, out, diag)
 			}
 			t.Setenv("CODEX_THREAD_ID", "inner")
@@ -77,9 +79,9 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 			before := treeFingerprint(t, root)
 			for _, args := range [][]string{
 				{"task", "create", "must not exist", "--slug", "must-not-exist", "--description", "blocked"},
-				{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
+				{"task", "start", taskName, "--allow-empty-context"},
 				{"task", "current"}, {"task", "current", "--json"}, {"task", "finish", "--json"},
-				{"task", "list", "--json"}, {"task", "show", specrune.BootstrapTaskName, "--json"},
+				{"task", "list", "--json"}, {"task", "show", taskName, "--json"},
 				{"context", "--mode", "volatile"}, {"context", "--json"},
 				{"context", "compile", "--role", "implement"}, {"inject", "--quiet"},
 				{"session", "record", "--title", "must not record", "--no-commit"},
@@ -102,8 +104,9 @@ func TestCLISessionExplicitRecovery(t *testing.T) {
 	t.Setenv("CODEX_THREAD_ID", "inner")
 	t.Setenv(specrune.EnvContextID, "unrelated")
 	root, app := initProject(t)
+	taskName := createTestTask(t, root)
 	for _, args := range [][]string{
-		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", taskName, "--allow-empty-context"},
 		{"task", "current", "--json"}, {"context", "--mode", "volatile"},
 		{"session", "record", "--title", "explicit recovery", "--no-commit"},
 		{"task", "finish", "--json"},
@@ -123,6 +126,7 @@ func TestCLITaskReferenceWithoutSession(t *testing.T) {
 	t.Setenv("DSH_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "inner")
 	root, app := initProject(t)
+	taskName := createTestTask(t, root)
 	if code, out, diag := runRoutingCLI(app, "task", "create", "unbound", "--slug", "unbound", "--description", "explicit unbound creation", "--no-start"); code != 0 {
 		t.Fatalf("no-start: %d %s %s", code, out, diag)
 	}
@@ -130,7 +134,7 @@ func TestCLITaskReferenceWithoutSession(t *testing.T) {
 		t.Fatalf("no-start bound session: %+v", sessions)
 	}
 	// Validation may report project problems, but must not require a session.
-	if _, _, diag := runRoutingCLI(app, "task", "validate", specrune.BootstrapTaskName); strings.Contains(diag, "会话身份冲突") {
+	if _, _, diag := runRoutingCLI(app, "task", "validate", taskName); strings.Contains(diag, "会话身份冲突") {
 		t.Fatal(diag)
 	}
 }
@@ -212,8 +216,9 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "outer")
 	root, app := initProject(t)
+	taskName := createTestTask(t, root)
 	for _, args := range [][]string{
-		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", taskName, "--allow-empty-context"},
 		{"task", "current", "--json"}, {"context", "--mode", "volatile"},
 		{"session", "record", "--title", "Pi override", "--no-commit"},
 		{"task", "finish", "--json"},
@@ -307,13 +312,14 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 	t.Run("先记录后归档：新顺序", func(t *testing.T) {
 		clearRoutingEnvironment(t)
 		root, app := initProject(t)
-		if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
+		taskName := createTestTask(t, root)
+		if code, out, diag := runRoutingCLI(app, "task", "start", taskName, "--allow-empty-context", "--context-key", key); code != 0 {
 			t.Fatalf("task start: %d %s %s", code, out, diag)
 		}
 		if code, out, diag := runRoutingCLI(app, "session", "record", "--title", "新顺序", "--no-commit", "--context-key", key); code != 0 {
 			t.Fatalf("session record: %d %s %s", code, out, diag)
 		}
-		if got := recordFrontmatter(t, root, "task"); got != specrune.BootstrapTaskName {
+		if got := recordFrontmatter(t, root, "task"); got != taskName {
 			t.Errorf("task=%q，记录应写出本次会话所属任务", got)
 		}
 	})
@@ -321,13 +327,14 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 	t.Run("先归档后记录：旧顺序丢失归属", func(t *testing.T) {
 		clearRoutingEnvironment(t)
 		root, app := initProject(t)
-		if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
+		taskName := createTestTask(t, root)
+		if code, out, diag := runRoutingCLI(app, "task", "start", taskName, "--allow-empty-context", "--context-key", key); code != 0 {
 			t.Fatalf("task start: %d %s %s", code, out, diag)
 		}
 		if code, out, diag := runRoutingCLI(app, "task", "finish", "--context-key", key); code != 0 {
 			t.Fatalf("task finish: %d %s %s", code, out, diag)
 		}
-		if code, out, diag := runRoutingCLI(app, "task", "archive", specrune.BootstrapTaskName); code != 0 {
+		if code, out, diag := runRoutingCLI(app, "task", "archive", taskName); code != 0 {
 			t.Fatalf("task archive: %d %s %s", code, out, diag)
 		}
 		// 命令仍然退出码 0 —— 这正是它此前无人发现的原因。

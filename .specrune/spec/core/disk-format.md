@@ -34,7 +34,7 @@
 
 模板是下游规范树的唯一初始形态，必须自己示范可被校验的规范：层 index.md 的示例契约块带像 `{#spec-hygiene}` 的锚点（`TestSpecTemplatesCarryGuards`）；同一文件里有指向该锚点的 `req:` 引用；assert 围栏用 `has-count` 计数同一个锚点字面量；backend / frontend / fullstack / monorepo 四种形态 init 后真错误 0 且断言数 > 0（`TestFreshInitPassesSpecCheck`）；层 index.md 带唯一一张空文件表，`specs --fix` 能把新文件追加进去（`TestSpecFixAppendsIntoEmptyTemplateShell`）。
 
-**锚点必须被引用**：只声明 `{#slug}` 而不写 `req:` 时 `anchor-ref` 永远不会解析它，锚点写错也没有任何输出——「看起来有护栏、实际没有」是最坏的失败形态。断言目标与锚点都落在 init 无条件生成的层 index.md 上：示例契约块是演示值，下游必须替换或删除，删掉示例块时那条 assert 要一起删；空文件表是刻意的（`index-orphan` 只在 index 有文件表时判），模板必须提供落点。spec 目录已存在时 init 整块跳过，用户改过的 index.md 不会被覆盖（req:injection-runtime#bootstrap-instruction-contract）。
+**锚点必须被引用**：只声明 `{#slug}` 而不写 `req:` 时 `anchor-ref` 永远不会解析它，锚点写错也没有任何输出——「看起来有护栏、实际没有」是最坏的失败形态。断言目标与锚点都落在 init 无条件生成的层 index.md 上：示例契约块是演示值，下游必须替换或删除，删掉示例块时那条 assert 要一起删；空文件表是刻意的（`index-orphan` 只在 index 有文件表时判），模板必须提供落点。spec 目录已存在时 init 整块跳过，用户改过的 index.md 不会被覆盖（req:scope#what-is-in-scope）。
 
 验证：go test ./internal/specrune（`TestSpecTemplatesCarryGuards`、`TestFreshInitPassesSpecCheck`、`TestSpecFixAppendsIntoEmptyTemplateShell`）。
 
