@@ -15,6 +15,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import {
+  executable,
+  goalBinaryPath,
+  goalFiles,
+  hooksFile,
+  iconFile,
+  manifestFile,
+  pluginFile,
+  pluginFiles,
+  writeTree,
+} from "./bundle.mjs";
 import { configView } from "./native-config.mjs";
 
 const market = "specrune-local";
@@ -23,18 +34,17 @@ export const pluginId = "specrune@" + market;
 const marketplaceFile = ".agents/plugins/marketplace.json";
 const ownerFile = ".specrune.json";
 const pluginDir = "plugins/specrune/";
-const manifestFile = ".codex-plugin/plugin.json";
-const hooksFile = "hooks/hooks.json";
-const iconFile = "assets/specrune.svg";
 const legacyFiles = [marketplaceFile, pluginDir + manifestFile, pluginDir + hooksFile];
-const sourceFiles = [...legacyFiles, pluginDir + iconFile];
-const cacheFiles = (version) => [manifestFile, hooksFile, iconFile].map((file) => version + "/" + file);
+const iconFiles = [...legacyFiles, pluginDir + iconFile];
+const sourceFiles = [...iconFiles, ...goalFiles.map((name) => pluginDir + name)];
+const cacheFiles = (version) =>
+  [manifestFile, hooksFile, iconFile, ...goalFiles].map((file) => version + "/" + file);
 const validVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/;
 const json = (value) => JSON.stringify(value, null, 2) + "\n";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const localPath = (path) => typeof path === "string" && isAbsolute(path) && !/^[/\\]{2}/.test(path);
 
-function bundle(version, hooks, cli) {
+function bundle(version, hooks, cli, host) {
   const events = hooks?.hooks ?? {};
   if (!validVersion.test(version) || !localPath(cli) || Object.keys(events).length !== 3)
     throw Error("Codex 插件模板或版本无效");
@@ -51,40 +61,25 @@ function bundle(version, hooks, cli) {
     )
       throw Error("无法确认 SpecRune 插件的三条 Hook 命令");
   }
-  const icon = "./" + iconFile;
-  const files = {
-    [marketplaceFile]: json({
-      name: market,
-      interface: { displayName: "SpecRune" },
-      plugins: [
-        {
-          name: "specrune",
-          source: { source: "local", path: "./plugins/specrune" },
-          policy: { installation: "AVAILABLE", authentication: "ON_USE" },
-          category: "Productivity",
-        },
-      ],
-    }),
-    [pluginDir + manifestFile]: json({
-      name: "specrune",
-      version,
-      description: "SpecRune 会话上下文与工作流 Hooks",
-      interface: {
-        displayName: "SpecRune",
-        composerIcon: icon,
-        composerIconDark: icon,
-        logo: icon,
-        logoDark: icon,
-        brandColor: "#242943",
+  const marketplace = {
+    name: market,
+    interface: { displayName: "SpecRune" },
+    plugins: [
+      {
+        name: "specrune",
+        source: { source: "local", path: "./plugins/specrune" },
+        policy: { installation: "AVAILABLE", authentication: "ON_USE" },
+        category: "Productivity",
       },
-    }),
-    [pluginDir + hooksFile]: json(hooks),
-    [pluginDir + iconFile]: readFileSync(new URL("../" + iconFile, import.meta.url), "utf8"),
+    ],
   };
-  files[ownerFile] = ownerManifest(
-    version,
-    Object.fromEntries(sourceFiles.map((name) => [name, hash(files[name])])),
+  const files = { [marketplaceFile]: pluginFile(json(marketplace)) };
+  for (const [name, file] of Object.entries(pluginFiles(version, hooks, host)))
+    files[pluginDir + name] = file;
+  const hashes = Object.fromEntries(
+    Object.entries(files).map(([name, file]) => [name, hash(file.data)]),
   );
+  files[ownerFile] = pluginFile(ownerManifest(version, hashes));
   return files;
 }
 
@@ -109,21 +104,15 @@ function readTree(dir, allowed, prefix = "", files = {}) {
     const name = prefix + entry;
     const path = join(dir, entry);
     if (allowed.includes(name)) {
-      if (check(path, false).size > 128 * 1024) throw Error("插件文件过大，请核对 " + path);
-      files[name] = readFileSync(path, "utf8");
+      const stat = check(path, false);
+      const limit = name.endsWith("/" + executable) ? 32 * 1024 * 1024 : 128 * 1024;
+      if (stat.size > limit) throw Error("插件文件过大，请核对 " + path);
+      files[name] = pluginFile(readFileSync(path), process.platform === "win32" ? 0o600 : stat.mode & 0o777);
     } else if (allowed.some((file) => file.startsWith(name + "/"))) {
       readTree(path, allowed, name + "/", files);
     } else throw Error("插件目录含其他内容，请先核对 " + path);
   }
   return files;
-}
-
-function writeTree(dir, files) {
-  for (const [name, data] of Object.entries(files)) {
-    const path = join(dir, name);
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(path, data, { flag: "wx", mode: 0o600 });
-  }
 }
 
 // 只识别 Codex 写出的表。遇到无法判定归属的写法须停止，避免覆盖同名市场。
@@ -216,14 +205,15 @@ function cliCommand(codex, root, ...args) {
   return JSON.parse(result.stdout);
 }
 
-export function codexPlugin({ root, cli, version, hooks, codex }) {
+export function codexPlugin({ root, cli, version, hooks, codex, host = process }) {
   if (!localPath(root) || dirname(root) === root || root !== resolve(root))
     throw Error("CODEX_HOME 必须是本机用户目录");
   const source = join(root, sourceDir);
   const cache = join(root, "plugins", "cache", market, "specrune");
   const config = join(root, "config.toml");
   // 查询和卸载时共享 CLI 可能已被移除，按现有清单校验归属，不构造备用命令。
-  const expected = cli && hooks ? bundle(version, hooks, cli) : null;
+  const expected = cli && hooks ? bundle(version, hooks, cli, host) : null;
+  const supported = Boolean(goalBinaryPath(host));
 
   function checkPaths() {
     for (const dir of [
@@ -246,22 +236,25 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
     if (listed !== null && !localMarket(listed, root))
       throw Error("Codex 已配置其他同名插件市场，请核对 " + config);
     const files = readTree(source, [ownerFile, ...sourceFiles]);
-    const owner = files[ownerFile] && JSON.parse(files[ownerFile]);
+    const owner = files[ownerFile] && JSON.parse(files[ownerFile].data);
     if (
       (check(source, true) && !owner) ||
       (owner && (owner.id !== pluginId || !validVersion.test(owner.version)))
     )
       throw Error("已有未受管理的 SpecRune 插件目录，请先核对 " + source);
-    // 旧版清单不包含图标。只接受两种完整清单，逐个核对源文件与缓存的归属。
-    const managed = Object.hasOwn(owner?.hashes ?? {}, pluginDir + iconFile) ? sourceFiles : legacyFiles;
+    // 接受旧版纯 Hooks、带图标、带 Goal 三种完整清单；不接管自定义文件。
+    const names = Object.keys(owner?.hashes ?? {}).sort();
+    const managed = [legacyFiles, iconFiles, sourceFiles].find((entries) =>
+      isDeepStrictEqual(names, [...entries].sort()),
+    );
     if (
       owner &&
-      (!isDeepStrictEqual(Object.keys(owner.hashes ?? {}).sort(), [...managed].sort()) ||
+      (!managed ||
         !managed.every((name) => /^[0-9a-f]{64}$/.test(owner.hashes[name])) ||
-        files[ownerFile] !== ownerManifest(owner.version, owner.hashes))
+        files[ownerFile].data.toString() !== ownerManifest(owner.version, owner.hashes))
     )
       throw Error("插件清单已修改，请先核对 " + join(source, ownerFile));
-    for (const [name, data] of Object.entries(files)) {
+    for (const [name, { data }] of Object.entries(files)) {
       if (name !== ownerFile && owner.hashes?.[name] !== hash(data))
         throw Error("插件文件已修改，请先核对 " + join(source, name));
     }
@@ -269,15 +262,20 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
     if (!validVersion.test(old)) throw Error("无法确认 Codex 插件版本");
     const allowed = cacheFiles(old);
     const cached = readTree(cache, allowed);
-    for (const [name, data] of Object.entries(cached)) {
+    for (const [name, { data }] of Object.entries(cached)) {
       const rel = pluginDir + name.slice(old.length + 1);
-      const fingerprint = owner ? owner.hashes?.[rel] : expected && hash(expected[rel]);
+      const fingerprint = owner ? owner.hashes[rel] : expected?.[rel] && hash(expected[rel].data);
       if (hash(data) !== fingerprint)
         throw Error("Codex 插件缓存已修改，请先核对 " + join(cache, name));
     }
     if (!owner && listed === null && (registered !== null || Object.keys(cached).length))
       throw Error("已存在其他来源的 Codex 插件，请核对 " + pluginId);
     const installed = !!owner || listed !== null;
+    const goalInstalled =
+      managed === sourceFiles &&
+      goalFiles.every((name) => files[pluginDir + name] && cached[old + "/" + name]) &&
+      !!(files[pluginDir + executable].mode & 0o100) &&
+      !!(cached[old + "/" + executable].mode & 0o100);
     const ready =
       !!(
         expected &&
@@ -286,11 +284,19 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
         registered &&
         /^\s*enabled\s*=\s*true\s*(?:#.*)?$/m.test(registered)
       ) &&
-      Object.keys(expected).every((name) => files[name] === expected[name]) &&
-      Object.keys(cached).length === allowed.length;
+      files[ownerFile].data.equals(expected[ownerFile].data) &&
+      Object.keys(expected).every((name) => files[name]) &&
+      Object.keys(cached).length === managed.length - 1 &&
+      (!supported || goalInstalled);
     return {
       installed,
       incomplete: installed && !ready,
+      goal: {
+        supported,
+        installed: goalInstalled,
+        hook: goalInstalled && ready,
+        runtime: goalInstalled ? "go" : null,
+      },
       listed: listed !== null,
       files,
       cached,
@@ -326,6 +332,12 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
         const result = command("marketplace", "add", source);
         if (result.marketplaceName !== market || resolve(result.installedRoot) !== sourcePath(root))
           throw Error("Codex 市场安装目录不匹配");
+        // 市场注册与缓存替换是两次 CLI 调用。检查前一次执行期间是否有人改过源或缓存。
+        verifySource(expected);
+        checkPaths();
+        const allowed = [...Object.keys(before.cached), ...cacheFiles(version)];
+        if (!isDeepStrictEqual(readTree(cache, allowed), before.cached))
+          throw Error("Codex 插件缓存同时被修改，请核对 " + cache);
         const added = command("add", pluginId);
         const after = inspect();
         if (
@@ -391,12 +403,12 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
     // CLI 失败前可能已经替换了缓存。仅在文件仍可归属于这次操作时原样恢复。
     const allowed = [...Object.keys(before.cached), ...cacheFiles(version)];
     const after = readTree(cache, allowed);
-    if (json(after) === json(before.cached)) return;
+    if (isDeepStrictEqual(after, before.cached)) return;
     for (const [name, data] of Object.entries(after)) {
       const ours = pluginDir + name.slice(version.length + 1);
       if (
-        data !== before.cached[name] &&
-        !(expected && name.startsWith(version + "/") && data === expected[ours])
+        !isDeepStrictEqual(data, before.cached[name]) &&
+        !(expected && name.startsWith(version + "/") && isDeepStrictEqual(data, expected[ours]))
       )
         throw Error("Codex 插件缓存同时被修改，请核对 " + join(cache, name));
     }
@@ -404,10 +416,11 @@ export function codexPlugin({ root, cli, version, hooks, codex }) {
     writeTree(cache, before.cached);
   }
 
-  const { installed, incomplete } = inspect();
+  const { installed, incomplete, goal } = inspect();
   return {
     installed,
     incomplete,
+    goal,
     path: join(source, pluginDir, hooksFile),
     install: () => apply(true),
     uninstall: () => apply(false),

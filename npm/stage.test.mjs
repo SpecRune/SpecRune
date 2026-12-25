@@ -96,10 +96,16 @@ const PLUGINS = [
       "hooks.json",
       "agents/specrune-check.toml",
       "assets/specrune.svg",
+      "goal/specrune-goal/SKILL.md",
+      "goal/specrune-goal/agents/openai.yaml",
+      "src/bundle.mjs",
+      "src/goal-install.mjs",
+      "src/goal-lock.mjs",
       "src/install.mjs",
       "src/native-command.mjs",
       "src/native-config.mjs",
       "src/native-plugin.mjs",
+      "src/session-hooks.mjs",
       "README.md",
     ],
   },
@@ -436,6 +442,21 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     assert.equal(fs.existsSync(path.join(dshDir, removed)), false, `DSH 产物不应保留 ${removed}`);
   }
   const codexDir = path.join(outDir, "specrune-codex");
+  const targets = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+  const native = path.join(codexDir, "native");
+  assert.deepEqual(fs.readdirSync(native).sort(), targets);
+  for (const platform of targets) {
+    const exe = path.join(native, platform, "specrune-goal");
+    const stat = fs.statSync(exe);
+    assert.ok(stat.isFile() && stat.size > 0, `缺少 Goal 程序 ${platform}`);
+    if (!isWindows) assert.notEqual(stat.mode & 0o111, 0);
+    if (platform === process.platform + "-" + process.arch) {
+      const result = spawnSync(exe, ["--version"], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "specrune-goal 1.2.3");
+    }
+  }
+  assert.equal(fs.existsSync(path.join(codexDir, "goal-runtime")), false);
   assert.deepEqual(
     fs.readFileSync(path.join(codexDir, "assets", "specrune.svg")),
     fs.readFileSync(path.join(dshDir, "icon.svg")),

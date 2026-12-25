@@ -21,7 +21,8 @@ paru -S go-task golangci-lint
 ## 仓库布局
 
 ```text
-core/                      Go CLI（独立 module，所有 go 命令在此执行）
+core/                      Go CLI（核心命令在此模块执行）
+plugins/codex/goal-runtime/ Codex 专用 Go 模块（仅标准库，随宿主 npm 包交付）
 npm/                       npm 启动器、平台包打包与发布脚本
 plugins/                   五个宿主的适配器包（opencode / pi / claude / codex / dsh）
 docs/                      对外文档与品牌资源
@@ -37,6 +38,7 @@ docs/                      对外文档与品牌资源
 
 ```bash
 task build     # 单平台构建 → bin/specrune
+task codex:goal:test  # 在支持的平台检查并构建本机 Codex Goal
 task test      # core/ 全量测试（含规格引用闸门）
 task lint      # go fix -diff ./... + golangci-lint run ./...
 task pr        # 建 PR 前的完整预检：lint / Go / npm / 插件 / 构建（与 CI 同命令）

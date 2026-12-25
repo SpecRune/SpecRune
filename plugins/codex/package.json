@@ -1,7 +1,7 @@
 {
   "name": "specrune-codex",
   "version": "0.1.0",
-  "description": "为 Codex 在用户或项目目录安装 SpecRune Hooks、子代理和技能",
+  "description": "为 Codex 安装 SpecRune 工作流、子代理和 Go 版 specrune-goal",
   "type": "module",
   "bin": {
     "specrune-codex": "bin/specrune-codex.mjs"
@@ -12,6 +12,8 @@
     "lib",
     "agents",
     "assets",
+    "goal/specrune-goal",
+    "native",
     "hooks.json",
     "README.md"
   ],

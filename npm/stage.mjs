@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import launcher from "./cli/lib/launcher.js";
+import { buildGoal } from "../plugins/codex/build-goal.mjs";
 import { readPluginManifests } from "./plugin-packages.mjs";
 
 const { TARGETS } = launcher;
@@ -216,7 +217,12 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
   const entries = Array.isArray(manifest.files)
     ? manifest.files
     : fs.readdirSync(sourceDir).filter((entry) => !PLUGIN_FALLBACK_IGNORES.has(entry));
-  for (const entry of entries) copyEntry(sourceDir, dir, entry);
+  for (const entry of entries) {
+    // Goal 按发布标签重新构建，不能带入开发机上次生成的 native 目录。
+    if (manifest.name === "specrune-codex" && entry === "native") continue;
+    copyEntry(sourceDir, dir, entry);
+  }
+  if (manifest.name === "specrune-codex") buildGoal(dir, version);
 
   const pkg = { ...manifest, version };
   // 源包若被标了 private，产物也要能发布；这里和父包一样防御性摘掉。

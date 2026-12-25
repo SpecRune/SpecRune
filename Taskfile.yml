@@ -1,8 +1,7 @@
 # SpecRune 构建任务（go-task / task）。
 #
-# 仓库约定：Go 代码只在 core/（独立 module），go 命令一律在 core/ 下执行，
-# 所以 Go 任务都用 dir: core。产物落仓库根 bin/（.gitignore 已预留），
-# 用 OUT: ../bin 相对 core/ 折算，保证 go build 仍在 core/ 下跑。
+# 核心 CLI 在 core/ 内构建，OUT 相对该目录。Codex Goal 在自己的 Go 模块内构建，
+# 由 npm stage 写入插件产物，不改变核心 CLI 的六个平台包。
 # 版本号唯一来源是 git tag（git describe --tags，见 vars.VERSION），
 # 构建时经 -ldflags 注入 main.version（见 core/cmd/specrune/main.go）。
 version: '3'
@@ -60,6 +59,15 @@ tasks:
     cmds:
       - node --test npm/stage.test.mjs npm/publish.test.mjs npm/migration.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
+  codex:goal:test:
+    desc: 检查独立的 Codex Goal 模块并生成当前平台的测试程序
+    platforms: [darwin/arm64, darwin/amd64, linux/arm64, linux/amd64]
+    dir: plugins/codex
+    cmds:
+      - go -C goal-runtime vet ./...
+      - go -C goal-runtime test ./...
+      - node build-goal.mjs
+
   plugins:test:
     desc: 插件包测试（OpenCode / Pi / DSH / Claude / Codex 安装器 e2e 与状态文件）
     # 显式列文件而不是用 shell 通配：task 在 Windows 上的默认 shell 不保证
@@ -71,7 +79,8 @@ tasks:
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs plugins/dsh/test/bridge-timeout-count.test.mjs plugins/dsh/test/hook-bridge.test.mjs
       - node --test plugins/claude/test/package.test.mjs plugins/claude/test/install.test.mjs
-      - node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
+      - task: codex:goal:test
+      - node --test plugins/codex/test/goal-install.test.mjs plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
 
   lint:
     desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）

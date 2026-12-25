@@ -1,11 +1,25 @@
 // 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
 // 双范围冲突检测与旧 agent 警告。
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkHookSources, nativeEnvironment, nativeHooks, pluginCommand, pluginUsage } from "./native-command.mjs";
+import { GoalLocks } from "./goal-lock.mjs";
+import { goalStatus, prepareHostGoal } from "./goal-install.mjs";
+import {
+  checkActiveGoal, checkHookSources, checkVisibleGoals, nativeEnvironment, nativeHooks, pluginCommand, pluginUsage,
+  parseUniqueJSON, readHookEvents,
+} from "./native-command.mjs";
+import {
+  AGENTS_REL, HOOK_COMMAND, HOOK_SUBCOMMAND, HOOKS_REL, PROTOCOL, STATE_REL,
+  defaultHooks, hookCommandForBinary, templateAgents, validAgentFiles,
+} from "./session-hooks.mjs";
+
+export {
+  AGENTS_REL, HOOK_COMMAND, HOOK_SUBCOMMAND, HOOKS_REL, PROTOCOL, STATE_REL,
+  defaultHooks, hookCommandForBinary, templateAgents,
+};
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
 // 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
@@ -49,24 +63,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, "..");
 const PKG = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
-// protocol 是后端钩子帧协议的版本，不是产品版本。插件只检查它，产品命令可以
-// 自由演进而不打断已装插件（.specrune/spec/guides/agent-plugin-contract.md）。
-export const PROTOCOL = 1;
-
 // 插件声明编写时依赖的 installer-core API 版本。必须写字面量：从核心导入
 // 会让声明永远等于当前核心，旧插件在新核心上就无法被拦下。
 const REQUIRED_CORE_VERSION = 1;
 
-export const AGENTS_REL = "agents";
-export const HOOKS_REL = "hooks.json";
-
-// 与 CLI 的 codex-hook 命令逐字一致：它是合并幂等判据，也是卸载摘除判据——
-// hooks.json 里认领本工具条目的唯一标识。
-export const HOOK_COMMAND = "specrune codex-hook";
-export const HOOK_SUBCOMMAND = "codex-hook";
 export const HOOK_DESCRIPTION = "SpecRune session context and task workflow for Codex";
 
-export const STATE_REL = ".specrune/.state/plugins/codex.json";
 const GLOBAL_STATE_FILE = "specrune-install.json";
 
 const USAGE = `specrune-codex — 为项目或当前用户安装 SpecRune 的 Codex 适配
@@ -75,6 +77,8 @@ const USAGE = `specrune-codex — 为项目或当前用户安装 SpecRune 的 Co
   specrune-codex install   [-g | --scope project|global] [--hooks plugin|file] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
   specrune-codex uninstall [-g | --scope project|global] [--dir <路径>] [--dry-run] [--force]
   specrune-codex status    [-g | --scope project|global] [--dir <路径>] [--json]
+  specrune-codex bundle --out <新目录> [--cli <specrune 绝对路径>]
+  specrune-codex goal install|uninstall [--dir <项目根>]    兼容单独管理项目 Goal
 
 选项:
   -g                       等价 --scope global，面向当前用户
@@ -97,11 +101,15 @@ const USAGE = `specrune-codex — 为项目或当前用户安装 SpecRune 的 Co
 
 安装内容:
   <Codex 根>/agents/specrune-*.toml   implement / check / research 子代理
-  specrune@specrune-local            全局默认插件，管理三条 Hooks，不写 hooks.json
+  specrune@specrune-local            全局默认插件，内含会话 Hook 和 Goal，不写用户 hooks.json
   <Codex 根>/hooks.json               文件模式只增删本工具的 hook 条目
+  <项目根>/.codex/skills/specrune-goal/   项目模式的 Goal 技能和 Go 程序
+
+macOS、Linux 的 x64 和 arm64 支持 Goal 与 Bash PreToolUse。全局文件模式保留三个会话事件。
+安装不启动任务，不自动信任 Hook。bundle 只导出插件目录，由 Codex 注册。
 
 首次安装时，未指定范围的 --dir、--developer 或追踪参数会选择项目安装。
-默认全局安装后请在项目中运行 specrune init，并在 Codex /hooks 核对和信任三个事件。
+默认全局安装后请在项目中运行 specrune init，并在 Codex /hooks 核对和信任已安装的事件。
 
 hooks.json 是混合所有权文件：用户自己的分组、事件与顶层键原样保留；只替换
 本工具的条目。两种范围都不复制 CLI 二进制，命令写为解析到的全局 CLI 绝对
@@ -153,25 +161,6 @@ function missingBinaryWarning(bundledBinary) {
   return `未找到本机上的 specrune CLI。${tail}`;
 }
 
-// templateAgents 读包内 agents/*.toml，返回安装后的 POSIX 相对路径与正文。
-// 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
-// 没法用 diff 看。
-//
-// 文件名用连字符（specrune-implement.toml），与旧 CLI 写的下划线
-// （specrune_implement.toml）区分开：旧 CLI 只写下划线文件，
-// 不会把插件当前安装误判成旧装配再删掉。Codex 以 TOML 内的 name 字段为身份，
-// 文件名只影响磁盘可读性。
-export function templateAgents() {
-  const abs = join(PKG_ROOT, AGENTS_REL);
-  return readdirSync(abs)
-    .filter((name) => name.endsWith(".toml"))
-    .sort()
-    .map((name) => ({
-      rel: `${AGENTS_REL}/${name}`,
-      content: readFileSync(join(abs, name), "utf8"),
-    }));
-}
-
 // templateFiles 是本次安装要落盘的全部自有文件。hooks.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
@@ -188,38 +177,10 @@ export function hookCommandFor(root) {
   return hookCommandForBinary(join(resolve(root), ...bundledRel().split("/")));
 }
 
-// hookCommandForBinary 把「要执行的 CLI 路径」写成 hook 命令。空路径表示
-// 解析不到 CLI，保留裸命令回退 PATH。
-export function hookCommandForBinary(binary) {
-  if (!binary) return HOOK_COMMAND;
-  return `${JSON.stringify(resolve(binary))} ${HOOK_SUBCOMMAND}`;
-}
-
-// defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
-// 安装与包内模板一致；把模板里的裸命令
-// 换成共享 CLI 的绝对路径，返回结构与 merge 产物同形。
-export function defaultHooks(command = HOOK_COMMAND) {
-  const raw = readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
-  if (command === HOOK_COMMAND) return raw;
-  const doc = JSON.parse(raw);
-  for (const groups of Object.values(doc.hooks ?? {})) {
-    if (!Array.isArray(groups)) continue;
-    for (const group of groups) {
-      if (!Array.isArray(group?.hooks)) continue;
-      for (const entry of group.hooks) {
-        if (entry && typeof entry === "object" && entry.command === HOOK_COMMAND) {
-          entry.command = command;
-        }
-      }
-    }
-  }
-  return JSON.stringify(doc, null, 2) + "\n";
-}
-
 function parseHooksDoc(raw) {
   let doc;
   try {
-    doc = JSON.parse(raw);
+    doc = parseUniqueJSON(raw);
   } catch (err) {
     return { error: `不是合法 JSON: ${err.message}` };
   }
@@ -467,7 +428,7 @@ export function scrubHooks(raw, root = "", ownedExecutables = []) {
           kept.push(remaining);
         }
       }
-      if (kept.length === 0) {
+      if (groups.length && kept.length === 0) {
         delete hooks[event];
       } else {
         hooks[event] = kept;
@@ -568,11 +529,7 @@ function checkGlobalTarget({ root, statePath }, ctx) {
   if (state.hookMode !== undefined && !["plugin", "file"].includes(state.hookMode)) {
     throw Error("无法确认 Codex Hooks 来源，请检查 " + statePath);
   }
-  const agents = new Set(templateAgents().map((file) => file.rel));
-  const valid = state.files.every((file) =>
-    agents.has(file?.path) && /^[a-f0-9]{64}$/.test(file.sha256)
-  );
-  if (state.host !== "codex" || state.protocol !== PROTOCOL || !valid) {
+  if (state.host !== "codex" || state.protocol !== PROTOCOL || !validAgentFiles(state.files)) {
     throw new Error(`无法确认 Codex 全局安装清单，请先检查 ${statePath}`);
   }
   return state;
@@ -609,9 +566,22 @@ function canManageLegacyBinary(root, userRoot) {
 
 // req:codex-host#codex-native-plugin
 // 范围先由共享核心按清单判定。没有 hookMode 的全局清单来自文件安装器。
-function resolveTargets(opts, ctx) {
+function resolveTargets(opts, ctx, locks) {
   const targets = locateTargets(opts, ctx);
+  if (opts.command !== "status") {
+    ctx.goalLocks = opts.dryRun ? null : locks;
+    if (targets.scope === "project") {
+      // 全新目录由共享安装器初始化，prepareHostGoal 会在写宿主资产前再次确认。
+      if (existsSync(targets.projectRoot)) checkActiveGoal(realpathSync(targets.projectRoot), ctx.goalLocks);
+    } else {
+      // --dir 可以指向另一个项目，自动沿用全局宿主时两边都可能正在运行 Goal。
+      const roots = new Set([physicalRoot(ctx.cwd)]);
+      if (opts.projectDir) roots.add(physicalRoot(opts.projectDir));
+      for (const root of roots) checkVisibleGoals(root, ctx.goalLocks);
+    }
+  }
   checkConfigLinks(targets);
+  if (opts.command === "uninstall") readHookEvents(join(targets.root, HOOKS_REL), true);
   if (targets.scope === "global") {
     const state = checkGlobalTarget(targets, ctx);
     const existing = state && (state.hookMode ?? "file");
@@ -641,6 +611,7 @@ function resolveTargets(opts, ctx) {
       user: globalTargets(ctx).root,
       cwd,
       sameRoot,
+      allowProjectGoal: targets.scope === "project",
       ownsFileHook: targets.hookMode === "file"
         ? (hook) => isOursCommand(hook, legacyRoot(targets), paths)
         : undefined,
@@ -749,7 +720,11 @@ function hostPlugin(targets, cli, ctx) {
 }
 
 // 插件事务在子代理和技能变动之前完成，失败时原生市场、缓存与配置由插件层回退。
-function applyPlugin(targets, cli, opts, ctx) {
+function prepareComponents(targets, cli, opts, ctx) {
+  if (targets.scope === "project") {
+    ctx.goal = prepareHostGoal(ctx, opts.command);
+    return;
+  }
   if (targets.hookMode !== "plugin") return;
   const uninstall = opts.command === "uninstall";
   const plugin = hostPlugin(targets, uninstall ? undefined : cli, ctx);
@@ -772,7 +747,7 @@ function mergeOwnedConfig(targets, templates, opts, ctx) {
 
   // hooks.json 是混合所有权文件：只增删本工具条目，绝不整体替换。
   const hooksAbs = join(targets.root, HOOKS_REL);
-  const hooksRaw = ctx.readIfExists(hooksAbs);
+  const hooksRaw = ctx.goal ? ctx.goal.after : ctx.readIfExists(hooksAbs);
   let action = "unchanged";
   let content = null;
   if (hooksRaw === null || hooksRaw.trim() === "") {
@@ -791,9 +766,13 @@ function mergeOwnedConfig(targets, templates, opts, ctx) {
       content = merged.content;
     }
   }
-  if (content !== null && !opts.dryRun) {
-    writeHooks(ctx, targets, hooksAbs, content);
+  if (ctx.goal && action !== "skipped") {
+    const updated = content ?? hooksRaw;
+    action = ctx.goal.before === updated ? "unchanged" : ctx.goal.before === null ? "created" : "updated";
+    ctx.goal.commit(updated);
+    return { label: "hooks", action, path: hooksAbs, goal: ctx.goal.action };
   }
+  if (content !== null && !opts.dryRun) writeHooks(ctx, targets, hooksAbs, content);
   return { label: "hooks", action, path: hooksAbs };
 }
 
@@ -805,14 +784,20 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   // hooks.json 走键级擦除：用户其它分组、事件与顶层键必须原样留下。
   // 擦完为空才删文件。
   const hooksAbs = join(targets.root, HOOKS_REL);
-  const hooksRaw = ctx.readIfExists(hooksAbs);
-  if (hooksRaw === null) {
-    return { label: "hooks", action: "absent", path: hooksAbs };
-  }
-  const scrubbed = scrubHooks(hooksRaw, legacyRoot(targets), ownedPaths);
+  const hooksRaw = ctx.goal ? ctx.goal.after : ctx.readIfExists(hooksAbs);
+  if (!ctx.goal && hooksRaw === null) return { label: "hooks", action: "absent", path: hooksAbs };
+  const scrubbed = hooksRaw === null
+    ? { changed: true, fullyEmpty: true }
+    : scrubHooks(hooksRaw, legacyRoot(targets), ownedPaths);
   if (scrubbed.error) {
     ctx.warn(`${HOOKS_REL}: ${scrubbed.error}，未改动；请手工移除本工具的 hook 条目。`);
     return { label: "hooks", action: "skipped", path: hooksAbs };
+  }
+  if (ctx.goal) {
+    const updated = scrubbed.fullyEmpty ? null : scrubbed.content;
+    ctx.goal.commit(updated);
+    const action = updated === null ? "removed" : updated === ctx.goal.before ? "unchanged" : "updated";
+    return { label: "hooks", action, path: hooksAbs, removedRel: updated === null ? HOOKS_REL : undefined, goal: ctx.goal.action };
   }
   if (!scrubbed.changed) {
     return { label: "hooks", action: "unchanged", path: hooksAbs };
@@ -852,6 +837,7 @@ function installPlanLines(result) {
   for (const rel of stats.stale) {
     lines.push(`[dry-run] 删除 ${join(targets.root, ...rel.split("/"))}`);
   }
+  if (merge?.goal) lines.push(`[dry-run] specrune-goal: ${merge.goal} ${join(targets.root, "skills/specrune-goal")}`);
   if (merge && targets.hookMode === "plugin") lines.push(`[dry-run] 原生插件 ${merge.label}`);
   if (merge && (merge.action === "created" || merge.action === "updated")) {
     lines.push(`[dry-run] ${merge.action === "created" ? "写入" : "更新"} ${merge.path}`);
@@ -875,6 +861,7 @@ function installSummary(result) {
     `  状态文件: ${targets.statePath}\n` +
     `  CLI: global（${info.cliUsable ? info.cliPath : "PATH 回退"}）\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
+    (merge?.goal ? `  specrune-goal: ${merge.goal}\n` : "") +
     `  hook 命令: ${info.command}\n` +
     `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}${stale}\n` +
     `  hooks: ${merge?.action ?? "unchanged"}${targets.hookMode === "plugin" ? " " + merge.label : ""}\n` +
@@ -892,6 +879,7 @@ function uninstallSummary(result) {
     `  删除 ${removed.length} / 保留 ${kept.length}`,
     `  hooks: ${scrub?.action ?? "absent"}${targets.hookMode === "plugin" ? " " + scrub.label : ""}`,
   ];
+  if (scrub?.goal) lines.push(`  specrune-goal: ${scrub.goal}`);
   if (opts.dryRun && result.extra?.binary) {
     lines.push(`  [dry-run] 删除 ${result.extra.binary}`);
   }
@@ -954,6 +942,7 @@ function pluginStatus(targets, ctx) {
   const plugin = hostPlugin(targets, cli, ctx);
   const ready = plugin.installed && !plugin.incomplete;
   return {
+    goal: plugin.goal,
     pluginId: plugin.pluginId,
     path: plugin.path,
     present: plugin.installed,
@@ -964,9 +953,9 @@ function pluginStatus(targets, ctx) {
 }
 
 function statusPayload(targets, state, ctx, payload) {
-  const hooks = targets.hookMode === "plugin"
+  const { goal, ...hooks } = targets.hookMode === "plugin"
     ? pluginStatus(targets, ctx)
-    : fileStatus(targets, state, ctx);
+    : { ...fileStatus(targets, state, ctx), goal: targets.projectRoot && goalStatus(targets.projectRoot, ctx) };
   return {
     scope: targets.scope,
     projectRoot: targets.projectRoot,
@@ -981,6 +970,7 @@ function statusPayload(targets, state, ctx, payload) {
     binary: legacyBinaryStatus(targets, state),
     hookMode: targets.hookMode,
     hooks,
+    ...(goal ? { goal } : {}),
     skills: payload.skills,
     otherScope: payload.otherScope,
   };
@@ -1005,6 +995,11 @@ function statusSummary(payload, targets, ctx) {
       other.installed ? `已安装（${other.found.length} 个文件）` : "未安装"
     }`,
   ];
+  const { goal } = payload;
+  if (goal) {
+    const state = goal.supported ? (goal.installed ? "已安装" : "未安装") : "当前平台暂无原生程序";
+    lines.push(`specrune-goal: ${goal.error ?? state}，PreToolUse ${goal.hook ? "已挂载" : "未挂载"}`);
+  }
   if (payload.binary) {
     const binary = payload.binary;
     const label = binary.present
@@ -1098,8 +1093,8 @@ const adapter = {
     if (opts.scopeExplicit && opts.scope === "project" && opts.hookMode === "plugin")
       throw new core.UsageError("项目安装只能使用 --hooks file");
   },
-  beforeInstall: applyPlugin,
-  beforeUninstall: applyPlugin,
+  beforeInstall: prepareComponents,
+  beforeUninstall: prepareComponents,
   probeInstall,
   resolveTargets,
   isBinaryRel,
@@ -1124,16 +1119,30 @@ const adapter = {
   legacyWarnings,
 };
 
+// 实际范围由共享核心决定。每次调用独立持锁，覆盖 resolveTargets 至共享技能和清单写回。
+function hostInstaller(locks) {
+  return createInstaller({ ...adapter, resolveTargets: (opts, ctx) => resolveTargets(opts, ctx, locks) });
+}
+
 const installer = createInstaller(adapter);
 export const { parse } = installer;
 
 // 编程调用可跳过命令行解析，仍须走安装互斥检测。
+function changeHost(command, opts) {
+  const locks = new GoalLocks();
+  try {
+    return hostInstaller(locks)[command]({ ...opts, command });
+  } finally {
+    locks.close();
+  }
+}
+
 export function install(opts) {
-  return installer.install({ ...opts, command: "install" });
+  return changeHost("install", opts);
 }
 
 export function uninstall(opts) {
-  return installer.uninstall({ ...opts, command: "uninstall" });
+  return changeHost("uninstall", opts);
 }
 
 export function status(opts) {
@@ -1141,13 +1150,14 @@ export function status(opts) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  if (argv[0] !== "plugin") return installer.main(argv);
-  return pluginCommand(argv.slice(1), {
-    core,
-    sameRoot,
-    version: PKG.version,
-    defaultHooks,
-    hookCommandForBinary,
-  });
+  const locks = new GoalLocks();
+  try {
+    if (argv[0] !== "plugin") return await hostInstaller(locks).main(argv);
+    return pluginCommand(argv.slice(1), {
+      core, locks, sameRoot, version: PKG.version, defaultHooks, hookCommandForBinary,
+    });
+  } finally {
+    locks.close();
+  }
 }
 export { adapter };
