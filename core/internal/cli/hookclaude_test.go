@@ -264,6 +264,7 @@ func TestHookClaudeEnvFileRoutesCLI(t *testing.T) {
 	}
 	clearRoutingEnvironment(t)
 	root := newHookClaudeRepo(t)
+	taskName := createTestTask(t, root)
 	envFile := filepath.Join(t.TempDir(), "env.sh")
 	t.Setenv("CLAUDE_ENV_FILE", envFile)
 	t.Setenv("CODEX_THREAD_ID", "outer-codex")
@@ -311,7 +312,7 @@ func TestHookClaudeEnvFileRoutesCLI(t *testing.T) {
 	t.Setenv(claudeEnvSessionVar, values[0])
 	t.Setenv(specrune.EnvContextID, values[1])
 	app := &App{Cwd: root, Stdin: strings.NewReader("")}
-	for _, args := range [][]string{{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"}, {"task", "current", "--json"}, {"context", "--mode", "volatile"}, {"task", "finish", "--json"}} {
+	for _, args := range [][]string{{"task", "start", taskName, "--allow-empty-context"}, {"task", "current", "--json"}, {"context", "--mode", "volatile"}, {"task", "finish", "--json"}} {
 		if code, out, diag := runRoutingCLI(app, args...); code != 0 {
 			t.Fatalf("hook environment to CLI %v: %d %s %s", args, code, out, diag)
 		}
