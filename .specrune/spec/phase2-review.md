@@ -45,8 +45,8 @@ finding 必须能追溯到 (a) `prd.md` 的验收标准/需求、(b) `check.json
 只有主会话写最终 `Verdict` 并决定运行 `specrune task finish`。check 子代理可以
 宣布某轮 red；在条件 1-4 成立时可以报 green candidate。
 
-minor/nit 可由 reviewer 记录理由后直接 `deferred`；blocker/major 的
-`rejected` / `deferred` 需用户确认。
+minor/nit 可由 reviewer 记录理由后直接 `deferred`；blocker/major 不得被
+`rejected` / `deferred`，只能修到被下一轮 fresh check 标 `verified`。
 
 **R4 fix 轮由 implement 执行**
 
@@ -57,19 +57,23 @@ fix 记录，不自行把 finding 标为 closed；`dispatch.implement=inline` �
 green；check 子代理只报 `Candidate: green|red`，最终 `Verdict` 与 `task finish`
 由主会话决定。
 
-**R5 轮次上限**
+**R5 策略检查点与硬死锁**
 
-默认最多 **3 轮**。第 3 轮仍 red，主会话停止并把账本交给用户：追加预算、接受/延期剩余项、
-或拆 follow-up——上限是熔断不是永久禁止。inline 模式的 fresh 新鲜度较弱，账本要标
+激活后不再询问用户：默认在第 **3 轮**仍 red 时做一次策略检查点——重读 `prd.md`、规范与
+账本，加载 `specrune-break-loop`，改变方案（回滚自己改坏的形状、把缺失上下文补进
+manifest），然后继续 fresh 轮；不得把账本交给用户，也不得用相同方案开第 4 轮。只有
+硬死锁（互斥的验收标准、缺凭据/权限）才结束运行：证据写入 `review.md` 与会话记录并报告；
+不得改验收标准强行变绿。inline 模式的 fresh 新鲜度较弱，账本要标
 `inline: weaker freshness`，最终 green 最好切回子代理再确认一次。
 
 **R6 模板落地**
 
 两套模板（native / tdd）的 Phase 编号与面包屑变体名是源码事实（`core/internal/specrune/` 的
-`DefaultWorkflowMD` 与 tdd 模板），本文件不抄。要守的是三条：每个 Phase 2 面包屑变体都必须
+`DefaultWorkflowMD` 与 tdd 模板），本文件不抄。要守的是四条：每个 Phase 2 面包屑变体都必须
 表达 **fresh → fix → repeat**；基础块 ≤ 6 行，必做步用 `Steps 2.x-2.y` 或单点引用保证可达；
-`dispatch.implement=inline` 时 fix 轮由主会话就地执行，其余由 implement 子代理执行。文案权威
-在 `specrune-review` 技能，模板只承载流程与账本位置。
+`dispatch.implement=inline` 时 fix 轮由主会话就地执行，其余由 implement 子代理执行；面包屑与
+正文必须写「never ask the user」与「策略检查点换方案、不交账本」。文案权威在
+`specrune-review` 技能，模板只承载流程与账本位置。
 
 **R7 变异证据**
 
@@ -91,12 +95,12 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 
 ## 已知边界 {#phase2-review-known-limits}
 
-**没有硬闸门。** `task finish` 不检查 `review.md`；模型仍可能跳过循环。缓解是
-面包屑的「repeat until」、技能/agent 双契约、账本可审计与测试锁关键句。若实测
-仍失效，再加 `task finish` 闸门（需 task schema/CLI 改动，本契约不做）。
+**没有硬闸门。** `task finish` 不检查 `review.md`；模型仍可能跳过循环或停下询问。
+缓解是面包屑的「never ask the user / repeat until green」、技能/agent 双契约、账本可审计与
+测试锁关键句。若实测仍失效，再加 `task finish` 闸门（需 task schema/CLI 改动，本契约不做）。
 
-**轮次成本。** 每轮两次派发（check + fix），3 轮上限兜底；minor/nit 可 defer，
-避免 nit 绑架收尾。
+**轮次成本。** 每轮两次派发（check + fix），策略检查点强制换思路；minor/nit 可 defer，
+避免 nit 绑架收尾；硬死锁才停。
 
 **inline 新鲜度弱。** 同一会话无法获得全新上下文；账本标注 weaker freshness，
 最终 green 优先切回 subagent。
@@ -117,10 +121,11 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 - `workflow_consistency_test.go` 的 `TestPhase2ReviewLoopContract`：
   两份模板的 review/fix 步骤正文必须含 `review.md`、fresh、green、
   `only permitted write` / `does not make the round red`、
-  `no new blocker/major`、`3 review rounds`、`Candidate:`/`Verdict:`、
-  状态词与「does not close」。
+  `no new blocker/major`、`strategy checkpoint`、`never ask the user`、
+  `Candidate:`/`Verdict:`、状态词与「does not close」；并反向禁止
+  `hand the ledger`、`needs the user's agreement` 回流。
 - `TestPhase2BreadcrumbsCarryReviewLoop`：native 四个 / tdd 三个 Phase 2
-  面包屑变体都含账本、fresh、green、closed 与 `task finish`，且 ≤ 6 行。
+  面包屑变体都含账本、fresh、green、closed、`never ask the user` 与 `task finish`，且 ≤ 6 行。
 - `breadcrumb_content_test.go` 的 `TestImplementInlineBlockFixesInSession`：
   implement-inline 块的 2.3 由主会话就地修，且块内不得再出现
   `dispatch specrune-implement`。
@@ -142,6 +147,7 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 把它当用户改过的文件保护。改模板时只手工同步变化的句子，逐字与渲染结果一致；不要 `--force`（会冲掉
 定制），不手改哈希。未跑过 check 的旧任务没有
 `review.md`；第一轮 check 创建它，trivial 任务不受影响。`Proof:` 行只是账本里的一种事件，存量 `review.md`
-不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。
+不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。DSH 的 `specrune-goal` 技能同步新契约：
+`task start` 确认的同一人类轮创建 goal，评审策略检查点与 `specrune-review` 一致，不再 3 轮交账本。
 
 验证：go test ./internal/specrune ./internal/cli（workflow sync 与模板哈希断言）。

@@ -193,6 +193,9 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
    overwriting work you did not create, rewriting git history, force-pushing, or
    changing production configuration: state the impact and get the user's
    agreement first. Automatic commits the workflow itself requires are exempt.
+7. **After activation, run to archive.** ` + "`task start`" + ` is the last user
+   confirmation. Once a task is ` + "`in_progress`" + `, run Phase 2 and Phase 3 without
+   stopping to ask; the user watches and can interrupt at any time.
 
 ## SpecRune System
 
@@ -338,8 +341,8 @@ Implement against the specs and the plan, then check the result against both.
 [workflow-state:in_progress]
 Phase 2 — Execute. Active task: {task}
 Steps 2.1-2.3: specrune-before-dev; dispatch specrune-implement; fresh specrune-check writes review.md; fix and repeat.
-Green: no new blocker/major, every old finding closed; then specrune task finish (Phase 3).
-Step text: specrune context --mode phase --step N.N
+Autonomous: never ask the user; loop until green (no new blocker/major, closed), then specrune task finish (Phase 3).
+Round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ` + "```" + `
 
@@ -347,8 +350,9 @@ Step text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
-Steps 2.1-2.3 yourself in this session, no sub-agents: specrune-before-dev; implement, then fresh review against check.jsonl writes review.md; fix and repeat.
-Green: no new blocker/major, every old finding closed; then specrune task finish. Step text: specrune context --mode phase --step N.N
+Steps 2.1-2.3 in this session, no sub-agents: specrune-before-dev; implement, fresh review against check.jsonl writes review.md; fix, repeat.
+Autonomous: never ask the user; loop until green (no new blocker/major, closed), then specrune task finish. Round 3 red: change approach, no handoff.
+Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
 ` + "```" + `
 
@@ -357,8 +361,8 @@ Green: no new blocker/major, every old finding closed; then specrune task finish
 [workflow-state:in_progress-implement-inline]
 Phase 2 — Execute (implement inline). Active task: {task}
 Step 2.1: specrune-before-dev; implement in this session; keep implement.jsonl curated.
-Step 2.2: dispatch a fresh specrune-check; review.md. Step 2.3 fix open findings yourself; repeat until green (no new blocker/major, all closed), then specrune task finish.
-Step text: specrune context --mode phase --step N.N
+Step 2.2: dispatch a fresh specrune-check; review.md. Step 2.3 fix open findings yourself; repeat until green (no new blocker/major, closed), then specrune task finish.
+Autonomous: never ask the user; round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-implement-inline]
 ` + "```" + `
 
@@ -367,23 +371,24 @@ Step text: specrune context --mode phase --step N.N
 [workflow-state:in_progress-check-inline]
 Phase 2 — Execute (check inline). Active task: {task}
 Step 2.1: specrune-before-dev; dispatch specrune-implement; keep implement.jsonl curated.
-Step 2.2: run a fresh check pass yourself against check.jsonl; write review.md. Step 2.3 fix and repeat; green = no new blocker/major, all findings closed; then specrune task finish.
-Step text: specrune context --mode phase --step N.N
+Step 2.2: run a fresh check against check.jsonl; write review.md. Step 2.3 fix and repeat; green = no new blocker/major, closed; then specrune task finish.
+Autonomous: never ask the user; round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-check-inline]
 ` + "```" + `
 
 ### Phase 3: Finish
 
 Verify, update the specs the change made stale, commit, open the PR, then record and
-archive — all on the task branch, before it merges. Merging is the human's call.
+archive — all on the task branch, before it merges, without further confirmation.
+Merging is the human's call.
 
 <!-- Per-turn breadcrumb: Phase 3 (status='completed') -->
 ` + "```" + `
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.2 Spec update: specrune-update-spec; Read the target spec before editing; skip typo-level changes; promote only cross-task, long-lived, verifiable rules, otherwise prompt.
+Step 3.2 Spec update: specrune-update-spec; Read the target spec before editing; skip typo-level changes; promote only cross-task, long-lived, verifiable rules, else keep in the session record.
 Steps 3.3-3.4: commit code+specs, push branch, open PR; verify acceptance criteria; specrune task finish; specrune session record; specrune task archive <task>; push.
-Never merge or push base. Step text: specrune context --mode phase --step N.N
+Never merge or push base. No questions: run straight through. Step: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
 [workflow-state:canceled]
@@ -523,7 +528,9 @@ specrune task start <task>
 Ask the user before running this. Activation is where the plan stops being a draft:
 ` + "`task start`" + ` flips the status and binds the pointer, so anything the user wanted
 changed in ` + "`prd.md`" + ` has to be settled first. Show the slug, the goal and the
-acceptance criteria, wait for a yes, then run it.
+acceptance criteria, wait for a yes, then run it. This is the last confirmation:
+once activated, Phases 2-3 run to archive without asking; the user can
+interrupt at any time.
 
 This binds the task to this session, flips ` + "`planning`" + ` → ` + "`in_progress`" + `, and records
 the checked-out branch. The breadcrumb moves to ` + "`[workflow-state:in_progress]`" + `.
@@ -571,13 +578,20 @@ behavior is ` + "`verified`" + ` only when its ` + "`Proof:`" + ` line is there 
 ` + "`specrune-review`" + ` skill). Green requires **no new blocker/major**
 and every finding terminal (` + "`verified`" + ` / ` + "`rejected`" + ` / ` + "`deferred`" + `); ` + "`open`" + ` and
 ` + "`fixed`" + ` are still unfinished. Minor/nit may be deferred with a reason;
-rejecting or deferring a blocker/major needs the user's agreement.
+a blocker/major is never rejected or deferred — it stays open until fixed and
+verified.
 
 The check agent records ` + "`Candidate: green|red`" + ` for the round; the main session
 confirms it and records the final ` + "`Verdict: green|red`" + ` in ` + "`review.md`" + `.
 
-The main session stops at 3 review rounds by default. If round 3 is still red,
-it hands the ledger to the user instead of opening another round.
+Never ask the user: after activation the loop runs to green. Three red rounds
+are a **strategy checkpoint**, not a handoff — if round 3 is still red, stop
+repeating the same approach: re-read ` + "`prd.md`" + `, the specs and the ledger, load
+` + "`specrune-break-loop`" + `, change the approach (rollback a wrong shape, add missing
+context to the manifests), then continue with fresh rounds. Only a hard deadlock —
+contradictory acceptance criteria or a missing credential/permission — ends the
+run: record the evidence in ` + "`review.md`" + ` and the session record and report it;
+never edit the acceptance criteria to force green.
 
 #### 2.3 Fix findings and re-review ` + "`[required · repeatable]`" + `
 
@@ -589,10 +603,10 @@ for a blocker/major fix that changes runtime behavior it also records the
 an assertion. It does not close findings — only the next fresh check can mark
 them ` + "`verified`" + `.
 
-Then return to 2.2 with a new check dispatch. Default cap: **3 review rounds**.
-If round 3 is still red, stop and hand the ledger to the user: extend the budget
-explicitly, accept or defer the remainder, or split a follow-up task. The cap is
-a circuit breaker, not a permanent ban.
+Then return to 2.2 with a new check dispatch. At the strategy checkpoint (3 red
+rounds) change the approach and keep going — never hand the ledger to the user.
+A blocker/major is fixed, not deferred or rejected; minor/nit may be deferred
+with a reason.
 
 #### 2.4 Rollback ` + "`[on demand]`" + `
 
@@ -613,8 +627,17 @@ If this change introduced a pattern, contract or convention that the specs do no
 describe, update them now. Read the target spec file before editing it — a
 duplicate section is worse than a missing one.
 
-Skip this for changes that introduce nothing new. Updating specs for a typo fix
-is noise that makes the real spec changes harder to find.
+The trigger is decidable: if a spec sentence that exists today would be wrong
+after this change (command/flag/output contract, field format or boundary,
+error semantics, injection/install behavior), you owe the update. For an
+internal refactor, test fix or wording change, skip it and record "no spec
+sentence goes stale" in the session record. Updating specs for a typo fix is
+noise that makes the real spec changes harder to find.
+
+For structured decision summaries and ` + "`Promote:`" + ` candidates, promote only a
+cross-task, long-lived, verifiable, currently valid rule with a clear target,
+conflict result and supersedes relation; otherwise keep it in the task record
+and record it in the session record — do not prompt or block archive.
 
 #### 3.3 Commit and open the PR ` + "`[required · once]`" + `
 
@@ -622,16 +645,17 @@ Commit the code and the spec updates together. A spec change without the code it
 describes cannot be reviewed.
 
 Then push the task branch and open the PR (body: "Closes #<issue>" when the task
-is tracked online). Stop there: **merging is the user's action.** Do not run
-gh pr merge, do not merge into the base branch yourself, and never push to base.
+is tracked online). Run straight through without asking. Stop there:
+**merging is the user's action.** Do not run gh pr merge, do not merge into the
+base branch yourself, and never push to base.
 
 No remote or no PR flow (local single-author repo)? Skip the push/PR half and keep
 the commit on the task branch.
 
 #### 3.4 Record and archive on the branch
 
-Verify every acceptance criterion in ` + "`prd.md`" + ` before archiving. Then, on the task
-branch and **before the PR merges**:
+Verify every acceptance criterion in ` + "`prd.md`" + ` before archiving, then run the
+finish chain without asking. On the task branch and **before the PR merges**:
 
 ` + "```bash" + `
 specrune task finish
