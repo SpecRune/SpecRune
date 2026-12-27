@@ -1,0 +1,3 @@
+{"file":".specrune/spec/phase2-review.md","reason":"review 闭环、账本、green 与轮次规则要改的契约"}
+{"file":".specrune/spec/workflow-surface-consistency.md","reason":"模板/技能表面一致性守护"}
+{"file":".specrune/spec/task-workflow.md","reason":"工作流契约与决策摘要提升规则"}

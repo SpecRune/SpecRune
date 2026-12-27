@@ -94,6 +94,50 @@
 
 ---
 
+## 激活后自动闭环（human-on-the-loop） {#autonomous-after-start}
+
+### 契约 {#autonomous-after-start-contract}
+
+**R1 唯一人工闸门是 `task start`**：Phase 1 的「Ask the user before running」确认保留
+（req:workflow-surface-consistency#contract R6）。用户确认并激活后，Phase 2（implement →
+fresh check → fix 直到 green）与 Phase 3（update spec → commit/push/PR → session record →
+finish → archive）不再停下询问；merge 仍归用户、禁止 push base
+（req:task-lifecycle#wrapup-rides-the-pr）。
+
+**R2 review 不停，3 轮换思路**：blocker/major 只能修复并由 fresh 轮标 `verified`，agent
+不得 rejected/deferred；minor/nit 可带理由 deferred。第 3 轮仍 red 是策略检查点（重读
+需求/规范/账本、加载 `specrune-break-loop`、换方案/回滚自己改坏的形状/补 manifest），然后
+继续 fresh 轮，不得交账本给用户。只有硬死锁（互斥验收标准、缺凭据/权限）才结束运行：
+证据写入 `review.md` 与会话记录并报告；不得改验收标准强行变绿
+（req:phase2-review#phase2-review-contract）。
+
+**R3 收尾不停**：spec 更新以「现有 spec 句子会不会因此变错」为可判定触发；跳过时在会话
+记录写「no spec sentence goes stale」。决策摘要/`Promote:` 候选提升条件不清时留在任务
+记录并写会话记录，不再 prompt。`specrune-finish-work` 不再 ask once：只归档绑定任务，
+其它已完成任务列在会话记录；不确定 dirty path 按无关处理并记录。
+
+**R4 DSH goal 与默认对齐**：`specrune-goal` 技能在 `task start` 确认的同一人类轮创建
+goal（该确认即授权），默认无人值守到归档；`ask_user_question` 只留给硬死锁或用户自有
+决策；评审策略检查点与 `specrune-review` 一致。
+
+### 非目标 {#autonomous-after-start-non-goals}
+
+不改 `task start` 闸门与 Phase 1 交互；不改 merge 归属；不改 task schema/CLI、不加
+`task finish` 的 review 硬闸门；不改 DSH 宿主实现；不引入新的循环机制。
+
+### 守护机制 {#autonomous-after-start-guard}
+
+`TestAutonomousAfterStartContract` 锁两套模板与共享技能：必须含自动闭环与策略检查点
+token，禁止旧停点（`hands the ledger to the user`、`needs the user's agreement`、
+`otherwise prompt`、`ask once`、`stop and prompt`）回流；
+`TestConfirmationGateLivesInTruthLayer` 继续锁 `task start` 确认；
+`TestPhase2ReviewLoopContract`/`TestPhase2BreadcrumbsCarryReviewLoop` 锁 Phase 2；
+DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点轮次一致。
+
+验证：go test ./internal/specrune（工作流/技能/agent 一致性）；node --test plugins/dsh/test/*.mjs。
+
+---
+
 ## 任务决策摘要的受控提升 {#decision-summary-promotion}
 
 任务 design.md 的结构化决策摘要（选择、原因、代价/权衡、影响范围、重新评估条件）才是提升候选的输入。review/finish 逐条检查跨任务、长期有效、可验证、当前仍有效四项条件，且目标 spec、冲突结果、取代关系必须明确。合格摘要通过 `specrune-update-spec` 以最小补丁写入现行 spec，保留来源任务及 `取代：req:<file>#<slug>`；不安全或写入失败只提示并保留任务记录，不阻断归档。不得复制或过滤整份 design、创建独立决策目录、写 session/mem，或回溯已归档任务。——来源任务：`11-27-decision-promotion-loop`。

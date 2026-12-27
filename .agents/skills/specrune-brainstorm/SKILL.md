@@ -111,7 +111,7 @@ discovering intent.
   only a cross-task, long-lived, verifiable, currently valid rule with an
   unambiguous target spec, conflict result, and supersedes relation may be
   auto-written to an existing spec. Do not scan or extract the whole design;
-  otherwise only prompt.
+  otherwise keep it in the task record and note it in the session record.
 - `implement.md` (complex tasks) — ordered checklist, validation commands,
   risky files/rollback points, pre-start checks; not a manifest replacement.
 
