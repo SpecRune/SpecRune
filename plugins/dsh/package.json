@@ -1,6 +1,6 @@
 {
   "name": "specrune-dsh-host",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "SpecRune 宿主桥：逐轮上下文注入 + specrune 子代理 provider（implement/check/research）",
   "type": "module",
   "main": "plugin.js",
@@ -33,7 +33,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.3"
+    "dsh": "^0.4.0-rc.1"
   },
   "scripts": {
     "test": "node --test"
