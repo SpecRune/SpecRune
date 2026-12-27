@@ -277,6 +277,8 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 		"specrune task finish",
 		"never declares the task green or finished",
 		"3 review rounds",
+		"strategy checkpoint",
+		"never ask the user",
 		"does not close findings",
 		"open",
 		"fixed",
@@ -288,7 +290,7 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 			t.Errorf("specrune-review 缺 check 子代理边界 %q", want)
 		}
 	}
-	for _, stale := range []string{"never declare green after editing files", "The round edited no files"} {
+	for _, stale := range []string{"never declare green after editing files", "The round edited no files", "needs the user's agreement", "hands the ledger to the user"} {
 		if strings.Contains(body, stale) {
 			t.Errorf("specrune-review 仍保留旧的无豁免文案 %q", stale)
 		}

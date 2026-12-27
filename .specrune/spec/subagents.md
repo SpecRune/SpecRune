@@ -86,7 +86,7 @@ DSH 集成是标准组合包：经插件管理器装进 profile 的 node_modules
 
 ## check 子代理的 review 轮次与账本边界 {#check-review-round-boundary}
 
-check 子代理只做**一轮** fresh 复审，循环由主会话驱动；账本格式、状态机、green 条件与 3 轮预算见 req:phase2-review#phase2-review-contract。
+check 子代理只做**一轮** fresh 复审，循环由主会话驱动并自动跑到底（不再把账本交给用户）；账本格式、状态机、green 条件与策略检查点见 req:phase2-review#phase2-review-contract。
 
 - 先逐条验证 `open` / `fixed` 旧 finding，再找新问题；同一问题沿用原 id，旧 finding 由 fresh check 关闭。
 - 新 finding 写入 `review.md`；角色不能写时返回主会话落账。

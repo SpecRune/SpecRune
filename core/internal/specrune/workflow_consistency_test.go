@@ -224,8 +224,9 @@ func containsFold(body, needle string) bool {
 
 // TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:phase2-review#phase2-review-contract）。
 //
-// 这个闭环只靠模板与技能文案落地：任一模板丢掉账本、fresh、green 或 3 轮上限，
-// 模型就会退回「check 一次就 task finish」的旧行为，而代码里没有任何硬闸门会报错。
+// 这个闭环只靠模板与技能文案落地：任一模板丢掉账本、fresh、green 或策略检查点，
+// 模型就会退回「check 一次就 task finish」或「三轮仍红就交账本」的旧行为，
+// 而代码里没有任何硬闸门会报错。
 func TestPhase2ReviewLoopContract(t *testing.T) {
 	steps := map[string]struct{ review, fix string }{
 		NativeWorkflowID: {review: "2.2", fix: "2.3"},
@@ -245,7 +246,10 @@ func TestPhase2ReviewLoopContract(t *testing.T) {
 				"only permitted write",
 				"does not make the round red",
 				"no new blocker/major",
-				"3 review rounds",
+				"strategy checkpoint",
+				"never ask the user",
+				"hard deadlock",
+				"never rejected or deferred",
 				"Candidate:",
 				"Verdict:",
 				"append-only",
@@ -264,10 +268,20 @@ func TestPhase2ReviewLoopContract(t *testing.T) {
 			if containsFold(review, "The round edited no files") {
 				t.Errorf("步骤 %s 正文退回「edited no files」而无账本豁免：\n%s", spec.review, review)
 			}
+			for _, stale := range []string{"hands the ledger to the user", "needs the user's agreement", "stop and hand the ledger"} {
+				if containsFold(review, stale) {
+					t.Errorf("步骤 %s 正文仍保留旧人工停点 %q：\n%s", spec.review, stale, review)
+				}
+			}
 			fix := stepBodyText(t, tpl.Content, spec.fix)
-			for _, must := range []string{"review.md", "implement", "dispatch.implement", "inline", "does not close"} {
+			for _, must := range []string{"review.md", "implement", "dispatch.implement", "inline", "does not close", "strategy checkpoint", "never hand the ledger to the user"} {
 				if !containsFold(fix, must) {
 					t.Errorf("步骤 %s 正文缺 %q（fix 轮契约失守）：\n%s", spec.fix, must, fix)
+				}
+			}
+			for _, stale := range []string{"stop and hand the ledger", "needs the user's agreement"} {
+				if containsFold(fix, stale) {
+					t.Errorf("步骤 %s 正文仍保留旧人工停点 %q：\n%s", spec.fix, stale, fix)
 				}
 			}
 		})
@@ -299,6 +313,7 @@ func TestPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
 				for _, must := range []string{
 					"review.md", "fresh", "green", "no new blocker/major",
 					"closed", "specrune task finish",
+					"never ask the user", "change approach",
 				} {
 					if !containsFold(body, must) {
 						t.Errorf("%s 块缺 %q（review 闭环在逐轮通道里丢了）：\n%s", name, must, body)
@@ -361,6 +376,66 @@ func stepSection(content, id string) (string, bool) {
 		return strings.Join(lines[i:end], "\n"), true
 	}
 	return "", false
+}
+
+// TestAutonomousAfterStartContract：激活后自动闭环（req:task-workflow#autonomous-after-start-contract）。
+//
+// 停点文案是模型停止询问的唯一依据；任何一面把旧句式带回来，自动闭环就在那一面失守。
+func TestAutonomousAfterStartContract(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			if !containsFold(tpl.Content, "After activation, run to archive") {
+				t.Errorf("模板缺激活后自动闭环原则")
+			}
+			if !containsFold(tpl.Content, "last confirmation") {
+				t.Errorf("模板缺「task start 是最后确认」的说明")
+			}
+			for _, stale := range []string{"hands the ledger to the user", "needs the user's agreement", "otherwise prompt"} {
+				if containsFold(tpl.Content, stale) {
+					t.Errorf("模板仍含旧停点 %q", stale)
+				}
+			}
+		})
+	}
+	skills := map[string]struct {
+		want   []string
+		stales []string
+	}{
+		"specrune-review": {
+			want:   []string{"strategy checkpoint", "never ask the user", "hard deadlock", "never rejected or deferred"},
+			stales: []string{"needs the user's agreement", "hands the ledger to the user", "stop and hand the ledger"},
+		},
+		"specrune-finish-work": {
+			want:   []string{"without asking the user", "do not ask", "session record"},
+			stales: []string{"ask once", "and prompt"},
+		},
+		"specrune-update-spec": {
+			want:   []string{"do not prompt", "session record"},
+			stales: []string{"stop\n   and prompt"},
+		},
+		"specrune-brainstorm": {
+			want:   []string{"session record"},
+			stales: []string{"otherwise only prompt"},
+		},
+	}
+	for name, spec := range skills {
+		t.Run(name, func(t *testing.T) {
+			body := skillAsset(t, name)
+			for _, want := range spec.want {
+				if !hasNorm(body, want) {
+					t.Errorf("%s 缺自动闭环契约 %q", name, want)
+				}
+			}
+			for _, stale := range spec.stales {
+				if hasNorm(body, stale) {
+					t.Errorf("%s 仍含旧人工停点 %q", name, stale)
+				}
+			}
+		})
+	}
+	if !containsFold(installedWorkflowMD(t), "never ask the user") {
+		t.Error("安装副本 .specrune/workflow.md 缺自动闭环规则")
+	}
 }
 
 // TestCompletedBreadcrumbPointsAtSpecUpdateStep：completed 块引用的 step 必须是正文里的

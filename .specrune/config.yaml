@@ -130,7 +130,7 @@ spec_check:
 #   implement: auto
 #   check: auto
 external_tracker:
-  mode: online
+  mode: local
   type: github
   owner: SpecRune
   project: SpecRune
