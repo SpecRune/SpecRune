@@ -16,7 +16,7 @@ description: Quality check changes against task requirements and specs. Use in t
 
 If you are the dispatched `specrune-check` sub-agent:
 
-- Use the task path from the parent's prompt or curated context; do not infer it from `task current` or another session.
+- Use the task path from the parent's prompt; do not infer it from `task current` or another session.
 - Do not create, start, finish, or archive tasks; do not commit.
 - Do not edit specs. Report drift to the parent, which decides whether to load `specrune-update-spec`; a passed check hands off to `specrune-finish-work`.
 - Fix mechanical and local issues in scope when allowed; otherwise report them. For design or judgment calls, report the evidence and stop.
@@ -75,20 +75,20 @@ Rules:
 A round is green only when:
 
 1. It is a **fresh check** (new dispatch, or inline pass from the ledger, not previous memory).
-2. The round edited no code, specs, task artifacts, or templates; the only permitted write is `review.md`. If it fixed anything outside the ledger, its verdict stays **red** and a fresh round must verify. **A round that edited code or artifacts cannot be green.**
+2. The round edited no code, specs, task artifacts, or templates; the only permitted write is `review.md`. If it fixed anything outside the ledger, its verdict stays **red** and a fresh round must verify.
 3. It has no new blocker/major finding.
 4. Every finding is terminal: `verified`, `rejected` or `deferred`; `open` and `fixed` are unfinished.
 5. It records `Candidate: green`; the main session confirms and records the final `Verdict: green`. Only the main session can declare green or run `specrune task finish`.
 
-Minor/nit may be deferred with a reason. Rejecting or deferring a blocker/major needs the user's agreement.
+Minor/nit may be deferred with a reason. A blocker/major is never rejected or deferred — it stays open until fixed and verified.
 
 ### Fix rounds
 
 The main session drives fresh check → fix → fresh check. The **implement** sub-agent reads open findings in `review.md`, fixes them, and appends a fix record under each (`Fix1 fixed: …`). It does not close findings — only the next fresh check marks them `verified`. With `dispatch.implement` = `inline`, the main session fixes in place.
 
-### Round cap
+### Strategy checkpoint
 
-Default: **3 review rounds**. If round 3 is still red, the main session stops and hands the ledger to the user: extend the budget explicitly, accept/defer the rest, or split a task. The cap is a circuit breaker, not a ban. Inline mode has weaker freshness: record `inline: weaker freshness` in the ledger and prefer a sub-agent round for final green.
+Default: **3 review rounds** — a strategy checkpoint: never ask the user; the loop runs to green. Still red in round 3 → change the approach, not handoff: re-read `prd.md`, the specs and the ledger, load `specrune-break-loop`, then continue with fresh rounds. Only a hard deadlock (contradictory criteria, missing credential/permission) stops the run — record it in `review.md` and the session record. Inline mode has weaker freshness: record `inline: weaker freshness` in the ledger and prefer a sub-agent round for final green.
 
 ### Cloud mirror
 
@@ -103,7 +103,7 @@ git status
 
 ## Step 2: Read requirements and specs
 
-Read the task artifacts first (`prd.md`, then `design.md` / `implement.md` when present — online mode: `specrune task doc <task> <doc>`), then the applicable specs. For each changed package/layer read its spec index and follow it into concrete guidelines, including cross-cutting guides:
+Read the task artifacts first (`prd.md`, then `design.md` / `implement.md` when present — online mode: `specrune task doc <task> <doc>`), then the applicable specs: for each changed package/layer read its spec index and follow it into concrete guidelines, plus `spec/guides/index.md`.
 
 ```bash
 specrune task show <task>
@@ -115,13 +115,13 @@ cat .specrune/spec/guides/index.md
 
 ## Step 3: Run project checks
 
-Run lint, type-check and test commands; fix failures before going on.
+Run lint, type-check and tests; fix failures before going on.
 
 ## Step 4: Review against the checklist
 
 ### Decision promotion check
 
-For each structured decision summary: promote only when the rule is cross-task, long-lived, verifiable, and currently valid, with an unambiguous target spec, conflict result, and supersedes relation; otherwise keep it in the task record and prompt. A one-off detail, unverified judgment, or process note stays in the record. When clear, record `Promote: <summary> → <spec>#<slug>` in the ledger; leave the write to `specrune-finish-work` — a round that edits specs cannot be green. Never scan or extract the whole design, write session/mem, or revisit archived tasks. Never block finish/archive on a failed promotion.
+For each structured decision summary: promote only when the rule is cross-task, long-lived, verifiable, and currently valid, with an unambiguous target spec, conflict result, and supersedes relation; otherwise keep it in the task record and note it in the session record. When clear, record `Promote: <summary> → <spec>#<slug>` in the ledger; leave the write to `specrune-finish-work` — a round that edits specs cannot be green. Never scan or extract the whole design, write session/mem, or revisit archived tasks. Never block finish/archive on a failed promotion.
 
 **Code quality** — linter, type checker and tests pass; no debug logging, suppressed warnings or type-safety bypasses.
 
@@ -135,10 +135,10 @@ For each structured decision summary: promote only when the rule is cross-task, 
 
 ## Step 5: Cross-layer dimensions (skip if single-layer)
 
-- **Data flow** — trace one read and one write path end to end; types, schemas and errors pass cleanly.
+- **Data flow** — trace one read/write path end to end; types, schemas and errors pass.
 - **Code reuse** — search existing similar code first; extract a repeated value only when callers must change together.
 - **Imports** — right paths, no cycles.
-- **Same-layer consistency** — other places using the same concept behave the same way.
+- **Same-layer consistency** — other places using the same concept behave the same.
 
 ## Step 6: Report and fix
 
@@ -147,4 +147,4 @@ Record every violation in `review.md` and `Candidate: green|red`. Then:
 - **Mechanical/local** (lint nit, missing type, wrong import, dead branch, failing assertion) → fix in place when allowed; otherwise report the exact fix and re-run checks. The round is now **red**; the next fresh round verifies. Writing `review.md` does not count.
 - **Design/judgment** (shared concept name, module boundary, public interface, behavior owner) → record evidence and recommendation, then stop; do not rewrite silently.
 
-If a fix would touch files outside the task's scope, say so and stop.
+Out-of-scope fix: record it as a deferred minor/nit and note a next-step in the session record.

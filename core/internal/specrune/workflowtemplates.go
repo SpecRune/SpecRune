@@ -93,6 +93,9 @@ parses the [workflow-state:*] blocks below.
    overwriting work you did not create, rewriting git history, force-pushing, or
    changing production configuration: state the impact and get the user's
    agreement first. Automatic commits the workflow itself requires are exempt.
+7. After activation, run to archive. task start is the last user
+   confirmation. Once a task is in_progress, run Phase 2 and Phase 3 without
+   stopping to ask; the user watches and can interrupt at any time.
 
 ## SpecRune System
 
@@ -163,7 +166,7 @@ Write the test that expresses the requirement, watch it fail, then implement.
 Phase 2 — Execute (TDD). Active task: {task}
 Steps 2.1-2.3: specrune-before-dev; red, green, refactor.
 Step 2.4 dispatch specrune-check — fresh; findings go to review.md. Step 2.5 fix open findings, then repeat 2.4-2.5.
-Green: no new blocker/major, every old finding closed; then specrune task finish. Step text: specrune context --mode phase --step N.N
+Autonomous: never ask the user; green = no new blocker/major, closed; then specrune task finish. Round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ~~~
 
@@ -172,7 +175,7 @@ Green: no new blocker/major, every old finding closed; then specrune task finish
 Phase 2 — Execute (TDD, inline mode). Active task: {task}
 Steps 2.1-2.3 in this session: specrune-before-dev; red, green, refactor.
 Step 2.4 own fresh check against check.jsonl writes review.md; no specrune-check sub-agent. Step 2.5 fix open findings; repeat 2.4-2.5.
-Green: no new blocker/major, every old finding closed; then specrune task finish. Step text: specrune context --mode phase --step N.N
+Autonomous: never ask the user; green = no new blocker/major, closed; then specrune task finish. Round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
 ~~~
 
@@ -181,22 +184,22 @@ Green: no new blocker/major, every old finding closed; then specrune task finish
 Phase 2 — Execute (TDD, check inline). Active task: {task}
 Steps 2.1-2.3 in this session: specrune-before-dev; red, green, refactor.
 Step 2.4 own fresh check against check.jsonl writes review.md; no specrune-check sub-agent. Step 2.5 dispatch specrune-implement to fix; repeat 2.4-2.5.
-Green: no new blocker/major, every old finding closed; then specrune task finish. Step text: specrune context --mode phase --step N.N
+Autonomous: never ask the user; green = no new blocker/major, closed; then specrune task finish. Round 3 red: change approach, no handoff. Step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-check-inline]
 ~~~
 
 ### Phase 3: Finish
 
 Verify every acceptance criterion, update stale specs, commit, open the PR, then
-record and archive — all on the task branch, before it merges. Merging is the
-human's call.
+record and archive — all on the task branch, before it merges, without further
+confirmation. Merging is the human's call.
 
 ~~~ Per-turn breadcrumb: Phase 3 (status='completed')
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.1 Spec update: specrune-update-spec; Read the target spec before editing, skip typo-level changes; promote only cross-task, long-lived, verifiable rules, otherwise prompt.
+Step 3.1 Spec update: specrune-update-spec; Read the target spec before editing, skip typo-level changes; promote only cross-task, long-lived, verifiable rules, else keep in the session record.
 Steps 3.2-3.3: commit code+specs, push branch, open PR; every criterion backed by a passing test; specrune task finish; specrune session record; specrune task archive <task>; push. Never merge or push base.
-Step text: specrune context --mode phase --step N.N
+No questions: run straight through. Step: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
 [workflow-state:canceled]
@@ -249,7 +252,9 @@ is what turns "looks done" into "verified".
     specrune task start <task>
 
 Ask the user before running it. Activation is where the plan stops being a
-draft: show the slug, the goal and the acceptance criteria, wait for a yes.
+draft: show the slug, the goal and the acceptance criteria, wait for a yes. This
+is the last confirmation: after activation, Phases 2-3 run to archive without
+asking; the user can interrupt at any time.
 
 ## Phase 2: Execute (TDD)
 
@@ -285,10 +290,16 @@ write and does not make the round red. A blocker/major fix that changes runtime
 behavior is verified only when its Proof: line is there (see the specrune-review
 skill). Green requires no new blocker/major and every finding terminal
 (verified / rejected / deferred); open and fixed are
-still unfinished. The check agent records Candidate: green|red for the round;
-the main session confirms it and records the final Verdict: green|red. The
-main session caps the loop at 3 review rounds; if round 3 is still red, it hands
-the ledger to the user instead of opening another round.
+still unfinished. Minor/nit may be deferred with a reason; a blocker/major is
+never rejected or deferred — it stays open until fixed and verified. The check
+agent records Candidate: green|red for the round; the main session confirms it
+and records the final Verdict: green|red. Never ask the user: after activation
+the loop runs to green. Three red rounds are a strategy checkpoint, not a
+handoff: re-read prd.md, the specs and the ledger, load specrune-break-loop,
+change the approach, then continue with fresh rounds. Only a hard deadlock —
+contradictory acceptance criteria or a missing credential/permission — ends the
+run: record the evidence in review.md and the session record and report it;
+never edit the acceptance criteria to force green.
 
 #### 2.5 Fix findings and re-review [required · repeatable]
 
@@ -297,26 +308,33 @@ append a fix record under it — for a blocker/major fix that changes runtime
 behavior, with a Proof: line (the test went red before the fix, or a mutation
 went red on an assertion); when dispatch.implement is inline, fix them in
 this session instead. It does not close findings; only the next fresh check can
-mark them verified. Then return to 2.4 with a new check dispatch.
-
-Default cap: 3 review rounds. If round 3 is still red, stop and hand the ledger
-to the user: extend the budget explicitly, accept or defer the remainder, or
-split a follow-up task. Minor/nit may be deferred with a reason; rejecting or
-deferring a blocker/major needs the user's agreement.
+mark them verified. Then return to 2.4 with a new check dispatch. At the strategy checkpoint (3 red
+rounds) change the approach and keep going — never hand the ledger to the user.
+A blocker/major is fixed, not deferred or rejected; minor/nit may be deferred
+with a reason.
 
 ## Phase 3: Finish
 
 #### 3.1 Spec update [required · once]
 
 If the change introduced a contract the specs do not describe, update them now.
+The trigger is decidable: if a spec sentence that exists today would be wrong
+after this change (command/flag/output contract, field format or boundary,
+error semantics, injection/install behavior), you owe the update. Otherwise
+skip it and record "no spec sentence goes stale" in the session record. For
+structured decision summaries and Promote: candidates, promote only a
+cross-task, long-lived, verifiable, currently valid rule with a clear target,
+conflict result and supersedes relation; otherwise keep it in the task record
+and record it in the session record — do not prompt or block archive.
 
 #### 3.2 Commit and open the PR [required · once]
 
 Commit code and spec updates together. Then push the task branch and open the
-PR (body: "Closes #<issue>" when the task is tracked online). Stop there:
-merging is the user's action — do not run gh pr merge, do not merge into the
-base branch yourself, and never push to base. No remote or no PR flow? Skip the
-push/PR half and keep the commit on the task branch.
+PR (body: "Closes #<issue>" when the task is tracked online). Run straight
+through without asking. Stop there: merging is the user's action — do not run
+gh pr merge, do not merge into the base branch yourself, and never push to
+base. No remote or no PR flow? Skip the push/PR half and keep the commit on the
+task branch.
 
 #### 3.3 Record and archive on the branch
 
