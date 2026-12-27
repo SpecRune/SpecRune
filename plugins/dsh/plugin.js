@@ -810,13 +810,12 @@ export function apply(ctx, config) {
     // 不继承父上下文：SpecRune 的设计前提是子代理拿**编译过的**任务上下文，而不是父
     // 会话的全部历史。
     inheritsParentContext: false,
-    // 本地 provider 的能力位：agentOptions / outputSchema / depthLimit 由
-    // manager.startLocal 真正实现（它自己构造子 agent）。agentPreset 是 false——本插件
-    // 不提供 preset，声明 true 会让带 agentPreset 的请求进来却无人实现。
+    // 本地 provider 的能力位：agentOptions / depthLimit 由 manager.startLocal 真正
+    // 实现（它自己构造子 agent）。agentPreset 是 false——本插件不提供 preset，声明 true
+    // 会让带 agentPreset 的请求进来却无人实现。
     capabilities: {
       agentOptions: true,
       agentPreset: false,
-      outputSchema: true,
       depthLimit: true,
     },
     // 不实现 start：走 manager.startLocal，子代理由 DSH 创建并可续聊。
