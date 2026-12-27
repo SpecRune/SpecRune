@@ -3,7 +3,7 @@
   "name": "dsh-0-4-plugin-compat",
   "title": "适配 DSH 0.4.0 插件契约",
   "description": "更新 specrune-dsh-host 的 DSH 版本声明与 0.4 插件 API 契约：engines.dsh 声明 0.4 兼容范围，移除已废弃的 outputSchema 能力，更新测试与规范，并在隔离的 DSH 0.4 profile 中验证插件激活、上下文注入与子代理工具注册。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-12-27",
-  "completedAt": null,
+  "completedAt": "2026-12-27",
   "branch": "feature/12-27-dsh-0-4-plugin-compat",
   "base_branch": "main",
   "worktree_path": null,
@@ -23,5 +23,7 @@
   "decompose_reason": "单个插件包的 DSH 0.4 契约适配，manifest、provider 能力、测试与规范互为前提且原子交付；拆开会留下声明与代码不一致的中间态，没有独立可验收的切片。",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#223"
+  }
 }
