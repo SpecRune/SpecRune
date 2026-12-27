@@ -875,14 +875,16 @@ test("G. 技能引用的 CLI 命令真实存在", (t) => {
   }
 });
 
-test("H. 评审轮上限与 specrune-review 技能一致", () => {
+test("H. 评审策略检查点与 specrune-review 技能一致", () => {
   const review = readFileSync(join(REPO_ROOT, ".agents", "skills", "specrune-review", "SKILL.md"), "utf8");
   const cap = Number((review.match(/Default:\s*\*\*(\d+) review rounds\*\*/) ?? [])[1]);
   assert.ok(cap > 0, "review 技能里没找到轮数上限，正则需要跟着改");
+  const checkpoint = new RegExp(`Still red\\s+in review round ${cap} → never hand the ledger to the user`);
   assert.ok(
-    SKILL.includes(`Still red in round ${cap} → hand the ledger`),
-    `goal 技能的熔断轮次必须与 review 技能的 ${cap} 一致`,
+    checkpoint.test(SKILL),
+    `goal 技能的检查点轮次必须与 review 技能的 ${cap} 一致，且不得把账本交给用户`,
   );
+  assert.ok(!/hand the ledger to the user/i.test(review), "review 技能不得再要求把账本交给用户");
 });
 
 /* ------------------------------------------------------------------ J/K */

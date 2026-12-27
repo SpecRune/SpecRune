@@ -1,0 +1,3 @@
+{"file":".specrune/spec/phase2-review.md","reason":"核对 review 闭环新契约"}
+{"file":".specrune/spec/workflow-surface-consistency.md","reason":"核对两套模板与技能表面一致"}
+{"file":".specrune/spec/task-workflow.md","reason":"核对新自动闭环契约块"}
