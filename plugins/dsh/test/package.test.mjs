@@ -17,14 +17,14 @@ const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 test("标准组合包 manifest：包名、版本、入口与引擎", () => {
   assert.equal(pkg.name, "specrune-dsh-host");
-  assert.equal(pkg.version, "0.4.0");
+  assert.equal(pkg.version, "0.5.0");
   assert.ok(!pkg.private, "组合包不能声明 private");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.main, "plugin.js");
   assert.equal(pkg.bin["specrune-dsh"], "bin/specrune-dsh.mjs");
   assert.equal(pkg.scripts.test, "node --test");
   assert.equal(pkg.engines.node, ">=20");
-  assert.equal(pkg.engines.dsh, "^0.3.0-rc.3");
+  assert.equal(pkg.engines.dsh, "^0.4.0-rc.1");
   // 源仓库不写 specrune 依赖：版本由 npm/stage.mjs 打包时注入（本地目录安装没有）。
   assert.equal(pkg.dependencies?.specrune, undefined, "源 package.json 不应固定 specrune 依赖");
 });
@@ -99,10 +99,10 @@ test("组合包 patch 只声明宿主桥与 implement、check、research 三个�
           `        toolName: specrune_${role}\\n` +
           "        maxDepth: 1",
       ),
-      `${role} 的 provider/toolName/maxDepth 必须是 0.3 的 local provider 形状`,
+      `${role} 的 provider/toolName/maxDepth 必须是 DSH 0.4 的 local provider 形状`,
     );
   }
-  // 0.3 的 tool-subagent 删了 persona/toolFilter；不给 agentPreset——preset 是
+  // DSH 0.4 的 tool-subagent 删了 persona/toolFilter；不给 agentPreset——preset 是
   // 独立挂载的子树，persona-only 会让子代理丢掉全部文件/shell 工具。
   assert.doesNotMatch(yaml, /^\s+agentPreset:/m, "角色行不该写 agentPreset 配置");
   assert.doesNotMatch(yaml, /maxDepth:\s*provider-managed/, "maxDepth 必须是数字 1，不能是旧值 provider-managed");
@@ -263,8 +263,8 @@ test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {
   assert.doesNotMatch(source, /spawn\(locateSpecruneBinary\(\)/, "不得把定位结果直接塞给 spawn");
 });
 
-// 0.3 subagent provider 契约：本地 continuable provider，不实现 start / prepareContinuable。
-test("plugin.js 的 subagent provider 形状是 0.3 的 local continuable provider", () => {
+// DSH 0.4 subagent provider 契约：本地 continuable provider，不实现 start / prepareContinuable。
+test("plugin.js 的 subagent provider 形状是 DSH 0.4 的 local continuable provider", () => {
   const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
   assert.match(source, /continuable: true/);
   assert.match(source, /agentPreset: false/);
@@ -355,7 +355,6 @@ test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
     assert.deepEqual(p.capabilities, {
       agentOptions: true,
       agentPreset: false,
-      outputSchema: true,
       depthLimit: true,
     });
   }
