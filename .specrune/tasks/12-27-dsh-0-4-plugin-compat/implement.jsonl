@@ -1,0 +1,2 @@
+{"file":".specrune/spec/subagents.md","reason":"DSH 宿主派发契约：provider 能力、事件顺序、技能与命令注册"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件依赖的 CLI/hook-serve 稳定协议，本次不得改变协议"}
