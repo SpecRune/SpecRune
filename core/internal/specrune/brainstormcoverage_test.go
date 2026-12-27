@@ -203,7 +203,7 @@ func TestWorkflowDecisionPromotionGuidanceConsistent(t *testing.T) {
 		"specrune-update-spec": skillAsset(t, "specrune-update-spec"),
 	}
 	for name, text := range surfaces {
-		for _, want := range []string{"cross-task, long-lived, verifiable", "prompt"} {
+		for _, want := range []string{"cross-task, long-lived, verifiable", "session record"} {
 			if !hasNorm(text, want) {
 				t.Errorf("%s 缺受控提升判据 %q（各表面必须同一套闸门）", name, want)
 			}

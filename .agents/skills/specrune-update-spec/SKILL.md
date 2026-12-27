@@ -22,8 +22,8 @@ round only records `Promote:` candidates in `review.md`; it does not write.
 1. Read the target spec, run `rg -n '<decision token>' .specrune/spec/`, then
    run `specrune session log --grep '<decision token>'` before writing.
 2. Check the four gates: cross-task, long-lived, verifiable, currently valid.
-   If any gate, target, conflict result, or supersedes relation is unclear, stop
-   and prompt.
+   If any gate, target, conflict result, or supersedes relation is unclear, keep
+   it in the task record and note it in the session record; do not prompt.
 3. If safe, write the smallest contract patch through this existing update-spec
    flow only. Preserve the source task and add `取代：req:<file>#<slug>` when
    replacing a contract; turn the old block into a pointer when required.

@@ -1,6 +1,6 @@
 ---
 name: specrune-goal
-description: Hand the bound SpecRune task to the host's goal driver so it runs unattended until the task is archived. Use when the user says they are leaving, going to sleep, or wants an unattended run (无人值守/离开/先睡). Requires a goal-capable host (DSH).
+description: Hand the bound SpecRune task to the host's goal driver so it runs unattended until the task is archived. Create the goal in the same human turn as `task start` after the user's yes, or whenever the user says they are leaving, going to sleep, or wants an unattended run (无人值守/离开/先睡). Requires a goal-capable host (DSH).
 ---
 # Unattended Runs
 
@@ -18,18 +18,18 @@ what "done" means.
 
 ## When to use
 
-- The user said they are leaving, going to sleep, or asked for an unattended run
-  (无人值守 / 离开 / 先睡). There is deliberately **no slash command**: a command
-  injects its body as `skill-invocation`, and goal creation requires a direct
-  human message, so `create_goal` would be refused in that same turn. A sentence
-  from the user carries both the intent and the authorization.
-- **Do not decide this yourself.** `specrune-next`, `task start`, review rounds
-  and every other step run without a goal. Only this skill creates one, and only
-  because the user asked for it. The host disagrees: `create_goal`'s own
-  description invites a goal for any long-running request, and that text sits in
-  context every turn while this skill does not. In this project the skill wins.
-  If a goal already exists because the host's guidance was followed, reuse it —
-  `get_goal`, then the table below — never create a second.
+- The user confirmed `specrune task start` (the last human confirmation; Phases 2-3
+  then run to archive without asking), or said they are leaving, going to sleep,
+  or asked for an unattended run (无人值守 / 离开 / 先睡). There is deliberately
+  **no slash command**: a command injects its body as `skill-invocation`, and
+  goal creation requires a direct human message, so `create_goal` would be
+  refused in that same turn. The user's yes carries the authorization.
+- **Create the goal as part of the activation turn.** Running `specrune task start`
+  after the user's yes is the authorization: in that same direct-human turn,
+  create the goal for the bound task so the host keeps starting rounds until
+  archive. Never create one during planning or when the bound task is not
+  `in_progress`. If a goal already exists (for example the host's own guidance
+  created one), reuse it — `get_goal`, then the table below — never create a second.
 - The bound task must be `in_progress`:
   - no task bound → ask for `specrune task create` / `task start`; stop;
   - `planning` → ask for `specrune task start`; planning is not finished; stop;
@@ -64,9 +64,9 @@ what "done" means.
    describe the whole sweep, not just the child you are standing on. Leave
    `max_goal_rounds` alone: a cap below 3 makes `blocked` permanently
    unreachable, and once the budget is spent only a human can raise it. The
-   user's request *is* the authorization: DSH requires a direct human turn for
-   goal creation, and their sentence is one. Show the objective in your reply so
-   they can see what you committed to.
+   user's confirmation *is* the authorization: DSH requires a direct human turn
+   for goal creation, and `task start` happens in one. Show the objective in
+   your reply so they can see what you committed to.
 5. **Only if `create_goal` is refused** with `this goal operation requires a
    direct human turn on a top-level agent` — the run was started by something
    that is not a human message — print the objective and tell them to paste it
@@ -83,8 +83,15 @@ what "done" means.
 **Refused before goal round 3** — the host answers
 `blocked requires at least 3 consecutive goal rounds; current round is N`. Do
 not try it as a probe — measure the move by `roundsStarted` from `get_goal`, not
-by what the situation seems to deserve. A goal round has no human in it, so "ask
-the user" changes meaning. Three ways to stop, and only three:
+by what the situation seems to deserve. Below 3 the answer unlocks nothing:
+`blocked` is still refused after it and ending the round only queues another.
+
+**Routine workflow stops are not stops.** After activation the run goes to
+archive without asking: a red review round, a blocker/major, spec promotion or
+finishing are decided by the workflow, never by a question. Only a **hard
+deadlock** ends the run — contradictory acceptance criteria, or a missing
+credential/permission. Report it with evidence in `review.md` and the session
+record, then use one of these three:
 
 1. **`update_goal` `blocked`** — the durable stop, from goal round 3 onward.
    Before that it is unavailable for a problem found in the first two goal rounds.
@@ -94,8 +101,9 @@ the user" changes meaning. Three ways to stop, and only three:
    goal round 1 or 2 `blocked` is still refused after it — the same threshold
    this list opened with. What the answer buys you is a decision, not a stop
    action. It works from goal round 1, which is exactly why it is the only move
-   available in the first two. Reserve it for a decision the user owns; a
-   question about something you could verify yourself burns their night.
+   available in the first two. Reserve it for a hard deadlock or a user-owned
+   decision that truly blocks; a question about something you could verify
+   yourself burns their night, and routine workflow stops never justify it.
 
    **Record the answer in the task artifacts** — in `review.md` or a dedicated
    decision section, write what you asked, what the user chose, and why. The
@@ -119,9 +127,9 @@ the user" changes meaning. Three ways to stop, and only three:
    default). A round that ends with "nothing to do" buys another round that also
    does nothing.
 
-Never end a round idle: make progress, block, or ask. "Ask the user" anywhere
-below means option 2 — except before `create_goal`, where the human is still on
-the line and a plain reply reaches them.
+Never end a round idle: make progress, block, or ask only on a hard deadlock.
+"Ask the user" anywhere below means option 2 — except before `create_goal`, where
+the human is still on the line and a plain reply reaches them.
 
 The run can also stop **without saying so**: `activation` flips to `disarmed` on
 a session resume or fork, on a turn that ends `max-tokens`, on an aborted turn
@@ -156,11 +164,15 @@ Done only when all three hold:
 2. `specrune task finish` succeeds;
 3. the task directory is archived under .specrune/tasks/archive/<YYYY-MM>/.
 
-Pushing a branch or opening a PR is not part of the bar.
+Pushing the branch and opening the PR belong to Phase 3; merging is the human's
+action.
 Never run `specrune task finish` while review.md still lists a non-terminal
 blocker or major finding.
 Never edit prd.md's acceptance criteria, and never defer one of them, to make
 review.md green.
+Never reject or defer a blocker/major: fix it.
+Three red review rounds means change the approach and continue — never hand the
+ledger to the user.
 Mark the goal complete only after step 3 — completion ends the run, so a goal
 marked complete over an unarchived task never comes back.
 ```
@@ -238,17 +250,13 @@ user's move (`/goal pause`), never something a round does to itself.
    just checked. Put the round number in the dispatch prompt — the check agent
    cannot know it, and will number the ledger from its own count of goal rounds
    instead, leaving two competing numbering schemes in one file.
-2. **Three rounds is a circuit breaker.** Still red in round 3 → hand the ledger
-   to the user with `ask_user_question`; do not open round 4. Review rounds and
-   goal rounds are separate counters, so read `roundsStarted` from `get_goal`
-   before promising a stop. At goal round 3 or later, block in the same round
-   once the answer says stop. Below 3 the answer unlocks nothing: `blocked` is
-   still refused and ending the round queues another, so either ask the user to
-   `/goal pause` or spend the rounds you have and block at 3. An extension is the
-   user's to grant, and **the grant goes in the ledger** — without that line a
-   later reader cannot tell an authorized round 4 from one the model opened by
-   itself. (This was broken in practice: a task ran four fresh checks with no
-   extension recorded anywhere.)
+2. **Three red review rounds is a strategy checkpoint, not a handoff.** Still red
+   in review round 3 → never hand the ledger to the user and do not open another
+   round with the same approach: re-read prd.md, the specs and the ledger, load
+   `specrune-break-loop`, change the approach (rollback a wrong shape of your
+   own, add missing context to the manifests), record the checkpoint in the
+   ledger, then continue with fresh rounds. Review rounds and goal rounds are
+   separate counters; read `roundsStarted` from `get_goal` before blocking.
 3. **A round that changed anything is not green.** Fixed code, specs, task
    artifacts or templates → this round's verdict stays red and the next fresh
    round verifies the fix. Writing `review.md` is the only permitted write.
@@ -256,9 +264,9 @@ user's move (`/goal pause`), never something a round does to itself.
    `Candidate: green|red`; only the main session records the final
    `Verdict: green|red`.
 5. **Never dispose of a blocker or major yourself.** Deferring or rejecting one
-   needs the user's agreement. Unattended that is the easiest rule to break. Ask
-   instead, with the finding in the question — and block only once the host lets
-   you (goal round 3). Ending the round is not a stop; see *Stopping*.
+   is not yours to do, and there is no one to ask: it stays open until fixed and
+   verified by the next fresh round. Only minor/nit may be deferred with a reason.
+   Never defer an acceptance criterion to reach green.
 
 #### When two criteria contradict
 
@@ -267,11 +275,12 @@ both hold, and no amount of fixing changes that: each "fix" just moves the red
 from one criterion to the other, and the round count burns while the code returns
 to where it started. Recognise it as a spec defect, not an implementation one.
 
-Stop at the first red round that names it, say which two criteria collide and
-why, and ask for a spec change. Do not ping-pong the implementation between them,
-do not defer one criterion to reach green, and do not rewrite either one — even
-when deleting a single line would turn the whole board green. That last move is
-the tempting one, and it is exactly what the ledger exists to catch.
+Stop at the first red round that names it, record which two criteria collide and
+why as the hard deadlock in the ledger, and report/block it — the user owns the
+criteria. Do not ping-pong the implementation between them, do not defer one criterion
+to reach green, and do not rewrite either one — even when deleting a
+single line would turn the whole board green. That last move is the tempting one,
+and it is exactly what the ledger exists to catch.
 
 ## Phase coverage
 
@@ -288,9 +297,10 @@ action, so this section only says what the goal does with it:
 - **Execute — driven.** `--step 2.1` dispatches the implement sub-agent;
   `--step 2.2` dispatches a **fresh** check sub-agent every round; `--step 2.3`
   fixes the open findings and returns to a new check round.
-  Rollback is **off by default** unattended — a broken tree gets blocked, not
-  reverted. Missing context in a dispatch → `specrune task add-context` and
-  re-dispatch; `specrune task validate` is a cheap pre-dispatch check.
+  At a strategy checkpoint, roll back only your own wrong shape (never work you
+  did not write); otherwise fix forward. Missing context in a dispatch →
+  `specrune task add-context` and re-dispatch; `specrune task validate` is a
+  cheap pre-dispatch check.
   Before changing a style or a function, read the existing implementation first
   and confirm what you are adding is not already there — a measured run added a
   block that duplicated the base CSS verbatim, with a comment justifying a
@@ -298,7 +308,7 @@ action, so this section only says what the goal does with it:
 - **Finish — still required.** A debug retrospective only when the task cost
   more than expected and it names a specific cause, never "needs more tests"
   (load `specrune-break-loop`); then the spec update question below; then commit
-  code and spec together; then record and archive.
+  code and spec together; then record and archive, all without asking the user.
 
 **The spec update has a decidable trigger** (load `specrune-update-spec`) — when
 in doubt, ask whether a spec sentence that exists today would be **wrong** after
@@ -429,7 +439,8 @@ easiest thing to fake:
    finished with evidence now, or named as the reason you stop — in the blocked
    reason, or in the question when the host will not take a block yet.
 4. **Never edit the `## Acceptance Criteria` items to make the list green.**
-   Narrowing the bar is a planning change and needs the user's agreement.
+   Narrowing the bar is a planning change: never do it — record the deadlock and
+   stop instead.
 
 ## Hosts without a goal tool
 
