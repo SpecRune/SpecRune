@@ -61,7 +61,7 @@ implement / check 子代理在行动前加载各自角色技能；完整契约�
 
 ### 范围与资产 {#dsh-scope-assets}
 
-DSH 集成是标准组合包：经插件管理器装进 profile 的 node_modules，只挂载宿主桥与 implement / check / research 委派工具（任务管理由独立 App 提供）。角色定义与技能随包发布，技能由宿主注册（bundled 来源）。升级保留历史状态目录；旧自定义安装器的副本首次激活时隔离到带时间戳的备份目录。共享技能只落共享根，项目内不写平台目录。CLI 不再识别平台专属 init 旗标，也不提供平台 legacy 检测。
+DSH 集成是标准组合包：经插件管理器装进 profile 的 node_modules，只挂载宿主桥与 implement / check / research 委派工具（任务管理由独立 App 提供）。包 manifest 的 `engines.dsh` 声明插件支持的 DSH 版本范围（当前 `^0.4.0-rc.1`），插件管理器据此在安装与激活时判定兼容性。角色定义与技能随包发布，技能由宿主注册（bundled 来源）。升级保留历史状态目录；旧自定义安装器的副本首次激活时隔离到带时间戳的备份目录。共享技能只落共享根，项目内不写平台目录。CLI 不再识别平台专属 init 旗标，也不提供平台 legacy 检测。
 
 验证：node --test plugins/dsh/test/package.test.mjs。
 
@@ -76,7 +76,7 @@ DSH 集成是标准组合包：经插件管理器装进 profile 的 node_modules
 
 ### 派发契约 {#dsh-dispatch-contract}
 
-- provider 是本地 continuable provider（声明 agentOptions / outputSchema / depthLimit 能力，`inheritsParentContext: false`，不实现 start——manager 自己建子代理）；旧的 start / prepare / compileSeed / toolFilter / persona 已删。
+- provider 是本地 continuable provider（声明 agentOptions / depthLimit 能力、agentPreset 为 false，`inheritsParentContext: false`，不实现 start——manager 自己建子代理）；DSH 0.4 的 provider 能力只有 agentOptions / agentPreset / depthLimit，旧的 start / prepare / compileSeed / toolFilter / persona 已删。
 - 角色正文用 subagent/start 事件注入：按事件的 provider 取包内角色定义正文（前置角色技能指示），在该子代理的 system prompt 段落注册；不配 agentPreset（persona-only 会丢文件/shell 工具），由父组合继承。
 - `/` 菜单命令按 skillPaths 顺序读正文：先项目技能根，再全局技能根（项目优先；DSH 只支持 global scope，且 init 出来的项目没有项目技能根，故全局档不可省）。`/name` 手势与技能工具自动触发由宿主注册表解析，不读插件目录；命令返回值只进 UI 事件，不产生模型消息。
 - 前端技能 frontmatter 的未加引号 `: ` 会被宿主极简 YAML 解析静默丢弃——description 避免 `: ` 或整体加引号。
