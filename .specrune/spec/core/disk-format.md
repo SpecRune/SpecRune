@@ -28,6 +28,12 @@
 
 验证：go test ./internal/specrune ./internal/cli（隔离工作树、并发写入与增量重放）。
 
+### 单步授权记录 {#goal-guard}
+
+选择共享守卫的工作树以独立的 `.specrune/.runtime/goal-v1.json` 保存本次授权范围、会话和任务绑定、评审基线及待确认动作。它与可裁剪的观察窗口分开。核对与原子替换复用会话锁，不能无锁降级。损坏时保留原件，丢失后旧授权不能重放。中断后由宿主核对既有结果，无法确认时保留待确认状态，不重做。见 req:guides/agent-plugin-contract#goal-guard。
+
+验证：go test ./internal/specrune -run TestGoalGuard。
+
 ### 调研文件可显示性 {#research-file-visibility}
 
 三种落点：`research/<slug>.md`（平铺，**唯一标准落点**，新任务只写这里，读）；任务根单报告 `research` 文件（兼容形态，读；与目录并存时两者都进清单不遮蔽）；任务根 `research-<slug>.md`（历史旧命名，只读供存量展示，`doctor` 对活跃任务 warning 提示迁移）。任务目录之外的旧版 workspace 目录、`docs/` 等调研文件无任务归属，不纳入任务详情。

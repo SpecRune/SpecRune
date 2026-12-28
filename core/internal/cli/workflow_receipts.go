@@ -20,7 +20,7 @@ func decodeWorkflowJSON(raw []byte, dst any) error {
 }
 
 // 请求中的路径仅用于核对。桥不允许借帧参数读写另一个工作树，也不从
-// 调用进程继承会话身份。两个新方法的错误和旧方法一样在帧内返回。
+// 调用进程继承会话身份。新方法的错误和旧方法一样在帧内返回。
 func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResponse) error {
 	root := specrune.FindRepoRoot(a.Cwd)
 	decode := func(dst any, supplied *string) error {
@@ -36,6 +36,19 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 		if err != nil || terr != nil || !os.SameFile(here, target) {
 			return errors.New("工作流项目与当前工作树不符")
 		}
+		return nil
+	}
+	if method == "goal.guard" {
+		var req struct {
+			RepoRoot   string `json:"repoRoot"`
+			ContextKey string `json:"contextKey"`
+			specrune.GoalInput
+		}
+		if err := decode(&req, &req.RepoRoot); err != nil {
+			return err
+		}
+		decision := specrune.GoalGuard(root, req.ContextKey, req.GoalInput)
+		resp.Decision = &decision
 		return nil
 	}
 	if method == "workflow.record" {

@@ -63,7 +63,7 @@ func (a *App) cmdHookServe(args []string) error {
 		var stages hookStageDurations
 		derr := a.serveHookRequest(&req, &resp, func(method string, params json.RawMessage, out *hookResponse) error {
 			// 旧方法沿用原解码规则。回执必须从原始帧核对外层字段，不能只检查已经选中的 params。
-			if method == "workflow.record" || method == "workflow.read" {
+			if method == "goal.guard" || method == "workflow.record" || method == "workflow.read" {
 				var checked hookRequest
 				if err := decodeWorkflowJSON(payload, &checked); err != nil {
 					return err
@@ -122,6 +122,7 @@ func (a *App) hookServeHelp() {
 方法:
   session.context   编译会话上下文，返回 text / stable / volatile / status
   workflow.state    返回当前阶段的注入块，返回 block / skipped / status
+  goal.guard        已获用户明确授权的宿主核对单步与恢复依据（goalGuard=1）
   workflow.record   在当前项目记录宿主活动或工具回执（session.context 返回 workflowReceipts=1 时）
   workflow.read     只读当前项目的工作流窗口，返回 window（可带 epoch / after 增量读取）
 
@@ -257,6 +258,8 @@ type hookResponse struct {
 	Block            string                   `json:"block,omitempty"`
 	Skipped          bool                     `json:"skipped,omitempty"`
 	Status           string                   `json:"status,omitempty"`
+	GoalGuard        int                      `json:"goalGuard,omitempty"`
+	Decision         *specrune.GoalDecision   `json:"decision,omitempty"`
 	WorkflowReceipts int                      `json:"workflowReceipts,omitempty"`
 	Window           *specrune.WorkflowWindow `json:"window,omitempty"`
 	Error            string                   `json:"error,omitempty"`
@@ -283,8 +286,9 @@ func (a *App) hookDispatchObserved(method string, params json.RawMessage, resp *
 		resp.Stable = res.Stable
 		resp.Volatile = res.Volatile
 		resp.Status = res.Status
+		resp.GoalGuard = 1
 		resp.WorkflowReceipts = specrune.WorkflowSchema
-	case "workflow.record", "workflow.read":
+	case "goal.guard", "workflow.record", "workflow.read":
 		return a.hookWorkflow(method, params, resp)
 	case "workflow.state":
 		var p struct {

@@ -192,6 +192,12 @@
 
 ---
 
+### 可选的 Goal 单步判定 {#goal-guard}
+
+可信宿主在主会话确认目标和分项权限后，才可使用 `session.context` 宣告的 `goalGuard=1` 和 `goal.guard`。工作树、绑定、任务代次、规划和流程必须连续。只采纳首次持久化本次操作的允许响应。重复、超时、撤权、证据不足均不得执行。验证评审须关联本次独立轮次、最终裁决与问题复验，工具回执无权放行。完成与归档各自核对磁盘结果。宿主负责取得并复核授权、实际执行、撤权和恢复，手动任务不受影响。详见 `docs/goal-guard/README.md`。来源为 `12-26-shared-goal-guard`。
+
+验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs。
+
 ## 兼容规则 {#compatibility}
 
 1. **只加不改**：加字段、加方法、加命令不升 major；旧插件忽略未知字段。
