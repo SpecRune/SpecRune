@@ -20,8 +20,6 @@
   disabled: true
 - id: tool-subagent-fork
   disabled: true
-- id: tool-workflow
-  disabled: true
 - id: tool-result-pruner
   disabled: true
 - id: tool-todo

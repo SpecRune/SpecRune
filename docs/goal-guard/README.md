@@ -151,7 +151,7 @@ specrune-pi-goal cancel --current --context-key "$key" --run "$id"
 
 ### 验证范围
 
-在 macOS arm64 用真实 Codex CLI 0.180.0-alpha.5.1、DSH headless 0.3.0-rc.2、Pi 1.6.0、OpenCode 2.6.7 连接回环脚本模型，检查连续推进和分段恢复。模型意见和终端确认由测试脚本提供。未验证付费模型、桌面 Persistent 或 DSH 桌面端。DSH 宿主包的版本要求以包清单为准。Windows 保留手动流程。
+在 macOS arm64 用真实 Codex CLI 0.180.0-alpha.5.1、DSH headless 0.4.0-rc.1、Pi 1.6.0、OpenCode 2.6.7 连接本机服务，检查连续推进和分段恢复。模型回复和终端确认由测试脚本提供。未验证付费模型、桌面 Persistent 或 DSH 桌面端。DSH 宿主包的版本要求以包清单为准。Windows 保留手动流程。
 
 ## 发起与确认
 
