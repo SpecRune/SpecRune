@@ -92,7 +92,9 @@ const (
 const DeveloperHint = "  或者设置环境变量 " + EnvDeveloper + "=<你的名字>。\n" +
 	"  注意：`.specrune/.developer` 是 gitignore 的——git worktree 不会继承它。"
 
-// FindRepoRoot 从 start 向上寻找包含 `.specrune/` 的目录，找不到时返回 start。
+// FindRepoRoot 从 start 向上寻找包含 `.specrune/workflow.md` 的已初始化项目根，
+// 找不到时返回 start。只看 `.specrune/` 目录会把用户全局目录或缓存误判成项目；
+// 家目录也不作为隐式祖先命中。
 //
 // 两个必须守住的边界（对应上游 paths.get_repo_root）：绝不返回文件系统根，且
 // 走到根时回退到起点而非根。二者写错都曾让 init 把 `.specrune/` 写进盘根。
@@ -110,17 +112,37 @@ func FindRepoRoot(start string) string {
 		origin = resolved
 	}
 
+	home := ""
+	if h, herr := os.UserHomeDir(); herr == nil && h != "" {
+		if abs, aerr := filepath.Abs(h); aerr == nil {
+			home = filepath.Clean(abs)
+			if resolved, rerr := filepath.EvalSymlinks(home); rerr == nil {
+				home = resolved
+			}
+		}
+	}
+
 	cur := origin
 	for {
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			return origin
 		}
-		if info, err := os.Stat(filepath.Join(cur, DirWorkflow)); err == nil && info.IsDir() {
+		if !samePath(cur, home) && HasWorkflow(cur) {
 			return cur
 		}
 		cur = parent
 	}
+}
+
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // NormalizeRepoRoot 把仓库根归一到真实形态，并在大小写不敏感卷上逐段纠正大小写。

@@ -28,11 +28,17 @@ func newDecideTestApp(t *testing.T, config, stdin string) (*App, *bytes.Buffer, 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if config != "" {
-		userDir := filepath.Join(home, ".specrune")
+		configRoot, err := os.UserConfigDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		userDir := filepath.Join(configRoot, "specrune")
 		if err := os.MkdirAll(userDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -672,6 +678,11 @@ func TestDecideUsageErrorsExit2(t *testing.T) {
 }
 
 func TestDecideNonRepoAndMissingTextFileExit1(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	app := newHelpApp(t)
 	if code := app.Run([]string{"decide", "request-route", "--text-file", "-"}); code != 1 {
 		t.Fatalf("non-repo exit=%d want 1", code)
