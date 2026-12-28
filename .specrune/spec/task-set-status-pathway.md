@@ -59,7 +59,7 @@
 **解绑只由 `IsUnboundStatus` 决定**
 
 - 解绑条件是「这个任务不会再需要上下文」，**不是「它完成了」**：写入 `canceled` 时解除
-  **所有**指向该任务的会话指针（复用 archive 的 `ClearTaskFromSessions`），并回报被清数量；
+  **所有**指向该任务的会话指针，按 req:task-lifecycle#cancel-contract 处理解绑失败，并回报被清数量；
   写入 `completed` **不清指针**——`completed` 面包屑靠指针存活才渲染得出来
   （req:task-lifecycle#terminal-contract、req:task-lifecycle#terminal-state-done-merge）。
 - 写入 `planning` / `in_progress` 不触碰指针；已解绑的不会被自动恢复，需要重新绑定。

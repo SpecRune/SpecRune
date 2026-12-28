@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -68,11 +69,13 @@ func (f *fakeNpm) deps() npmDeps {
 
 // writeFakeNpx 造一个记参数的假 npx：每次调用把收到的参数写成一行，按 exitCode 退出。
 // failFor 形如 "pkg@version"，命中的那次调用退 1（验单个宿主失败不拦其余的）；
-// delay 非 nil 时先睡这么久（验超时）。Windows 是 .cmd（经 cmd.exe，viaCmd），POSIX
+// delay 为正时记录参数后睡这么久（验超时）。Windows 是 .cmd（经 cmd.exe，viaCmd），POSIX
 // 是带 shebang 的脚本。
 func writeFakeNpx(t *testing.T, exitCode, failFor string, delay time.Duration) autoUpdateInstaller {
 	t.Helper()
 	dir := t.TempDir()
+	// macOS 首次执行新脚本可能耗尽 200ms 预算，先独立探测启动，不记为插件调用。
+	probe := runtime.GOOS == "darwin" && delay > 0
 	var name, script string
 	if runtime.GOOS == "windows" {
 		name = "fake-npx.cmd"
@@ -87,7 +90,11 @@ func writeFakeNpx(t *testing.T, exitCode, failFor string, delay time.Duration) a
 		script += "exit /b " + exitCode + "\r\n"
 	} else {
 		name = "fake-npx.sh"
-		script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/args.txt\"\n"
+		script = "#!/bin/sh\n"
+		if probe {
+			script += "[ \"$1\" = --probe ] && exit 0\n"
+		}
+		script += "echo \"$@\" >> \"$(dirname \"$0\")/args.txt\"\n"
 		if failFor != "" {
 			script += "[ \"$2\" = \"" + failFor + "\" ] && exit 1\n"
 		}
@@ -99,6 +106,11 @@ func writeFakeNpx(t *testing.T, exitCode, failFor string, delay time.Duration) a
 	file := filepath.Join(dir, name)
 	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if probe {
+		if err := exec.CommandContext(t.Context(), file, "--probe").Run(); err != nil {
+			t.Fatalf("假 npx 启动检查失败: %v", err)
+		}
 	}
 	return autoUpdateInstaller{path: file, viaCmd: runtime.GOOS == "windows"}
 }

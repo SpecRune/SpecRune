@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "epoch": "BBPM7IROOMCWISSUPJKXX5OZJQ",
+  "repo": "9b3cfd39562a4bbed948095f",
+  "worktree": "9b3cfd39562a4bbed948095f",
+  "seq": 12,
+  "first": 1,
+  "reset": true,
+  "events": [
+    {"seq":1,"at":"2026-01-02T09:00:00.50838Z","expiresAt":"2026-01-02T09:01:30.50838Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"5a439b604492da6f45638036","kind":"active"},
+    {"seq":2,"at":"2026-01-02T09:00:00.83814Z","expiresAt":"2026-01-02T09:30:00.83814Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"5a439b604492da6f45638036","attempt":1,"kind":"begin","operation":"5b376647335abe60e8d8a2a7fc52f8df","action":"tool"},
+    {"seq":3,"at":"2026-01-02T09:00:01.30741Z","source":"cli","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","kind":"bind"},
+    {"seq":4,"beginSeq":2,"at":"2026-01-02T09:00:01.352585Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"5a439b604492da6f45638036","attempt":1,"kind":"end","operation":"5b376647335abe60e8d8a2a7fc52f8df","action":"tool","outcome":"succeeded"},
+    {"seq":5,"at":"2026-01-02T09:00:01.788232Z","expiresAt":"2026-01-02T09:30:01.788232Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":1,"kind":"begin","operation":"038f36698c5ee6bd48aadd1bb02c44dc","action":"tool"},
+    {"seq":6,"beginSeq":5,"at":"2026-01-02T09:00:01.824674Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":1,"kind":"end","operation":"038f36698c5ee6bd48aadd1bb02c44dc","action":"tool","outcome":"succeeded"},
+    {"seq":7,"at":"2026-01-02T09:00:02.024153Z","expiresAt":"2026-01-02T09:30:02.024153Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":2,"kind":"begin","operation":"806aaec64528e5d8aff17e55142cb0b9","action":"tool"},
+    {"seq":8,"at":"2026-01-02T09:00:02.110502Z","source":"cli","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","kind":"guide","step":"2.2"},
+    {"seq":9,"beginSeq":7,"at":"2026-01-02T09:00:02.128243Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":2,"kind":"end","operation":"806aaec64528e5d8aff17e55142cb0b9","action":"tool","outcome":"succeeded"},
+    {"seq":10,"at":"2026-01-02T09:00:02.328288Z","expiresAt":"2026-01-02T09:30:02.328288Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":3,"kind":"begin","operation":"f6726de5f6c1d0388f4f3704905b6b64","action":"tool"},
+    {"seq":11,"beginSeq":10,"at":"2026-01-02T09:00:02.352202Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","attempt":3,"kind":"end","operation":"f6726de5f6c1d0388f4f3704905b6b64","action":"tool","outcome":"failed"},
+    {"seq":12,"at":"2026-01-02T09:00:02.600345Z","source":"host","host":"opencode","session":"3bab676112befdb0c9334b6a","run":"cbd6d7c667fb8cc5ad081db5","taskRef":".specrune/tasks/01-02-opencode-fixture","generation":"184635fe8d868ae3579bf1e2","kind":"stop"}
+  ]
+}

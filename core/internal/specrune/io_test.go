@@ -22,13 +22,23 @@ import (
 // 不注入替换原语、不 mock os.Rename：断言的是行为（失败不销毁目标），与实现用哪个
 // 替换原语无关——生产路径直接调 os.Rename（它在两平台都是替换语义）。
 func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
+	t.Run("durable", func(t *testing.T) { checkFailedAtomicReplace(t, WriteFileAtomic) })
+	t.Run("disposable", func(t *testing.T) {
+		checkFailedAtomicReplace(t, func(path string, data []byte, perm os.FileMode) error {
+			return writeFileAtomic(path, data, perm, false)
+		})
+	})
+}
+
+func checkFailedAtomicReplace(t *testing.T, write func(string, []byte, os.FileMode) error) {
+	t.Helper()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target-dir")
 	if err := os.Mkdir(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	err := WriteFileAtomic(target, []byte("新内容"), 0o644)
+	err := write(target, []byte("新内容"), 0o644)
 	if err == nil {
 		t.Fatal("替换到已存在的目录必须失败并返回错误")
 	}

@@ -111,23 +111,19 @@ project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
 Pi 自动发现 extensions/ 与 prompts/；agents/ 是子代理扩展读取角色定义的约定目录，
 Pi 本体不内置子代理。安装器往这三个约定目录落文件，并记一份安装状态。
-uninstall 会摘掉旧版安装器登记在 settings.json 里的两条挂载，其它键原样保留。
+uninstall 只摘掉 settings.json 里能确认归属的旧版挂载，保留其它配置。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
 
-// 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
-// 没法用 diff 看。
-//
-// prefix 用于 prompts：源文件名是 start.md，装到宿主后必须叫
-// specrune-start.md，否则 `/specrune-start` 命令名不成立。
-function listMarkdown(srcDir, targetDir, prefix = "") {
-  const abs = join(PKG_ROOT, srcDir);
+// Pi 直接以文件名注册命令，原生包和受管副本必须同名。
+function listMarkdown(dir) {
+  const abs = join(PKG_ROOT, dir);
   return readdirSync(abs)
     .filter((name) => name.endsWith(".md"))
     .sort()
     .map((name) => ({
-      rel: `${targetDir}/${prefix}${name}`,
+      rel: `${dir}/${name}`,
       content: readFileSync(join(abs, name), "utf8"),
     }));
 }
@@ -148,8 +144,8 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
       : extensionSource;
   return [
     { rel: EXTENSION_REL, content },
-    ...listMarkdown(AGENTS_REL, AGENTS_REL),
-    ...listMarkdown(PROMPTS_REL, PROMPTS_REL, "specrune-"),
+    ...listMarkdown(AGENTS_REL),
+    ...listMarkdown(PROMPTS_REL),
   ];
 }
 
@@ -160,8 +156,7 @@ function sameMount(a, b) {
     s
       .trim()
       .replace(/\\/g, "/")
-      .replace(/^\.\//, "")
-      .replace(/^\//, "");
+      .replace(/^\.\//, "");
   return norm(a) === norm(b);
 }
 
@@ -187,20 +182,20 @@ function arrayHasMount(value, mount) {
 // 空数组删除对应键：留一个 `[]` 会让
 // 「这个文件还有我们的足迹吗」这种判断永远为真。
 //
-// removePrompts 默认 true。调用方在**没有证据**
-// 证明 `./prompts` 是本工具写的时应传 false：那是 Pi 的约定俗成名，用户的
-// 目录挂载完全可能写成同一个值，摘掉它就是丢配置。
+// 旧版会同时登记两条挂载。缺少扩展挂载时，即使装有受管模板，
+// 也无法证明 `./prompts` 属于旧安装器。
 export function scrubSettings(raw, { removePrompts = true } = {}) {
   const parsed = parseSettingsDoc(raw);
   if (parsed.error) return { error: parsed.error };
   const doc = parsed.doc;
+  const removeLegacyPrompts = removePrompts && arrayHasMount(doc.extensions, EXTENSION_MOUNT);
   let changed = false;
 
   for (const [key, mount] of [
     ["extensions", EXTENSION_MOUNT],
     ["prompts", PROMPTS_MOUNT],
   ]) {
-    if (key === "prompts" && !removePrompts) continue;
+    if (key === "prompts" && !removeLegacyPrompts) continue;
     const value = doc[key];
     if (!Array.isArray(value)) continue;
     const kept = value.filter(
@@ -295,7 +290,7 @@ function detectOtherScope(targets) {
 function otherScopeError(other, _opts, ctx) {
   return (
     `specrune-pi: 检测到 ${other.scope} scope 已有 Pi 安装` +
-    `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
+    `（${other.found.length} 个文件，位于 ${other.root}）。与旧版并存可能重复加载 hook。` +
     `请先卸载: ${ctx.selfCommand()} uninstall --scope ${other.scope}；` +
     `确认要并存时加 --force。\n`
   );

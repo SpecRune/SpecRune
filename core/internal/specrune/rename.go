@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -176,9 +177,9 @@ type ReportedRef struct {
 // 边界锚定的模式让「只是包含它的更长任务名」不被卷进来。
 //
 // 运行时会话指针被排除：它们不是自由文本，而且它们**会**被改写
-// ——见 RepointTaskInSessions。把它们列在这里说「未改写」，
+// ——见 moveTaskDir。把它们列在这里说「未改写」，
 // 是对「唯一一个真会破坏下一条命令的文件」的错误陈述。
-func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldName string) []ReportedRef {
+func planReportedRefs(repoRoot, taskDir, oldName string) []ReportedRef {
 	// 边界锚定用非捕获组改写：Go 的 RE2 没有 lookbehind/lookahead（上游
 	// Python re 有——这是移植陷阱），照搬写法 Compile 当场 panic，任何
 	// rename 都过不去。MatchString 是布尔判定，边界字符并入匹配不改变
@@ -202,9 +203,6 @@ func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldNa
 			if base == "__pycache__" || strings.HasPrefix(base, ".backup-") {
 				return filepath.SkipDir
 			}
-			return nil
-		}
-		if rewritten[path] {
 			return nil
 		}
 		if normForCompare(path) == normForCompare(taskDir) || within(path, taskDir) {
@@ -268,7 +266,8 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
+	original, err := taskDirectoryInfo(taskDir)
+	if err != nil || !original.IsDir() {
 		return nil, fmt.Errorf("找不到任务: %s", p.Ref)
 	}
 	if !IsWithinTasksDir(taskDir, repoRoot) {
@@ -308,6 +307,21 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		Warnings: warns,
 	}
 
+	// 全树扫描仅供报告，放在锁外。要写回的文件必须等到拿锁后才读，
+	// 否则排队期间已确认的状态、备注和引用会被旧计划覆盖。
+	res.Reported = planReportedRefs(repoRoot, taskDir, oldName)
+	var change *sessionChange
+	if !p.DryRun {
+		change, err = beginSessionChange(repoRoot, oldRel, "", original)
+		if err != nil {
+			return nil, err
+		}
+		defer change.release()
+		if _, err := os.Stat(newDir); err == nil {
+			return nil, fmt.Errorf("目标目录已存在: %s", newRel)
+		}
+	}
+
 	taskData, err := ReadJSONMap(taskJSON)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w", taskJSON, err)
@@ -334,7 +348,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		rewritten[b.Path] = true
 		res.Backrefs = append(res.Backrefs, repoRel(b.Path, repoRoot))
 	}
-	res.Reported = planReportedRefs(repoRoot, taskDir, rewritten, oldName)
+	res.Reported = slices.DeleteFunc(res.Reported, func(r ReportedRef) bool { return rewritten[r.Path] })
 
 	if p.DryRun {
 		return res, nil
@@ -345,43 +359,30 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		for _, f := range res.Identity {
 			taskData[f[0]] = f[2]
 		}
-		if err := WriteTaskJSON(taskJSON, taskData); err != nil {
+		if err := change.writeTaskJSON(taskJSON, taskData); err != nil {
 			return nil, fmt.Errorf("写入 %s 失败: %w\n  未做任何重命名。", taskJSON, err)
 		}
 	}
 
 	// 2. jsonl 里的路径
 	for _, j := range jsonlPlans {
-		if err := WriteTextHostNewline(j.Path, j.Content, 0o644); err != nil {
-			return nil, renameInterrupted(res, fmt.Errorf("写入 %s 失败: %w", repoRel(j.Path, repoRoot), err))
+		if err := change.writeText(j.Path, j.Content); err != nil {
+			return nil, change.rollback(fmt.Errorf("写入 %s 失败: %w", repoRel(j.Path, repoRoot), err))
 		}
 	}
 
 	// 3. 其他任务里的反向引用
 	for _, b := range backrefs {
-		if err := WriteTaskJSON(b.Path, b.Data); err != nil {
-			return nil, renameInterrupted(res, fmt.Errorf("写入 %s 失败: %w", repoRel(b.Path, repoRoot), err))
+		if err := change.writeTaskJSON(b.Path, b.Data); err != nil {
+			return nil, change.rollback(fmt.Errorf("写入 %s 失败: %w", repoRel(b.Path, repoRoot), err))
 		}
 	}
 
-	// 4. 移动目录
-	if err := os.Rename(taskDir, newDir); err != nil {
-		if mvErr := moveDir(taskDir, newDir); mvErr != nil {
-			return nil, renameInterrupted(res, fmt.Errorf("移动 %s -> %s 失败: %w", oldRel, newRel, mvErr))
-		}
+	// 4. 移动成功后才让预检过的指针跟随任务。
+	res.SessionsMoved, err = change.moveTaskDir(taskDir, newDir, newRel, original)
+	if err != nil {
+		return nil, fmt.Errorf("移动 %s -> %s 失败: %w", oldRel, newRel, err)
 	}
-
-	// 5. 最后，且在移动之后：指向旧路径的会话指针现在会解析到一个不存在的
-	//    目录，于是 `current` 会报告任务已失效、上下文钩子什么都注入不了，
-	//    直到用户重新 start。归档清掉这些指针是因为任务要离开；重命名则是
-	//    移动它们，因为任务仍然是正在被推进的那一个。
-	res.SessionsMoved = RepointTaskInSessions(repoRoot, oldRel, newRel)
 	res.Applied = true
 	return res, nil
-}
-
-func renameInterrupted(res *RenameResult, cause error) error {
-	return fmt.Errorf("%w\n"+
-		"  重命名被中断。已完成的改动是幂等的：重跑同一条 rename 命令即可把它跑完。\n"+
-		"  当前状态: %s -> %s（磁盘上可能尚未移动）", cause, res.OldName, res.NewName)
 }

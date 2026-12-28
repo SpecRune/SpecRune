@@ -3,6 +3,7 @@ package specrune
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -346,6 +347,9 @@ type CreateResult struct {
 	Warnings   []string
 }
 
+// 供测试在创建目录后的 Git 查询期间模拟另一命令移动目录。
+var createTaskBranch = CurrentBranchName
+
 // CreateTask 创建任务，返回仓库相对引用。
 //
 // 所有校验都在任何写入之前（与上游一致）：被拒绝的创建必须让工作树保持原样，
@@ -493,11 +497,15 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		}
 	}
 
+	original, err := taskDirectoryInfo(taskDir)
+	if err != nil {
+		return nil, err
+	}
 	today := Today()
 
 	// 记录 PR 目标分支。优先用仓库真实默认分支（origin/HEAD），
 	// 这样从特性分支建的任务不会把自己的分支写成 PR 目标。
-	currentBranch := CurrentBranchName(repoRoot)
+	currentBranch := createTaskBranch(repoRoot)
 	if currentBranch == "" {
 		currentBranch = "main"
 	}
@@ -549,6 +557,10 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		taskData["depends_on"] = refsToAny(dependsOn)
 	}
 
+	// 分支查询可能访问远端。查询期间被替换的目录不属于本次创建。
+	if current, err := os.Stat(taskDir); err != nil || !os.SameFile(original, current) {
+		return nil, fmt.Errorf("任务目录已变更: %s", taskDir)
+	}
 	if err := WriteTaskJSON(taskJSON, taskData); err != nil {
 		if createdDir {
 			_ = os.Remove(taskDir)
@@ -620,10 +632,10 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	// 自动绑定到当前会话，让逐轮面包屑从 planning 态开始工作。没有会话身份时
 	// 静默降级，任务照样建出来。指针是会话级的，不影响其他会话。
 	if !p.NoStart && p.ContextKey != "" {
-		if err := SetActiveTask(repoRoot, res.TaskRef, ResolveOptions{
+		if _, err := setActiveTask(repoRoot, res.TaskRef, ResolveOptions{
 			ContextKeyOverride: p.ContextKey,
 			Platform:           p.Platform,
-		}); err == nil {
+		}, original); err == nil {
 			res.Activated = true
 		} else {
 			res.Warnings = append(res.Warnings,
@@ -653,6 +665,9 @@ type StartResult struct {
 	Warnings []string
 }
 
+// 供测试在实际设计预检期间交错目录移动，不依赖平台特定的命名管道。
+var checkStartDesign = designMissingAlternatives
+
 // StartTask 绑定活跃任务，并把 planning 或 canceled 翻到 in_progress。
 //
 // 状态翻转与记录当前分支共用一次读写；启动时记录是 branch 在归档时可信的前提。
@@ -662,7 +677,8 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
+	original, err := taskDirectoryInfo(taskDir)
+	if err != nil || !original.IsDir() {
 		return nil, fmt.Errorf("找不到任务: %s\n  提示：用任务名（如 'my-task'）或完整路径（如 '.specrune/tasks/01-31-my-task'）", ref)
 	}
 	taskDirRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
@@ -696,7 +712,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	//
 	// 不提供旁路 flag：没有技术决策的任务根本不该有 design.md，所以「有 design.md 却
 	// 缺备选段」不存在需要旁路的合法状态。
-	missing, err := designMissingAlternatives(taskDir, repoRoot)
+	missing, err := checkStartDesign(taskDir, repoRoot)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w", filepath.Join(taskDir, FileDesign), err)
 	}
@@ -704,41 +720,59 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return nil, fmt.Errorf("%s%s", designAlternativesProblem(), designAlternativesGuidance(ref))
 	}
 
+	var bound workflowObservation
 	if contextKey == "" {
 		// 降级模式：拿不到会话身份，跳过会话级指针写入，AI 依靠对话上下文继续。
 		res.Degraded = true
 		res.Warnings = append(res.Warnings,
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
 			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+EnvContextID+"。")
-		if fileExists(taskJSON) {
-			flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "（降级）")
-			res.StatusFlip, res.Revived = flip, revived
-			res.Branch, res.Worktree = branch, worktree
-			res.Warnings = append(res.Warnings, warns...)
-			cfg, _ := LoadConfig(repoRoot)
-			if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
-				res.Warnings = append(res.Warnings, err.Error())
-			}
+		if !fileExists(taskJSON) {
+			return res, nil
 		}
-		return res, nil
-	}
-
-	if err := SetActiveTask(repoRoot, taskDirRef, ResolveOptions{
-		ContextKeyOverride: contextKey,
-		Platform:           platform,
-	}); err != nil {
-		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
+	} else {
+		bound, err = setActiveTask(repoRoot, taskDirRef, ResolveOptions{
+			ContextKeyOverride: contextKey,
+			Platform:           platform,
+		}, original)
+		if err != nil {
+			return nil, fmt.Errorf("设置活跃任务失败: %w", err)
+		}
 	}
 	if fileExists(taskJSON) {
-		flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "")
-		res.StatusFlip, res.Revived, res.Branch, res.Worktree = flip, revived, branch, worktree
-		res.Warnings = warns
+		if err := writeStartStatus(repoRoot, contextKey, taskJSON, original, bound.binding, res); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("task.json 未更新。%v", err))
+			return res, nil
+		}
+		if res.Revived && contextKey != "" {
+			recordWorkflowTask(repoRoot, contextKey, bound, "bind")
+		}
 	}
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 		res.Warnings = append(res.Warnings, err.Error())
 	}
 	return res, nil
+}
+
+// 绑定和观察已经各自释放锁，状态写入前再次确认任务没有被移走或改绑。
+func writeStartStatus(repoRoot, contextKey, taskJSON string, original os.FileInfo, binding string, res *StartResult) error {
+	lock, err := lockTaskStatus(repoRoot, filepath.Dir(taskJSON), original)
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+	if contextKey != "" {
+		// 捡回时任务仍为 canceled，不能靠要求有效状态的观察读者核对绑定。
+		ctx := readSessionCompat(repoRoot, SanitizeKey(contextKey))
+		if ctx[keyCurrentTask] != res.TaskRef || ctx[keyWorkflowBinding] != binding {
+			return fmt.Errorf("活跃任务已变更: %s", res.TaskRef)
+		}
+	}
+	flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot)
+	res.StatusFlip, res.Revived, res.Branch, res.Worktree = flip, revived, branch, worktree
+	res.Warnings = append(res.Warnings, warns...)
+	return nil
 }
 
 // recordStartState 把刚启动的任务移到 in_progress 并记录分支与 worktree 路径。
@@ -748,7 +782,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 //
 // worktree 是本次写入的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record），
 // 主检出内不写、已有值不覆盖，故非空仅代表这次真的写了。
-func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
+func recordStartState(taskJSON, repoRoot string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
 	data, err := ReadJSONMap(taskJSON)
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("task.json 读取失败；task.json 未更新。%v", err))
@@ -871,6 +905,20 @@ func PendingChildren(repoRoot string, children []string) []string {
 	return pending
 }
 
+// 状态更新与目录移动共用会话锁，但不需要枚举或改写指针。
+// 等锁时目录可能已经被原名复用，必须在读取 task.json 前再次核对。
+func lockTaskStatus(repoRoot, taskDir string, original os.FileInfo) (*kernelLock, error) {
+	lock, err := lockSessions(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if current, err := os.Stat(taskDir); err != nil || !os.SameFile(original, current) {
+		lock.release()
+		return nil, fmt.Errorf("任务目录已变更: %s", taskDir)
+	}
+	return lock, nil
+}
+
 // FinishTask 把当前会话的活跃任务标记为完成，并**保留**会话指针（req:task-lifecycle#terminal-state-done-merge）。
 //
 // 保留指针是刻意的。`[workflow-state:completed]` 块是逐轮注入里唯一提到
@@ -882,7 +930,7 @@ func PendingChildren(repoRoot string, children []string) []string {
 //
 // 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
 func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) {
-	active := ResolveActiveTask(repoRoot, contextKey)
+	active, binding := resolveActiveBinding(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
 	res := &FinishResult{}
 	if active.TaskRef == "" {
 		return res, nil
@@ -910,15 +958,46 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 			active.TaskRef)
 	}
 
+	expected := observeWorkflow(repoRoot)
+	var err error
+	expected.workflowTask, err = writeFinishStatus(repoRoot, contextKey, taskJSON, binding, force, res)
+	if err != nil {
+		return nil, err
+	}
+	res.Completed = true
+	recordWorkflowTask(repoRoot, contextKey, expected, "finish")
+
+	cfg, _ := LoadConfig(repoRoot)
+	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
+		res.Warnings = append(res.Warnings, err.Error())
+	}
+	return res, nil
+}
+
+func writeFinishStatus(repoRoot, contextKey, taskJSON, binding string, force bool, res *FinishResult) (workflowTask, error) {
+	dir := filepath.Dir(taskJSON)
+	original, err := taskDirectoryInfo(dir)
+	if err != nil {
+		return workflowTask{}, err
+	}
+	lock, err := lockTaskStatus(repoRoot, dir, original)
+	if err != nil {
+		return workflowTask{}, err
+	}
+	defer lock.release()
+	active, current := resolveActiveBinding(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
+	if active.TaskRef != res.PreviousRef || current != binding {
+		return workflowTask{}, fmt.Errorf("活跃任务已变更，未完成: %s", res.PreviousRef)
+	}
 	data, err := ReadJSONMap(taskJSON)
 	if err != nil {
-		return nil, fmt.Errorf("读取 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
+		return workflowTask{}, fmt.Errorf("读取 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
 			taskJSON, err, active.TaskRef)
 	}
 	if data["status"] == StatusCanceled {
 		// finish 表示「做完了」。把已放弃的任务翻成 completed 等于销毁
 		// 「这个任务被放弃了」这条信息，而它恰恰只在归档时才该被长期保留。
-		return nil, fmt.Errorf("拒绝 finish %q：它已被标为 canceled（已放弃），不是「做完了」。\n"+
+		return workflowTask{}, fmt.Errorf("拒绝 finish %q：它已被标为 canceled（已放弃），不是「做完了」。\n"+
 			"  要归档它并保留取消记录：specrune task archive %s", active.TaskRef, active.TaskRef)
 	}
 
@@ -928,7 +1007,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 	pending := PendingChildren(repoRoot, toStringSlice(data["children"]))
 	if len(pending) > 0 {
 		if !force {
-			return nil, fmt.Errorf("拒绝 finish %s：还有 %d 个子任务未完成\n"+
+			return workflowTask{}, fmt.Errorf("拒绝 finish %s：还有 %d 个子任务未完成\n"+
 				"  未完成: %s\n"+
 				"  父任务是容器，子任务全部进入 completed 之后才能收尾。\n"+
 				"  继续推进: specrune task next %s\n"+
@@ -945,16 +1024,11 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 		data["completedAt"] = Today()
 	}
 	if err := WriteTaskJSON(taskJSON, data); err != nil {
-		return nil, fmt.Errorf("写入 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
+		return workflowTask{}, fmt.Errorf("写入 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
 			taskJSON, err, active.TaskRef)
 	}
-	res.Completed = true
-
-	cfg, _ := LoadConfig(repoRoot)
-	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
-		res.Warnings = append(res.Warnings, err.Error())
-	}
-	return res, nil
+	expected, _ := captureWorkflowBinding(repoRoot, contextKey, active.TaskRef)
+	return expected, nil
 }
 
 // ArchiveParams 是归档输入。
@@ -980,7 +1054,7 @@ type ArchiveResult struct {
 //
 // 顺序是这里最重要的东西：**目的地冲突检查在任何状态变更之前**。
 // 移动器自己也会拒绝冲突，但到那时这个命令已经把这个任务标成完成、
-// 改掉了子任务的 parent、清空了指向它的会话指针——这些都得手工撤销。
+// 改掉了子任务的 parent——这些都得手工撤销。
 func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	if strings.TrimSpace(p.Ref) == "" {
 		return nil, fmt.Errorf("必须提供任务名")
@@ -989,7 +1063,8 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
+	original, err := taskDirectoryInfo(taskDir)
+	if err != nil || !original.IsDir() {
 		return nil, fmt.Errorf("找不到任务: %s\n%s", p.Ref, activeTasksHint(repoRoot))
 	}
 	// 只允许归档 `.specrune/tasks/` 的直接子目录：resolve 已经保证了在
@@ -1010,10 +1085,13 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	taskJSON := filepath.Join(taskDir, FileTaskJSON)
 	res := &ArchiveResult{DirName: dirName}
 	var modifiedChildren []string
-	// childJSON -> 原始 parent 值。声明在 if 之外是为了让**移动阶段**的失败
-	// 分支也能回滚：移动在子任务解除之后、目录搬走之前，那里的失败同样
-	// 必须把链接放回去。
-	unlinked := map[string]any{}
+	clearRef := RelativeTaskRef(taskDir, repoRoot)
+	change, err := beginSessionChange(repoRoot, clearRef, "", original)
+	if err != nil {
+		return nil, err
+	}
+	defer change.release()
+	observed := workflowTarget(repoRoot, clearRef)
 
 	if fileExists(taskJSON) {
 		data, err := ReadJSONMap(taskJSON)
@@ -1044,7 +1122,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				if completionDateMissing(data) {
 					data["completedAt"] = Today()
 				}
-				if err := WriteTaskJSON(taskJSON, data); err != nil {
+				if err := change.writeTaskJSON(taskJSON, data); err != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
 						"会让它以错误的状态从 list 里消失。", taskJSON, err, repoRel(taskDir, repoRoot))
 				}
@@ -1075,53 +1153,24 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				if str(childData["parent"]) != dirName {
 					continue
 				}
-				firstVisit := true
-				if _, ok := unlinked[childJSON]; ok {
-					firstVisit = false
-				}
-				if firstVisit {
-					unlinked[childJSON] = childData["parent"]
-				}
 				childData["parent"] = nil
-				if wErr := WriteTaskJSON(childJSON, childData); wErr != nil {
-					// 在移动之前停下：子任务指向一个已经离开 .specrune/tasks/ 的
-					// 父任务，是一个之后没有任何东西会修复的悬空引用。
-					if firstVisit {
-						delete(unlinked, childJSON)
-					}
-					restoreChildLinks(unlinked)
-					return nil, fmt.Errorf("写入子任务 %s 失败: %w\n"+
-						"  未归档：%s 已被标为 completed，但因无法解除子任务链接而留在原地。请修好子任务后重跑归档。",
-						filepath.Base(childDir), wErr, repoRel(taskDir, repoRoot))
+				if wErr := change.writeTaskJSON(childJSON, childData); wErr != nil {
+					return nil, change.rollback(fmt.Errorf("写入子任务 %s 失败，请修好子任务后重试归档: %w",
+						filepath.Base(childDir), wErr))
 				}
 				modifiedChildren = append(modifiedChildren, filepath.Base(childDir))
 			}
 		}
 	}
 
-	// 引用必须在**移动之前**归一：CanonicalTaskRefOrRaw 要求目录真实存在，
-	// 移走之后它只会退回绝对路径形态，而会话文件里存的是仓库相对引用，
-	// 两者词法不同、匹配不上——清指针会静默失效。归一同时处理符号链接
-	// 边界（taskDir 经过 EvalSymlinks，macOS 的 /var → /private/var），
-	// 否则同样拼不出能命中的引用（ops.go 的清指针同此形态）。
-	clearRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
-
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		// 移动还没发生，先把已解除的子任务链接放回去，会话指针保持不动：
-		// 归档失败必须是「什么都没发生」。留下子任务指向一个已经离开
-		// .specrune/tasks/ 的父任务，是一条没有任何命令能修好的悬空引用。
-		restoreChildLinks(unlinked)
-		return nil, fmt.Errorf("创建归档目录失败: %w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
+		return nil, change.rollback(fmt.Errorf("创建归档目录失败: %w", err))
 	}
-	if err := moveDir(taskDir, dest); err != nil {
-		restoreChildLinks(unlinked)
-		return nil, fmt.Errorf("移动到归档目录失败: %w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
+	if _, err := change.moveTaskDir(taskDir, dest, "", original); err != nil {
+		return nil, fmt.Errorf("移动到归档目录失败: %w", err)
 	}
 
-	// 指针清理排在移动**成功之后**：移动是不可逆动作，把它排到最前、成功后
-	// 再做可重复的清理，失败路径就不必回滚指针——指针从未被动过。
-	// 清指针与状态无关（req:task-lifecycle#task-cancel-and-setmeta）。
-	ClearTaskFromSessions(repoRoot, clearRef)
+	recordWorkflowClosed(repoRoot, observed, "archive")
 
 	// dest 是 ResolveTaskDir 产物的物理前缀形态，与词法 repoRoot 直调
 	// filepath.Rel 会拼出穿越乱串（macOS symlink 边界，2026-10-07 实证）；
@@ -1322,18 +1371,6 @@ func resolveCreateDependsOn(refs []string, parentDir, repoRoot string) ([]string
 		out = append(out, name)
 	}
 	return out, nil
-}
-
-// restoreChildLinks 把这次归档尝试已经移除的父链接放回去。
-func restoreChildLinks(unlinked map[string]any) {
-	for childJSON, original := range unlinked {
-		data, err := ReadJSONMap(childJSON)
-		if err != nil {
-			continue
-		}
-		data["parent"] = original
-		_ = WriteTaskJSON(childJSON, data)
-	}
 }
 
 // autoCommitArchive 暂存并提交归档相关的任务路径。
@@ -1559,8 +1596,10 @@ func DisplayStatus(t *TaskInfo, allStatuses map[string]string) string {
 
 // moveDir 移动目录，跨设备时退化为「复制 + 删除」。
 func moveDir(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
+	// 权限拒绝和目标冲突等错误不能退化成复制后删除，否则可能覆盖
+	// 已有任务，或在无权删除源目录时只留下一个空壳。
+	if err := os.Rename(src, dst); !errors.Is(err, errCrossDevice) {
+		return err
 	}
 	if err := copyTree(src, dst); err != nil {
 		return err

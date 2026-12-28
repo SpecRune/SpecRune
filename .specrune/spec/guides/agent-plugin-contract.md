@@ -11,7 +11,7 @@
 
 ## 为什么是协议版本，不是产品版本 {#protocol-version-policy}
 
-插件只检查 `protocol`，**不检查 `specrune` 产品版本**：产品命令可以独立演进
+插件按 `protocol` 判定兼容，按能力字段启用增量功能，**不检查 `specrune` 产品版本**：产品命令可以独立演进
 （新增子命令、改人读文案、加字段），而插件依赖的只是命令面与帧里的稳定子集。
 产品版本每发一版都变，拿它做门槛等于每次发版都要求插件同步升级；协议版本只在
 「删字段或改语义」时升 major。
@@ -151,6 +151,8 @@
 |---|---|---|
 | `session.context` | `repoRoot` `mode` `contextKey` | `text` / `stable` / `volatile` / `status` |
 | `workflow.state` | `repoRoot` `contextKey` `prompt` `role?` | `block` / `skipped` / `status` |
+| `workflow.record` | `repoRoot` `contextKey` `kind` 及动作相关字段 | 成功仅确认受理，失败带 `error` |
+| `workflow.read` | `repoRoot` `epoch?` `after?` | `window` |
 
 **响应字段**（每一帧，成功与错误都带）：
 
@@ -162,7 +164,9 @@
 | `stable` / `volatile` | string | `session.context` 的 `split` | 两段分列产物 |
 | `block` | string | `workflow.state` | 面包屑块 |
 | `skipped` | bool | 命中跳过关键字 | `true` 表示本轮不注入 |
-| `status` | string | 两个方法 | 状态标识 |
+| `status` | string | 上下文或状态方法 | 状态标识 |
+| `workflowReceipts` | int | `session.context` | 回执能力，缺失或未知时不投递 |
+| `window` | object | `workflow.read` | 按工作树隔离的只读窗口 |
 | `error` | string | 失败 | 人类可读错误；没有 `id` 可回时整帧丢弃 |
 
 **错误语义**：
@@ -173,6 +177,18 @@
   （req:injection-chain#injection-pipeline-hard-constraints）。
 
 验证：go test ./internal/cli（`hook-serve` 帧往返、错误语义与超预算退出断言）。
+
+---
+
+### 工作流观察 v1 {#workflow-receipts}
+
+仅在成功的 `session.context` 返回 `protocol=1` 且 `workflowReceipts=1` 时启用宿主上报。读者可以直接请求 `workflow.read`，不需要伪造一次注入。两个新方法的请求及窗口使用精确、唯一的字段名，重复键、大小写歧义和未知字段均拒绝。两个新方法都校验实际 cwd 对应的项目，拒绝替其他工作树读写。主会话显式给出身份，子代理、进程级兜底键、禁用项目和无明确身份的调用不提供主任务执行证据。任何失败都不得改变原命令、阻止工具调用或自动续轮。
+
+`active` 和 `stop` 是宿主活动信号。`begin` 与 `end` 通过同一会话和 `operation` 配对，只描述真实工具的执行结果。核心给 `end` 和 `review` 附上同代原始请求序号 `beginSeq`，即使序列前缀已被裁剪也不重配。绑定前启动的动作可以在绑定或解绑后收到结果。普通结果仅补齐原请求，不改变当前运行或尝试计数。同会话的撤权切断当前运行，绑定前启动的动作也适用。切回同一个任务不能恢复上一段绑定的操作，即使切换时可选回执未能写入。绑定、阶段指南、任务完成、归档由核心记录。每次显式评审都要生成全新的 128 位操作号，禁止复用。核心只能在保留窗口和当前账本内检测重复。只有在新账本回合中用 `Operation` 精确关联本次审查并核实候选和最终裁决，才能给出 `verdict`，这些观察均不授予执行权限。短期窗口与原子替换规则见 req:core/disk-format#workflow-receipts。字段、保留与重放示例见 [只读消费契约](../../../docs/workflow-receipts/README.md)。
+
+绑定、完成和阶段指南的归属以操作发生时为准。写入观察窗口时须核实物理任务目录、连续的会话绑定和运行边界。同一会话停止或撤权后，即使仍绑定同一个任务，先前发起的操作也不能记到后续运行。其他会话的停止和本会话的普通活动不切断这一运行。指南的初始状态可以是未绑定，等待期间出现的新绑定不能继承先前的指南。任务被捡回后，迟到的取消不能清除新评审。无法核实时跳过本次记录，保留原命令结果。来源为 `12-26-workflow-receipts`。
+
+验证：go test ./internal/cli ./internal/specrune（跨作用域拒绝、无效步骤、终态重放和过期窗口）。
 
 ---
 

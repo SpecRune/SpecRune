@@ -12,7 +12,17 @@ CLI 负责核心资产：`.specrune/` 骨架、技能共享根、工作流、任
 
 Pi 安装器落在自动发现目录的 extensions/prompts 不再写入 Pi 的 settings 配置：install 对该文件零接触，status/dry-run 不提它；agents 文件照常落盘但不由安装器声称会被宿主自动加载。uninstall 只摘除自己旧版留下的挂载键，不能误删用户键，只有确实存在本工具 prompts 文件时才摘 prompts；互斥检测只看旧版扩展挂载。
 
-验证：node --test plugins/pi/test/install.test.mjs（Pi 安装器零接触与卸载断言）。
+Pi 原生包和受管安装共用扩展。原生包声明扩展和带前缀的命令模板，由宿主自行管理包来源和信任。受管安装保留角色文件和共享技能的既有落位。多个新版入口并存时，同一宿主加载周期只注册一次。重载后和其他独立宿主仍能正常注册。项目不受信任或已停用时不投递观察。实际加载、工作流能力和任务绑定分别验证。来源为 `12-26-pi-plugin-events`。
+
+验证：node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs plugins/pi/test/workflow.test.mjs（安装归属、原生声明、事件与能力降级）。
+
+### OpenCode 原生和受管入口 {#opencode-server-entry}
+
+原生包的 `exports["./server"]` 导出与受管插件共用入口和插件 ID。安装器只报告所管理的文件和版本适用范围。实际加载由宿主会话验证，同一会话注入不能因入口并存而重复。
+
+优先在单次 shell 执行的环境传递真实会话身份，保留命令原文。宿主提供的消息及工具调用标识只能在对应会话内关联。兼容票据不得替显式身份重新选择任务。工作流观察以当前工作树和主会话为界，shell 成功需有终态和成功退出码。后台启动、子代理派发、取消及缺少结果均不表示执行成功。来源为 `12-26-opencode-plugin-events`。
+
+验证：node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/workflow.test.mjs（包入口、安装诊断、并发会话与结果）。
 
 ### 安装器包名 {#installer-package-names}
 

@@ -16,13 +16,25 @@
 
 权威出处 `core/internal/specrune/paths.go` 包注释。`.specrune/` 下：`config.yaml`（配置）、`.version`（项目版本号）、`.developer`（gitignored 开发者身份）、`workflow.md`（工作流定义 + `[workflow-state:*]` 面包屑块）、`spec/<layer>/index.md`（规范索引，纯 markdown，monorepo 多一层包目录）、`tasks/<MM-DD-slug>/`（task.json + prd.md / design.md / implement.md / implement.jsonl / check.jsonl / research/*.md）、`tasks/archive/<YYYY-MM>/`（归档）、`sessions/<id>.md`（逐会话权威记录）、`.runtime/sessions/<key>.json`（会话级活跃任务指针）、`.runtime/reports/<cmd>-<ts>.txt`（超预算输出全文，可删自动重建）、`.state/`（自有命名空间，快照等）。
 
+### 工作流回执 {#workflow-receipts}
+
+工作流观察数据保存在工作树内被忽略的 `.specrune/.runtime/workflow-v1.json`。它是随时可丢弃的短期窗口，任务、会话指针和审查账本仍各自权威。按仓库与工作树隔离，在同目录用内核锁串行更新并原子替换。损坏或不认识的版本不覆盖，缺身份、绑定失效和过期都不能推断活动或成功。读取与兼容规则见 req:guides/agent-plugin-contract#hook-serve-frames。会话指针写入与任务移动的独立锁见 req:core/storage-guidelines#atomic-write。
+
+取消、改名或归档需要同步会话时，即使进程中止也不能让旧指针重新生效。工作树内的 `.specrune/.runtime/sessions.pending.json` 只保存待处理指针的版本摘要，不记录路径、正文或工具内容。操作尚未完成时，读者不认领这些旧绑定。后续写入在锁内核对版本，只清理仍然匹配的旧指针，保留其间已完成的改绑。恢复无需依赖可丢弃的观察窗口。来源为 `12-26-workflow-receipts`。
+
+会话指针可附带 `context_key_hash` 和 `workflow_task_hash`，分别供回执核对写入时的精确会话键与物理任务目录。旧指针继续可读。遇到大小写别名时，身份无法确认就放弃归属，不能把一个会话的结果记给另一个。取 `current_task`、`status` 时沿用权威读者的准确键名。同一物理任务的别名共享一个代次，归档只在移动成功后关代。
+
+指针中的可选 `workflow_binding_id` 标识本会话连续操作同一任务的一次绑定。切换任务、取消后重新绑定、改名等转换会更换这个标识，重复启动同一有效绑定则保留。指针更新不依赖观察窗口写入成功。窗口私有的 `bindings` 随保留范围裁剪，用来核对可见运行所属的绑定。即使中间记录丢失，无法确认连续性时也不能用旧尝试补记成功。内部绑定信息不进入任务正文或 `workflow.read` 响应。旧 DSH 会话若只能从 `dsh_session-` 前缀的兼容指针取到任务，可读取绑定与活动，但无法核实操作期间是否始终使用同一指针。此时不认领绑定内的操作结果，显式启动任务写入现代指针后恢复。兼容读取不会迁移旧文件。
+
+验证：go test ./internal/specrune ./internal/cli（隔离工作树、并发写入与增量重放）。
+
 ### 调研文件可显示性 {#research-file-visibility}
 
 三种落点：`research/<slug>.md`（平铺，**唯一标准落点**，新任务只写这里，读）；任务根单报告 `research` 文件（兼容形态，读；与目录并存时两者都进清单不遮蔽）；任务根 `research-<slug>.md`（历史旧命名，只读供存量展示，`doctor` 对活跃任务 warning 提示迁移）。任务目录之外的旧版 workspace 目录、`docs/` 等调研文件无任务归属，不纳入任务详情。
 
 **工作区目录与脚本目录是上游遗留，import 后不再存在**：`import` 在 journal→记录转换完成后把两者整树删除（原件在全量备份里，`--restore` 回拷）；唯一例外是坏块导致源 journal 被保留时整个工作区保留不删并如实报告。`init` 与 `import` 都不再补建它们（req:sessions-memory#journal-to-session-conversion）。
 
-**两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针）。运行期只认 `.specrune` 根，不再识别旧根（req:engineering#metadata-root-rename）；旧树仅由 `import` 一次性识别并迁移。
+**两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针、票据与观察窗口）。运行期只认 `.specrune` 根，不再识别旧根（req:engineering#metadata-root-rename）；旧树仅由 `import` 一次性识别并迁移。
 
 **输出报告是 `.runtime/` 的一次性产物**：检索/列表类命令文本输出超过 4KB 时，全文原子写入 `.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json` 与 `--full` 绕过预算；`task list --all` 与 `specs --verbose` 是显式展开出口同样绕过。目录可整删、自动重建，不进受管清单，没有读取方依赖。
 
@@ -100,7 +112,7 @@
 - 归档是整目录搬移到 `archive/<YYYY-MM>/`，不新增任何键；但 task.json 会被写：任务不是 `canceled` 时写 `status=completed`，并仅当 `completedAt` 缺失时补当天。状态判据是「不等于 `canceled`」，不是「属于 planning / in_progress 的白名单」（req:injection-chain#task-state-machine-binding 允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作）；日期判据是缺失才写，不走 `IsUnboundStatus`（该谓词已收窄为仅 `canceled`，用它会把首次完成日期不可变丢掉）。
 - `completedAt` 是首次完成日期，归档不得覆盖它（req:task-lifecycle#terminal-state-done-merge）；判据与 `task finish`、`set-status` 共用。
 - `canceled` 的任务归档时保持原状态且完成日期保持空——覆盖它等于在归档这个唯一该长期保留「这个任务被放弃了」的时刻把它销毁。
-- 归档在搬移前统一清全部会话指针，与状态无关。**解绑条件是「不会再需要上下文」= 归档或取消，不是「完成」**——完成之后还需要指针（req:task-lifecycle#terminal-state-done-merge）。
+- 归档按 req:task-lifecycle#cancel-contract 核实并清理会话指针。完成后仍保留指针供收尾使用（req:task-lifecycle#terminal-state-done-merge）。
 
 验证：go test ./internal/specrune ./internal/cli（归档状态/日期判据与指针清理断言）。
 

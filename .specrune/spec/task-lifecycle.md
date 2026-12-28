@@ -53,7 +53,9 @@
 
 - 归档仅在任务不处于 `canceled` 时写 `completed`，且仅在完成日期缺失时写今天——状态判据与日期判据分开。不是「等于 planning / in_progress」的白名单：任意字符串都算在手工作，归档时一律收敛成 `completed`，缺失或自定义状态（如 `blocked`）同理。
 - 已是 `completed` / `done` / `canceled` 的保持原状态，`canceled` 的完成日期保持空——归档是唯一该长期保留该信息的时刻，覆盖它等于销毁信息。
-- 指针清理时机不变（路径移动前统一执行），与状态无关。
+- `core/internal/specrune/store.go` 归档与 `core/internal/specrune/rename.go` 改名都在移动前核实会话指针指向的实际目录，移动成功后再处理这些指针。归档清除绑定，改名让绑定跟随原任务。移动失败时保留原指针，核实后另行改绑的指针不能被覆盖。
+- 旧指针也要核对。目录拼写大小写不同，只有在指向同一物理目录时才视为别名。另一任务复用原名后，原会话不得因此绑定到新任务。可选回执的规则见 req:core/disk-format#workflow-receipts。
+- 取消、归档和改名必须能处理关联的会话指针。无法枚举会话、读取指针、获得必要的互斥或更新绑定时，操作必须报告失败。否则其他会话恢复任务或复用旧目录名时，先前的操作可能记到新绑定上。单独丢失可选观察记录不阻止这些操作。来源为 `12-26-workflow-receipts`。
 
 **MY TASKS 过滤，`task list` 保留**
 
@@ -100,11 +102,11 @@
 
 ### 契约 {#terminal-contract}
 
-**核心不变量**：解绑的触发条件是「这个任务不会再需要上下文」= **归档或取消**，而不是「它完成了」。由此得两阶段收尾：`task finish`（转 `completed`、**留指针**）→ `task archive`（清指针、移目录）。收尾技能早已是这个两段形状，缺的只是 `finish` 少转状态那一半；且模板把 `session record` 放在 `task archive` 之前（归档会清掉会话指针，记录写入时便解析不到活跃任务）。
+**核心不变量**：解绑的触发条件是「这个任务不会再需要上下文」= **归档或取消**，而不是「它完成了」。由此得两阶段收尾：`task finish`（转 `completed`、**留指针**）→ `task archive`（移目录成功后清指针）。收尾技能早已是这个两段形状，缺的只是 `finish` 少转状态那一半；且模板把 `session record` 放在 `task archive` 之前（归档会清掉会话指针，记录写入时便解析不到活跃任务）。
 
 **`done` 并入 `completed`**：写入口白名单四值（planning / in_progress / completed / canceled）；`set-status done` → 用法错 2，错误文本一次列出四值；`IsTerminalStatus` 保留 `done`（老仓库仍算完成）、展示仍折叠成 completed；读侧本就不校验任意字符串状态。
 
-**`IsUnboundStatus` 收窄为仅 `canceled`**：继续是唯一管解绑的谓词；`completed` / `done` 写入后不清指针；指针清理时机与位置不变、与状态无关。
+**`IsUnboundStatus` 收窄为仅 `canceled`**：继续是唯一管解绑的谓词；`completed` / `done` 写入后不清指针；归档清理按 req:task-lifecycle#cancel-contract 执行，与任务状态无关。
 
 **三个谓词各答一个问题**：`IsTerminalStatus` 算不算完成、`IsUnboundStatus` 要不要清指针、`IsActiveTask`（非终态且非未绑定）是不是在手工作，别混用。
 

@@ -53,7 +53,9 @@ const PLUGINS = [
       "src/extension.ts",
       "src/install.mjs",
       "agents/specrune-check.md",
-      "prompts/next.md",
+      "prompts/specrune-finish-work.md",
+      "prompts/specrune-next.md",
+      "prompts/specrune-start.md",
       "README.md",
     ],
   },
@@ -414,6 +416,10 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
     }
   }
 
+  const opencode = readJson(path.join(outDir, "specrune-opencode", "package.json"));
+  assert.equal(opencode.exports?.["./server"], "./src/plugin.ts");
+  const pi = readJson(path.join(outDir, "specrune-pi", "package.json"));
+  assert.deepEqual(pi.pi, { extensions: ["./src/extension.ts"], prompts: ["./prompts"] });
   const dshDir = path.join(outDir, "specrune-dsh-host");
   const dsh = readJson(path.join(dshDir, "package.json"));
   assert.deepEqual(dsh.dsh, { manifestVersion: 1, bundle: { patch: "./cordis.patch.yml" } });

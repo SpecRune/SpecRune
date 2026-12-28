@@ -1,7 +1,9 @@
 // SpecRune 的 OpenCode v2 宿主插件（由 OpenCode 以 Bun 加载，无编译步骤）。
 
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -412,6 +414,8 @@ class HookBridge {
         this.noteFailure(`启动失败：${(err as Error)?.message ?? String(err)}`);
         finish({ ok: false, reason: "dead" } as CallResult<T>);
       });
+      // 桥可能在请求写完前退出。仍由 stdout 关闭和退出码判定失败或预算放弃。
+      child.stdin?.on("error", () => {});
       child.stdout?.on("data", (chunk: Buffer) => {
         buf = Buffer.concat([buf, chunk]);
         const frame = decodeFrame(buf);
@@ -588,45 +592,23 @@ const SUBAGENT_SKILL_INSTRUCTION =
 //
 // 判据（改动这段之前先答）：**这份内容下一轮还在不在？** 在 → 可以去重；不在 → 去重就是丢信息。
 
-// subagentCache 暂存「会话 → 是否子代理」的判定结果。
-//
-// 判据是宿主持久化的 parentID：子会话创建时写死、此后不变，所以**确定性的**结论（含
-// 「确认主会话」，parentID 为 NULL）可以按 sessionID 缓存，每会话只付一次 SDK 往返。
-// `session.get` 的异常**不缓存**（不是确定性结论，下一轮重试）；失败方向遵循「宁漏关
-// 不误关」——判不出子代理就按主会话处理。
-const subagentCache = new Map<string, boolean>();
-const SUBAGENT_CACHE_LIMIT = 64;
-
-function cacheSubagentFlag(sessionID: string, isSub: boolean): void {
-  if (subagentCache.size >= SUBAGENT_CACHE_LIMIT) {
-    const oldest = subagentCache.keys().next();
-    if (!oldest.done) subagentCache.delete(oldest.value);
-  }
-  subagentCache.set(sessionID, isSub);
+// parentID 决定子代理注入。主会话回执还需核对本轮的会话 ID 与工作目录，
+// 不能把 SDK 缺席、异常或其他工作树上缓存的判定当成主会话凭据。
+interface SessionInfo {
+  id?: string;
+  parentID?: string | null;
+  location?: { directory?: string };
 }
 
-// HostSessionApi 是子代理判定用到的最小宿主 SDK 面（ctx 就是 OpenCode server client，
-// `session.get` 返回 Session.Info；这里只声明消费到的字段）。
 interface HostSessionApi {
-  get?: (args: { sessionID: string }) => Promise<{ parentID?: string } | undefined>;
+  get?: (args: { sessionID: string }) => Promise<SessionInfo | undefined>;
 }
 
-// resolveSubagent 判定会话是否子代理（宿主派生的独立 session）。
-//
-// 判据用 parentID 而不是 agent 名单：名单会漂移（内置改名、用户自定义），只配做辅助
-// 信号；parentID 是宿主持久化的权威事实。宿主没有 `session.get`（老版本）时按主会话处理。
-async function resolveSubagent(sessionApi: HostSessionApi | undefined, sessionID: string): Promise<boolean> {
-  const cached = subagentCache.get(sessionID);
-  if (cached !== undefined) return cached;
-  if (!sessionApi?.get) return false;
+async function sessionInfo(api: HostSessionApi, sessionID: string): Promise<SessionInfo | undefined> {
   try {
-    const info = await sessionApi.get({ sessionID });
-    const isSub = typeof info?.parentID === "string" && info.parentID.length > 0;
-    cacheSubagentFlag(sessionID, isSub);
-    return isSub;
-  } catch (e) {
-    debug(`session.get 失败，按主会话处理：${(e as Error).message}`);
-    return false; // 异常不缓存，下轮重试
+    return await api.get?.({ sessionID });
+  } catch {
+    debug("session.get 失败，保留注入并跳过回执");
   }
 }
 
@@ -649,7 +631,14 @@ interface ContextEvent {
 }
 
 // session.context 与 workflow.state 的响应形状（对齐 Go 侧 ipc 包）。
-interface SessionCtxResult {
+interface BridgeResponse {
+  id?: number;
+  protocol?: number;
+  error?: unknown;
+}
+
+interface SessionCtxResult extends BridgeResponse {
+  workflowReceipts?: number;
   // mode="split" 时两段分列；其余 mode 只有 text。
   text?: string;
   stable?: string;
@@ -663,10 +652,24 @@ interface WorkflowStateResult {
   status?: string;
 }
 
-interface ToolEvent {
-  tool: string;
+interface ToolCall {
   sessionID?: string;
-  input?: unknown;
+  messageID?: string;
+  id?: string;
+  signal?: AbortSignal;
+}
+
+interface ToolEvent extends ToolCall {
+  tool: string;
+  input?: { command?: string; workdir?: string; background?: boolean };
+  status?: string;
+  error?: { metadata?: { interrupted?: boolean } };
+  result?: {
+    output?: { exitCode?: number | null; shellID?: string };
+    metadata?: { status?: string; exit?: number; interrupted?: boolean; shellID?: string };
+    content?: unknown[];
+    isError?: boolean;
+  };
 }
 
 // resolveRepoRoot 从起点目录向上找 `.specrune`。
@@ -830,8 +833,9 @@ function markAutoUpdateNoticeSeen(root: string, fingerprint: string): void {
 async function injectContext(
   ev: ContextEvent,
   repoRoot: string,
-  sessionApi?: HostSessionApi,
-): Promise<void> {
+  sessionApi: HostSessionApi,
+  subagents: Set<string>,
+): Promise<boolean | undefined> {
   // 会话中途才放上禁用标记时也要停下；setup 时已禁用的项目根本不会注册到这里。
   if (projectDisabled(repoRoot)) {
     debug("项目已禁用（缺少 .specrune/ 或存在 .specrune-disabled），跳过注入");
@@ -841,9 +845,23 @@ async function injectContext(
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
     // 子代理判定提前：parentID 是权威事实，稳定段和 workflow.state 都要用。
     // ev.agent 只作 debug 观测，不参与判定（名单会漂移）。
-    const isSub = await resolveSubagent(sessionApi, ev.sessionID);
+    const scope = JSON.stringify([realpathSync(repoRoot), ev.sessionID]);
+    const info = await sessionInfo(sessionApi, ev.sessionID);
+    // parentID 在会话创建时确定。只记住子会话，后续查询失败或缺字段
+    // 不得改发主会话指引。主会话身份和回执能力仍须逐轮核实。
+    const isSub = subagents.has(scope) || (
+      typeof info?.parentID === "string" && info.parentID.length > 0 &&
+      (info.id === undefined || info.id === ev.sessionID) &&
+      (!info.location?.directory || sameProject(repoRoot, info.location.directory))
+    );
     if (isSub) {
-      debug(`子代理判定成立（parentID 非空）session=${ev.sessionID} agent=${ev.agent ?? "-"}`);
+      subagents.delete(scope);
+      subagents.add(scope);
+      if (subagents.size > SUBAGENT_CACHE_LIMIT) {
+        const oldest = subagents.values().next();
+        if (!oldest.done) subagents.delete(oldest.value);
+      }
+      debug(`子代理判定成立 session=${ev.sessionID} agent=${ev.agent ?? "-"}`);
     }
     // 一次 session.context(mode=split) 拿两段，不分两次调：BuildSessionContext 每次都要跑
     // git（status / for-each-ref / log），两次调用等于把 git 成本翻倍，而 per-call 之后没有
@@ -924,6 +942,8 @@ async function injectContext(
     // 预算放弃不是「桥挂了」：本轮无答案但桥健康，下一轮照旧。把它当故障告警
     // 等于每轮都喊一次狼来了。
     if (!split.ok && split.reason !== "error" && split.reason !== "budget") warnOnceBridgeDown();
+    return !isSub && split.ok && validResponse(split.value) && split.value.workflowReceipts === 1 &&
+      info?.id === ev.sessionID && info.parentID == null && sameProject(repoRoot, info.location?.directory);
   } catch (e) {
     process.stderr.write(`[specrune] 注入失败（已跳过本轮）：${(e as Error).message}\n`);
   }
@@ -931,16 +951,9 @@ async function injectContext(
 
 // parseTicketCommands 从 shell 命令串里识别会话敏感的 specrune 命令。
 //
-// 这是 shell 票据的写端。存在理由：**没有任何被调研的平台会把会话 id 导出到 shell
-// 子进程**——OpenCode 也是。于是 `specrune task start <ref>` 在 OpenCode 的 bash 里
-// 跑时无从得知自己属于哪个会话，任务指针写不到 `opencode_<sessionID>` 名下。钩子恰好
-// 在 shell 命令执行**前**触发，这里是唯一能桥接的时机。
-//
-// 只认显式 `specrune task start/current/finish` 与 `specrune session record`；解析不出
-// 任务引用的 start 不写——票据侧 taskRefsMatch 对空引用本来也判不中。
-//
-// `session record` 在名单里：记录头的 session / platform / task 全靠会话身份，票据是
-// OpenCode 下唯一的通道（Pi 走注入变量因而正常）。
+// 仅在旧宿主无法按次设置 shell 环境时写票据。只认显式
+// `specrune task start/current/finish` 与 `specrune session record`；
+// 解析不出任务引用的 start 不写，票据侧 taskRefsMatch 对空引用判不中。
 //
 // 路径前缀不是可选项：Windows 上二进制叫 specrune.exe，且 agent 几乎总是用相对路径调它
 // （bin\specrune.exe）。只认裸 `specrune` 会让 Windows 上的票据桥失效，症状是
@@ -948,7 +961,7 @@ async function injectContext(
 function parseTicketCommands(command: string): Array<{ name: string; task_ref?: string }> {
   const out: Array<{ name: string; task_ref?: string }> = [];
   const re =
-    /\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+(?:task\s+(start|current|finish)|session\s+(record))\b(?:\s+([^\s;&|]+))?/g;
+    /(?:^|[\s;&|(])(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+(?:task\s+(start|current|finish)|session\s+(record))\b(?:\s+([^\s;&|]+))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(command)) !== null) {
     const name = m[1] ?? m[2];
@@ -1015,47 +1028,269 @@ function auditToolCall(ev: ToolEvent): void {
   }
 }
 
-// 钩子注册在 setup 闭包里而不是模块顶层：OpenCode 可能以不同项目目录多次实例化同一份
-// 插件，repoRoot 必须跟各自的 location.directory 走，共享的只有连接与微缓存。
-// 落盘在 `.opencode/plugins/specrune.ts`，OpenCode 启动时自动加载该目录下的所有插件，
-// 不需要任何配置挂载。
-// 注册时名字不做校验，名字打错就静默不触发。
-// 注入与审计逻辑与具体 OpenCode 版本解耦：钩子名改了只改本文件的注册表，
-// 协议层（分帧、超时、微缓存、降级）不动。
-const setup = async (ctx: {
-  location?: { directory?: string };
-  session: {
-    hook: (name: string, handler: (ev: any) => Promise<void>) => void;
-    // get 是宿主 SDK 面：`session.get({ sessionID })` 返回 Session.Info（本插件只消费
-    // parentID，子代理判定）。可选：宿主缺它时按主会话处理。
-    get?: (args: { sessionID: string }) => Promise<{ parentID?: string } | undefined>;
-  };
-  tool: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
-}) => {
-  const baseDir = ctx.location?.directory || process.cwd();
-  // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
-  // SpecRune hook。必须在任何 hook 注册之前返回——否则「不激活」只是不注入，
-  // 宿主里仍留着 prompt/工具审计钩子。
-  if (projectDisabled(resolveRepoRoot(baseDir))) return;
-  const repoRoot = () => resolveRepoRoot(baseDir);
+// 身份来自本次宿主调用，不接受会被 CLI 截断或改写为其他会话的键。
+function sessionKey(id?: string): string | undefined {
+  if (typeof id !== "string" || !/^[\w.-]*[a-zA-Z0-9]$/.test(id) || id.startsWith("process_")) return;
+  const key = `opencode_${id}`;
+  if (key.length <= 160) return key;
+}
 
-  // prompt 暂存：注入桥无常驻实例、协议只有一种形状，没有握手要协商的余地。
-  ctx.session.hook("prompt", async (ev: PromptEvent) => {
+// 回执不能靠 SPECRUNE_REPO 把另一棵工作树的 cwd 解释为本项目。
+// 先解析符号链接，再找最近的项目；嵌套的独立 Git 工作树也是边界。
+function sameProject(root: string, directory?: string): boolean {
+  if (typeof directory !== "string" || !path.isAbsolute(directory)) return false;
+  try {
+    const project = realpathSync(root);
+    for (let dir = realpathSync(directory); ; dir = path.dirname(dir)) {
+      if (dir === project) return true;
+      if (dir === path.dirname(dir) || existsSync(path.join(dir, ".specrune")) ||
+          existsSync(path.join(dir, ".git"))) return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+function validResponse(frame?: BridgeResponse): boolean {
+  return frame?.id === 1 && frame.protocol === 1 && frame.error === undefined;
+}
+
+function callKey(ev: ToolCall): string | undefined {
+  if (typeof ev.messageID === "string" && ev.messageID && typeof ev.id === "string" && ev.id) {
+    return JSON.stringify([ev.messageID, ev.id]);
+  }
+}
+
+interface Operation {
+  tool: string;
+  operation: string;
+  accepted: Promise<boolean>;
+  signal?: AbortSignal;
+  localShell?: boolean;
+  background?: boolean;
+}
+
+interface Run {
+  repoRoot: string;
+  contextKey: string;
+  active: Promise<boolean>;
+  calls: Map<string, Operation | null>;
+}
+
+function toolOutcome(ev: ToolEvent, op: Operation) {
+  const result = ev.result;
+  const meta = result?.metadata;
+  if (op.signal?.aborted || ev.signal?.aborted || ev.error?.metadata?.interrupted || meta?.interrupted ||
+      ev.status === "canceled" || ev.status === "interrupted") return "canceled";
+  if (ev.status === "error" || ev.error || result?.isError) return "failed";
+  if (ev.status !== "completed" || !result || (meta?.status !== undefined && meta.status !== "completed")) {
+    return "unknown";
+  }
+  // 派发成功不等于子任务完成。shell 退出非零时宿主仍报告 completed；
+  // 后台启动、没有实际 cwd 或缺失退出码均不提供成功证据。
+  if (op.tool === "subagent") return "unknown";
+  if (op.tool !== "shell") return Array.isArray(result.content) ? "succeeded" : "unknown";
+  const code = result.output?.exitCode;
+  if (!op.localShell || op.background || result.output?.shellID || meta?.shellID ||
+      !Number.isInteger(code) || (meta?.exit !== undefined && meta.exit !== code)) return "unknown";
+  return code === 0 ? "succeeded" : "failed";
+}
+
+type Hook = (name: string, handler: (ev: any) => Promise<void>) => void | Promise<unknown>;
+interface ShellTool {
+  execute: (input: unknown, call: ToolCall) => Promise<unknown>;
+}
+interface ShellEvent {
+  cwd?: string;
+  env: Record<string, string>;
+}
+interface Host {
+  location?: { directory?: string };
+  session: HostSessionApi & { hook: Hook };
+  tool: {
+    hook: Hook;
+    transform?: (edit: (editor: {
+      update: (name: string, change: (tool: ShellTool) => void) => void;
+    }) => void) => void | Promise<unknown>;
+  };
+  shell?: { hook: Hook };
+  event?: {
+    subscribe: (opts: { signal: AbortSignal }) => AsyncIterable<{ type: string; data?: { sessionID?: string } }>;
+  };
+}
+
+// create.before 自身没有 sessionID。只在原 shell.execute 的异步调用链中
+// 传递工具上下文；并发的同名命令不能按先后顺序或命令文本匹配。
+async function installShellIdentity(
+  ctx: Host,
+  pending: (call: ToolCall) => Operation | undefined,
+  repoRoot: () => string,
+): Promise<boolean> {
+  if (!ctx.shell?.hook || !ctx.tool.transform) return false;
+  const scope = new AsyncLocalStorage<{ key?: string; op?: Operation }>();
+  try {
+    await ctx.shell.hook("create.before", async (ev: ShellEvent) => {
+      const shell = scope.getStore();
+      if (!shell?.key || !ev.env || ev.env === process.env) return;
+      const { key, op } = shell;
+      shell.key = undefined; // 后台派生的异步回调不能复用这次创建的身份。
+      try {
+        ev.env.SPECRUNE_CONTEXT_ID = key;
+        ev.env.SPECRUNE_PLATFORM = "opencode";
+        if (op?.tool === "shell") op.localShell = sameProject(repoRoot(), ev.cwd);
+      } catch {
+        debug("无法设置本次 shell 环境，跳过身份注入");
+      }
+    });
+    await ctx.tool.transform((editor) => editor.update("shell", (tool) => {
+      const execute = tool.execute;
+      tool.execute = function (input, call) {
+        const key = sessionKey(call?.sessionID);
+        const op = key ? pending(call) : undefined;
+        if (op?.tool === "shell" && call.signal) op.signal = call.signal;
+        return scope.run({ key, op }, () => execute.call(this, input, call));
+      };
+    }));
+    return true;
+  } catch {
+    debug("宿主不支持按次设置 shell 环境，保留旧票据");
+    return false;
+  }
+}
+
+const SUBAGENT_CACHE_LIMIT = 64;
+
+// 每个 setup 对应宿主的一次项目加载。回执的熔断、活动与工具配对
+// 都限制在本次加载内，不与上下文注入共享故障计数。
+const setup = async (ctx: Host) => {
+  const baseDir = ctx.location?.directory || process.cwd();
+  if (projectDisabled(resolveRepoRoot(baseDir))) return;
+  const repoRoot = () => resolveRepoRoot(ctx.location?.directory || baseDir);
+  const receipts = new HookBridge();
+  const subagents = new Set<string>();
+  const runs = new Map<string, Run>();
+  const contexts = new Map<string, ContextEvent>();
+  const shutdown = new AbortController();
+
+  function current(sessionID?: string): Run | undefined {
+    if (!sessionID || shutdown.signal.aborted) return;
+    const run = runs.get(sessionID);
+    if (!run) return;
+    if (run.repoRoot === repoRoot() && !projectDisabled(run.repoRoot) &&
+        sameProject(run.repoRoot, ctx.location?.directory)) return run;
+    runs.delete(sessionID);
+  }
+
+  async function record({ repoRoot, contextKey }: Pick<Run, "repoRoot" | "contextKey">,
+                        kind: string, params = {}): Promise<boolean> {
+    try {
+      const res = await receipts.call<BridgeResponse>("workflow.record", { repoRoot, contextKey, kind, ...params }, repoRoot);
+      return res.ok && validResponse(res.value);
+    } catch {
+      return false;
+    }
+  }
+
+  async function stop(sessionID?: string) {
+    if (!sessionID) return;
+    contexts.delete(sessionID);
+    const run = current(sessionID);
+    if (!run) return;
+    runs.delete(sessionID);
+    if (await run.active) await record(run, "stop");
+  }
+
+  const promptHook = ctx.session.hook("prompt", async (ev: PromptEvent) => {
     stashPrompt(ev.sessionID, ev.prompt?.text);
   });
 
-  ctx.session.hook("context", async (ev: ContextEvent) => {
-    await injectContext(ev, repoRoot(), ctx.session);
+  const contextHook = ctx.session.hook("context", async (ev: ContextEvent) => {
+    const root = repoRoot();
+    const contextKey = sessionKey(ev.sessionID);
+    if (!contextKey) return;
+    // 中断或下一轮可能比注入桥的响应更早到达，迟到的响应不能重新开启活动。
+    contexts.set(ev.sessionID, ev);
+    const enabled = await injectContext(ev, root, ctx.session, subagents);
+    if (contexts.get(ev.sessionID) !== ev) return;
+    contexts.delete(ev.sessionID);
+    if (!enabled || shutdown.signal.aborted || projectDisabled(root) ||
+        root !== repoRoot() || !sameProject(root, ctx.location?.directory)) {
+      runs.delete(ev.sessionID);
+      return;
+    }
+    if (current(ev.sessionID)) return;
+    const session = { repoRoot: root, contextKey };
+    const run: Run = { ...session, active: record(session, "active"), calls: new Map() };
+    runs.set(ev.sessionID, run);
+    if (!(await run.active) && runs.get(ev.sessionID) === run) runs.delete(ev.sessionID);
   });
 
-  ctx.tool.hook("execute.before", async (ev: ToolEvent) => {
+  await Promise.all([promptHook, contextHook]);
+  const explicitShell = await installShellIdentity(ctx, (call) =>
+    current(call.sessionID)?.calls.get(callKey(call) ?? "") ?? undefined, repoRoot);
+
+  await ctx.tool.hook("execute.before", async (ev: ToolEvent) => {
     const root = repoRoot();
-    // 会话中途放上标记时 hook 无法注销，但审计（stderr）必须停下。票据仍要写：
-    // task / session 这类显式 CLI 命令不因禁用而失效，OpenCode 的会话身份
-    // 只靠这张票据传递。
     if (!projectDisabled(root)) auditToolCall(ev);
-    writeShellTicket(ev, root);
+    if (!sessionKey(ev.sessionID)) return;
+    if (!explicitShell) writeShellTicket(ev, root);
+    const run = current(ev.sessionID);
+    const key = callKey(ev);
+    if (!run || !key || !ev.tool || (ev.tool === "shell" && !explicitShell)) return;
+    if (!(await run.active) || current(ev.sessionID) !== run) return;
+    // 同一会话、消息及调用号重复或乱序时不再有唯一配对。
+    if (run.calls.has(key)) {
+      run.calls.set(key, null);
+      return;
+    }
+    const dir = ev.input?.workdir;
+    if (dir !== undefined && (typeof dir !== "string" ||
+        !sameProject(root, path.resolve(ctx.location?.directory || baseDir, dir)))) return;
+    const operation = randomBytes(16).toString("hex");
+    const accepted = record(run, "begin", { operation, action: "tool" });
+    run.calls.set(key, { tool: ev.tool, operation, accepted, signal: ev.signal, background: ev.input?.background });
+    await accepted;
   });
+
+  try {
+    await ctx.tool.hook("execute.after", async (ev: ToolEvent) => {
+      const run = current(ev.sessionID);
+      const key = callKey(ev);
+      if (!run || !key) return;
+      const op = run.calls.get(key);
+      run.calls.set(key, null);
+      if (!op || op.tool !== ev.tool || !(await op.accepted) || current(ev.sessionID) !== run) return;
+      const outcome = toolOutcome(ev, op);
+      await record(run, "end", { operation: op.operation, outcome });
+      // 2.6.7 中断时不经过 idle，进程可能在事件订阅写完之前退出。
+      // 在宿主等待的工具回调中先送达取消结果，再结束本次活动。
+      if (outcome === "canceled" && current(ev.sessionID) === run) await stop(ev.sessionID);
+    });
+
+    await ctx.session.hook("experimental.idle", async ({ sessionID }) => stop(sessionID));
+  } catch {
+    // 旧宿主可能直接拒绝注册可选钩子，不能影响已注册的注入、审计和票据。
+    shutdown.abort();
+    debug("宿主不支持结果或停止通知，跳过工作流回执");
+    return;
+  }
+  // 用户中断不会走 idle。事件流不可用、进程突然退出时由核心的有限租期失效。
+  if (ctx.event?.subscribe) {
+    const events = ctx.event;
+    void (async () => {
+      for await (const event of events.subscribe({ signal: shutdown.signal })) {
+        if (event.type === "session.execution.interrupted" || event.type === "session.execution.failed") {
+          await stop(event.data?.sessionID);
+        }
+      }
+    })().catch(() => debug("会话事件订阅已结束"));
+  }
+  return async () => {
+    subagents.clear();
+    const stops = Array.from(runs.keys(), stop);
+    shutdown.abort();
+    await Promise.all(stops);
+  };
 };
 
 export default {

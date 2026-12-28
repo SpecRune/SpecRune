@@ -30,7 +30,7 @@ const sharedSkillRoot = ".agents/skills"
 
 var pointerHosts = []pointerHost{
 	{adapter: "opencode", dir: []string{"plugins", "opencode", "commands"}, skillRoot: sharedSkillRoot},
-	{adapter: "pi", dir: []string{"plugins", "pi", "prompts"}, skillRoot: sharedSkillRoot},
+	{adapter: "pi", dir: []string{"plugins", "pi", "prompts"}, prefix: "specrune-", skillRoot: sharedSkillRoot},
 }
 
 // pointerTargets 是命令基名 → 技能名。
@@ -230,13 +230,12 @@ func TestCommandsAreThinPointers(t *testing.T) {
 // 逐字节一致，否则用户在本仓敲到的是另一份正文。
 func TestRepoInstalledCommandsMatchPluginSources(t *testing.T) {
 	pairs := []struct {
-		label   string
-		srcDir  []string
-		dstDir  []string
-		dstName func(string) string
+		label  string
+		srcDir []string
+		dstDir []string
 	}{
-		{"opencode", []string{"plugins", "opencode", "commands"}, []string{".opencode", "commands", "specrune"}, func(n string) string { return n }},
-		{"pi", []string{"plugins", "pi", "prompts"}, []string{".pi", "prompts"}, func(n string) string { return "specrune-" + n }},
+		{"opencode", []string{"plugins", "opencode", "commands"}, []string{".opencode", "commands", "specrune"}},
+		{"pi", []string{"plugins", "pi", "prompts"}, []string{".pi", "prompts"}},
 	}
 
 	checked := 0
@@ -254,7 +253,7 @@ func TestRepoInstalledCommandsMatchPluginSources(t *testing.T) {
 			if err != nil {
 				t.Fatalf("读 %s 插件命令 %s 失败: %v", p.label, e.Name(), err)
 			}
-			rel := filepath.Join(append(append([]string{"..", "..", ".."}, p.dstDir...), p.dstName(e.Name()))...)
+			rel := filepath.Join(append(append([]string{"..", "..", ".."}, p.dstDir...), e.Name())...)
 			got, err := os.ReadFile(rel)
 			if err != nil {
 				t.Errorf("%s 安装副本 %s 不存在或不可读：%v", p.label, filepath.ToSlash(rel), err)

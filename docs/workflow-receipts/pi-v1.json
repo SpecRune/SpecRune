@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "epoch": "OSUTCRRDWKDWKMIQN67CZTBHT4",
+  "repo": "d0377be087f1c2395604f64e",
+  "worktree": "d0377be087f1c2395604f64e",
+  "seq": 14,
+  "first": 1,
+  "reset": true,
+  "events": [
+    {"seq":1,"at":"2026-01-02T09:00:00.663443Z","expiresAt":"2026-01-02T09:01:30.663443Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"d6fcbdcb6768f65c3bf013e1","kind":"active"},
+    {"seq":2,"at":"2026-01-02T09:00:00.713498Z","expiresAt":"2026-01-02T09:30:00.713498Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"d6fcbdcb6768f65c3bf013e1","attempt":1,"kind":"begin","operation":"7bcba995a55f0dbc70c0f394289f5a88","action":"tool"},
+    {"seq":3,"at":"2026-01-02T09:00:00.759813Z","source":"cli","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","kind":"bind"},
+    {"seq":4,"beginSeq":2,"at":"2026-01-02T09:00:00.805567Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"d6fcbdcb6768f65c3bf013e1","attempt":1,"kind":"end","operation":"7bcba995a55f0dbc70c0f394289f5a88","action":"tool","outcome":"succeeded"},
+    {"seq":5,"at":"2026-01-02T09:00:00.823108Z","expiresAt":"2026-01-02T09:30:00.823108Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":1,"kind":"begin","operation":"08c0fe939db3c9ee7b1749f620b34f58","action":"tool"},
+    {"seq":6,"beginSeq":5,"at":"2026-01-02T09:00:00.872722Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":1,"kind":"end","operation":"08c0fe939db3c9ee7b1749f620b34f58","action":"tool","outcome":"succeeded"},
+    {"seq":7,"at":"2026-01-02T09:00:00.887758Z","expiresAt":"2026-01-02T09:30:00.887758Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":2,"kind":"begin","operation":"a900180748025635b8dc8c7c6a9cc00e","action":"tool"},
+    {"seq":8,"at":"2026-01-02T09:00:00.987992Z","source":"cli","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","kind":"guide","step":"2.2"},
+    {"seq":9,"beginSeq":7,"at":"2026-01-02T09:00:01.003438Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":2,"kind":"end","operation":"a900180748025635b8dc8c7c6a9cc00e","action":"tool","outcome":"succeeded"},
+    {"seq":10,"at":"2026-01-02T09:00:01.019111Z","expiresAt":"2026-01-02T09:30:01.019111Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":3,"kind":"begin","operation":"9b559421d4b1112cea5f4203eee3b897","action":"tool"},
+    {"seq":11,"beginSeq":10,"at":"2026-01-02T09:00:01.124036Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":3,"kind":"end","operation":"9b559421d4b1112cea5f4203eee3b897","action":"tool","outcome":"succeeded"},
+    {"seq":12,"at":"2026-01-02T09:00:01.140194Z","expiresAt":"2026-01-02T09:30:01.140194Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":4,"kind":"begin","operation":"643c357db94a5aaeb08a7cd62fc4d4bb","action":"tool"},
+    {"seq":13,"beginSeq":12,"at":"2026-01-02T09:00:01.174527Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","attempt":4,"kind":"end","operation":"643c357db94a5aaeb08a7cd62fc4d4bb","action":"tool","outcome":"failed"},
+    {"seq":14,"at":"2026-01-02T09:00:01.190064Z","source":"host","host":"pi","session":"f543e3cfbedd1e2d238c257a","run":"84ff84b5774ccea11ada1d46","taskRef":".specrune/tasks/01-02-pi-fixture","generation":"2dc873ce79db52fa2ed5fb7d","kind":"stop"}
+  ]
+}

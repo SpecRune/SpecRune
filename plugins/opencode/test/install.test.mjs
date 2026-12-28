@@ -260,11 +260,24 @@ test("全新 global 安装：落插件、代理、命令与状态文件", () => 
   assert.doesNotMatch(result.stdout, /状态文件|二进制:/);
 });
 
+test("install 和文本 status 区分文件安装与实际加载，提示旧入口升级和注入验证", () => {
+  const project = projectDir("specrune-oc-compat-");
+  for (const command of ["install", "status"]) {
+    const result = run([command, "--scope", "project"], { cwd: project });
+    assert.equal(result.status, 0, result.stderr);
+    if (command === "status") assert.match(result.stdout, /状态: 已安装/);
+    assert.match(result.stdout, /未验证.*加载/);
+    assert.match(result.stdout, /1\.18\.13.*升级.*2\.x/);
+    assert.match(result.stdout, /SPECRUNE_PLUGIN_DEBUG=1.*注入/);
+  }
+});
+
 test("status --json 报告已安装文件为 ok", () => {
   const cfg = tempDir("specrune-oc-status-");
   assert.equal(installGlobal(["--dir", cfg]).status, 0);
   const res = run(["status", "--json", "--dir", cfg]);
   assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stdout + res.stderr, /SPECRUNE_PLUGIN_DEBUG/);
   const payload = JSON.parse(res.stdout);
   assert.equal(payload.scope, "global");
   assert.equal(payload.installed, true);
@@ -296,6 +309,30 @@ test("project 安装与 uninstall 清空", () => {
   const status = run(["status", "--json", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(status.status, 0, status.stderr);
   assert.equal(JSON.parse(status.stdout).installed, false);
+});
+
+test("项目卸载与重装保留原生包配置、第三方插件和用户修改", () => {
+  const project = projectDir("specrune-oc-coexist-");
+  const root = join(project, ".opencode");
+  const config = join(project, "opencode.json");
+  const native = JSON.stringify({ plugin: ["specrune-opencode", "other"] });
+  const other = join(root, "plugins", "other.ts");
+  const command = join(root, "commands", "specrune", "next.md");
+  mkdirSync(dirname(other), { recursive: true });
+  writeFileSync(config, native);
+  writeFileSync(other, "// other\n");
+  const install = run(["install", "--scope", "project"], { cwd: project });
+  assert.equal(install.status, 0, install.stderr);
+  assert.ok(existsSync(join(root, PLUGIN_REL)));
+  writeFileSync(command, "edited\n");
+  for (const action of ["uninstall", "install"]) {
+    const result = run([action, "--scope", "project"], { cwd: project });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(existsSync(join(root, PLUGIN_REL)), action === "install");
+    assert.equal(readFileSync(config, "utf8"), native);
+    assert.equal(readFileSync(other, "utf8"), "// other\n");
+    assert.equal(readFileSync(command, "utf8"), "edited\n");
+  }
 });
 
 test("不带子命令等价 install：一条命令装上并自动 init 项目", () => {
@@ -666,7 +703,7 @@ test("global 安装检测到项目级同名插件时默认拒绝，--force 才�
 
   const forced = installGlobal(["--dir", cfg, "--force"], { cwd: project });
   assert.equal(forced.status, 0, forced.stderr);
-  assert.match(forced.stderr, /重复加载/);
+  assert.match(forced.stderr, /同名.*冲突/);
   assert.ok(existsSync(join(cfg, "plugins", "specrune.ts")));
 });
 
@@ -702,7 +739,7 @@ test("project 安装检测到全局安装时默认拒绝，--force 才继续", (
     home,
   });
   assert.equal(forced.status, 0, forced.stderr);
-  assert.match(forced.stderr, /重复加载/);
+  assert.match(forced.stderr, /同名.*冲突/);
 });
 
 test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {

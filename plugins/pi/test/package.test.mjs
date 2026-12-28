@@ -17,12 +17,12 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
   assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
   // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
-  for (const entry of ["bin", "src", "lib", "agents"]) {
+  for (const entry of ["bin", "src", "lib", "agents", "prompts"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
 });
 
-test("扩展、代理与 prompts 都在包里", () => {
+test("扩展与子代理角色都在包里", () => {
   assert.ok(existsSync(join(PKG_ROOT, "src", "extension.ts")));
   const extension = readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8");
   assert.match(extension, /SpecRune — Pi Agent 扩展/);
@@ -32,19 +32,14 @@ test("扩展、代理与 prompts 都在包里", () => {
   assert.doesNotMatch(extension, /registerTool/);
   assert.match(extension, /DELEGATE_TOOL_HINTS/);
 
-  // 项目级禁用：扩展入口必须先判断、再注册任何 hook。静态断言防接线回退；
-  // 会话内的 session_start / before_agent_start 仍按各自 cwd 复查标记。
+  // 会话可切换到不同项目，入口不按进程目录决定是否启用。行为见 workflow.test.mjs。
   assert.match(extension, /\.specrune-disabled/);
-  const guardAt = extension.indexOf("if (projectDisabled(resolveRoot())) return;");
-  const firstHookAt = extension.indexOf('pi.on?.("session_start"');
-  assert.ok(guardAt > 0, "扩展入口缺项目级禁用短路");
-  assert.ok(firstHookAt > guardAt, "禁用判断必须早于任何 hook 注册");
 
   // 会话中途放上标记也必须停注：before_agent_start 每轮复查，且必须早于
   // 第一次 spawn 注入桥（fetchContext）。
   const beforeAt = extension.indexOf('pi.on?.("before_agent_start"');
   const beforeCheckAt = extension.indexOf("if (projectDisabled(root)) return undefined;", beforeAt);
-  const fetchAt = extension.indexOf('fetchContext(root, key, "stable")', beforeAt);
+  const fetchAt = extension.indexOf("fetchContext(", beforeAt);
   assert.ok(beforeAt > 0, "找不到 before_agent_start");
   assert.ok(beforeCheckAt > beforeAt, "before_agent_start 缺每轮禁用复查");
   assert.ok(fetchAt > beforeCheckAt, "每轮禁用复查必须早于 spawn 注入桥");
@@ -55,6 +50,12 @@ test("扩展、代理与 prompts 都在包里", () => {
     "specrune-implement.md",
     "specrune-research.md",
   ]);
-  const prompts = readdirSync(join(PKG_ROOT, "prompts")).filter((n) => n.endsWith(".md"));
-  assert.deepEqual(prompts.sort(), ["finish-work.md", "next.md", "start.md"]);
+});
+
+test("Pi 原生入口直接加载扩展和三条带前缀的命令", () => {
+  assert.ok(pkg.keywords.includes("pi-package"));
+  assert.deepEqual(pkg.pi.extensions, ["./src/extension.ts"]);
+  assert.deepEqual(pkg.pi.prompts, ["./prompts"]);
+  const prompts = readdirSync(join(PKG_ROOT, pkg.pi.prompts[0])).filter((n) => n.endsWith(".md"));
+  assert.deepEqual(prompts.sort(), ["specrune-finish-work.md", "specrune-next.md", "specrune-start.md"]);
 });

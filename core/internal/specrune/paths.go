@@ -20,6 +20,7 @@
 //	.specrune/tasks/archive/<YYYY-MM>/...         归档
 //	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
 //	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
+//	.specrune/.runtime/workflow-v1.json           工作流回执短期窗口
 //
 // `.specrune/workspace/`（旧 index + journal）与 `.specrune/scripts/`（上游 Python
 // 运行时）是上游遗留：journal 由 import 一次性转换为记录后，两者整树清理，不再
@@ -158,9 +159,22 @@ func caseLookupDir(dir, name string) string {
 	if err != nil {
 		return name
 	}
+	// 同一系统可以同时挂载大小写敏感和不敏感的卷。优先精确命中，
+	// 其他拼写只有在原路径确实指向同一目录时才是别名。
+	for _, e := range entries {
+		if e.Name() == name {
+			return name
+		}
+	}
+	want, err := os.Stat(filepath.Join(dir, name))
+	if err != nil || !want.IsDir() {
+		return name
+	}
 	for _, e := range entries {
 		if e.IsDir() && strings.EqualFold(e.Name(), name) {
-			return e.Name()
+			if info, err := e.Info(); err == nil && os.SameFile(want, info) {
+				return e.Name()
+			}
 		}
 	}
 	return name

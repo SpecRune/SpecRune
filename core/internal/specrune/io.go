@@ -58,6 +58,12 @@ func WriteTextHostNewline(path, text string, perm os.FileMode) error {
 // 上游把这条写进了 filesystem-safety 规范：它跑在真实 git 仓库里，
 // 一次截断的写入就是用户数据丢失，不是转瞬即逝的 bug。
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm, true)
+}
+
+// 只有可丢弃的回执窗口可以不等待设备刷盘。两条路径共享关闭、清理
+// 和同目录原子替换，读者即使在写入过程中也只会读到完整文件。
+func writeFileAtomic(path string, data []byte, perm os.FileMode, syncData bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -74,10 +80,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		cleanup()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
+	if syncData {
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			cleanup()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		cleanup()

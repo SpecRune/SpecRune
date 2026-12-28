@@ -36,7 +36,7 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 
 ## method 表 {#method-table}
 
-桥只接受声明的两个 method：上下文获取和 workflow 状态；未知 method 带内报错、进程存活。所有响应含 `ID` 与 `Protocol`，`Protocol` 是宿主兼容判定唯一依据，不读产品版本。DTO 对跨包重复类型必须用类型别名指向 `specrune` 的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
+桥接受 req:guides/agent-plugin-contract#hook-serve-frames 列出的上下文、状态和工作流回执方法。未知 method 带内报错、进程存活。所有响应含 `id` 与 `protocol`。宿主用协议主版本判断兼容性，增量能力须显式探测，不读产品版本。DTO 对跨包重复类型必须用类型别名指向 `specrune` 的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
 
 验证：go test ./internal/cli（method 表、未知 method 与 DTO 搬运断言）。
 

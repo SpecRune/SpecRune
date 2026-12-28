@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,11 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   for (const entry of ["bin", "src", "lib", "agents"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
+});
+
+test("OpenCode 2.x 原生包解析到受管安装使用的同一份插件", () => {
+  const require = createRequire(import.meta.url);
+  assert.equal(require.resolve("specrune-opencode/server"), join(PKG_ROOT, "src", "plugin.ts"));
 });
 
 test("插件源与宿主资产都在包里", () => {
@@ -45,17 +51,6 @@ test("插件源与宿主资产都在包里", () => {
   assert.ok(injectAt > 0, "找不到 injectContext");
   assert.ok(injectCheckAt > injectAt, "injectContext 缺每轮禁用复查");
   assert.ok(bridgeAt > injectCheckAt, "每轮禁用复查必须早于 spawn 注入桥");
-
-  // 工具钩子：中途禁用后不能再写 stderr 审计；但票据必须继续写，
-  // 否则显式 task / session 命令会失去会话身份。
-  const toolHookAt = plugin.indexOf('ctx.tool.hook("execute.before"');
-  assert.ok(toolHookAt > 0, "找不到 execute.before 钩子");
-  const auditGuardAt = plugin.indexOf("if (!projectDisabled(root)) auditToolCall(ev);", toolHookAt);
-  assert.ok(auditGuardAt > toolHookAt, "execute.before 的审计缺禁用复查");
-  assert.ok(
-    plugin.indexOf("writeShellTicket(ev, root);", toolHookAt) > auditGuardAt,
-    "禁用时仍必须写 shell 票据，显式 CLI 命令不能失去会话身份",
-  );
 
   const agents = readdirSync(join(PKG_ROOT, "agents")).filter((n) => n.endsWith(".md"));
   assert.deepEqual(agents.sort(), [

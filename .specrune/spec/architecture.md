@@ -7,7 +7,7 @@
 - `plugins/`：四个宿主插件包（opencode / pi / dsh / codex）——运行时 glue、安装/卸载脚本、agent 定义、命令；CLI 不再内嵌平台资产。
 - `core/`：Go module 根（module 收敛在 `core/` 下，`go build ./...` 与 `go vet ./...` 只扫 Go 代码，工具链递归边界清晰）。`core/cmd/specrune/` 是唯一可执行文件；命令全集以分发 switch 与 `core/internal/cli/help_test.go` 的 `rootCommands` 为准，本节不抄名单（req:cli-contract#root-help-contract）。`core/internal/ipc/` 是 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用，`hook-serve` 的传输底座）；`core/internal/specrune/` 是规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow 的纯逻辑（不碰全局状态，可独立单测；内嵌技能正文由 `skills` 安装到全局或项目技能根）；`core/internal/cli/` 各子命令；`core/internal/mem/` 跨平台历史会话检索（各宿主 JSONL / SQLite 的读取、清洗、下钻与关键词检索）；`core/internal/tracker/` 外部任务追踪平台客户端（纯 HTTP，不反向依赖 cli，req:external-tracker#tracker-command-surface）；`core/internal/jscompat/` 与 JS 运行时逐位等价的原语。
 - `bin/`：构建产物（gitignore 掉）。
-- 运行时数据只有一层：`.specrune/.state/`（自有命名空间，与上游数据隔离，req:architecture#data-contract）；不存在用户级全局状态，故没有运行时目录定位问题（req:architecture#injection-bridge-process-shape）。
+- 运行态按工作树隔离，分别存储派生数据与短期会话数据（req:architecture#data-contract）。
 
 验证：go test ./internal/specrune（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
 
@@ -19,7 +19,7 @@
 
 ## 数据契约 {#data-contract}
 
-采用**读兼容上游格式 + 写自有扩展命名空间**策略：能读 `.specrune/spec/`、`tasks/`、`workspace/`、`config.yaml`、`workflow.md`、任务清单 jsonl，以及各宿主本地会话记录（mem 专用，只读）；自写内容统一写入 `.specrune/.state/` 并版本化，不覆盖上游字段，只有这一层；目的是既能直接迁移现有项目，又不被上游格式演化绑定；`.specrune/.state/` 可整目录删除并自动重建，不影响规范与任务数据。
+采用**读兼容上游格式 + 写自有扩展命名空间**策略：能读 `.specrune/spec/`、`tasks/`、`workspace/`、`config.yaml`、`workflow.md`、任务清单 jsonl，以及各宿主本地会话记录（mem 专用，只读）；长期派生数据与短期运行数据按 req:core/directory-structure#runtime-paths 分开。会话指针、票据与工作流观察写入项目内 `.specrune/.runtime/`，观察窗口的缺失不改变任务和规范数据。
 
 验证：go test ./internal/specrune ./internal/cli（数据根与状态目录断言）。
 
@@ -60,7 +60,7 @@
 
 ### 无常驻状态：N 个宿主彼此独立 {#bridge-no-resident-state}
 
-没有任何跨调用的进程内状态需要持有，N 个宿主完全独立。不做的事：不引入跨窗口共享状态（那等于把刚删掉的全局单例换个名字请回来）。
+桥不保留跨调用的进程内状态。不同宿主可以通过当前工作树的只读窗口观察事件，不能借其他窗口的记录推断当前身份或执行授权（req:guides/agent-plugin-contract#workflow-receipts）。
 
 验证：go test ./internal/cli（`TestPiExtensionHasNoResidentBridgeState`）。
 

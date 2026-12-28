@@ -44,10 +44,13 @@ const (
 
 // 会话文件 / 票据 JSON 里的字段名。
 const (
-	keyCurrentTask = "current_task"
-	keyCurrentRun  = "current_run"
-	keyPlatform    = "platform"
-	keySource      = "source"
+	keyCurrentTask      = "current_task"
+	keyContextHash      = "context_key_hash"
+	keyWorkflowTaskHash = "workflow_task_hash"
+	keyWorkflowBinding  = "workflow_binding_id"
+	keyCurrentRun       = "current_run"
+	keyPlatform         = "platform"
+	keySource           = "source"
 	// 本工具自有的平台键（优先于宿主通用键）。
 	keySpecrunePlatformPrefixed = "_specrune_platform"
 	keySpecrunePlatform         = "specrune_platform"
@@ -756,6 +759,11 @@ func readSessionRaw(path string) map[string]any {
 	if json.Unmarshal(raw, &data) != nil {
 		return nil
 	}
+	if sessionUnconfirmed(path, raw) {
+		// 保留对象，避免被误当作缺少现代指针而回退到 DSH 旧绑定。
+		delete(data, keyCurrentTask)
+		delete(data, keyCurrentRun)
+	}
 	return data
 }
 
@@ -809,32 +817,66 @@ func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
 //
 // 绑定必须显式：拿不到会话身份就返回错误，绝不回退到「推断」。
 func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
+	_, err := setActiveTask(repoRoot, taskRef, o, nil)
+	return err
+}
+
+// start 已在预检前取得目录身份。若在此重新取样，原名可能已属于另一个任务。
+func setActiveTask(repoRoot, taskRef string, o ResolveOptions, original os.FileInfo) (workflowObservation, error) {
 	canonical, err := CanonicalTaskRef(taskRef, repoRoot)
 	if err != nil {
-		return err
+		return workflowObservation{}, err
 	}
 	if !o.AllowEnvironmentContext && !hasExplicitIdentity(o) {
-		return errNoSessionIdentity
+		return workflowObservation{}, errNoSessionIdentity
 	}
 	contextKey := ResolveContextKeyFull(o)
 	if contextKey == "" {
-		return errNoSessionIdentity
+		return workflowObservation{}, errNoSessionIdentity
 	}
 
+	if original == nil {
+		original, err = taskDirectoryInfo(filepath.Join(repoRoot, filepath.FromSlash(canonical)))
+		if err != nil {
+			return workflowObservation{}, err
+		}
+	}
+	target := observeWorkflow(repoRoot)
+	target.workflowTask, err = bindSession(repoRoot, contextKey, canonical, o, original)
+	if err != nil {
+		return workflowObservation{}, err
+	}
+	recordWorkflowTask(repoRoot, contextKey, target, "bind")
+	return target, nil
+}
+
+func bindSession(repoRoot, contextKey, canonical string, o ResolveOptions, original os.FileInfo) (workflowTask, error) {
+	dir := filepath.Join(repoRoot, filepath.FromSlash(canonical))
+	lock, err := lockTaskStatus(repoRoot, dir, original)
+	if err != nil {
+		return workflowTask{}, err
+	}
+	defer lock.release()
 	ctx := readSessionCompat(repoRoot, contextKey)
 	if ctx == nil {
 		ctx = map[string]any{}
 	}
+	target := workflowStartBinding(repoRoot, contextKey, canonical)
 	maps.Copy(ctx, sessionMetadata(o, contextKey))
 	ctx[keyCurrentTask] = canonical
+	// 与原指针一起原子替换。大小写不敏感卷可能保留上一次的文件名。
+	// 观察身份取不到时写空摘要，仅阻止回执，不影响原有绑定。
+	ctx[keyContextHash] = HashValue(contextKey)
+	ctx[keyWorkflowTaskHash] = target.id
+	ctx[keyWorkflowBinding] = target.binding
 	if _, ok := ctx[keyCurrentRun]; !ok {
 		ctx[keyCurrentRun] = nil
 	}
 	// 写一律走新键路径（回退只读——旧文件下次绑定时被新键取代）。
 	if !writeSessionRaw(SessionPath(repoRoot, contextKey), ctx) {
-		return fmt.Errorf("写入会话文件失败: %s", SessionPath(repoRoot, contextKey))
+		return workflowTask{}, fmt.Errorf("写入会话文件失败: %s", SessionPath(repoRoot, contextKey))
 	}
-	return nil
+	return target, nil
 }
 
 // hasExplicitIdentity 报告调用方是否显式给出了会话身份。
@@ -860,104 +902,6 @@ var errNoSessionIdentity = fmt.Errorf("无法确定会话身份，无法绑定�
 // ErrNoSessionIdentity 供调用方判定错误类别。
 func ErrNoSessionIdentity() error { return errNoSessionIdentity }
 
-// ClearTaskFromSessions 删除所有指向该任务的会话文件，返回删除数量。
-//
-// 是**删除文件**而不是清掉文件里的键：会话文件的存在本身就是「这个会话
-// 还有个活跃任务」的载体，留一个空壳只会让 `current` 的输出更难解释。
-func ClearTaskFromSessions(repoRoot, taskRef string) int {
-	target, err := CanonicalTaskRef(taskRef, repoRoot)
-	if err != nil {
-		target = NormalizeTaskRef(taskRef)
-	}
-	if target == "" {
-		return 0
-	}
-	dir := SessionsDir(repoRoot)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0
-	}
-	cleared := 0
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
-		ctx := readSessionRaw(path)
-		if ctx == nil {
-			continue
-		}
-		current := stringValue(ctx[keyCurrentTask])
-		if current == "" {
-			continue
-		}
-		currentRef, cerr := CanonicalTaskRef(current, repoRoot)
-		if cerr != nil {
-			currentRef = NormalizeTaskRef(current)
-		}
-		if currentRef != target {
-			continue
-		}
-		if err := os.Remove(path); err == nil {
-			cleared++
-		}
-	}
-	return cleared
-}
-
-// RepointTaskInSessions 把指向旧路径的会话指针改指到新路径。
-//
-// rename 是唯一一个任务「换个名字继续活着」的生命周期步骤，所以这里
-// 不能像 archive 那样清指针——用户会静默失去活跃任务，还得重新 start
-// 一次才能恢复上下文注入。改指保持了会话在重命名前后都有效。
-func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
-	// 这里**不能**用 CanonicalTaskRef：调用方是在目录已经移走之后才来
-	// 改指针的，而 canonical 化要求目录存在——它会恰好在我们最需要的那
-	// 个引用上返回错误。
-	target := RelativeTaskRef(oldRef, repoRoot)
-	replacement := RelativeTaskRef(newRef, repoRoot)
-	if target == "" || replacement == "" {
-		return 0
-	}
-	dir := SessionsDir(repoRoot)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-
-	moved := 0
-	for _, name := range names {
-		path := filepath.Join(dir, name)
-		ctx := readSessionRaw(path)
-		if ctx == nil {
-			continue
-		}
-		current := stringValue(ctx[keyCurrentTask])
-		if current == "" {
-			continue
-		}
-		currentRef, cerr := CanonicalTaskRef(current, repoRoot)
-		if cerr != nil {
-			currentRef = RelativeTaskRef(current, repoRoot)
-		}
-		if currentRef != target {
-			continue
-		}
-		ctx[keyCurrentTask] = replacement
-		if writeSessionRaw(path, ctx) {
-			moved++
-		}
-	}
-	return moved
-}
-
 // ErrNoTaskRecord 表示会话指针存在但任务记录读不出来（task_error）。
 var ErrNoTaskRecord = fmt.Errorf("活跃任务记录不可读")
 
@@ -969,17 +913,23 @@ var ErrNoTaskRecord = fmt.Errorf("活跃任务记录不可读")
 // stale 的会话任务会**照原样返回并标记 stale**，不会退化成「没有任务」：
 // 这两种状态对用户意味着完全不同的动作——前者要修指针，后者要建任务。
 func ResolveActiveTaskFull(repoRoot string, o ResolveOptions) ActiveTask {
+	active, _ := resolveActiveBinding(repoRoot, o)
+	return active
+}
+
+// 状态写入者需要同时核对从同一份会话指针读出的绑定号。旧指针没有该字段。
+func resolveActiveBinding(repoRoot string, o ResolveOptions) (ActiveTask, string) {
 	contextKey := ResolveContextKeyFull(o)
 	if contextKey != "" {
 		ctx := readSessionCompat(repoRoot, contextKey)
 		if ctx != nil {
 			if a := activeFromRef(stringValue(ctx[keyCurrentTask]), repoRoot, SourceSession, contextKey); a != nil {
 				a.StatusHint = taskStatusHint(*a, repoRoot)
-				return *a
+				return *a, stringValue(ctx[keyWorkflowBinding])
 			}
 		}
 	}
-	return ActiveTask{Source: SourceNone, ContextKey: contextKey}
+	return ActiveTask{Source: SourceNone, ContextKey: contextKey}, ""
 }
 
 // activeFromRef 由引用构造 ActiveTask；引用为空时返回 nil。

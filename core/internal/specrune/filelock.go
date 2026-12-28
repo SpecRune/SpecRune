@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,4 +52,51 @@ func (l *kernelLock) release() {
 	}
 	_ = fslock.Unlock(l.file)
 	_ = l.file.Close()
+}
+
+var errRuntimeLockUnsupported = errors.New("文件系统不支持内核锁")
+
+// 会话指针和可丢弃的观察窗口各用独立的锁。文件只用作锁，
+// 不向可能被替换的文件写持有者信息。
+func acquireRuntimeLock(path string, until time.Time) (*kernelLock, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("锁路径不是普通文件: %s", path)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = tryLockFile(f)
+		if err == nil {
+			return &kernelLock{file: f}, nil
+		}
+		// 只有内核加锁本身可以报告不支持。打开锁文件的错误必须保留。
+		if err == os.ErrInvalid || errors.Is(err, errors.ErrUnsupported) {
+			_ = f.Close()
+			return nil, errRuntimeLockUnsupported
+		}
+		if !errors.Is(err, fslock.ErrBusy) || time.Now().After(until) {
+			_ = f.Close()
+			return nil, err
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// 即使文件系统不支持内核锁，仍可按原有方式原子写入并核对指针版本。
+// 已知其他进程在移动或改绑时，不能跳过它的锁。
+func lockSessions(root string) (*kernelLock, error) {
+	lock, err := acquireRuntimeLock(SessionsDir(root)+".lock", time.Now().Add(3*time.Second))
+	if err != nil && !errors.Is(err, errRuntimeLockUnsupported) {
+		return nil, fmt.Errorf("无法锁定会话目录 %s，请检查权限或稍后重试: %w", SessionsDir(root), err)
+	}
+	if err := recoverPendingSessions(root, lock != nil); err != nil {
+		lock.release()
+		return nil, fmt.Errorf("未能恢复会话指针，请检查 %s 后重试: %w", SessionsDir(root), err)
+	}
+	return lock, nil
 }

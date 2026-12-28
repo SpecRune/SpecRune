@@ -61,7 +61,7 @@
 2. ~~Go 常驻守护进程~~ — 已废弃并整层删除，承接见 req:architecture#injection-bridge-percall（编号保留）。
 3. 规范索引 + 上下文编译 + 注入快照。
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）。
-5. Pi 扩展薄壳（由安装器落全局宿主目录）：会话开场提示、逐轮注入（稳定内容进 system prompt、逐轮变化走 message 保前缀缓存；派发指引进独立段）、给 bash 带会话标识；**不注册任何模型工具**，CLI 调用全部异步（禁止同步调子进程）。
+5. Pi 扩展（Pi 原生包或受管的项目与全局入口）：会话开场提示、逐轮注入（稳定内容进 system prompt、逐轮变化走 message 保前缀缓存；派发指引进独立段）、给 bash 带会话标识；**不注册任何模型工具**，CLI 调用全部异步（禁止同步调子进程）。
 6. 子代理派发（implement / check / research）走宿主派发工具，识别与降级正确（探不到就明说、不幻觉工具），子代理按角色定义自行编译上下文，子会话内闸门生效。
 7. ~~只读控制台 / 只读 API~~ — 已废弃并整体删除，本仓库零网络服务面（编号保留）。
 8. **多平台宿主适配** — CLI 核心平台无关，只保留会话身份识别（环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询；Pi / OpenCode / DSH / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件按范围写入宿主目录；两宿主改由同一座 `hook-serve` stdio 桥承载逐轮注入（req:architecture#injection-bridge-process-shape）。

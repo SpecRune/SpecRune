@@ -3,8 +3,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
@@ -76,8 +77,14 @@ const NPM_PLATFORM_PACKAGES: Record<string, string> = {
 // 安装把路径记在机器本地状态里，见 findProjectStateBinary。
 const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
 
-// project 安装的状态文件相对项目根。.specrune/.state/ 已在 .specrune/.gitignore
+interface ExtensionSource {
+  entry: string;
+  bundled: string;
+}
+
+// project 安装的入口和状态文件相对项目根。.specrune/.state/ 已在 .specrune/.gitignore
 // 内，不会随项目提交，正好放机器本地路径。
+const PROJECT_ENTRY_REL = join(".pi", "extensions", "specrune", "index.ts");
 const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "pi.json"];
 
 // hook-serve 写入的自动升级状态；扩展只读，路径与 Go 侧 autoUpdateStatePath 一致。
@@ -114,7 +121,7 @@ function isCmdShim(command: string): boolean {
   return /\.(?:cmd|bat)$/i.test(command);
 }
 
-// findPlatformPackageBinary 沿自身目录向上找 node_modules 里的平台包。
+// findPlatformPackageBinary 沿已加载入口的目录向上找 node_modules 里的平台包。
 // 迁移期保留，下个大版本删：插件包不带 specrune 依赖，正常机器上命中前面几档
 // （注入的整机共享 CLI / 状态里的 cliPath）就够了；留这一档是因为老项目里仍可能
 // 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
@@ -124,11 +131,11 @@ function isCmdShim(command: string): boolean {
 //
 // 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
 // 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
-function findPlatformPackageBinary(): string | undefined {
+function findPlatformPackageBinary(entry: string): string | undefined {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
   if (!pkg) return undefined;
   const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
-  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+  for (let dir = dirname(entry); ; dir = dirname(dir)) {
     for (const base of [dir, join(dir, "node_modules", "specrune")]) {
       const bin = join(base, "node_modules", pkg, "bin", binName);
       try {
@@ -142,30 +149,15 @@ function findPlatformPackageBinary(): string | undefined {
   }
 }
 
-// findProjectStateBinary 读 project 安装写入的机器本地状态。扩展文件本身是
-// 可提交的（保留占位符），cliPath 只存在于 .specrune/.state/ 下；从扩展位置
-// 向上找最近的 .specrune，命中即读，不越过项目边界去用父项目的状态。
-function findProjectStateBinary(): string | undefined {
-  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".specrune"))) {
-      let cliPath = "";
-      try {
-        const parsed = JSON.parse(readFileSync(join(dir, ...PROJECT_STATE_REL), "utf8")) as {
-          cliPath?: unknown;
-        };
-        if (typeof parsed.cliPath === "string") cliPath = parsed.cliPath;
-      } catch {
-        return undefined;
-      }
-      if (cliPath === "" || !existsSync(cliPath)) return undefined;
-      try {
-        return statSync(cliPath).isFile() ? cliPath : undefined;
-      } catch {
-        return undefined;
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
+function findProjectStateBinary(root: string): string | undefined {
+  try {
+    const { cliPath } = JSON.parse(readFileSync(join(root, ...PROJECT_STATE_REL), "utf8")) as {
+      cliPath?: unknown;
+    };
+    if (typeof cliPath === "string" && isAbsolute(cliPath) && statSync(cliPath).isFile()) return cliPath;
+  } catch {
+    // 状态或路径失效时继续查找平台包。
+    return undefined;
   }
 }
 
@@ -199,20 +191,35 @@ function findOnPathBinary(): BinarySpec | undefined {
 //
 // viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
 // 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
-function locateSpecruneBinary(): BinarySpec {
+function locateSpecruneBinary(root: string, sources: ExtensionSource[]): BinarySpec {
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
   if (fromEnv) return { command: fromEnv, viaCmd: isCmdShim(fromEnv) };
   const fromPath = findOnPathBinary();
   if (fromPath) return fromPath;
   // 注入路径可能因用户后来删掉依赖而失效；存在性检查让这种情况自然落到下一档，
   // 而不是每轮 spawn 一个不存在的文件。
-  if (BUNDLED_SPECRUNE && !BUNDLED_SPECRUNE.startsWith("__") && existsSync(BUNDLED_SPECRUNE)) {
-    return { command: BUNDLED_SPECRUNE, viaCmd: isCmdShim(BUNDLED_SPECRUNE) };
+  for (const { bundled } of sources) {
+    if (bundled && !bundled.startsWith("__") && existsSync(bundled)) {
+      return { command: bundled, viaCmd: isCmdShim(bundled) };
+    }
   }
-  const fromState = findProjectStateBinary();
-  if (fromState) return { command: fromState, viaCmd: isCmdShim(fromState) };
-  const viaNpm = findPlatformPackageBinary();
-  if (viaNpm) return { command: viaNpm, viaCmd: false };
+  // 只有 Pi 实际加载了当前项目的受管入口，才能用该项目的状态和依赖。
+  // 切换项目后跳过旧项目的入口，原生包和全局入口仍沿各自目录查找。
+  let projectEntry: string | undefined;
+  try {
+    projectEntry = join(realpathSync(root), PROJECT_ENTRY_REL);
+  } catch {
+    // 无法确认项目归属时，仍可使用全局和原生入口。
+  }
+  if (sources.some(({ entry }) => entry === projectEntry)) {
+    const fromState = findProjectStateBinary(root);
+    if (fromState) return { command: fromState, viaCmd: isCmdShim(fromState) };
+  }
+  for (const { entry } of sources) {
+    if (entry.endsWith(sep + PROJECT_ENTRY_REL) && entry !== projectEntry) continue;
+    const viaNpm = findPlatformPackageBinary(entry);
+    if (viaNpm) return { command: viaNpm, viaCmd: false };
+  }
   if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
   return { command: "specrune.exe", viaCmd: false };
 }
@@ -337,26 +344,34 @@ const BUDGET_MISS_EXIT_CODE = 3;
 // **一次调用只发一帧、只读一帧，所以响应错配在结构上不可能发生**——child 引用、请求表、
 // 按 id 配对、存活探测、跨调用的缓冲累积全都不需要，它们都是为常驻服务的。
 class HookBridge {
+  readonly root: string;
+  private readonly sources: ExtensionSource[];
   private failures = 0;
   private cooldownUntil = 0;
   private lastFailure = "";
 
-  call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
+  constructor(root: string, sources: ExtensionSource[]) {
+    this.root = root;
+    this.sources = sources;
+  }
+
+  call<T>(method: string, params: unknown): Promise<CallResult<T>> {
     if (Date.now() < this.cooldownUntil) {
       // 冷却期内的调用直接返回，但把最近一次失败原因带上：宿主日志里只看得到
       // 「本轮没注入」，看不到为什么，这一行是唯一的线索。
       return Promise.resolve({ ok: false, reason: "dead", message: this.lastFailure } as CallResult<T>);
     }
-    return this.exchange<T>(method, params, root);
+    return this.exchange<T>(method, params);
   }
 
   // exchange 完成一次「spawn → 发一帧 → 读一帧 → 终止」。
-  private exchange<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
+  private exchange<T>(method: string, params: unknown): Promise<CallResult<T>> {
+    const root = this.root;
     return new Promise<CallResult<T>>((resolve) => {
       let child: ReturnType<typeof spawn>;
       let viaCmd = false;
       try {
-        const spec = locateSpecruneBinary();
+        const spec = locateSpecruneBinary(root, this.sources);
         viaCmd = spec.viaCmd;
         // detached: false —— 父子同生共死，不做后台进程。
         child = spawnSpecrune(spec, ["hook-serve"], {
@@ -430,6 +445,11 @@ class HookBridge {
       // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
       child.on("error", (err) => {
         this.noteFailure(`启动失败：${(err as Error)?.message ?? String(err)}`);
+        finish({ ok: false, reason: "dead" } as CallResult<T>);
+      });
+      child.stdin?.on("error", () => {
+        if (settled) return;
+        this.noteFailure("写入请求帧失败（stdin 已关）");
         finish({ ok: false, reason: "dead" } as CallResult<T>);
       });
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -507,7 +527,7 @@ class HookBridge {
     if (this.failures < MAX_SPAWN_FAILURES) return;
     this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
     this.failures = 0;
-    const binary = locateSpecruneBinary();
+    const binary = locateSpecruneBinary(this.root, this.sources);
     process.stderr.write(
       `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（本轮原因：${reason}），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
@@ -527,10 +547,10 @@ class HookBridge {
   }
 }
 
-const bridge = new HookBridge();
-
 interface PiContext {
   cwd?: string;
+  isProjectTrusted?: () => boolean;
+  signal?: AbortSignal;
   ui?: { notify?: (message: string, level?: string) => void };
   // pi 的扩展上下文**没有** sessionId 字段，会话标识只有这一个入口。
   // 声明 sessionId 会让「宿主到底给没给」永远测不出来（假宿主自带该字段）。
@@ -541,6 +561,10 @@ interface PiContext {
 }
 
 interface PiApi {
+  events?: {
+    emit?: (channel: string, data: unknown) => void;
+    on?: (channel: string, handler: (data: unknown) => void) => () => void;
+  };
   on?: (
     event: string,
     handler: (event: unknown, ctx?: PiContext) => unknown,
@@ -677,21 +701,24 @@ function getKey(event: unknown, ctx?: PiContext): string {
 }
 
 /**
- * 递归闸门判定：本会话是否为子会话。
- *
- * 判据是会话头的 parentSession 字段（pi-subagents 与 /fork /clone 同一
- * 机制产生）。读失败一律按主会话处理并留下警告——闸门宁可漏关不可误关。
+ * 旧宿主缺少信任接口或会话头时保留原注入行为。工作流回执要求两项均可核实。
  */
-function isChildSession(ctx?: PiContext): boolean {
+function projectTrusted(ctx?: PiContext): boolean | undefined {
+  try {
+    if (ctx?.isProjectTrusted) return ctx.isProjectTrusted() === true;
+  } catch {
+    return false;
+  }
+}
+
+function isChildSession(ctx?: PiContext): boolean | undefined {
   try {
     const header = ctx?.sessionManager?.getHeader?.();
-    return typeof header?.parentSession === "string" && header.parentSession.length > 0;
-  } catch (err) {
-    console.warn(
-      "[specrune] 读取会话头失败，按主会话处理（递归闸门未关闭）:",
-      err,
-    );
-    return false;
+    if (!header || typeof header !== "object") return undefined;
+    return !!header.parentSession;
+  } catch {
+    console.warn("[specrune] 读取会话头失败，保留原注入并跳过工作流回执。");
+    return undefined;
   }
 }
 
@@ -719,8 +746,6 @@ function hasContextExport(cmd: string): boolean {
 // 多项目宿主），只按会话键会让 A 项目的上下文泄进 B 项目。
 // 上限是硬性的：未发 session_shutdown 的宿主（RPC / 长期进程）否则会无界增长。
 const CACHE_LIMIT = 16;
-const stableCache = new Map<string, string>(); // scopedKey -> stable 文本
-const lastTurn = new Map<string, string>(); // scopedKey -> 上次送达的易变文本
 const autoUpdateNoticeSeen = new Map<string, string>(); // root -> 已提示的状态指纹
 
 function boundedSet(map: Map<string, string>, key: string, value: string): void {
@@ -737,15 +762,24 @@ function scopedKey(key: string, root: string): string {
   return `${key}::${root}`;
 }
 
-/** 取指定模式的会话上下文；不可用时返回 null（调用方降级）。 */
-async function fetchContext(root: string, key: string, mode: string): Promise<string | null> {
-  const res = await bridge.call<{ text?: string }>(
+interface BridgeResponse {
+  id?: number;
+  protocol?: number;
+  error?: string;
+  workflowReceipts?: number;
+  text?: string;
+}
+
+async function fetchContext(bridge: HookBridge, key: string, mode: string) {
+  const res = await bridge.call<BridgeResponse>(
     "session.context",
-    { repoRoot: root, mode, contextKey: key },
-    root,
+    { repoRoot: bridge.root, mode, contextKey: key },
   );
-  if (res.ok && typeof res.value?.text === "string") return res.value.text;
-  return null;
+  const frame = res.ok ? res.value : undefined;
+  return {
+    text: typeof frame?.text === "string" ? frame.text : null,
+    receipts: frame?.id === 1 && frame.protocol === 1 && frame.workflowReceipts === 1 && frame.error === undefined,
+  };
 }
 
 /**
@@ -770,13 +804,12 @@ function currentPrompt(event: unknown): string | undefined {
 }
 
 /** 取逐轮面包屑；桥不可用时返回 null（调用方降级）。空块（skipped）返回 ""。 */
-async function fetchBreadcrumb(root: string, key: string, prompt?: string): Promise<string | null> {
+async function fetchBreadcrumb(bridge: HookBridge, key: string, prompt?: string): Promise<string | null> {
   const res = await bridge.call<{ block?: string }>(
     "workflow.state",
     // prompt 为 undefined 时 JSON.stringify 直接丢掉该键，Go 侧零值 ""——
     // 与「宿主没给 prompt」这一事实一致，不用哨兵值冒充。
-    { repoRoot: root, contextKey: key, prompt },
-    root,
+    { repoRoot: bridge.root, contextKey: key, prompt },
   );
   if (res.ok) return res.value?.block ?? "";
   return null;
@@ -962,22 +995,118 @@ function dispatchBrief(tool: string | undefined): string {
   ].join("\n");
 }
 
-export default function specruneExtension(pi: PiApi): void {
-  // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
-  // 任何 SpecRune hook/工具。入口阶段拿不到会话 ctx，按进程启动目录解析根；
-  // 会话内的 hook 仍会按自己的 cwd 复查，覆盖会话中途新增标记的情况。
-  if (projectDisabled(resolveRoot())) return;
+interface ReceiptSession {
+  repoRoot: string;
+  contextKey: string;
+}
 
-  // 递归闸门的运行时标记。会话身份要等到 session_start 才拿得到（Pi 的扩展
-  // API 在工厂阶段不给 ctx），所以先置缺省值、判定后再用。缺省 false＝闸门开：
-  // session_start 不触发（极少数宿主）时按主会话处理，宁可漏关不误关。
-  let childSession = false;
+type Receipt =
+  | { kind: "active" | "stop" }
+  | { kind: "begin"; action: "tool"; operation: string }
+  | { kind: "end"; operation: string; outcome: ReturnType<typeof toolOutcome> };
+
+interface ToolEvent {
+  toolCallId?: string;
+  toolName?: string;
+  durationMs?: number;
+  isError?: boolean;
+  result?: { content?: unknown; isError?: boolean };
+}
+
+function toolOutcome(event: ToolEvent, aborted: boolean) {
+  if (aborted) return "canceled";
+  if (event.isError === true || event.result?.isError === true) return "failed";
+  // Pi 在参数校验、阻止执行之前就发送 start，只有实际执行过的 end 才带耗时。
+  if (event.isError === false && Array.isArray(event.result?.content) &&
+      typeof event.durationMs === "number" && Number.isFinite(event.durationMs) && event.durationMs >= 0) return "succeeded";
+  return "unknown";
+}
+
+interface ToolOperation {
+  name: string;
+  operation: string;
+  signal?: AbortSignal;
+  accepted: Promise<boolean>;
+}
+
+interface WorkflowRun {
+  session: ReceiptSession;
+  salt: Buffer;
+  tools: Map<string, ToolOperation | null>;
+}
+
+export default function specruneExtension(pi: PiApi): void {
+  // 工厂没有会话 cwd，项目启用和信任判定留给事件回调。Pi 的各入口共用
+  // 同一轮加载的同步总线，首个入口注册回调，后续入口只补充受管安装信息。
+  const channel = "specrune:extension";
+  const source = { entry: fileURLToPath(import.meta.url), bundled: BUNDLED_SPECRUNE };
+  const claim = { taken: false, source };
+  pi.events?.emit?.(channel, claim);
+  if (claim.taken) return;
+  const sources: ExtensionSource[] = [source];
+  const release = pi.events?.on?.(channel, (probe) => {
+    if (!probe || typeof probe !== "object") return;
+    const other = probe as typeof claim;
+    other.taken = true;
+    if (typeof other.source?.entry === "string" && typeof other.source.bundled === "string") {
+      sources.push(other.source);
+    }
+  });
+
+  // 冷却只作用于当前宿主和项目，回执失败也不能影响注入。
+  let contextBridge: HookBridge | undefined;
+  let receiptBridge: HookBridge | undefined;
+  const stableCache = new Map<string, string>();
+  const lastTurn = new Map<string, string>();
+  let session: { root: string; key: string | null; child?: boolean; receipts: boolean } | null | undefined;
+  let run: WorkflowRun | undefined;
+
+  async function record(session: ReceiptSession, receipt: Receipt): Promise<boolean> {
+    if (receiptBridge?.root !== session.repoRoot) receiptBridge = new HookBridge(session.repoRoot, sources);
+    const res = await receiptBridge.call<BridgeResponse>("workflow.record", { ...session, ...receipt });
+    return res.ok && res.value?.id === 1 && res.value.protocol === 1 && res.value.error === undefined;
+  }
+
+  function matchesSession(ctx?: PiContext): boolean {
+    // 旧宿主可能没有 session_start。保留旧注入，不把兜底键用于回执。
+    if (session === undefined) return true;
+    return !!session && session.key === hostSessionKey(ctx) && session.root === resolveRoot(ctx);
+  }
+
+  function canReport(ctx?: PiContext): boolean {
+    return !!session?.key && !session.key.startsWith("pi_process_") &&
+      session.child === false && isChildSession(ctx) === false &&
+      projectTrusted(ctx) === true && !!ctx?.cwd && isAbsolute(ctx.cwd) &&
+      !projectDisabled(session.root);
+  }
+
+  function currentRun(ctx?: PiContext): WorkflowRun | undefined {
+    if (!run || !matchesSession(ctx)) return undefined;
+    if (!canReport(ctx)) run = undefined;
+    return run;
+  }
+
+  async function stop(ctx?: PiContext): Promise<void> {
+    if (!session || !matchesSession(ctx)) return;
+    session.receipts = false;
+    const current = run;
+    run = undefined;
+    if (current && canReport(ctx)) await record(current.session, { kind: "stop" });
+  }
 
   pi.on?.("session_start", (_event, ctx) => {
-    childSession = isChildSession(ctx);
-    if (childSession) return undefined;
     const root = resolveRoot(ctx);
-    if (projectDisabled(root)) return undefined;
+    if (projectTrusted(ctx) === false || projectDisabled(root)) {
+      run = undefined;
+      session = null;
+      return;
+    }
+    const key = hostSessionKey(ctx);
+    const child = isChildSession(ctx);
+    if (session?.root === root && session.key === key && session.child === child) return;
+    run = undefined;
+    session = { root, key, child, receipts: false };
+    if (child) return;
     const delegateTool = detectDelegateTool(pi);
     ctx?.ui?.notify?.(
       delegateTool
@@ -988,11 +1117,60 @@ export default function specruneExtension(pi: PiApi): void {
     return undefined;
   });
 
-  pi.on?.("session_shutdown", () => {
+  pi.on?.("session_shutdown", (_event, ctx) => {
+    if (session && ctx && !matchesSession(ctx)) return;
+    const stopped = stop(ctx);
+    run = undefined;
+    session = null;
+    release?.();
     stableCache.clear();
     lastTurn.clear();
     autoUpdateNoticeSeen.clear();
-    childSession = false;
+    return stopped;
+  });
+
+  // before_agent_start 后准备消息仍可能失败。只由真正的 agent_start 开启活动，
+  // 自动重试中的 agent_end 不代表结束，最终的 agent_settled 才关闭。
+  pi.on?.("agent_start", async (_event, ctx) => {
+    if (run || !session?.receipts || !session.key || !matchesSession(ctx)) return;
+    session.receipts = false;
+    if (!canReport(ctx) || ctx?.signal?.aborted) return;
+    const current: WorkflowRun = {
+      session: { repoRoot: session.root, contextKey: session.key },
+      salt: randomBytes(16),
+      tools: new Map(),
+    };
+    run = current;
+    const accepted = await record(current.session, { kind: "active" });
+    if (!accepted && run === current) run = undefined;
+  });
+
+  pi.on?.("agent_settled", (_event, ctx) => stop(ctx));
+
+  pi.on?.("tool_execution_start", async (event, ctx) => {
+    const current = currentRun(ctx);
+    if (!current || ctx?.signal?.aborted) return;
+    const { toolCallId: id, toolName: name } = event as ToolEvent;
+    if (typeof id !== "string" || !id || typeof name !== "string" || !name || current.tools.has(id)) return;
+    // 同一次运行中记住已结束和乱序的 ID。下次运行使用新盐，避免重用工具 ID 时误配。
+    const operation = createHash("sha256").update(current.salt).update(id).digest("hex").slice(0, 32);
+    const accepted = record(current.session, { kind: "begin", action: "tool", operation });
+    current.tools.set(id, { name, operation, signal: ctx?.signal, accepted });
+    await accepted;
+  });
+
+  pi.on?.("tool_execution_end", async (event, ctx) => {
+    const current = currentRun(ctx);
+    if (!current) return;
+    const end = event as ToolEvent;
+    const id = end.toolCallId;
+    if (typeof id !== "string" || !id) return;
+    const tool = current.tools.get(id);
+    current.tools.set(id, null);
+    if (!tool || tool.name !== end.toolName) return;
+    if (!(await tool.accepted) || currentRun(ctx) !== current) return;
+    const outcome = toolOutcome(end, !!(tool.signal?.aborted || ctx?.signal?.aborted));
+    await record(current.session, { kind: "end", operation: tool.operation, outcome });
   });
 
   /**
@@ -1004,9 +1182,15 @@ export default function specruneExtension(pi: PiApi): void {
    * 逐轮变化的易变项与面包屑走 append-only 消息，变化时才追加。
    */
   pi.on?.("before_agent_start", async (event, ctx) => {
-    if (childSession) return undefined;
+    if (projectTrusted(ctx) === false || !matchesSession(ctx) || session?.child) return;
+    const started = session;
+    if (started) started.receipts = false;
     const root = resolveRoot(ctx);
     if (projectDisabled(root)) return undefined;
+    if (contextBridge?.root !== root) contextBridge = new HookBridge(root, sources);
+    const bridge = contextBridge;
+    const stillCurrent = () => started === session && projectTrusted(ctx) !== false &&
+      matchesSession(ctx) && !projectDisabled(root);
 
     const key = getKey(event, ctx);
     const scoped = scopedKey(key, root);
@@ -1014,7 +1198,8 @@ export default function specruneExtension(pi: PiApi): void {
     // ① 稳定段：每「会话 + 根」只算一次，进结构化 prompt 段。
     let stable = stableCache.get(scoped);
     if (stable === undefined) {
-      const fetched = await fetchContext(root, key, "stable");
+      const { text: fetched } = await fetchContext(bridge, key, "stable");
+      if (!stillCurrent()) return;
       if (fetched !== null) {
         stable = fetched;
         boundedSet(stableCache, scoped, stable);
@@ -1036,8 +1221,15 @@ export default function specruneExtension(pi: PiApi): void {
     let message:
       | { customType: string; content: string; display: boolean }
       | undefined;
-    const volatile = await fetchContext(root, key, "volatile");
-    const breadcrumb = await fetchBreadcrumb(root, key, currentPrompt(event));
+    const { text: volatile, receipts } = await fetchContext(bridge, key, "volatile");
+    if (!stillCurrent()) return;
+    const breadcrumb = await fetchBreadcrumb(bridge, key, currentPrompt(event));
+    if (!stillCurrent()) return;
+    // 每轮只信任本次易变段的协商结果，不能复用稳定段微缓存里的旧能力。
+    if (started) {
+      started.receipts = receipts && started.key === key && canReport(ctx);
+      if (!started.receipts) run = undefined;
+    }
     // 自动升级提示是易变内容：只进 append-only 消息，绝不进 systemPromptOptions.sections。
     // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
     // 全新子进程（冷却期内除外）。
@@ -1111,6 +1303,7 @@ export default function specruneExtension(pi: PiApi): void {
    * 这是身份通道而非工作流注入，子会话里同样保留。
    */
   pi.on?.("tool_call", (event, ctx) => {
+    if (projectTrusted(ctx) === false || !matchesSession(ctx) || projectDisabled(resolveRoot(ctx))) return;
     const ev = event as
       | { toolName?: string; input?: Record<string, unknown> }
       | undefined;

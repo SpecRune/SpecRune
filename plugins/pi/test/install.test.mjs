@@ -251,7 +251,7 @@ function expectedRels() {
     .map((n) => `agents/${n}`);
   const prompts = readdirSync(join(PKG_ROOT, "prompts"))
     .filter((n) => n.endsWith(".md"))
-    .map((n) => `prompts/specrune-${n}`);
+    .map((n) => `prompts/${n}`);
   return ["extensions/specrune/index.ts", ...agents, ...prompts].sort();
 }
 
@@ -331,14 +331,14 @@ for (const scope of ["global", "project"]) {
 test("scrubSettings 摘掉本工具条目，空数组删键", () => {
   const raw = JSON.stringify({
     extensions: [EXTENSION_MOUNT],
-    prompts: [PROMPTS_MOUNT, "./mine"],
+    prompts: [PROMPTS_MOUNT, "/prompts", "./mine"],
     model: "opus",
   });
   const scrubbed = scrubSettings(raw);
   assert.equal(scrubbed.changed, true, scrubbed.error);
   const doc = JSON.parse(scrubbed.content);
   assert.equal("extensions" in doc, false, "空数组对应的键应删除");
-  assert.deepEqual(doc.prompts, ["./mine"]);
+  assert.deepEqual(doc.prompts, ["/prompts", "./mine"]);
   assert.equal(doc.model, "opus");
 });
 
@@ -386,14 +386,20 @@ test("status --json 报告已安装文件为 ok，不再带 settings 字段", ()
 test("project 安装不动用户已有的 settings.json，uninstall 后原样保留", () => {
   const project = projectDir("specrune-pi-project-");
   const settingsPath = join(project, ".pi", "settings.json");
-  const userSettings = { model: "opus", extensions: ["./extensions/mine.ts"] };
+  const userSettings = {
+    model: "opus",
+    packages: ["npm:specrune-pi", "npm:another-extension"],
+    extensions: ["./extensions/mine.ts"],
+    prompts: [PROMPTS_MOUNT],
+  };
   const raw = JSON.stringify(userSettings, null, 2) + "\n";
   writeLegacySettings(settingsPath, userSettings);
 
   const install = run(["install", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(install.status, 0, install.stderr);
   for (const rel of expectedRels()) {
-    assert.ok(existsSync(join(project, ".pi", ...rel.split("/"))), `缺项目文件 ${rel}`);
+    const source = rel === EXTENSION_REL ? "src/extension.ts" : rel;
+    assert.deepEqual(readFileSync(join(project, ".pi", rel)), readFileSync(join(PKG_ROOT, source)), rel);
   }
   assert.equal(readFileSync(settingsPath, "utf8"), raw, "install 不该动 settings.json");
 
@@ -410,7 +416,7 @@ test("project 安装不动用户已有的 settings.json，uninstall 后原样保
   assert.equal(
     readFileSync(settingsPath, "utf8"),
     raw,
-    "没有本工具条目的 settings.json 不该被改写",
+    "受管安装不得摘除原生包或用户原有的 prompts 目录挂载",
   );
   for (const dir of ["extensions", "agents", "prompts"]) {
     assert.ok(!existsSync(join(project, ".pi", dir)), `.pi/${dir}/ 应清理`);
@@ -581,12 +587,12 @@ test("uninstall 不摘用户自己的 ./prompts 挂载", () => {
   const project = projectDir("specrune-pi-user-prompts-");
   const settingsPath = join(project, ".pi", "settings.json");
   mkdirSync(join(project, ".pi"), { recursive: true });
-  const raw = JSON.stringify({ prompts: [PROMPTS_MOUNT], model: "opus" }, null, 2) + "\n";
-  writeFileSync(settingsPath, raw, "utf8");
+  const user = { prompts: [PROMPTS_MOUNT], model: "opus" };
+  writeLegacySettings(settingsPath, { extensions: [EXTENSION_MOUNT], ...user });
 
   const res = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(res.status, 0, res.stderr);
-  assert.equal(readFileSync(settingsPath, "utf8"), raw, "用户的 prompts 挂载必须原样保留");
+  assert.deepEqual(readJson(settingsPath), user, "只该摘掉旧扩展挂载，用户的 prompts 挂载必须保留");
 });
 
 test("uninstall 有本工具 prompts 文件作证据时摘掉旧版留下的 ./prompts 挂载", () => {
@@ -660,6 +666,7 @@ for (const [label, spelling] of LEGACY_MOUNT_SPELLINGS) {
 // 本工具装过。只测「有挂载就拒绝」的话，探针退化成「settings.json 存在即已安装」
 // 或「解析不了就算已安装」也是绿的。
 const FOREIGN_SETTINGS_FORMS = [
+  ["由 Pi 管理的原生包", { packages: ["npm:specrune-pi"] }],
   ["只有用户自己的挂载", { extensions: ["./extensions/mine.ts"], prompts: ["./my-prompts"] }],
   ["只有 ./prompts 挂载", { prompts: [PROMPTS_MOUNT] }],
   ["没有任何挂载", { model: "opus" }],
@@ -1162,9 +1169,9 @@ test("extension.ts 的定位链包含占位注入与 npm 平台包回退", () =>
   );
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
   const pathAt = body.indexOf("findOnPathBinary()");
-  const bundledAt = body.indexOf("BUNDLED_SPECRUNE");
-  const stateAt = body.indexOf("findProjectStateBinary()");
-  const npmAt = body.indexOf("findPlatformPackageBinary()");
+  const bundledAt = body.indexOf("command: bundled");
+  const stateAt = body.indexOf("findProjectStateBinary(");
+  const npmAt = body.indexOf("findPlatformPackageBinary(");
   // PATH 排在第二是刻意的：安装期把「哪一份」钉死后，用户换安装方式（scoop、
   // npm -g、自建 bin、新版本）都不生效，而 PATH 是他唯一能自己剥动的杆杆。
   assert.ok(envAt >= 0 && pathAt > envAt, "PATH 档必须排在 SPECRUNE_BIN 之后、其余各档之前");
@@ -1174,14 +1181,14 @@ test("extension.ts 的定位链包含占位注入与 npm 平台包回退", () =>
 
   // 占位符未被安装器替换时必须落到下一档，而不是把 "__SPECRUNE_..." 当路径 spawn。
   assert.ok(
-    body.includes('BUNDLED_SPECRUNE.startsWith("__")'),
+    body.includes('bundled.startsWith("__")'),
     "未替换的占位符必须被显式忽略",
   );
   // .cmd / .bat 只能经 cmd.exe 拉起：SPECRUNE_BIN 与注入档都要按扩展名判定。
   assert.match(source, /function isCmdShim\(command: string\): boolean/, "缺少 shim 判定 helper");
   assert.match(source, /\\\.\(\?:cmd\|bat\)\$\/i\.test\(command\)/, "shim 判定必须覆盖 .cmd 与 .bat");
   assert.match(body, /viaCmd: isCmdShim\(fromEnv\)/, "SPECRUNE_BIN 指向 .cmd 时必须走 cmd.exe");
-  assert.match(body, /viaCmd: isCmdShim\(BUNDLED_SPECRUNE\)/, "注入路径为 shim 时也必须走 cmd.exe");
+  assert.match(body, /viaCmd: isCmdShim\(bundled\)/, "注入路径为 shim 时也必须走 cmd.exe");
 });
 
 test("用法错误退出码为 2", () => {

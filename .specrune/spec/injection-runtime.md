@@ -6,7 +6,9 @@
 
 ### 契约 {#rpc-injection-contract}
 
-逐轮 `context` 钩子只做两件事：stable 段追加到 system（逐字节稳定，前缀缓存安全），volatile 段与 workflow 面包屑合成一条消息追加到 `ev.messages`。易变内容不得进稳定段；`ev.messages` 改动只影响当次调用，不进持久历史，因此不得对易变段去重。任一步失败都沿既有降级链处理，不阻断本轮。
+逐轮 `context` 钩子保留两段注入。stable 段追加到 system（逐字节稳定，前缀缓存安全），volatile 段与 workflow 面包屑合成一条消息追加到 `ev.messages`。易变内容不得进稳定段；`ev.messages` 改动只影响当次调用，不进持久历史，因此不得对易变段去重。任一步失败都沿既有降级链处理，不阻断本轮。
+
+可在成功的上下文响应中识别工作流能力，不能因此多发一轮消息。活动信号独立于注入内容和历史，归属规则见 req:guides/platform-registry#opencode-server-entry。
 
 验证：node --test plugins/opencode/test/package.test.mjs（逐轮注入与 stable/volatile 断言）；go test ./internal/cli ./internal/specrune。
 
@@ -28,9 +30,11 @@
 
 ### 契约 {#shell-ticket-contract}
 
-票据匹配正则允许可选路径前缀与 `.exe`，覆盖 `task start|current|finish` 与 `session record`；边界保持词边界，`foo-specrune task start` 之类不得匹配。票据其余字段与 TTL 不变（req:cli-contract#env-extension-side-notes）。判据是「这条命令需不需要会话身份」，不是「它属不属于 task」：漏认 `session record` 会让该命令结构上读不到票据，OpenCode 上会话身份恒空。
+OpenCode 宿主支持单次执行身份时，在该次 shell 环境设置 `SPECRUNE_CONTEXT_ID`，无需解析或重写命令。显式身份不能同时留下可被无关命令认领的票据。并发时不得用最近一次调用推断身份。
 
-验证：go test ./internal/cli（TestCLISessionRecordReadsShellTicket）；node --test plugins/opencode/test/package.test.mjs。
+兼容路径的票据匹配正则允许可选路径前缀与 `.exe`，覆盖 `task start|current|finish` 与 `session record`。保持词边界，`foo-specrune task start` 不得匹配。票据其余字段与 TTL 不变（req:cli-contract#env-extension-side-notes）。出现多个匹配时保留未绑定状态。来源为 `12-26-opencode-plugin-events`。
+
+验证：go test ./internal/cli（TestCLISessionRecordReadsShellTicket）；node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/workflow.test.mjs。
 
 ### 顺带发现、未修 {#shell-ticket-incidental-findings}
 

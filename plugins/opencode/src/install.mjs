@@ -75,6 +75,11 @@ const COMMANDS_REL = "commands/specrune";
 const GLOBAL_STATE_FILE = "specrune-install.json";
 const PROJECT_STATE_REL = ".specrune/.state/plugins/opencode.json";
 
+const RUNTIME_HINT =
+  "安装状态仅涵盖受管文件，未验证插件加载。若使用 OpenCode 1.18.13（旧版 server() 入口），请升级到 2.x。\n" +
+  "设置 SPECRUNE_PLUGIN_DEBUG=1 后重启，在已初始化的项目中发消息并检查「注入 STABLE」日志。";
+const SCOPE_CONFLICT = "两处的同名命令或代理可能冲突。";
+
 const USAGE = `specrune-opencode — 把 SpecRune 的 OpenCode 插件装进宿主目录
 
 用法:
@@ -200,7 +205,7 @@ function detectOtherScope(targets) {
 function otherScopeError(other, _opts, ctx) {
   return (
     `specrune-opencode: 检测到 ${other.scope} scope 已有 OpenCode 安装` +
-    `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
+    `（${other.found.length} 个文件，位于 ${other.root}）。${SCOPE_CONFLICT}` +
     `请先卸载: ${ctx.selfCommand()} uninstall --scope ${other.scope}；` +
     `确认要并存时加 --force。\n`
   );
@@ -244,7 +249,11 @@ const adapter = {
   moduleUrl: import.meta.url,
   usage: USAGE,
   rootLabel: "配置根",
-  installDoneHint: "重启 OpenCode 后生效；在会话里用 /specrune/next 开始任务。",
+  installDoneHint: `重启 OpenCode 后在会话里用 /specrune/next 开始任务。\n${RUNTIME_HINT}`,
+  statusSummary(_payload, _targets, ctx) {
+    // 仅在文本模式加提示，随后沿用共享核心的状态摘要。
+    ctx.stdout.write(`${RUNTIME_HINT}\n`);
+  },
   defaultScope: "project",
   resolveTargets,
   templateFiles,
@@ -255,6 +264,9 @@ const adapter = {
   },
   detectOtherScope,
   otherScopeError,
+  forceWarning(other) {
+    return `已按 --force 保留 ${other.scope} scope 的既有安装（${other.root}）。${SCOPE_CONFLICT}`;
+  },
   missingBinaryWarning,
   legacyWarnings,
 };

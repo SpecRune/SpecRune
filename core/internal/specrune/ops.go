@@ -198,6 +198,27 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 		return nil, fmt.Errorf("不允许的状态值 %q（可用：%s）",
 			status, strings.Join(TaskStatusValues(), " / "))
 	}
+	var change *sessionChange
+	var observed workflowTask
+	original, err := taskDirectoryInfo(taskDir)
+	if err != nil {
+		return nil, err
+	}
+	if IsUnboundStatus(status) {
+		ref := RelativeTaskRef(taskDir, repoRoot)
+		change, err = beginSessionChange(repoRoot, ref, "", original)
+		if err != nil {
+			return nil, err
+		}
+		defer change.release()
+		observed = workflowTarget(repoRoot, ref)
+	} else {
+		lock, err := lockTaskStatus(repoRoot, taskDir, original)
+		if err != nil {
+			return nil, err
+		}
+		defer lock.release()
+	}
 	path := filepath.Join(taskDir, FileTaskJSON)
 	data, err := ReadJSONMap(path)
 	if err != nil {
@@ -232,15 +253,21 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	}
 	res.Notes = str(data["notes"])
 
-	if err := WriteTaskJSON(path, data); err != nil {
-		return nil, err
-	}
-
-	// 写盘成功之后才清指针：反过来写失败会留下会话已解绑、状态未变的半截状态。
-	// 解绑条件是 IsUnboundStatus 而非 IsTerminalStatus（req:task-lifecycle#task-cancel-and-setmeta）：
-	// 取消的任务没做完，但同样不该再被注入上下文。
-	if IsUnboundStatus(status) {
-		res.ClearedPointers = ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
+	// 只有取消才需要解绑。先确认能处理会话，状态落盘后才清指针。
+	if change == nil {
+		if err := WriteTaskJSON(path, data); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := change.writeTaskJSON(path, data); err != nil {
+			return nil, err
+		}
+		observed.cancelVersion = workflowFileVersion(path)
+		res.ClearedPointers, err = change.apply("")
+		if err != nil {
+			return nil, change.rollback(err)
+		}
+		recordWorkflowClosed(repoRoot, observed, "cancel")
 	}
 	return res, nil
 }
