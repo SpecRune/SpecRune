@@ -82,7 +82,51 @@ max_journal_lines: 2000
 #
 # spec_check:
 #   auto_commit: true        # false: fix files but never commit (CI: report only)
+#   strict: false            # true: specs --verify missing links return exit 1
 
+#-------------------------------------------------------------------------------
+# Per-Turn Breadcrumb
+#-------------------------------------------------------------------------------
+
+# A prompt containing this keyword skips the per-turn workflow-state
+# breadcrumb injection. Set to "" to disable the escape hatch.
+# prompt_injection:
+#   skip_keyword: no-specrune
+
+#-------------------------------------------------------------------------------
+# Lifecycle Hooks
+#-------------------------------------------------------------------------------
+#
+# Commands run from the repo root on task lifecycle events. Hooks are
+# fail-open: a failing hook warns and the lifecycle command continues.
+# Each hook gets TASK_JSON_PATH in its environment.
+#
+# hooks:
+#   after_create:  ["echo created $TASK_JSON_PATH"]
+#   after_start:   []
+#   after_finish:  []
+#   after_archive: []
+
+#-------------------------------------------------------------------------------
+# Dispatch
+#-------------------------------------------------------------------------------
+#
+# How each workflow phase runs. dispatch.mode is the global default:
+#   auto   (default): dispatch a sub-agent that reads the jsonl manifests
+#   inline:           run the phase in the main session, reading specs directly
+#
+# Per-phase keys override the global mode with inline or subagent. Omit them,
+# or set auto, to follow dispatch.mode.
+#
+# Phase 3 (finish / commit / archive) has no dispatch behavior: there is no
+# sub-agent to hand it to, so no finish key exists. Unknown keys here are
+# ignored and reported by specrune doctor as warnings.
+#
+# dispatch:
+#   mode: auto          # auto | inline
+#   research: auto      # auto | inline | subagent
+#   implement: auto
+#   check: auto
 spec_check:
   strict: true               # true: specs --verify missing links return exit 1
 
