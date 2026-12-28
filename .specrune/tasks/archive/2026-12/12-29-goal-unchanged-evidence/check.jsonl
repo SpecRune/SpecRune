@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"四端共用实施提示，无需修改仍须真实证据、独立验证与复审。"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"临时下游项目，用实际前台与生产校验运行正反例。"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"Node 用例进入现有门禁，提交前运行完整门禁。"}

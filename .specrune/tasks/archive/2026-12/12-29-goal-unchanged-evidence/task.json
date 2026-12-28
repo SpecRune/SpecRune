@@ -1,0 +1,30 @@
+{
+  "id": "goal-unchanged-evidence",
+  "name": "goal-unchanged-evidence",
+  "title": "让已有正确文件的 Goal 实施答复带上原因",
+  "description": "明确四端共享实施输入中无需改动时的位置和原因，减少已满足需求时的误停，保留严格验证、独立复审和正常改写。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": "feature/specrune-goal-workflow",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "88dcc66fe8d4f0b59a9f562c1e0ebb61286944c9",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单一共享实施提示的可观察效果需要同一组有效和无效答复验证，离开对应回归用例无法独立验收。",
+  "relatedFiles": [
+    "npm/cli/lib/goal-work.mjs",
+    "npm/cli/test/goal-e2e.test.mjs"
+  ],
+  "notes": "",
+  "meta": {}
+}
