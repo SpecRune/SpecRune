@@ -30,6 +30,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -431,6 +432,11 @@ func jsonFreshApp(t *testing.T) (*App, string) {
 // （与 newGapTestApp 同一条理由）。
 func jsonProject(t *testing.T) (*App, string) {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	app, root, _ := newGapTestApp(t)
 	return app, root
 }
