@@ -14,7 +14,7 @@ const goalRef = ".specrune/tasks/" + wfTask
 
 func goalFixture(t *testing.T, key string) string {
 	t.Helper()
-	root := t.TempDir()
+	root := realRootOf(t, t.TempDir())
 	dir := wfFixture(t, root)
 	writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), DefaultWorkflowMD())
 	writeFile(t, filepath.Join(dir, FilePRD), "# Plan\n")

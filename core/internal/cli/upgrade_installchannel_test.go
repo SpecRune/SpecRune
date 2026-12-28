@@ -143,7 +143,7 @@ func npxInstallLine(t *testing.T, line, pkgAndVersion, repoRoot string) {
 // 机器上不需要任何全局安装：宿主插件一律经 npx 取用。
 func npmProject(t *testing.T, piVersion string) string {
 	t.Helper()
-	repoRoot := t.TempDir()
+	repoRoot := evalTestPath(t.TempDir())
 	for adapter, version := range map[string]string{"pi": piVersion, "codex": "0.12.1"} {
 		writeAutoUpdatePluginState(t, repoRoot, adapter, version)
 	}

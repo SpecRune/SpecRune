@@ -121,6 +121,28 @@ func (s *goalState) bound(root, key string) bool {
 	return goalBaseline(b) == s.Ledger
 }
 
+// 仅可信前台能证明无工具提议已完整返回且未应用。清除副本上的 Pending 后，
+// bound 会比较整份账本，连 review 或 fix 已追加但未确认的内容也不能丢弃。
+func (s *goalState) pause(root, key, path string, in GoalInput) GoalDecision {
+	if !s.matches(in) || s.Pending != s.Next {
+		return s.decision("mismatch")
+	}
+	switch s.Pending {
+	case "test", "implement", "review", "fix":
+	default:
+		return s.decision("denied")
+	}
+	if !operationID.MatchString(in.Evidence) || in.Evidence == s.Evidence {
+		return s.decision("evidence")
+	}
+	paused := *s
+	paused.Pending, paused.Operation, paused.Evidence = "", "", in.Evidence
+	if !paused.bound(root, key) {
+		return s.decision("changed")
+	}
+	return paused.save(path, "paused")
+}
+
 func (s *goalState) confirm(root, key, evidence string) bool {
 	switch s.Pending {
 	case "review":

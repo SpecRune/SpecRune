@@ -62,6 +62,8 @@ func writeCopyRefreshFile(t *testing.T, abs, body string) {
 func seedCopyLanding(t *testing.T, sharedBody, copyBody string, baseline bool) (copyLanding, *App) {
 	t.Helper()
 	root, app := initProject(t)
+	// 手写清单和相对链接都以物理项目根为准，入口仍使用原始 cwd。
+	root = evalTestPath(root)
 	isolateSkillsHome(t)
 	l := copyLanding{
 		root:   root,

@@ -73,7 +73,7 @@ global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` �
 
 用户可在 macOS 或 Linux 终端调用 `specrune-dsh-goal --help`。该命令随包提供，也可用 `node /path/to/package/bin/specrune-dsh-goal.mjs`。先在 DSH 主会话核对 `specrune task current --json`，按[授权、暂停与恢复说明](../../docs/goal-guard/README.md)操作。
 
-前台入口通过 `dsh headless` 逐步启动独立会话，使用临时 `DSH_HOME`、只读预设和禁用内置工具、原生目标续轮的补丁。只使用环境提供的模型配置，无法读取原桌面配置。实际使用会把任务材料交给模型并可能产生费用。首次共享预览即建立工作树记录。已有原生目标时继续用原生驱动，不要同时运行终端入口。
+前台入口通过 `dsh headless` 逐步启动独立会话，使用临时 `DSH_HOME`、只读预设和禁用内置工具、原生目标续轮的补丁。只使用环境提供的模型配置，无法读取原桌面配置。实际使用会把任务材料交给模型并可能产生费用。`preview` 和 `status` 不占用工作树。用 `specrune-dsh-goal status --current --context-key KEY` 核对运行号和进度。`cancel` 和 `resume` 需要原 `--run`。已有原生目标时继续用原生驱动，不要同时运行终端入口。
 
 ## 平台矩阵
 

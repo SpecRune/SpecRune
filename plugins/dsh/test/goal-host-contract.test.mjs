@@ -13,7 +13,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -906,6 +906,16 @@ test("J. 技能写明 goal 轮没有面包屑，且要求主动取状态", () =>
   }
 });
 
+test("J. 目标和每轮指引都按项目模板定位评审与修复", () => {
+  const objective = SKILL.slice(SKILL.indexOf("## Objective template"), SKILL.indexOf("## Existing goal"));
+  const rounds = SKILL.slice(SKILL.indexOf("## Every round"), SKILL.indexOf("### Review rounds"));
+  for (const section of [objective, rounds]) {
+    assert.match(section, /native[\s\S]*2\.2[\s\S]*2\.3/i);
+    assert.match(section, /TDD[\s\S]*2\.4[\s\S]*2\.5/);
+    assert.match(section, /step title/i);
+  }
+});
+
 test("J. 不许再把「面包屑每轮注入」写回技能", () => {
   for (const stale of [
     "It is injected every turn",
@@ -971,4 +981,26 @@ test("K. 技能声明的事实可复现：索引无派发指令、step 正文有
     !/\[workflow-state:in_progress\]\nPhase 2/.test(index),
     "索引里出现了 workflow-state 块体——stripStateBlocks 行为变了",
   );
+});
+
+test("K. 在同一临时项目切换模板时，评审与修复随模板移动", t => {
+  const bin = join(REPO_ROOT, "bin", "specrune");
+  if (!existsSync(bin)) return t.skip("需要本机构建的 CLI");
+  try { execFileSync(bin, ["--version"], { timeout: 10_000 }); }
+  catch { return t.skip("CLI 产物不适用于当前平台"); }
+  const cwd = mkdtempSync(join(tmpdir(), "goal-templates-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: cwd, USERPROFILE: cwd,
+    SPECRUNE_AUTO_UPDATE: "0", SPECRUNE_NO_UPDATE: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(cwd, "none") };
+  const run = (file, ...args) => execFileSync(file, args, { cwd, env, encoding: "utf8", timeout: 30_000 });
+  const step = id => run(bin, "context", "--mode", "phase", "--step", id);
+  run("git", "init", "-q", "-b", "fixture");
+  run(bin, "init", "--tracker", "local", "--developer", "fixture", "--json");
+  assert.match(step("2.2"), /Review — fresh check/);
+  assert.match(step("2.3"), /Fix findings/);
+  run(bin, "workflow", "--template", "tdd", "--force");
+  assert.match(step("2.2"), /Green — implement/);
+  assert.match(step("2.3"), /Refactor/);
+  assert.match(step("2.4"), /Review — fresh check/);
+  assert.match(step("2.5"), /Fix findings/);
 });

@@ -148,7 +148,7 @@ func RecordWorkflowEvent(root, contextKey string, input WorkflowInput) error {
 	if err != nil {
 		return err
 	}
-	return writeWorkflow(root, contextKey, "host", expected, input)
+	return writeWorkflow(root, contextKey, "host", expected, input, "")
 }
 
 // RecordWorkflowGuide 只说明已读取阶段指南，绝非步骤完成。
@@ -163,7 +163,7 @@ func PrepareWorkflowGuide(root, key, step string) func() {
 		return func() {}
 	}
 	return func() {
-		_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: "guide", Step: step})
+		_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: "guide", Step: step}, "")
 	}
 }
 
@@ -173,7 +173,7 @@ func recordWorkflowTask(root, key string, expected workflowObservation, kind str
 	if expected.id == "" || expected.binding == "" {
 		return
 	}
-	_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: kind})
+	_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: kind}, "")
 }
 
 // 归档与取消对整项任务生效，不能借某个会话身份来代写。
@@ -199,7 +199,7 @@ func recordWorkflowClosed(root string, task workflowTask, kind string) {
 	})
 }
 
-func writeWorkflow(root, key, source string, expected workflowObservation, input WorkflowInput) error {
+func writeWorkflow(root, key, source string, expected workflowObservation, input WorkflowInput, goalRun string) error {
 	host := workflowHost(key)
 	if host == "" || expected.before == nil {
 		return errWorkflow
@@ -215,6 +215,9 @@ func writeWorkflow(root, key, source string, expected workflowObservation, input
 		}
 		// 仅无绑定请求允许跨越绑定变化，由 end 按原请求确认。
 		if task != expected.workflowTask && input.Kind != "end" {
+			return errWorkflow
+		}
+		if goalRun != "" && !matchesWorkflowGoal(root, key, goalRun, expected, input) {
 			return errWorkflow
 		}
 		if input.Step != "" {

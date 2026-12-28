@@ -13,6 +13,12 @@ Direct the user to `specrune-pi-goal --help` in the same worktree. For a package
 
 - Use `preview` with the exact `--context-key`, `--task`, permitted `--file` paths and trusted `--verify` command. The user must review which files and task data go to Pi's configured model, what verification runs, and which actions are authorized before using `run`. Local commits, completion and archive are separate choices. Never promise a push or deployment.
 - The foreground controller invokes a fresh Pi session for each proposal or review. Keep the terminal process running. Do not run a second controller or edit the task in parallel.
-- For interruptions, use `status` with the original identity and `--run` ID. A pending operation may already have taken effect. Do not repeat it, erase state or substitute another task. Use `resume` only after checking the saved run and evidence. Use `cancel` to revoke that run. Cancellation does not undo completed work.
+- For interruptions, use `status` with the original identity. The `--run` ID is optional for lookup. A pending operation may already have taken effect. Do not repeat it, erase state or substitute another task. Use `resume` only after checking the saved run and evidence. Use `cancel` to revoke that run. Cancellation does not undo completed work.
 
 If the runner, Pi, model, or guard capability is unavailable, report the limitation and keep the manual workflow available. Do not simulate continuation with a timer or background shell.
+
+## Minimize handoffs
+
+Give the user one copyable command using the verified key, approved relative files and a trusted project verification command. Use `--current --context-key KEY` to resolve the bound task. Check parent dependencies with `specrune task next --json` when relevant. For TDD include the allowed `--test-file` and expected `--assertion`. Show the default review endpoint and include only the requested extra permissions. Neither `preview` nor `status` reserves the worktree.
+
+Use `specrune-pi-goal status --current --context-key KEY` for progress. After archive use the original explicit task and key. Explain the last completed step, review verdict and any pending operation. An invalid unapplied proposal can be resumed after user confirmation. Increase `--rounds` only when the user extends a reached limit. A missing result needs inspection. Keep existing native automation in control when it is already working on this task.

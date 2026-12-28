@@ -298,3 +298,47 @@ func TestWorkflowReceiptGuideDuringOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestGoalWorkflowFrames(t *testing.T) {
+	root, _ := initProject(t)
+	const key = "pi_goal"
+	ref := ".specrune/tasks/" + createTestTask(t, root)
+	if _, err := specrune.StartTask(root, ref, key, "pi", true); err != nil {
+		t.Fatal(err)
+	}
+	d := specrune.GoalGuard(root, key, specrune.GoalInput{Command: "inspect", TaskRef: ref})
+	d = specrune.GoalGuard(root, key, specrune.GoalInput{Command: "authorize", TaskRef: ref, Scope: d.Scope, Grants: []string{"implement"}})
+	d = specrune.GoalGuard(root, key, specrune.GoalInput{Command: "begin", TaskRef: ref, Run: d.Run, Revision: d.Revision, Step: d.Step, Action: d.Next})
+	if !d.Allow {
+		t.Fatal(d)
+	}
+	record := func(params map[string]any, want bool) {
+		t.Helper()
+		params["repoRoot"], params["contextKey"] = root, key
+		r := serveHook(t, root, []map[string]any{receiptFrame("record", params)})[0]
+		if (r["error"] == nil) != want || r["decision"] != nil {
+			t.Fatalf("workflow.record %+v: %+v", params, r)
+		}
+	}
+	begin := func(run any) map[string]any {
+		return map[string]any{"kind": "begin", "action": "tool", "operation": d.Operation, "step": d.Step, "goalRun": run}
+	}
+	for _, run := range []any{"", nil, 1, "different"} {
+		record(begin(run), false)
+	}
+	record(map[string]any{"kind": "active", "goalRun": d.Run}, false)
+	record(begin(d.Run), true)
+	end := map[string]any{"kind": "end", "operation": d.Operation, "outcome": "succeeded", "goalRun": d.Run}
+	record(end, false)
+	delete(end, "goalRun")
+	record(end, true)
+	window := readReceiptWindow(t, root)
+	raw, err := json.Marshal(window)
+	if err != nil || window["seq"] != float64(3) || strings.Contains(string(raw), "goalRun") || strings.Contains(string(raw), d.Run) {
+		t.Fatalf("unexpected receipt window: %s, %v", raw, err)
+	}
+	status := specrune.GoalGuard(root, key, specrune.GoalInput{Command: "inspect", TaskRef: ref, Run: d.Run})
+	if status.Allow || status.Revision != d.Revision || status.Operation != d.Operation || status.Pending != d.Pending {
+		t.Fatalf("receipt changed authorisation: %+v", status)
+	}
+}

@@ -418,7 +418,7 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
     const goal = "specrune-" + plugin.source + "-goal";
     assert.equal(pkg.bin[goal], "bin/" + goal + ".mjs");
     assert.ok(fs.existsSync(path.join(dir, pkg.bin[goal])));
-    for (const file of ["goal-runner.mjs", "goal-work.mjs", "goal-control.mjs"]) {
+    for (const file of ["goal-runner.mjs", "goal-work.mjs", "goal-control.mjs", "goal-review.mjs"]) {
       const owner = plugin.source === "dsh" ? path.join(outDir, "specrune") : dir;
       assert.deepEqual(fs.readFileSync(path.join(owner, "lib", file)),
         fs.readFileSync(path.join(npmDir, "cli", "lib", file)));

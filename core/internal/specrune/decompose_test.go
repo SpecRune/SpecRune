@@ -352,6 +352,213 @@ func TestNextSubtasksDependencyCompleted(t *testing.T) {
 	}
 }
 
+func TestNextSubtasksArchivedDependency(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	for _, tc := range []struct {
+		status string
+		warn   bool
+	}{
+		{StatusCompleted, false},
+		{StatusDone, false},
+		{StatusCanceled, true},
+		{StatusInProgress, true},
+		{"blocked", true},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			root := t.TempDir()
+			seedGraph(t, root, parent, []string{first, next}, map[string][]string{next: {first}},
+				map[string]string{first: tc.status})
+			dir := filepath.Join(TasksDir(root), first)
+			dest := ArchiveDestinationFor(dir)
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(dir, dest); err != nil {
+				t.Fatal(err)
+			}
+			res, err := NextSubtasks(root, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(res.Warnings) != 0) != tc.warn {
+				t.Fatalf("归档状态 %s 的告警不符：%+v", tc.status, res)
+			}
+			if tc.warn {
+				if len(res.Ready) != 0 || len(res.Blocked) != 1 || res.Blocked[0].Ref != next ||
+					strings.Join(res.Blocked[0].WaitingOn, ",") != first {
+					t.Fatalf("归档未完成时后继应等待，归档本身不能取活：%+v", res)
+				}
+			} else if len(res.Ready) != 1 || res.Ready[0].Ref != next || len(res.Blocked) != 0 {
+				t.Fatalf("同父依赖完成归档后，只有后继可开工：%+v", res)
+			}
+			checkArchivedDependencyProblems(t, root, next, tc.warn)
+		})
+	}
+}
+
+func TestNextSubtasksUncertainArchive(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	const completed = `{"parent":"10-25-parent","status":"completed"}`
+	for _, tc := range []struct {
+		name, record, duplicate, active string
+	}{
+		{name: "目录已删"},
+		{name: "归档缺记录", record: "-"},
+		{name: "归档坏记录", record: "{"},
+		{name: "归档状态缺失", record: `{"parent":"10-25-parent"}`},
+		{name: "归档状态歧义", record: `{"parent":"10-25-parent","status":"canceled","status":"completed"}`},
+		{name: "归档无父", record: `{"status":"completed"}`},
+		{name: "归档跨父", record: `{"parent":"10-25-other","status":"completed"}`},
+		{name: "同名归档", record: completed, duplicate: completed},
+		{name: "同名归档缺记录", record: completed, duplicate: "-"},
+		{name: "同名归档坏记录", record: completed, duplicate: "{"},
+		{name: "活跃目录缺记录", record: completed, active: "-"},
+		{name: "活跃记录损坏", record: completed, active: "{"},
+		{name: "活跃记录换父", record: completed, active: `{"parent":"10-25-other","status":"completed"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			seedGraph(t, root, parent, []string{next}, map[string][]string{next: {first}}, nil)
+			if err := WriteTaskJSON(filepath.Join(TasksDir(root), parent, FileTaskJSON), map[string]any{
+				"children": []string{first, next}, "status": StatusInProgress,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for dir, body := range map[string]string{
+				filepath.Join(ArchiveDir(root), "2026-10", first): tc.record,
+				filepath.Join(ArchiveDir(root), "2026-11", first): tc.duplicate,
+				filepath.Join(TasksDir(root), first):              tc.active,
+			} {
+				if body == "" {
+					continue
+				}
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if body != "-" {
+					if err := os.WriteFile(filepath.Join(dir, FileTaskJSON), []byte(body), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			res, err := NextSubtasks(root, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(res.Warnings, "\n"), first) {
+				t.Fatalf("无法核实 %s，仍无告警：%+v", first, res)
+			}
+			checkArchivedDependencyProblems(t, root, next, true)
+		})
+	}
+}
+
+func TestNextSubtasksUnlistedArchive(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	for _, dep := range []string{first, "first", "../" + first} {
+		t.Run(dep, func(t *testing.T) {
+			root := t.TempDir()
+			seedGraph(t, root, parent, []string{next}, map[string][]string{next: {dep}}, nil)
+			for _, month := range []string{"2026-10", "2026-11"} {
+				if err := WriteTaskJSON(filepath.Join(ArchiveDir(root), month, first, FileTaskJSON), map[string]any{
+					"name": "first", "parent": parent, "status": StatusCompleted,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res, err := NextSubtasks(root, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Warnings) == 0 {
+				t.Fatalf("不能用同名或 slug 命中的归档证明依赖 %q 已完成：%+v", dep, res)
+			}
+			checkArchivedDependencyProblems(t, root, next, true)
+		})
+	}
+}
+
+func checkArchivedDependencyProblems(t *testing.T, root, name string, wantProblem bool) {
+	t.Helper()
+	child, err := LoadTask(filepath.Join(TasksDir(root), name))
+	if err != nil || child == nil {
+		t.Fatalf("加载子任务 %s 失败：%v", name, err)
+	}
+	if problems := dependencyProblems(root, child); (len(problems) > 0) != wantProblem {
+		t.Fatalf("归档依赖校验应报问题=%v，实际 %v", wantProblem, problems)
+	}
+}
+
+func TestDependencyProblemsArchivedParentList(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	root := t.TempDir()
+	seedGraph(t, root, parent, []string{next}, map[string][]string{next: {first}}, nil)
+	if err := WriteTaskJSON(filepath.Join(ArchiveDir(root), "2026-10", first, FileTaskJSON), map[string]any{
+		"parent": parent, "status": StatusCompleted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, children := range [][]string{{next}, {first}, {first, next}} {
+		if err := WriteTaskJSON(filepath.Join(TasksDir(root), parent, FileTaskJSON), map[string]any{
+			"children": children, "status": StatusInProgress,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		checkArchivedDependencyProblems(t, root, next, len(children) != 2)
+	}
+}
+
+func TestDepSatisfiedArchiveExactName(t *testing.T) {
+	root := t.TempDir()
+	const first = "10-25-first"
+	dir := filepath.Join(ArchiveDir(root), "2026-10", first)
+	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), map[string]any{
+		"name": "first", "status": StatusCompleted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"first", "../" + first, "10-25-FIRST"} {
+		if DepSatisfied(root, ref) {
+			t.Errorf("归档依赖不能用 %q 代替 %q", ref, first)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(ArchiveDir(root), "2026-11", first), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if DepSatisfied(root, first) {
+		t.Error("同名归档缺少记录时不能推断唯一")
+	}
+}
+
+func TestNextSubtasksArchiveLink(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	for _, link := range []string{"2026-10", "2026-10/" + first, "2026-10/" + first + "/" + FileTaskJSON} {
+		t.Run(link, func(t *testing.T) {
+			root := t.TempDir()
+			seedGraph(t, root, parent, []string{first, next}, map[string][]string{next: {first}},
+				map[string]string{first: StatusCompleted})
+			dir := filepath.Join(ArchiveDir(root), "2026-10", first)
+			if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(TasksDir(root), first), dir); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(ArchiveDir(root), link)
+			target := filepath.Join(root, "outside")
+			if err := os.Rename(path, target); err != nil {
+				t.Fatal(err)
+			}
+			mustSymlink(t, target, path)
+			res, err := NextSubtasks(root, parent)
+			if err != nil || len(res.Warnings) == 0 {
+				t.Fatalf("链接 %s 不能证明依赖完成：%+v, %v", link, res, err)
+			}
+			checkArchivedDependencyProblems(t, root, next, true)
+		})
+	}
+}
+
 // TestNextSubtasksCanceledDependencyBlocks：canceled 的依赖不放行后继。
 func TestNextSubtasksCanceledDependencyBlocks(t *testing.T) {
 	root := t.TempDir()

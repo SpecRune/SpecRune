@@ -15,41 +15,69 @@
 | [Pi](../../plugins/pi/README.md) | `specrune-pi-goal` | `pi --print` 关闭工具、扩展和会话记录 | 原生包和受管安装都提供技能 |
 | [OpenCode](../../plugins/opencode/README.md) | `specrune-opencode-goal` | `opencode run --standalone` 临时代理，禁用工具及分享 | 宿主可能保留本地会话历史 |
 
-**先选工作树。** 同一工作树只用一种驱动。共享 `preview` 就会写入守卫记录，之后不能在这个工作树启动 Codex 专用守卫。已有 `codex-goal` 目录也会阻止共享入口。切换方式请用另一个工作树，勿删除运行记录。不要和进行中的原生目标、自动化或其他编辑者并行操作。
+### 选择入口
+
+要留在当前聊天、沿用宿主工具和暂停按钮，请继续用 **Codex 原生 Goal、Persistent 或 DSH 原生目标**。已有匹配目标时沿用原目标。Persistent 在本轮继续，不新建 Goal。只想查询时无需发起新运行。
+
+**可以先试预览。** 新版 `preview`、`status` 和未获同意的启动都不占用共享守卫。编译预览可保存上下文快照。用户在终端同意后才建立共享记录。同一工作树的共享记录与 Codex 专用守卫仍然互斥，包括旧版预览留下的记录。需要切换时另用一个工作树，保留原现场。请勿与其他驱动或编辑者同时写入。
+
+### 用当前任务开始
 
 需要 macOS 或 Linux、Node.js 20+、Git、支持守卫的 CLI、可运行的宿主命令和模型配置。先在对应主会话核对 `specrune task current --json`。使用本地规划、内置 native 或 tdd 模板、已经激活的叶任务和有提交历史的独立工作分支。任务引用和会话键取实际值，不能拿示例重新绑定。示例假设已安装 Pi 插件包，验收命令为项目已有的 `node check.mjs`。
 
 ```bash
-key='pi_示例会话'
-ref='.specrune/tasks/01-10-example'
-args=(--context-key "$key" --task "$ref" --file result.txt --read check.mjs
-      --verify '["node","check.mjs"]' --assertion TestResult --commit --finish --archive)
+key='pi_example'
+args=(--current --context-key "$key" --file result.txt --read check.mjs
+      --verify '["node","check.mjs"]' --assertion TestResult)
 specrune-pi-goal preview "${args[@]}"
 specrune-pi-goal run "${args[@]}"
 ```
 
-运行或恢复需在终端核对显示的范围并输入随机确认码。输出为逐行 JSON，请保留第一条的 `run`。在用户选定的模型上可能产生费用。启动和恢复时，两种角色都要有可读清单、非空规范和完整编译快照。只有省略的附录不算正文。缺项、警告或被截断时先修复任务材料。模型会收到任务正文、清单编译的上下文、评审记录、选定的文本文件和部分验证输出。仅用于可信项目及可信宿主配置。命令会执行本地验证及其加载的代码，文件范围只约束驱动应用的修改。不要选择敏感文件或会产生外部副作用的验证命令。临时工作目录不提供系统级隔离。
+使用主会话提供的实际键名。能明确识别原会话的环境可单用 `--current`，例如已设真实 `SPECRUNE_CONTEXT_ID` 的终端。无法推断绑定时传 `--current --context-key KEY` 或 `--task REF --context-key KEY`。
+
+**连续做多个子任务时，每一项都要单独启动并确认。** 前一项归档后，用 `specrune task next <父任务> --json` 查看下一项。已完成且归属明确的同父归档任务会满足依赖。检查目标是否在 `ready` 中，有 `warnings` 或目标仍有 `waitingOn` 时先核对任务记录。用 `specrune task validate <子任务>` 检查派发材料和依赖。前台只推进已批准的当前叶任务，不会替你启动其他子任务或收尾父任务。
+
+默认在独立复审通过时结束，任务仍为 `in_progress`。希望同时本地提交、完成和归档时，在预览和运行之前给 `args` 加上 `--commit --finish --archive`。预览中的 `endpoint` 显示终点，`criteria` 显示验收项数。启动和恢复各确认一次，核对终端列出的工作树、文件、命令、轮数与权限后手动输入随机码。`step` 对应模板步骤，`completed` 表示已确认的动作，`verdict` 表示评审结论。`next=done` 表示已达许可终点，`revoked` 表示撤权。可用工作流窗口观察进度。
+
+输出为逐行 JSON，请保留第一条的 `run`。在用户选定的模型上可能产生费用。启动和恢复时，两种角色都要有可读清单、非空规范和完整编译快照。只有省略的附录不算正文。缺项、警告或被截断时先修复任务材料。模型会收到任务正文、清单编译的上下文、评审记录、选定的文本文件、改前对照和部分验证输出。仅用于可信项目及可信宿主配置。命令会执行本地验证及其加载的代码，文件范围只约束驱动应用的修改。不要选择敏感文件或会产生外部副作用的验证命令。临时工作目录不提供系统级隔离。
+
+### 文件、验证和验收
 
 - `--file` 可以重复，用于可修改的文件。`--read` 只给模型提供上下文。总量限 512 KiB，父目录须存在，拒绝隐藏路径、链接、非 UTF-8、Git 忽略和已有未提交修改的写入目标。替换文件时保留原有的普通权限位，新文件遵循当前 umask。恢复及提交还会核对文件模式。仅支持创建和替换文本。宿主和模型可能有更小的上下文限制。
 - 必须用 `--verify` 指定命令和参数的 JSON 数组。驱动直接启动该进程。测试、实施或修复后会执行验证，评审前再执行。独立评审须逐项复验上轮问题，验证未通过不能裁决绿灯。请让可信的验证程序在成功时返回 0，断言失败时输出一行含预期标识的失败证据并返回 1，环境异常时使用其他退出码。首次失败与复验不一致时停止。验证须输出 UTF-8 文本。标准输出、标准错误分别提取所有匹配行，按原顺序和次数比对。失败时只把匹配行发给模型，合计超过 4096 个字符会停止。
-- `--assertion TestResult` 指明可信验证输出中的失败标识。需要修复时必须实际复现该断言，检查者的证据及修复记录要与失败一致。修复时的 `Proof` 由文件行号和验证输出中的完整失败行组成，例如 `result.txt:1 TestResult expected OK, got NO`。没有可复现断言时保留现场，转人工复核。
+- `--assertion TestResult` 指明可信验证输出中的失败标识。需要修复时必须实际复现该断言，检查者的证据及修复记录要与失败一致。修复时的 `Proof` 由文件行号和验证输出中的完整失败行组成，例如 `result.txt:1 TestResult expected OK, got NO`。未复现断言时保留红灯，转人工复核。修复提议中的证明不匹配时不写入文件，可重新确认后重试。仅允许与未满足的验收要求无关的 minor 或 nit 附理由延期。重大和阻断问题必须修复并复验。
 - 使用 tdd 模板时还要显式指定 `--test-file` 和 `--assertion`。测试阶段只允许改测试文件，后续实施或修复只允许改 `--file`。验证程序必须能运行获准测试并报告失败标识。
 - 默认限六轮评审，可在启动前用 `--rounds` 设为 1 到 50。第三轮后仍有问题要换策略。每个宿主或验证进程限十分钟。达到上限会保留现场，不能跳过未解决的问题。
 - 默认运行到验证通过的评审。`--commit` 只提交显式文件，要求暂存区为空，发现提交钩子时停下。`--finish` 写入本地会话记录并完成任务。`--archive` 还需 `--finish`。会话记录和归档使用 `--no-commit`，不附带提交。驱动不提供推送或创建 PR 的动作。
+- 在 `## 验收标准` 或 `## Acceptance Criteria` 下面写任务清单，例如 `- [ ] 输出符合要求` 或 `1. [x] 原接口仍可用`。前台也识别标题编号和一对简短括注。建议在正文和清单之间留空行，续行对齐所属列表项。每个复选框后直接写要求。若提示复选框后又开启了一个块，请把不同要求拆成各自一行，例如把“输出结果”和“补使用说明”写成两个独立的清单项。含标题或清单的示例建议放在代码围栏中。结束围栏后请勿留全角空格。若预览提示 HTML 边界不明，请在示例前后各加一个空行。若属性值里有 `</pre>` 等结束标记，且提示无法确认清单范围，请用比内部围栏更长的代码围栏包住整个 HTML 示例，把真正的验收清单放在围栏外，再运行 `preview`。启动前核对 `criteria` 项数。数量为零时会提示只能按正文复审。若和预期不符，请先检查 PRD，别急着授权。
+- 独立评审用工作树起点和当前文件对照，绿灯要给每个条目提供独立、能定位到所选文件非空行的证据。结论与验收映射写入 `review.md`，不修改锁定的 PRD。检查位置不能证明描述的语义，重要结论仍应核对原文和测试。
+- 已符合要求时，实施建议可给出空 `writes` 和 `unchanged`，说明哪个可写文件的哪一行已实现要求。仍需验证及独立复审。若已授权提交且没有差异，`skipped=unchanged` 表示未创建空提交。
 
 ### 暂停、撤权与恢复
 
 在 `run` 上加 `--steps 1` 可在一次操作后离开。恢复使用原参数和运行号，`--steps` 可另设。当前台进程收到 Ctrl+C 时会请求撤权，另一个终端也可使用 `cancel`。撤权会停止调度，在途的模型或验证进程会在下一次轮询时停止。已经写入的文件和提交会保留。
 
 ```bash
+specrune-pi-goal status --current --context-key "$key"
+# 从上一步取回 run，复用原文件、命令与权限
 id='实际运行号'
-specrune-pi-goal status --task "$ref" --context-key "$key" --run "$id"
 specrune-pi-goal resume "${args[@]}" --run "$id"
 # 需要停止时在同一工作树执行
-specrune-pi-goal cancel --task "$ref" --context-key "$key" --run "$id"
+specrune-pi-goal cancel --current --context-key "$key" --run "$id"
 ```
 
-驱动把摘要和完成依据保存在 `.specrune/.runtime/goal-host-<run>-<revision>.json`。恢复会核对原运行和工作树。只有动作已执行并留下匹配的完成检查点时才能补交确认。没有完成依据的待确认操作一律停止，人工核实，禁止重发。恢复不会重建绑定。缺少能力或无法核对时继续使用手动流程。
+运行号遗失时可以省略 `status` 的 `--run`，查询只匹配指定会话与任务。归档清除了绑定，改用原 `--task REF --context-key KEY` 查询。前次运行已结束且没有待核实操作时，新绑定的任务显示 `idle`。新运行会替换守卫中的上一条记录，请保留旧任务账本。
+
+| `recovery` | 用户操作 |
+| --- | --- |
+| `resume` | 核对后用原参数和 `--run` 恢复。`paused` 代表确认未应用的无效提议，可检查模型配置后重新授权新提议 |
+| `extend-rounds` | 保留上轮问题。确需提高已达的上限时，显式加更大的 `--rounds N` 并重新确认。省略沿用原上限 |
+| `reconcile` | 待确认操作有匹配检查点。核实结果后 `resume` 先补交原操作的确认或暂停，不重做原操作 |
+| `inspect` | 证据缺失、问题没有可复现的失败断言，或第 50 轮仍为红灯。查看文件、Git 和 `review.md`，先人工核实 |
+
+升级后请用新版驱动接续。旧检查点没有轮数时，若最初设置了非默认 `--rounds`，请显式传入原值。无法给已经触顶的旧检查点加轮。旧绿灯缺少清单逐项依据时，转人工复核。新版写出的检查点不能交给旧驱动恢复，以免把未应用的提议当成已完成。若从备份恢复的检查点与当前运行或进度不符，`status` 只显示守卫能核实的信息，不能据此推断最后一个已完成步骤。
+
+提示不授予执行权限。更改参数、派发规范、绑定或工作树后原检查点可能无法使用。`.specrune/.runtime/goal-host-<run>-<revision>.json` 保存指纹和复验进度，不保存原始验证命令、回复和日志。遇到未知结果，不删记录、不重发动作。撤权后仍显示 `pending` 时必须先人工核实。
 
 ### 验证范围
 
@@ -59,21 +87,26 @@ specrune-pi-goal cancel --task "$ref" --context-key "$key" --run "$id"
 
 先在主会话确认目标及分项权限，按项目流程执行 `specrune task start <任务>`。用 `specrune task current --json` 核实主会话的 `contextKey`、`taskRef` 和 `in_progress` 状态。首次接入要求有非空 `prd.md`、空或不存在的 `review.md`，以及当前 CLI 内置的 native 或 tdd 模板原文。不要为接入而清空已有账本或覆盖自定义流程。
 
-在对应工作树启动 CLI。先核对成功的 `session.context` 响应含 `protocol=1` 和 `goalGuard=1`。受控收尾还要求 `goalBoundWrites=1`，只给 `session record --no-commit`、`task finish <完整引用>` 和 `task archive <完整引用> --no-commit` 子进程设置 `SPECRUNE_GOAL_OPERATION` 为本次操作号。显式传原 `--repo` 和 `--context-key`。CLI 在会话锁内再次核对绑定、任务、权限和操作号。会话记录使用 finish 的同一操作号。每帧以 `Content-Length: <JSON 的 UTF-8 字节数>\r\n\r\n` 开头。下例只展示帧体，字段值须取自实际主会话。
+在对应工作树启动 CLI。先核对成功的 `session.context` 响应含 `protocol=1` 和 `goalGuard=1`。新版前台还要求 `goalWorkflow=1`。受控收尾还要求 `goalBoundWrites=1`，只给 `session record --no-commit`、`task finish <完整引用>` 和 `task archive <完整引用> --no-commit` 子进程设置 `SPECRUNE_GOAL_OPERATION` 为本次操作号。显式传原 `--repo` 和 `--context-key`。CLI 在会话锁内再次核对绑定、任务、权限和操作号。会话记录使用 finish 的同一操作号。每帧以 `Content-Length: <JSON 的 UTF-8 字节数>\r\n\r\n` 开头。下例只展示帧体，字段值须取自实际主会话。
 
 ```json
-{"id":1,"method":"goal.guard","params":{"repoRoot":"/path/to/project","contextKey":"codex_example","taskRef":".specrune/tasks/01-10-example","command":"inspect"}}
+{"id":1,"method":"goal.guard","params":{"repoRoot":"/path/to/project","contextKey":"codex_example","taskRef":".specrune/tasks/01-10-example","command":"preview"}}
 ```
 
 每次保留绝对路径 `repoRoot`、`contextKey` 和项目相对路径 `taskRef`，在 `params` 中设置 `command` 和下表所列字段。核对响应的 `id`、`protocol`，再读 `decision`。顶层有 `error`、能力缺失、超时或响应不完整时停止，进程退出码不能证明获准。
 
 | command | 另传字段 | 如何处理 decision |
 | --- | --- | --- |
-| `inspect` | 恢复时带原 `run` | `consent` 给出待确认的 `scope`。已有运行返回 `active`，先核对运行号和 `pending` |
+| `preview` | 无 | 未占用时返回 `consent` 及预览用 `scope`。不能用它直接授权 |
+| `status` | 可选原 `run` | 无运行时返回 `idle`。有运行时核对返回的原号、状态和 `pending` |
+| `inspect` | 用户确认后带预览的 `scope` | 锁内复核预览，收到 `consent` 后改用新返回的授权 `scope`。旧客户端直接 `inspect` 仍会占位 |
 | `authorize` | 用户确认的 `scope` 和动作数组 `grants` | `authorized` 后保存 `run` 和 `revision`，此时尚不能执行 |
 | `begin` | `run`、最新 `revision`、取自 `next` 的 `action` 和对应 `step` | 获准后持久记录 `operation`、`pending` 和新版本号，再执行一次 |
 | `confirm` | 同一运行、动作、步骤、最新版本号和 `operation`，按下文附 `evidence` | `confirmed` 后更新版本号和下一步。`round` 表示已核对的评审轮次，`next=done` 时结束 |
+| `pause` | 同一待确认的提议操作、步骤、修订号和 32 位小写十六进制 `evidence` | 仅用于已收到完整无工具回复、确认未应用且状态未变的无效提议。`paused` 清除该操作，保留原步骤。不得用于超时、撤权或结果未知 |
 | `revoke` | 原 `run` | 宿主先停止调度并取消在途操作，再核对 `revoked` 或已结束的 `done`。撤权不会撤销已发生的副作用 |
+
+在 `confirm` 上显式传 `stopAtLimit: true` 时，绿灯后已到授权边界就返回 `next=done`。旧协议保持原有的下一步判定。支持 `workflowReceipts=1` 时，前台对归档以外的步骤投递可选的 [begin 和 end](../workflow-receipts/README.md)。观察失败不改变执行或授权。
 
 首次 `inspect` 以原子方式把随机种子写入 `.specrune/.runtime/goal-v1.json`。须取得 `consent` 附带的 `scope`。它关联工作树、会话、任务、绑定、规划、流程和项目配置。即使只改了配置注释也需重新确认。在线追踪中已关联 Issue 的任务须走手动流程，残留的本地需求文档不能代替远端正文。
 
@@ -98,7 +131,7 @@ Verdict: green
 
 ## 应答丢失、撤权与回退
 
-1. 用原身份、原 `taskRef` 和原 `run` 执行 `inspect`。即使归档移走了任务，也不要重新绑定。遇到 `busy`、`stale`、`pending` 或 `mismatch` 时先对照宿主记录，不能重发动作。
+1. 用原身份、原 `taskRef` 和原 `run` 执行 `status`。即使归档移走了任务，也不要重新绑定。遇到 `busy`、`stale`、`pending` 或 `mismatch` 时先对照宿主记录，不能重发动作。
 2. 有 `pending` 表示动作已经获准，结果可能未知。按 `operation` 查证真实结果。仅在同一运行仍有效且结果已核实时补交 `confirm`。例如已完成但尚未归档时核实 `completed`，确认原 `finish`，再单独申请归档。缺少证据、已撤权或结果不明时停止，交给人核实。撤权时仍有待确认动作，整个工作树都要转人工，不能切换到另一任务继续。
 3. `denied`、`identity`、`binding`、`plan`、`changed`、`ledger`、`evidence` 表示权限、目标或依据不能通过检查。`legacy` 要先处理原 Codex 守卫。`storage`、`corrupt`、`unresolved` 要保留现场，不能删锁、清记录或自动换任务。
 4. 回退时停用宿主自动操作，撤权并核清所有在途结果。保留 `.specrune/.runtime/goal-v1.json`、评审账本和工作流回执，再恢复手动流程。状态丢失后即使看到新 `scope`，也不能沿用旧同意或假定先前未执行。须先人工查证，再由用户重新授权。
@@ -116,3 +149,6 @@ SPECRUNE_BIN="$PWD/bin/specrune" node docs/goal-guard/verify.mjs
 在 macOS 或 Linux 上另可运行 `python3 -B docs/goal-guard/hosts.py`。它以模拟宿主进程、临时 Git 项目和真实 CLI 验证四个命令，覆盖连续执行、暂停恢复、换任务、丢失响应和撤权。可用 `GOAL_BIN_DIR` 指向安装后包含四个命令的目录。
 
 `verify.mjs` 检查并发、应答丢失、仅有候选意见、完成与归档分开确认，以及撤权后的手动流程。
+
+另跑 `python3 -B docs/goal-guard/workflow.py` 核对授权终点、普通及 TDD 回执和验收依据。`python3 -B docs/goal-guard/resilience.py` 复现并发、暂停、丢响应、依赖和多轮评审。这些回归使用临时项目、伪终端及脚本回复，无需配置模型。
+单独执行 `python3 -B docs/goal-guard/resilience.py Resilience.test_fifty_rounds` 可复验 49 轮红灯后通过、8 次恢复和观察窗口裁剪。完整运行 `resilience.py` 已包括这一项。

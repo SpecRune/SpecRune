@@ -70,7 +70,7 @@ npx specrune-codex plugin uninstall
 
 ## 由用户在终端运行共享 Goal
 
-先选定独立工作树。这里的前台命令与下节的原生 Goal、Persistent 使用独立的守卫，同一工作树只能选择一种。首次共享预览会建立 `.specrune/.runtime/goal-v1.json`，只要记录存在，专用守卫就会拒绝新绑定。已有 `.specrune/.runtime/codex-goal/` 目录的工作树也无法启动共享驱动。切换方式请使用另一工作树，保留现场以便查证和恢复。
+先选定独立工作树。这里的前台命令与下节的原生 Goal、Persistent 使用独立的守卫，同一工作树只能选择一种。已有匹配的原生目标时优先保留原会话。新版 `preview` 和 `status` 不占位。用户确认后才会建立 `.specrune/.runtime/goal-v1.json`，只要记录存在，专用守卫就会拒绝新绑定。旧版预览可能留下该文件。已有 `.specrune/.runtime/codex-goal/` 目录的工作树也无法启动共享驱动。切换方式请使用另一工作树，保留现场以便查证和恢复。
 
 安装本 npm 包提供的 `specrune-codex-goal` 命令后，在已激活任务的工作树根目录，用主会话 `specrune task current --json` 给出的身份和完整任务引用预览。下例预览单个文件和对应的本地验证命令，不会授权运行。
 
@@ -78,7 +78,7 @@ npx specrune-codex plugin uninstall
 specrune-codex-goal preview --context-key "$KEY" --task "$REF" --file result.txt --verify '["node","check.mjs"]'
 ```
 
-预览不派发模型。用户在终端明确批准 `run` 后，每份提议都会通过独立、临时的 `codex exec` 会话生成。使用只读沙箱并停用内置 shell、网页搜索、插件、应用和原生 Goal。请先核对受信的本机配置、MCP、模型服务与可发送的材料。命令需要支持这些选项的 Codex CLI。缺能力、会话异常或结果不明时停止。查询、取消和恢复使用同一身份、任务与运行号的 `status`、`cancel` 和 `resume`，具体参数见 `specrune-codex-goal --help`。模型不得自行批准或启动该命令。
+预览不派发模型。用户在终端明确批准 `run` 后，每份提议都会通过独立、临时的 `codex exec` 会话生成。使用只读沙箱并停用内置 shell、网页搜索、插件、应用和原生 Goal。请先核对受信的本机配置、MCP、模型服务与可发送的材料。命令需要支持这些选项的 Codex CLI。缺能力、会话异常或结果不明时停止。可用 `specrune-codex-goal status --current --context-key "$KEY"` 找回同一绑定的运行号。取消和恢复用 `cancel` 和 `resume`，带原 `--run`，具体参数见 `specrune-codex-goal --help`。模型不得自行批准或启动该命令。
 
 ## 使用 Codex Goal 或 Persistent
 

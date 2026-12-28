@@ -20,6 +20,8 @@ what "done" means.
 
 When the user chooses the shared foreground controller, explain `specrune-dsh-goal --help` and stop here. The user operates it in a trusted worktree on macOS or Linux. Never invoke it or confirm its prompts on the user's behalf. It uses independent headless sessions and its own cancellation and recovery. Do not create or continue a native goal for that worktree in parallel. If a shared run is unresolved, have the user check its status before continuing. The remaining instructions apply to DSH native goals only.
 
+Keep an existing matching native goal in its original session. For the separate terminal mode, the user can inspect the scope with `preview` and find a lost run ID with `specrune-dsh-goal status --current --context-key KEY`. Neither takes a reservation. Use the exact original `--run` for `resume` or `cancel`. A pending action needs evidence before any further work.
+
 ## When to use
 
 - The user confirmed `specrune task start` (the last human confirmation; Phases 2-3
@@ -154,10 +156,14 @@ Drive SpecRune task <slug> (path: .specrune/tasks/<slug>/) until it is archived.
 Every round, before anything else: run `specrune task current --json` and
 `specrune context --mode phase`. No breadcrumb is injected into a goal round, and
 the phase index drops the `[workflow-state:*]` bodies (only the label comments
-remain), so once you are in Phase 2 read the step bodies with
-`specrune context --mode phase --step 2.1` (and `2.2`, `2.3`) and do exactly what
-they say — dispatch specrune_implement / specrune_check when a step says to, do
-the work inline when the dispatch mode is inline. Never invent a step.
+remain), so once you are in Phase 2 read each step body with
+`specrune context --mode phase --step <id>` and verify the step title.
+In native, review at 2.2 and fix at 2.3. In TDD, prove the expected failure
+first, implement to pass, then review at 2.4 and fix at 2.5. Follow the
+project's actual workflow and dispatch mode. Dispatch specrune_implement /
+specrune_check when required. Never invent a step.
+Keep the original worktree, approved scope and any local-only limit.
+Report the active step and the evidence at each review or change of phase.
 
 After dispatching a sub-agent, end the round. Do not `sleep` and poll for it: the
 next goal round is already queued, and it starts by reading review.md and
@@ -168,8 +174,8 @@ Done only when all three hold:
 2. `specrune task finish` succeeds;
 3. the task directory is archived under .specrune/tasks/archive/<YYYY-MM>/.
 
-Pushing the branch and opening the PR belong to Phase 3; merging is the human's
-action.
+Push or open a PR only when authorized and required by this project.
+Leave merging to the user.
 Never run `specrune task finish` while review.md still lists a non-terminal
 blocker or major finding.
 Never edit prd.md's acceptance criteria, and never defer one of them, to make
@@ -230,9 +236,11 @@ user's move (`/goal pause`), never something a round does to itself.
    `<!-- Per-turn breadcrumb: ... -->` labels survive as empty placeholders), so
    `Step 2.1 dispatch specrune-implement` / `Step 2.2 dispatch a fresh
    specrune-check` are *absent* from it. In Phase 2 fetch each body explicitly:
-   `specrune context --mode phase --step 2.1`, `--step 2.2`, `--step 2.3`, and
-   follow it. Skipping this is how a run ends up with the main session doing the
-   implement and the check itself instead of dispatching.
+   `specrune context --mode phase --step 2.1` and each applicable step. Check
+   the step title against the task worktree's workflow. In native, use
+   `--step 2.2` for review and `--step 2.3` for fixes. In TDD, those steps
+   implement and optionally refactor. Use `--step 2.4` for review and
+   `--step 2.5` for fixes. Follow custom steps by their own titles and IDs.
 4. A `<workflow-state>` block that *does* show up is reference only: it describes
    **the repository the session started in**, not necessarily the one holding the
    task, and `working_directory` moves the tools; it does not move
@@ -298,9 +306,9 @@ action, so this section only says what the goal does with it:
   `/goal`, or by following the host's own `create_goal` guidance) is driven too:
   follow the workflow's research rule and record the dispatch slip with
   `specrune dispatch <slug>`.
-- **Execute — driven.** `--step 2.1` dispatches the implement sub-agent;
-  `--step 2.2` dispatches a **fresh** check sub-agent every round; `--step 2.3`
-  fixes the open findings and returns to a new check round.
+- **Execute — driven.** Use the selected template and dispatch mode above.
+  For every fresh check, compare the diff against the approved PRD, record
+  evidence for each criterion and reverify all earlier findings. Repeat after fixes.
   At a strategy checkpoint, roll back only your own wrong shape (never work you
   did not write); otherwise fix forward. Missing context in a dispatch →
   `specrune task add-context` and re-dispatch; `specrune task validate` is a
@@ -312,7 +320,7 @@ action, so this section only says what the goal does with it:
 - **Finish — still required.** A debug retrospective only when the task cost
   more than expected and it names a specific cause, never "needs more tests"
   (load `specrune-break-loop`); then the spec update question below; then commit
-  code and spec together; then record and archive, all without asking the user.
+  code and spec together, then record and archive within the user's permissions.
 
 **The spec update has a decidable trigger** (load `specrune-update-spec`) — when
 in doubt, ask whether a spec sentence that exists today would be **wrong** after

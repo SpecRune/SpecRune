@@ -44,7 +44,9 @@
 
 形态 `specrune task next [<父任务>] [--json]`；无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己）。可开工 ⇔ 处于在手工作状态 ∧ `depends_on` 全部满足（req:task-decomposition#dep-satisfied）∧ 父任务未终结。输出按子任务顺序稳定排序，`--json` 形状为父引用、ready、blocked（含 waitingOn）与 warnings 三段。依赖指向不存在或跨父的任务 → 忽略该依赖并告警（不因脏数据让 agent 卡死），同时由校验硬报。纯读命令：不绑会话、不翻状态、不自动 start（隐式副作用会让 agent 无法控制节奏）。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`）。
+归档时父任务保留 `children`。活跃目录已经移走，且按完整目录名只能找到一份可读、同父、状态为 `completed` 或 `done` 的归档记录时，`task next` 将其视为已完成的前项，不再告警。目录仍在但缺记录、找不到归档、归属错误、记录无法读取或存在同名歧义时保留告警。已知未完成的依赖仍列入 `waitingOn`。共享 Goal 在有告警时停止，不能通过匹配提示文字自行放行，也不能自动启动下一项。来源为 `12-27-goal-workflow-fit`。
+
+验证：go test ./internal/cli ./internal/specrune（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`、`TestNextSubtasks` 系列），另用构建出的 CLI 运行 python3 -B docs/goal-guard/resilience.py。
 
 #### 依赖满足的判据 {#dep-satisfied}
 
@@ -60,7 +62,7 @@
 
 #### 依赖表校验：`task validate` 三条追加条款 {#task-depends-on-contract}
 
-指向的任务目录在活跃树里不存在 → problem；指向的不是同一父的兄弟 → problem；依赖成环（DFS，带环路径如 `a -> b -> a`） → problem。悬空边与跨父边不进邻接表（各有自己的条款，混进去只会让环路径出现不存在的节点）。
+指向的任务目录在活跃树里不存在，且不能按 req:task-decomposition#task-next-contract 确认是父任务仍列出的、已完成的唯一同父归档子任务 → problem；指向的不是同一父的兄弟 → problem；依赖成环（DFS，带环路径如 `a -> b -> a`） → problem。已完成的归档前项不再参与活跃树的环检测。悬空边与跨父边不进邻接表（各有自己的条款，混进去只会让环路径出现不存在的节点）。来源为 `12-27-goal-workflow-fit`。
 
 验证：go test ./internal/specrune ./internal/cli（`TestDependencyProblems`、`TestFindDependencyCycle`、`TestTaskValidateDependencyClauses`）。
 

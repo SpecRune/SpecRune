@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 本文件承载「复杂任务拆分机制」的判据与查询（req:task-decomposition#task-decomposition-keys）：
@@ -199,36 +201,110 @@ func isListLine(line string, checkboxOnly bool) bool {
 // 依赖指向的任务在活跃树里找不到时按**未满足**处理：它可能已归档（那就读归档那边）。
 // 归档任务里也找不到 = 悬空，未满足是唯一安全的方向。
 func DepSatisfied(root, ref string) bool {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
+	if strings.TrimSpace(ref) == "" {
 		return true
 	}
-	if dir, err := ResolveTaskDir(ref, root); err == nil {
-		if t, lerr := LoadTask(dir); lerr == nil && t != nil {
-			return IsTerminalStatus(t.Status)
-		}
-	}
-	// 归档任务：已离开活跃树意味着它被收口过，但状态仍以归档里的记录为准
-	// （归档保留了 canceled 的原状态）。
-	if t, err := findArchivedTask(root, ref); err == nil && t != nil {
-		return IsTerminalStatus(t.Status)
-	}
-	return false
+	lookup := dependencyLookup{root: root}
+	t, _, err := lookup.read(ref)
+	return err == nil && t != nil && IsTerminalStatus(t.Status)
 }
 
-// findArchivedTask 在 archive/<YYYY-MM>/ 下按目录名或 slug 找任务。
-func findArchivedTask(root, ref string) (*TaskInfo, error) {
-	name := filepath.Base(strings.ReplaceAll(ref, `\`, "/"))
-	archived, err := IterArchivedTasks(root)
+// 只在活跃目录已移走时查归档。一次取活共用目录索引，不为每条边解析全部历史任务。
+// 先按实际目录项判重，再读命中的记录，避免坏记录在列表中过滤掉后留下一个假唯一项。
+type dependencyLookup struct {
+	root       string
+	archives   map[string]string
+	archiveErr error
+}
+
+func indexArchivedDependencies(root string) (map[string]string, error) {
+	dir := ArchiveDir(root)
+	paths := map[string]string{}
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return paths, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range archived {
-		if t.DirName == name || t.Name() == name {
-			return t, nil
+	if !info.IsDir() {
+		return nil, fmt.Errorf("请核对归档目录 %s", dir)
+	}
+	months, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, month := range months {
+		if month.Type()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("归档月份 %s 是链接，无法核实唯一性", month.Name())
+		}
+		if !month.IsDir() {
+			continue
+		}
+		folder := filepath.Join(dir, month.Name())
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			return nil, err
+		}
+		_, monthErr := time.Parse("2006-01", month.Name())
+		for _, entry := range entries {
+			name := entry.Name()
+			if _, duplicate := paths[name]; duplicate || !entry.IsDir() || monthErr != nil {
+				paths[name] = ""
+				continue
+			}
+			paths[name] = filepath.Join(folder, name)
 		}
 	}
-	return nil, nil
+	return paths, nil
+}
+
+func (l *dependencyLookup) read(name string) (task *TaskInfo, archived bool, err error) {
+	if !filepath.IsLocal(name) || strings.ContainsAny(name, `/\`) || name == "." || name == DirArchive {
+		return nil, false, fmt.Errorf("请填写完整的兄弟任务目录名")
+	}
+	dir := filepath.Join(TasksDir(l.root), name)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		if l.archives == nil && l.archiveErr == nil {
+			l.archives, l.archiveErr = indexArchivedDependencies(l.root)
+		}
+		if l.archiveErr != nil {
+			return nil, false, l.archiveErr
+		}
+		var found bool
+		dir, found = l.archives[name]
+		if !found {
+			return nil, false, nil
+		}
+		if dir == "" {
+			return nil, false, fmt.Errorf("归档目录异常或重名，请核对归档记录")
+		}
+		archived = true
+	} else if err != nil {
+		return nil, false, err
+	} else if !info.IsDir() {
+		return nil, false, fmt.Errorf("活跃任务目录异常，请核对目录")
+	}
+	path := filepath.Join(dir, FileTaskJSON)
+	if fi, err := os.Lstat(path); err != nil {
+		return nil, false, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, false, fmt.Errorf("请核对 %s，要求普通文件", path)
+	}
+	if !archived {
+		t, err := LoadTask(dir)
+		return t, false, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	var data map[string]any
+	if err := jsonv2.Unmarshal(raw, &data); err != nil {
+		return nil, false, fmt.Errorf("归档 task.json 读取失败：%w", err)
+	}
+	return &TaskInfo{DirName: name, Parent: str(data["parent"]), Status: str(data["status"])}, true, nil
 }
 
 // task next（req:task-decomposition#task-next-contract）
@@ -285,42 +361,32 @@ func NextSubtasks(root, parentRef string) (*NextResult, error) {
 		Warnings: []string{},
 	}
 
-	statuses := map[string]string{}
-	tasks := map[string]*TaskInfo{}
+	lookup := dependencyLookup{root: root}
+	siblings := map[string]*TaskInfo{}
+	var active []*TaskInfo
 	for _, name := range parent.Children {
-		dir := filepath.Join(filepath.Dir(parentDir), name)
-		t, lerr := LoadTask(dir)
-		if lerr != nil {
-			res.Warnings = append(res.Warnings,
-				fmt.Sprintf("子任务 %s 的 task.json 读取失败；已跳过（%v）", name, lerr))
-			continue
+		t, archived := lookup.sibling(res, "子任务", name)
+		siblings[name] = t
+		if t != nil && !archived && IsActiveTask(t.Status) {
+			active = append(active, t)
 		}
-		if t == nil {
-			res.Warnings = append(res.Warnings,
-				fmt.Sprintf("子任务 %s 不在活跃树里（已归档或目录被删）；已跳过", name))
-			continue
-		}
-		tasks[name] = t
-		statuses[name] = t.Status
 	}
 
 	// 父任务已终结时没有「可开工」这回事：它的全部子任务都失去了推进者。
 	parentClosed := !IsActiveTask(parent.Status)
 
-	for _, name := range parent.Children {
-		t := tasks[name]
-		if t == nil {
-			continue
-		}
-		if !IsActiveTask(t.Status) {
-			continue
-		}
+	for _, t := range active {
 		waiting := []string{}
 		for _, dep := range t.DependsOn {
-			if !dependencyUsable(root, parent.DirName, tasks, dep, name, res) {
-				continue
+			target, listed := siblings[dep]
+			if !listed {
+				target, _ = lookup.sibling(res, t.DirName+" 的依赖", dep)
+				if target != nil {
+					res.Warnings = append(res.Warnings, fmt.Sprintf("%s 的依赖 %s 未列入父任务，请核对子任务列表", t.DirName, dep))
+				}
+				siblings[dep] = target
 			}
-			if !DepSatisfied(root, dep) {
+			if target != nil && !IsTerminalStatus(target.Status) {
 				waiting = append(waiting, dep)
 			}
 		}
@@ -341,47 +407,23 @@ func NextSubtasks(root, parentRef string) (*NextResult, error) {
 	return res, nil
 }
 
-// dependencyUsable 判定一条依赖记录是否可用于「能不能往下做」的判定。
-//
-// 不可用时返回 false 并往 warnings 追加一条：不做「猜它大概想说什么」的修复，
-// 也不让一条坏依赖把整个循环卡住。
-func dependencyUsable(root, parentName string, siblings map[string]*TaskInfo, dep, owner string, res *NextResult) bool {
-	dep = strings.TrimSpace(dep)
-	if dep == "" {
-		return false
-	}
-	if t, ok := siblings[dep]; ok {
-		if t == nil {
-			res.Warnings = append(res.Warnings,
-				fmt.Sprintf("%s 的依赖 %s 不在活跃树里；该依赖已忽略", owner, dep))
-			return false
+func (l *dependencyLookup) sibling(res *NextResult, label, name string) (*TaskInfo, bool) {
+	t, archived, err := l.read(name)
+	switch {
+	case err != nil:
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s 读取失败，已跳过（%v）", label, name, err))
+	case t == nil:
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s 不存在，请核对任务目录", label, name))
+	case t.Parent != res.Parent:
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s 属于父任务 %s，不是 %s 的兄弟，已跳过",
+			label, name, firstNonEmpty(t.Parent, "（无父任务）"), res.Parent))
+	default:
+		if archived && !IsTerminalStatus(t.Status) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s %s 已归档但未完成，请核对归档状态", label, name))
 		}
-		return true
+		return t, archived
 	}
-	// 不是本父任务的活跃子任务：可能是跨父依赖，也可能是悬空。
-	if dir, err := ResolveTaskDir(dep, root); err == nil {
-		if t, lerr := LoadTask(dir); lerr == nil && t != nil {
-			if t.Parent != parentName {
-				got := t.Parent
-				if got == "" {
-					got = "（无父任务）"
-				}
-				res.Warnings = append(res.Warnings,
-					fmt.Sprintf("%s 的依赖 %s 属于父任务 %s，不是 %s 的兄弟；该依赖已忽略",
-						owner, dep, got, parentName))
-				return false
-			}
-			return true
-		}
-	}
-	if t, err := findArchivedTask(root, dep); err == nil && t != nil {
-		// 依赖已归档：它的终态就是判定依据。归档时被解除的 parent 是「父任务
-		// 走了」，不是「它换了个父」——按原记录判断归属会误报，这里直接放行判定。
-		return true
-	}
-	res.Warnings = append(res.Warnings,
-		fmt.Sprintf("%s 的依赖 %s 不存在；该依赖已忽略", owner, dep))
-	return false
+	return nil, false
 }
 
 // 循环检测（req:task-decomposition#task-depends-on-contract）

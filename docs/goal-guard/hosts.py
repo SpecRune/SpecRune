@@ -30,6 +30,7 @@ folder=Path.home()
 while (folder/str(i)).exists(): i+=1
 actions=["implement","review","fix","review"]
 if (folder/"tdd").exists(): actions.insert(0,"test")
+if (folder/"retry-review").exists(): actions.insert(1,"review")
 action=actions[i]
 assert '"action":"'+action+'"' in prompt and 'Write OK' in prompt
 (folder/str(i)).write_text(action)
@@ -181,6 +182,10 @@ if frame["method"]=="goal.guard" and not flag.exists() and p.get("action")=="imp
         subprocess.check_output(command,input=raw)
     sys.exit(1)
 reply=subprocess.check_output(command,input=raw)
+if (frame["method"]=="goal.guard" and not flag.exists() and p.get("action")=="review"
+        and kind=="lost-reply-"+p["command"]):
+    flag.touch()
+    sys.exit(1)
 if kind=="legacy":
     reply=reply.replace(b'"goalGuard":1',b'"goalGuard":0')
 sys.stdout.buffer.write(reply)

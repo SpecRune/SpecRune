@@ -57,7 +57,7 @@ tasks:
   npm:test:
     desc: npm 打包、发布脚本、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
     cmds:
-      - node --test npm/cli/test/goal.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
+      - node --test npm/cli/test/goal.test.mjs npm/cli/test/goal-resume.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
   codex:goal:test:
     desc: 检查独立的 Codex Goal 模块并生成当前平台的测试程序

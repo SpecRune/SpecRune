@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -546,13 +547,11 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 
 // dependencyProblems 是依赖表的三条条款（req:task-decomposition#task-depends-on-contract）：
 //
-//  1. 依赖指向的任务目录不存在         → problem
+//  1. 依赖不在活跃树且无法核实已完成的同父归档 → problem
 //  2. 依赖指向的不是同一父下的兄弟     → problem
 //  3. 依赖成环（DFS）                  → problem，带环路径
 //
-// 三条都是「不报错就会静默失效」的形态：`task next` 会忽略坏依赖并告警，
-// 于是循环照转、任务照做，只有这里能把脏数据摆到台面上。校验在**活跃树**
-// 内进行——归档任务不再参与调度（`ChildrenProgress` 对它们的既有约定不变）。
+// 归档只用来证明前项已完成，不加入活跃树的环检测。
 func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 	if len(t.DependsOn) == 0 {
 		return nil
@@ -564,15 +563,22 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 	}
 
 	var problems []string
+	lookup := dependencyLookup{root: repoRoot}
 	for _, dep := range t.DependsOn {
-		dep = strings.TrimSpace(dep)
-		if dep == "" {
+		if strings.TrimSpace(dep) == "" {
 			continue
 		}
 		target, ok := byName[dep]
 		if !ok {
+			parent := byName[t.Parent]
+			if parent != nil && slices.Contains(parent.Children, t.DirName) && slices.Contains(parent.Children, dep) {
+				prior, archived, err := lookup.read(dep)
+				if err == nil && archived && prior.Parent == t.Parent && IsTerminalStatus(prior.Status) {
+					continue
+				}
+			}
 			problems = append(problems, fmt.Sprintf(
-				"依赖指向不存在的任务: %s -> %s（活跃树里找不到该目录）", t.DirName, dep))
+				"依赖指向不存在的任务: %s -> %s（活跃树里找不到该目录，也无法核实已完成的同父归档）", t.DirName, dep))
 			continue
 		}
 		if target.Parent != t.Parent {

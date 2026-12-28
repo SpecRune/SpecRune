@@ -24,7 +24,7 @@ func skillsTestHome(t *testing.T) string {
 
 func skillsTestProject(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := realRootOf(t, t.TempDir())
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}

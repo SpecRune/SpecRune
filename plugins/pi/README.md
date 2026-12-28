@@ -86,7 +86,7 @@ Pi 开了 `enableSkillCommands`，技能另以 `/skill:<name>` 进 `/` 列表；
 
 ## 受控 Goal
 
-[前台命令](../../docs/goal-guard/README.md)适用于 macOS 和 Linux。首次预览即建立共享记录，请使用与 Codex 专用守卫分开的工作树。
+[前台命令](../../docs/goal-guard/README.md)适用于 macOS 和 Linux。`preview` 和 `status` 不占用守卫。用户同意后才建立共享记录，与已有 Codex 专用守卫互斥。已核实的当前任务可用 `--current --context-key KEY` 定位。
 
 在 Pi 主会话中运行 `specrune task current --json`，取得当前已激活任务的 `contextKey` 和完整的 `taskRef`。可用 `/skill:specrune-goal` 查看操作说明。技能只提供指导，普通对话和工作流回执都不会启动续轮。
 
@@ -99,7 +99,7 @@ specrune-pi-goal preview --context-key pi_EXAMPLE --task .specrune/tasks/01-01-e
   --file result.txt --verify '["node","check.mjs"]'
 ```
 
-核对任务、文件、验证命令和模型后，将 `preview` 换成 `run` 并在终端确认。只按需添加 `--commit`、`--finish` 和 `--archive`，归档需要同时授权完成。前台驱动会按许可推进，保留运行号。查看、撤权和恢复分别使用 `status`、`cancel`、`resume`，传入原 `--context-key`、`--task` 与 `--run`，其余参数以帮助为准。结果不明时先核实，避免重复执行。
+核对任务、文件、验证命令和模型后，将 `preview` 换成 `run` 并在终端确认。只按需添加 `--commit`、`--finish` 和 `--archive`，归档需要同时授权完成。前台驱动会按许可推进，保留运行号。用 `specrune-pi-goal status --current --context-key KEY` 查看进度、找回运行号。撤权用 `cancel`，恢复用 `resume`，都需要同一任务、身份和原 `--run`。结果不明时先核实，避免重复执行。
 
 每步调用独立的 Pi 非交互会话。Pi 1.6.0 在该路径不保存会话、不加载扩展、项目上下文或 MCP，也不启用工具。`--offline` 仅禁用启动时联网。任务材料与指定文件仍会交给用户配置的默认模型，可能产生费用。需要扩展提供的模型在此路径不可用。验证命令由本地驱动执行，请只选自己信任的命令。
 

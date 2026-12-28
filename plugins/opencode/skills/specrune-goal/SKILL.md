@@ -11,4 +11,10 @@ Read the project workflow and check `specrune task current --json` in the intend
 
 Show the user how to run `specrune-opencode-goal --help` and `preview` from a trusted project root in their terminal. Use the actual `--context-key` and `--task` values. Review each selected file, model access, verification command, and separate permissions for local commit, finish and archive. The user chooses whether to run and confirms in their terminal.
 
-Explain that each proposal and independent review uses a fresh OpenCode session with tools disabled. The foreground driver applies only the approved steps. Do not run the ordinary workflow concurrently. For status, cancellation or explicit resume, refer the user to `status`, `cancel` or `resume` with the original identity and `--run`. Uncertain operations require checking the existing result. Never replay them or remove guard state. If unavailable, keep the normal manual workflow.
+Explain that each proposal and independent review uses a fresh OpenCode session with tools disabled. The foreground driver applies only the approved steps. Do not run the ordinary workflow concurrently. Use `status` with the original identity to look up the run. Both `cancel` and `resume` require its `--run` ID. Uncertain operations require checking the existing result. Never replay them or remove guard state. If unavailable, keep the normal manual workflow.
+
+## Minimize handoffs
+
+Give the user one copyable command using the verified key, approved relative files and a trusted project verification command. Use `--current --context-key KEY` to resolve the bound task. Check parent dependencies with `specrune task next --json` when relevant. For TDD include the allowed `--test-file` and expected `--assertion`. Show the default review endpoint and include only the requested extra permissions. Neither `preview` nor `status` reserves the worktree.
+
+Use `specrune-opencode-goal status --current --context-key KEY` for progress. After archive use the original explicit task and key. Explain the last completed step, review verdict and any pending operation. An invalid unapplied proposal can be resumed after user confirmation. Increase `--rounds` only when the user extends a reached limit. A missing result needs inspection. Keep existing native automation in control when it is already working on this task.

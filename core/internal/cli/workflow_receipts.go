@@ -53,12 +53,21 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 	}
 	if method == "workflow.record" {
 		var req struct {
-			RepoRoot   string `json:"repoRoot"`
-			ContextKey string `json:"contextKey"`
+			RepoRoot   string          `json:"repoRoot"`
+			ContextKey string          `json:"contextKey"`
+			GoalRun    json.RawMessage `json:"goalRun"`
 			specrune.WorkflowInput
 		}
 		if err := decode(&req, &req.RepoRoot); err != nil {
 			return err
+		}
+		// 显式的 null 或空串不能退回普通宿主上报。
+		if req.GoalRun != nil {
+			var run string
+			if err := decodeWorkflowJSON(req.GoalRun, &run); err != nil {
+				return err
+			}
+			return specrune.RecordGoalWorkflowEvent(root, req.ContextKey, run, req.WorkflowInput)
 		}
 		return specrune.RecordWorkflowEvent(root, req.ContextKey, req.WorkflowInput)
 	}
