@@ -22,7 +22,7 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 | 注入可观测 | 每份注入落快照（含命中原因与裁剪原因），`snapshot list / show / diff` 可回放任意两轮 |
 | 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
 | 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译，四个宿主各自接线 |
-| 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode 另有斜杠命令，DSH 另有无人值守驱动 |
+| 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode / DSH 另有斜杠命令，DSH 另有无人值守驱动 |
 | 记忆与检索 | `session record` 记录会话，`mem search` 检索四家宿主（Codex / DSH / OpenCode / Pi）的历史对话 |
 | 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
 | 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm，再经 npx 把已装的宿主插件升到同一版本）、`uninstall`、`ablate` / `restore` |
@@ -80,7 +80,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `codex` | `specrune-codex` | global / project | global / project | [原生插件](plugins/codex/README.md) 默认管理三个 Hooks，技能和子代理全局安装。安装后在 Codex 的 `/hooks` 审阅并信任 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
-首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。DSH 是例外：它是标准组合包，在 DSH 的 Plugins 页安装/更新/卸载（或 `dsh plugin --profile <profile> add specrune-dsh-host`），不走 npx 安装器。
+首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。DSH 是例外：它是标准组合包，在 DSH 的 Plugins 页安装/更新/卸载（或 `dsh plugin --profile <profile> add specrune-dsh-host`），不走 npx 安装器；组合包自带 SpecRune CLI 依赖，并在激活时自动安装共享技能。
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`。
 
@@ -130,7 +130,7 @@ specrune task start do-something
 
 ## 宿主内入口
 
-11 个 `specrune-*` 技能由 `specrune skills install` 或宿主安装器安装；DSH 另有一个 `specrune-goal`（仅 DSH 可用，无人值守跑任务）。常用的几个：
+11 个 `specrune-*` 技能由 `specrune skills install` 或宿主安装器安装（DSH 组合包激活时自动调用随包 CLI 安装）；DSH 另有一个 `specrune-goal`（仅 DSH 可用，无人值守跑任务）。常用的几个：
 
 | 技能 | 作用 |
 | --- | --- |
@@ -140,7 +140,7 @@ specrune task start do-something
 | `specrune-setup` / `specrune-spec-health` / `specrune-update-spec` | 项目初始化与规范建立 / 规范体检 / 经验沉淀 |
 | `specrune-board` / `specrune-break-loop` / `specrune-meta` | 离线看板 / 复发复盘 / 机制说明 |
 
-Pi、OpenCode 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。Codex 与 DSH 没有斜杠命令。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能，但 `specrune-setup` 只能由用户显式调用。
+Pi、OpenCode、DSH 的斜杠命令由各插件包注册：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`；DSH 的正文取自共享技能）。Codex 没有斜杠命令。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能，但 `specrune-setup` 只能由用户显式调用。
 
 ## 技能、禁用与模式切换
 
