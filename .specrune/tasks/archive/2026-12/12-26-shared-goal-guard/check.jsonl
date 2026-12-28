@@ -1,0 +1,6 @@
+{"file":".specrune/spec/scope.md","reason":"下游项目优先与 CLI 的宿主无关边界"}
+{"file":".specrune/spec/phase2-review.md","reason":"实际评审、修复与独立复验的证据要求"}
+{"file":".specrune/spec/codex-host.md","reason":"Codex 线程身份、子代理与宿主行为边界"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"静态检查、隔离测试、真实宿主与变异验证顺序"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件协议版本、能力探测和结构化错误边界"}
+{"file":".specrune/tasks/archive/2026-12/12-26-shared-goal-guard/research/observations.md","reason":"复核原始行为和实测边界，区分隔离试验与正式验收"}

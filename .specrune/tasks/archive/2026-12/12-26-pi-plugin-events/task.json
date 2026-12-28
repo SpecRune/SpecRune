@@ -1,0 +1,51 @@
+{
+  "id": "pi-plugin-events",
+  "name": "pi-plugin-events",
+  "title": "Pi 插件安装与工作流回执接入",
+  "description": "保留 Pi 扩展的全局和受信任项目安装，打通宿主原生包入口、稳定会话身份、工具结果与停止事件。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-26",
+  "completedAt": "2026-12-27",
+  "branch": "feature/host-workflow-events",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "8f6bed2e359de64db0ca30fc8d7d8f917d071588",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": "12-26-host-workflow-events",
+  "depends_on": [
+    "12-26-workflow-receipts"
+  ],
+  "decompose_reason": "安装、实际加载和回执关联共用一个 Pi 扩展入口，必须在同一生命周期里验收。",
+  "relatedFiles": [
+    ".pi/extensions/specrune/index.ts",
+    ".specrune/spec/guides/platform-registry.md",
+    ".specrune/spec/scope.md",
+    "Taskfile.yml",
+    "core/internal/specrune/command_pointer_test.go",
+    "docs/workflow-receipts/pi-v1.json",
+    "docs/workflow-receipts/replay.mjs",
+    "npm/stage.test.mjs",
+    "plugins/pi/README.md",
+    "plugins/pi/package.json",
+    "plugins/pi/prompts/specrune-finish-work.md",
+    "plugins/pi/prompts/specrune-next.md",
+    "plugins/pi/prompts/specrune-start.md",
+    "plugins/pi/src/extension.ts",
+    "plugins/pi/src/install.mjs",
+    "plugins/pi/test/install.test.mjs",
+    "plugins/pi/test/package.test.mjs",
+    "plugins/pi/test/workflow.test.mjs"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#224"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "opencode-plugin-events",
+  "name": "opencode-plugin-events",
+  "title": "OpenCode 插件安装与工作流回执接入",
+  "description": "提供 OpenCode 2.x 原生插件入口，保留现有安装方式，核验版本兼容、并发会话绑定与真实工具回执。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-26",
+  "completedAt": "2026-12-27",
+  "branch": "feature/host-workflow-events",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "8f6bed2e359de64db0ca30fc8d7d8f917d071588",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": "12-26-host-workflow-events",
+  "depends_on": [
+    "12-26-workflow-receipts"
+  ],
+  "decompose_reason": "加载器兼容性、会话绑定和回执归属需要由同一插件实例联调，安装返回成功不单独验收。",
+  "relatedFiles": [
+    ".opencode/plugins/specrune.ts",
+    ".specrune/spec/guides/platform-registry.md",
+    ".specrune/spec/injection-runtime.md",
+    "Taskfile.yml",
+    "docs/workflow-receipts/opencode-v1.json",
+    "npm/stage.test.mjs",
+    "plugins/opencode/README.md",
+    "plugins/opencode/package.json",
+    "plugins/opencode/src/install.mjs",
+    "plugins/opencode/src/plugin.ts",
+    "plugins/opencode/test/install.test.mjs",
+    "plugins/opencode/test/package.test.mjs",
+    "plugins/opencode/test/workflow.test.mjs"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#224"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "shared-goal-guard",
+  "name": "shared-goal-guard",
+  "title": "抽取跨宿主 SpecRune Goal 任务守卫",
+  "description": "在工作流回执稳定后，抽取授权、任务绑定、步骤校验和安全收尾逻辑，逐宿主验证能力边界，保留宿主的续轮和撤权职责。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-26",
+  "completedAt": "2026-12-27",
+  "branch": "feature/shared-goal-guard",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "9c557cb382ab1563fb7f85ce5feb0202531e627a",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "范围限定为共享守卫与宿主适配契约，以同一状态机和跨宿主一致性测试验收。各宿主的续轮驱动与上线独立排期。",
+  "relatedFiles": [
+    ".specrune/spec/core/disk-format.md",
+    ".specrune/spec/guides/agent-plugin-contract.md",
+    "core/internal/cli/goal_guard_test.go",
+    "core/internal/cli/hookserve.go",
+    "core/internal/cli/workflow_receipts.go",
+    "core/internal/specrune/goal_guard.go",
+    "core/internal/specrune/goal_guard_test.go",
+    "core/internal/specrune/goal_review.go",
+    "core/internal/specrune/goal_review_test.go",
+    "core/internal/specrune/goal_state.go",
+    "docs/goal-guard/README.md",
+    "docs/goal-guard/verify.mjs"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#224"
+  }
+}

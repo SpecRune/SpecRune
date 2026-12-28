@@ -1,0 +1,35 @@
+{
+  "id": "host-workflow-events",
+  "name": "host-workflow-events",
+  "title": "为 Pi 和 OpenCode 提供可跟随的 SpecRune 工作流记录",
+  "description": "定义与宿主和画布解耦的工作流记录，补齐 Pi 和 OpenCode 插件安装、会话关联、执行结果和跨版本验收。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-26",
+  "completedAt": "2026-12-27",
+  "branch": "feature/host-workflow-events",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "8f6bed2e359de64db0ca30fc8d7d8f917d071588",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [
+    "12-26-workflow-receipts",
+    "12-26-pi-plugin-events",
+    "12-26-opencode-plugin-events"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/workflow-receipts/README.md",
+    "docs/workflow-receipts/hosts.md"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#224"
+  }
+}

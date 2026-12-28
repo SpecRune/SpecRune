@@ -1,0 +1,9 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件协议版本、能力探测和结构化错误边界"}
+{"file":".specrune/spec/core/disk-format.md","reason":"任务指针与运行时数据的兼容布局"}
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"既有 stdio 协议与输入输出约束"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"静态检查、隔离测试、真实宿主与变异验证顺序"}
+{"file":".specrune/tasks/archive/2026-12/12-26-workflow-receipts/research/observations.md","reason":"复核原始行为和实测边界，区分隔离试验与正式验收"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"跨进程内核锁、原子落盘和失败隔离"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"单 module 和 CLI / 领域层职责、运行时目录"}
+{"file":".specrune/spec/task-lifecycle.md","reason":"归档、改名与解绑的物理目录核对及失败保护"}
+{"file":".specrune/spec/task-set-status-pathway.md","reason":"任务取消时清除会话绑定与可逆状态语义"}

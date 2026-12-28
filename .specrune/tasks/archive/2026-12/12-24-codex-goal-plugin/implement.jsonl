@@ -1,0 +1,6 @@
+{"file":".specrune/spec/codex-host.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}
+{"file":".specrune/spec/task-lifecycle.md","reason":"核对 Codex 宿主范围、Goal 生命周期、安装打包与回归要求"}

@@ -1,0 +1,5 @@
+{"file":".specrune/spec/scope.md","reason":"下游项目优先与 CLI 的宿主无关边界"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件协议版本、能力探测和结构化错误边界"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"宿主身份解析和安装职责边界"}
+{"file":".specrune/spec/task-decomposition.md","reason":"同父依赖、可开工判定和父任务收尾"}
+{"file":".specrune/tasks/archive/2026-12/12-26-host-workflow-events/research/observations.md","reason":"复核原始行为和实测边界，区分隔离试验与正式验收"}

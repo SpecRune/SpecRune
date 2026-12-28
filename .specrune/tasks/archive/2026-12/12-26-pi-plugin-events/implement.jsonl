@@ -1,0 +1,6 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"插件协议版本、能力探测和结构化错误边界"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"宿主身份解析和安装职责边界"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"宿主安装包构建、版本与分发约束"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"静态检查、隔离测试、真实宿主与变异验证顺序"}
+{"file":".specrune/tasks/archive/2026-12/12-26-pi-plugin-events/research/observations.md","reason":"复核原始行为和实测边界，区分隔离试验与正式验收"}
+{"file":".specrune/spec/scope.md","reason":"核对原生与受管入口、无新增模型工具及异步 CLI 约束"}
