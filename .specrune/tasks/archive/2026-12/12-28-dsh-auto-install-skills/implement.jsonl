@@ -1,0 +1,3 @@
+{"file":".specrune/spec/skills-commands.md","reason":"DSH 技能 scope 与额外落点契约"}
+{"file":"plugins/dsh/plugin.js","reason":"插件激活入口 apply 与日志约定"}
+{"file":"plugins/dsh/test/package.test.mjs","reason":"插件测试惯例与假 ctx"}
