@@ -1,0 +1,35 @@
+{
+  "id": "validate-archived-dependencies",
+  "name": "validate-archived-dependencies",
+  "title": "校验已归档任务时核实同父依赖",
+  "description": "修正父任务归档后 task validate 对已归档兄弟依赖的误报，保留活跃任务规则和异常数据的报错，在 PR #224 展示可重复验证的归档记录。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-28",
+  "completedAt": "2026-12-28",
+  "branch": "feature/specrune-goal-workflow",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "76757c8ba0e38635056b5a0df9c8ed5cab84f576",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "只调整 task validate 对归档父子关系的只读核验，回归用例和规范共同验证同一条规则。",
+  "relatedFiles": [
+    ".specrune/spec/task-decomposition.md",
+    "core/internal/specrune/decompose.go",
+    "core/internal/specrune/decompose_test.go",
+    "core/internal/specrune/ops.go",
+    "core/internal/specrune/paths.go"
+  ],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#224"
+  }
+}
