@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import test from "node:test";
@@ -20,7 +20,7 @@ const answers = [
   { verdict: "green", findings: [], verified: { F1: "TestResult passes with OK" }, acceptance: { AC1: "result.txt:1 Output is OK" } },
 ];
 
-function project(t) {
+function project(t, replies = answers) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "goal cli ")));
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
   const root = join(home, "repo");
@@ -47,7 +47,8 @@ function project(t) {
   for (const role of ["implement", "check"]) sr("task", "add-context", taskRef, role, ".specrune/spec/backend/index.md", "Fixture");
   sr("task", "start", taskRef);
   writeFileSync(join(root, "check.mjs"), 'import fs from "node:fs"; if(fs.readFileSync("result.txt","utf8") !== "OK") ' +
-    '{console.error("TestResult expected OK, got NO");process.exit(1)}');
+    '{console.error("TestResult expected OK, got NO");process.exit(1)}' +
+    'fs.appendFileSync(process.env.HOME + "/calls.checks", "OK\\n");');
   run("git", "add", "--", "check.mjs");
   run("git", "commit", "-qm", "fixture");
   const log = join(home, "calls");
@@ -58,8 +59,8 @@ const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n
 const prompt = fs.readFileSync(0, "utf8").trimEnd().split("\n");
 const { action } = JSON.parse(prompt.pop());
 fs.appendFileSync(log, action + "\n");
-if (action === "review") fs.writeFileSync(log + ".prompt", prompt.join("\n"));
-console.log(JSON.stringify(${JSON.stringify(answers)}[calls.length]));
+fs.writeFileSync(log + "." + action, prompt.join("\n"));
+console.log(JSON.stringify(${JSON.stringify(replies)}[calls.length]));
 `, { mode: 0o755 });
   const command = (mode, ...args) => [process.execPath, entry, mode, "--task", taskRef, "--context-key", key, ...args];
   const options = ["--file", "result.txt", "--verify", '["node","check.mjs"]', "--assertion", "TestResult",
@@ -68,7 +69,7 @@ console.log(JSON.stringify(${JSON.stringify(answers)}[calls.length]));
 }
 
 // BSD script 接收 argv、要求真正的管道，util-linux 的 -c 接收 shell 字符串。
-async function terminal({ env, root }, args, approve) {
+async function terminal({ env, root }, args, approve, expectedCode = approve ? 0 : 1) {
   const darwin = process.platform === "darwin";
   const quoted = args.map(s => "'" + s.replaceAll("'", "'\\''") + "'").join(" ");
   const child = spawn(darwin ? "/bin/bash" : "/usr/bin/script", darwin
@@ -93,12 +94,21 @@ async function terminal({ env, root }, args, approve) {
   child.stderr.setEncoding("utf8").on("data", consume);
   try {
     const [code, signal] = await once(child, "close");
-    assert.ok(answered && !signal && code === (approve ? 0 : 1), output.slice(-2000));
+    assert.ok(answered && !signal && code === expectedCode, output.slice(-2000));
     return output;
   } finally {
     clearTimeout(timeout);
     child.stdin.destroy();
   }
+}
+
+function archivedReview(task) {
+  assert.ok(!existsSync(task));
+  const history = join(dirname(task), "archive");
+  const archived = readdirSync(history).map(month => join(history, month, basename(task))).filter(existsSync);
+  assert.equal(archived.length, 1);
+  assert.equal(JSON.parse(read(join(archived[0], "task.json"))).status, "completed");
+  return read(join(archived[0], "review.md"));
 }
 
 const posix = { skip: process.platform === "win32" && "前台驱动需要 POSIX 进程组" };
@@ -113,9 +123,10 @@ test("真实 CLI 预览解析跨行禁令，拒绝通过管道授权", posix, t 
   assert.ok(!existsSync(log) && !existsSync(join(root, "result.txt")));
 });
 
-test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并归档一次", {
+const pty = {
   skip: !["darwin", "linux"].includes(process.platform) && "需要 macOS 或 Linux 的 script 伪终端",
-}, async t => {
+};
+test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并归档一次", pty, async t => {
   const p = project(t);
   const { root, log, task, run, command, options } = p;
   const status = () => JSON.parse(run(...command("status")));
@@ -126,7 +137,7 @@ test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并�
   const paused = status();
   const first = readWindow(root, undefined, p.env);
   assert.equal(paused.next, "fix");
-  const prompt = read(log + ".prompt");
+  const prompt = read(log + ".review");
   assert.match(prompt, /one 1-based line number per location.*never a range/);
   assert.match(prompt, /multiple locations.*array of separate evidence strings/);
   assert.equal(read(join(root, "result.txt")), "NO");
@@ -142,10 +153,44 @@ test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并�
   assert.equal(run("git", "rev-list", "--count", "HEAD"), "2");
   assert.equal(run("git", "diff", "--cached", "--name-only"), "");
   assert.equal(readdirSync(join(root, ".specrune/sessions")).filter(name => name.endsWith(".md")).length, 1);
-  assert.ok(!existsSync(task));
-  const history = join(dirname(task), "archive");
-  const archived = readdirSync(history).map(month => join(history, month, basename(task))).filter(existsSync);
-  assert.equal(archived.length, 1);
-  assert.equal(JSON.parse(read(join(archived[0], "task.json"))).status, "completed");
-  assert.match(read(join(archived[0], "review.md")), /Verdict: red[\s\S]*Proof:[\s\S]*Verdict: green/);
+  assert.match(archivedReview(task), /Verdict: red[\s\S]*Proof:[\s\S]*Verdict: green/);
+});
+
+test("已有正确文件只报位置会暂停，补充说明后原运行复审归档且不改写或提交", pty, async t => {
+  const p = project(t, [
+    { writes: [], unchanged: "result.txt:1" },
+    { writes: [], unchanged: "result.txt:1 已经只包含要求的 OK" },
+    { verdict: "green", findings: [], verified: {}, acceptance: { AC1: "result.txt:1 Output is OK" } },
+  ]);
+  const { root, task, log, run, command, options } = p;
+  const path = join(root, "result.txt");
+  writeFileSync(path, "OK");
+  run("git", "add", "--", "result.txt");
+  run("git", "commit", "-qm", "existing result");
+  const status = () => JSON.parse(run(...command("status")));
+  function snapshot() {
+    const { ino, mtimeNs } = statSync(path, { bigint: true });
+    return { ino, mtimeNs, text: read(path), head: run("git", "rev-parse", "HEAD") };
+  }
+  const before = snapshot();
+  const output = await terminal(p, command("run", ...options), true, 1);
+  assert.match(output, /空修改需要已符合要求的文件、行号和说明/);
+  const paused = status();
+  assert.equal(paused.next, "implement");
+  assert.equal(read(log), "implement\n");
+  assert.ok(!existsSync(join(task, "review.md")));
+  assert.deepEqual(snapshot(), before);
+  const prompt = read(log + ".implement");
+  assert.match(prompt, /one 1-based line number.*a space and a concrete explanation.*A location alone is invalid/);
+  assert.match(prompt, /Preserve already correct files/);
+  assert.match(prompt, /"writes":\[\],"unchanged":"User Guide\.md:2 already lists the required setup steps"/);
+
+  const resumed = await terminal(p, command("resume", "--run", paused.run, ...options), true);
+  assert.match(resumed, /"skipped":"unchanged"/);
+  const done = status();
+  assert.deepEqual([done.run, done.next], [paused.run, "done"]);
+  assert.equal(read(log), "implement\nimplement\nreview\n");
+  assert.equal(read(log + ".checks"), "OK\nOK\n");
+  assert.deepEqual(snapshot(), before);
+  assert.match(archivedReview(task), /Verdict: green/);
 });
