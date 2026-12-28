@@ -202,7 +202,7 @@ func decideHelpText() string {
 // 默认模型指向哪家服务，以及「宿主不要读配置文件判断是否启用」。
 func decideConfigHelp() string {
 	var b strings.Builder
-	b.WriteString("启用（~/.specrune/config.yaml；enabled 缺省 false，只有显式 true 才可能联网）:\n\n")
+	b.WriteString("启用（用户配置目录下的 specrune/config.yaml：Linux 为 ~/.config/specrune/config.yaml，Windows 为 %AppData%\\specrune\\config.yaml；enabled 缺省 false，只有显式 true 才可能联网）:\n\n")
 	b.WriteString("  decisions:\n")
 	b.WriteString("    enabled: true\n")
 	b.WriteString("    api_key: \"<密钥>\"\n")
