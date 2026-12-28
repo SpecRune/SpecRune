@@ -56,8 +56,13 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
 - 额外落点优先目录链接，失败回退真实副本并记录 `mode=symlink|copy`；DSH 路径由
   安装器传入，CLI 不猜。复制回退的副本不随共享根走，刷新规则见下。
+- DSH 标准组合包激活时自动用随包 CLI 执行
+  `specrune skills install --adapter dsh --scope global --skills-dir <DSH_HOME>/skills`
+  （插件配置 `autoInstallSkills: false` 可关闭）；CLI 由组合包的精确版本
+  `dependencies.specrune` 安装进 profile。失败只告警，不阻断插件启动。
 
-验证：go test ./internal/cli（`skills` 命令四子命令、退出码与 JSON 稳定字段断言）。
+验证：go test ./internal/cli（`skills` 命令四子命令、退出码与 JSON 稳定字段断言）；
+node --test plugins/dsh/test/auto-install-skills.test.mjs（自动安装参数、失败降级与关闭开关）。
 
 #### 复制形态副本的逐文件刷新 {#skills-copy-refresh}
 
