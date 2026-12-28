@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { safePath, verificationResult } from "../lib/goal-work.mjs";
+import { deliveryContext, safePath, verificationResult } from "../lib/goal-work.mjs";
 import { budget, checkResumeReview, options, readCheckpoint, restore, saveCheckpoint, recovery, resumeHint } from "../lib/goal-runner.mjs";
 import { digest } from "../lib/goal-control.mjs";
 
@@ -203,4 +203,104 @@ test("待确认归档给出原任务、身份、运行号和所需验证参数�
   assert.ok(legacy.includes(command), legacy);
   assert.match(legacy, /完整原参数/);
   assert.match(resumeHint({ ...state, pending: "finish" }, record, opts), /resume --current/);
+});
+
+test("验证配置可按项补充交付文件，复用文件范围，不保存明文", t => {
+  fixture(t);
+  const deliverables = { AC1: ["result.txt", "使用 说明.md"], AC2: ["使用 说明.md"] };
+  writeFileSync("verify.json", JSON.stringify({ command, checks: { AC1: "private-pass" }, deliverables }));
+  const opts = options("pi", [...args, "--file", "使用 说明.md"]);
+  assert.deepEqual(opts.declared, deliverables);
+  assert.deepEqual(opts.writable, ["result.txt", "使用 说明.md"]);
+  const state = { run: "fixture-012345", revision: 1, next: "implement" };
+  saveCheckpoint(state, { ...opts, branch: "work" }, {});
+  const file = readFileSync(".specrune/.runtime/goal-host-fixture-012345-1.json", "utf8");
+  assert.doesNotMatch(file, /private-pass|check\.mjs|"declared"|"deliverables"/);
+  const saved = readCheckpoint(state);
+  assert.match(saved.signature, /^v4:/);
+  writeFileSync("verify.json", JSON.stringify({ command, deliverables: { AC1: ["result.txt"] } }));
+  const changed = options("pi", [...args, "--file", "使用 说明.md"]);
+  assert.throws(() => restore(state, saved, { ...changed, branch: "work" }), /恢复参数不一致/);
+});
+
+test("无效声明、越权、只读文件、别名与重复键在启动前拒绝", t => {
+  fixture(t);
+  const full = [...args, "--read", "guide.md"];
+  for (const deliverables of [null, [], {}, "result.txt", { AC0: ["result.txt"] }, { AC01: ["result.txt"] },
+    { AC1: [] }, { AC1: "result.txt" }, { AC1: [true] }, { AC1: [null] }, { AC1: ["result.txt", "result.txt"] },
+    ...["guide.md", "verify.json", "RESULT.TXT", "other.txt", "./result.txt", "../x", "/etc/file", ".git/config"]
+      .map(name => ({ AC1: [name] }))]) {
+    writeFileSync("verify.json", JSON.stringify({ command, deliverables }));
+    assert.throws(() => options("pi", full), /deliverables|交付文件/, JSON.stringify(deliverables));
+  }
+  writeFileSync("verify.json", '{"command":["node"],"deliverables":{"AC1":["wrong"],"AC1":["result.txt"]}}');
+  assert.throws(() => options("pi", full), /重复字段/);
+});
+
+test("旧 v3 检查点仍需匹配原运行、修订与权限", t => {
+  fixture(t);
+  const state = { run: "fixture-012345", revision: 1, next: "implement" };
+  const scope = { writable: ["result.txt"], grants: ["implement", "review", "fix"], verify: command };
+  const data = { rounds: 6 };
+  const signature = "v3:" + digest(scope);
+  const checksum = digest([state.run, state.revision, signature, data]);
+  writeFileSync(".specrune/.runtime/goal-host-fixture-012345-1.json", JSON.stringify({ ...state, signature, data, checksum }));
+  const saved = readCheckpoint(state);
+  assert.deepEqual(restore(state, saved, scope), data);
+  assert.throws(() => restore(state, saved, { ...scope, writable: [...scope.writable, "other.md"] }));
+});
+
+test("升级时新识别的交付文件不能妨碍核实旧写入，也不能用于申请下一步", t => {
+  fixture(t);
+  const opts = { mode: "resume", root: process.cwd(), taskRef: base[1], writable: ["result.txt"] };
+  mkdirSync(opts.taskRef, { recursive: true });
+  writeFileSync(join(opts.taskRef, "prd.md"), "## 验收标准\n- [ ] 新增指南.md，包含使用说明\n");
+  for (const pending of ["test", "implement", "fix"]) {
+    const state = { pending, next: pending };
+    const ctx = deliveryContext(opts, state);
+    assert.deepEqual(ctx.deliverables, { AC1: ["指南.md"] });
+    assert.doesNotThrow(() => checkResumeReview(state, opts, ctx, {}));
+    assert.throws(() => checkResumeReview({ next: "review" }, opts, ctx, {}), /原授权范围.*指南\.md/);
+  }
+  assert.throws(() => deliveryContext({ ...opts, mode: "run" }), /--file/);
+});
+
+test("明确禁止存在或创建的路径不能进入普通或测试可写范围", t => {
+  fixture(t);
+  mkdirSync(base[1], { recursive: true });
+  const prd = join(base[1], "prd.md");
+  for (const flag of ["--file", "--test-file"]) {
+    for (const path of ["guide.md", "GUIDE.md"]) {
+      const opts = options("pi", ["preview", ...base, "--file", "result.txt", flag, path,
+        "--verify", JSON.stringify(command)]);
+      writeFileSync(prd, "## 验收标准\n- [ ] 交付 result.txt，guide.md 不能存在。\n");
+      assert.throws(() => deliveryContext(opts), /AC1.*guide\.md.*--file.*--test-file/);
+      for (const note of ["是可选的", "无需修改"]) {
+        writeFileSync(prd, "## 验收标准\n- [ ] 交付 result.txt，guide.md " + note + "。\n");
+        assert.deepEqual(deliveryContext(opts).deliverables, { AC1: ["result.txt"] });
+      }
+    }
+  }
+});
+
+test("升级后新识别的禁止项或跨项冲突只允许核实既成结果，不能确认绿灯或继续执行", t => {
+  fixture(t);
+  const opts = { mode: "resume", root: process.cwd(), taskRef: base[1], writable: ["result.txt", "guide.md"] };
+  mkdirSync(opts.taskRef, { recursive: true });
+  for (const second of ["", "- [ ] 交付 guide.md。\n"]) {
+    const conflict = second ? /AC2.*AC1.*冲突.*guide\.md/ : /AC1.*guide\.md.*--file/;
+    writeFileSync(join(opts.taskRef, "prd.md"), "## 验收标准\n- [ ] 交付 result.txt，guide.md 不得存在。\n" + second);
+    for (const pending of ["test", "implement", "fix", "recheck", "commit", "finish", "review"]) {
+      const state = { pending, next: pending === "recheck" ? "commit" : pending };
+      const ctx = deliveryContext(opts, state);
+      assert.doesNotThrow(() => checkResumeReview(state, opts, ctx, { open: { ids: ["F1"] } }));
+      if (pending === "review") {
+        assert.throws(() => checkResumeReview(state, opts, ctx, { open: { ids: [] } }), conflict);
+      }
+      for (const next of ["review", "fix", "commit", "finish", "archive"]) {
+        assert.throws(() => checkResumeReview({ next }, opts, ctx, {}), conflict);
+      }
+      assert.throws(() => deliveryContext({ ...opts, checks: { AC3: "unknown" } }, state), /清单之外/);
+    }
+  }
 });

@@ -2,8 +2,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bridge, consent, digest, InvalidProposal, requireThat } from "./goal-control.mjs";
-import { cleanTarget, closing, confirmDeliverables, git, materials, snapshot, work } from "./goal-work.mjs";
-import { checkProfile, limit, maxRounds, options, resumeOptions, selection } from "./goal-plan.mjs";
+import { cleanTarget, closing, confirmDeliverables, deliveryContext, git, materials, snapshot, work } from "./goal-work.mjs";
+import { checkProfile, configuration, limit, maxRounds, options, resumeOptions, selection } from "./goal-plan.mjs";
 
 export { options };
 const exhausted = `已达 ${maxRounds} 轮评审上限，保留未结问题和账本。请查看 review.md 并人工核查`;
@@ -100,9 +100,9 @@ function checkpointFile({ run, revision, pending }) {
   return { file, run, revision: target };
 }
 
-// 旧驱动只比对授权摘要，会把暂停凭据当作成功。版本标记必须放在它会核对的签名内。
-const checkpointVersion = "v3:";
-const oldCheckpoint = "v2:";
+// 防止旧驱动在复审前接管新运行，按旧规则漏验已确认的交付文件。
+const checkpointVersion = "v4:";
+const checkpointPrefixes = [checkpointVersion, "v3:", "v2:"];
 export function saveCheckpoint(state, scope, data) {
   const { file, run, revision } = checkpointFile(state);
   // 补断言未能复现原失败时，仍按最初的无标识范围保存。
@@ -120,8 +120,8 @@ export function readCheckpoint(state) {
   const saved = JSON.parse(readFileSync(file));
   const { signature, data, checksum } = saved ?? {};
   requireThat(typeof signature === "string" && data, "检查点损坏");
-  const versioned = signature.startsWith(checkpointVersion) || signature.startsWith(oldCheckpoint);
-  const hash = versioned ? signature.slice(checkpointVersion.length) : signature;
+  const versioned = checkpointPrefixes.find(prefix => signature.startsWith(prefix));
+  const hash = versioned ? signature.slice(versioned.length) : signature;
   requireThat(/^[0-9a-f]{64}$/.test(hash), "无法识别检查点签名");
   if (versioned) {
     requireThat(saved.run === run && saved.revision === revision, "检查点与运行或修订不一致");
@@ -144,7 +144,7 @@ export function restore(state, saved, scope) {
     state.round >= rounds && scope.rounds > rounds;
   const prior = saved.data?.needsAssertion ? { ...scope, assertion: undefined } : scope;
   const hash = digest(extending ? { ...prior, rounds } : prior);
-  requireThat(saved.signature === checkpointVersion + hash || saved.signature === oldCheckpoint + hash || saved.signature === hash,
+  requireThat(saved.signature === hash || checkpointPrefixes.some(prefix => saved.signature === prefix + hash),
     "恢复参数不一致，请核对原文件、验证命令、权限和 --rounds");
   return saved.data;
 }
@@ -154,13 +154,19 @@ function ledgerDigest(taskRef) {
   return digest(existsSync(file) ? readFileSync(file, "utf8") : null);
 }
 
-export function checkResumeReview(state, opts, contexts, record) {
-  const pendingGreen = state.pending === "review" && !record.paused && !record.open.ids.length;
-  if (!pendingGreen && !closing(state.next)) return false;
+function needsReviewEvidence(state, record) {
   // 已经执行的收尾只补确认。待确认的绿灯可能就是授权终点，必须在确认前核实。
-  if (state.pending && !pendingGreen) return true;
+  if (state.pending) return state.pending === "review" && !record.paused && !record.open.ids.length;
+  return closing(state.next);
+}
+
+export function checkResumeReview(state, opts, contexts, record) {
+  const verify = needsReviewEvidence(state, record);
+  if (state.pending && !verify) return closing(state.next);
+  if (contexts.deliveryError) throw contexts.deliveryError;
   const missing = Object.values(contexts.deliverables).flat().find(path => !opts.writable.includes(path));
   requireThat(!missing, "原授权范围不含交付文件 " + JSON.stringify(missing) + "，请保留现场并人工核查");
+  if (!verify) return false;
   requireThat(!contexts.criteria.length || record.verified,
     "旧运行缺少逐项验收证据，请核实评审账本并手动收尾");
   requireThat(!Object.keys(contexts.deliverables).length || record.requirements,
@@ -189,7 +195,7 @@ export function resumeHint({ pending, run }, record, opts) {
   if (flags) return "原绑定可用 resume --current" + (flags.length ? "。请补充原参数 " + flags.join(" ") : "");
 }
 
-function report(d, record, recovery, opts) {
+function report(d, record, recovery, opts, compatibilityIssue) {
   const { reason, run, revision, next, step, pending, operation, round } = d;
   // status 展示进度，恢复时只报告新确认的步骤，复验不能冒充第二轮评审。
   const checking = record?.completed?.action === "recheck";
@@ -206,7 +212,7 @@ function report(d, record, recovery, opts) {
   }
   const skipped = completed === "commit" && !record.commit ? "unchanged" : undefined;
   console.log(JSON.stringify({ reason, run, revision, next, step, pending, operation, round, completed, verdict, skipped,
-    recovery, rounds: record?.rounds, rechecked, missingChecks: missing?.length ? missing : undefined,
+    recovery, compatibilityIssue, rounds: record?.rounds, rechecked, missingChecks: missing?.length ? missing : undefined,
     requiredFlags: recovery && requiredFlags(record, recovery) }));
   if (!process.stderr.isTTY) return;
   if (reason === "reserved") console.error("执行", step, pending, pending === "review" ? "第 " + ((round || 0) + 1) + " 轮" : "");
@@ -229,30 +235,63 @@ function report(d, record, recovery, opts) {
       "retry-checks": "尚未派发复审。请核实验证环境和成功行，恢复后须连续验证通过两次",
       recheck: "请核实原验证环境。再次恢复将先重跑原验证",
       inspect: cannotMatch(record) ? noAssertion :
+        record && !record.selection && (closing(next) || pending === "review")
+          ? "旧检查点未保存文件清单。请核实 review.md 和交付文件，再用完整原参数核对原范围。缺少交付依据时请人工处理" :
         next === "fix" && round >= maxRounds ? exhausted : "结果或证据不足，请先核实工作树和评审记录",
       "extend-rounds": "已达评审上限，确需继续时显式提高 --rounds",
     };
-    console.error(hint[recovery], "运行号", run);
+    console.error(compatibilityIssue ?? hint[recovery], "运行号", run);
     const usage = recovery !== "inspect" && resumeHint(d, record, opts);
     if (usage) console.error(usage);
   }
 }
 
-function status(state, opts) {
+// 评审可引用可写、测试和只读文件。旧 CLI 可能写入后才发现无法解析账本。
+function incompatibility({ next, pending }, { writable = [], context = [], grants = [next] } = {}, capabilities) {
+  if (pending || next === "done") return;
+  if (!closing(next) && capabilities.goalReviewPaths !== 1 &&
+      [...writable, ...context].some(path => path.includes(" "))) {
+    return "当前 CLI 未声明支持带空格的评审路径 (goalReviewPaths=1)，请升级 CLI 或手动处理";
+  }
+  if ((grants.includes("finish") || next === "archive") && capabilities.goalBoundWrites !== 1) {
+    return "当前 CLI 不支持锁内核对收尾操作，请升级 CLI 或手动收尾";
+  }
+  if (grants.some(closing) && capabilities.goalRecheck !== 1) {
+    return "自动收尾需要支持独占复验的 CLI (goalRecheck=1)，请升级 CLI 或仅授权到复审后手动收尾";
+  }
+}
+
+function checkCapabilities(state, opts, capabilities) {
+  requireThat(capabilities.goalWorkflow === 1, "当前 CLI 不支持无占用预览与接续，请升级或走手动流程");
+  const issue = incompatibility(state, opts, capabilities);
+  requireThat(!issue, issue);
+}
+
+function status(state, opts, capabilities) {
   if (state.reason === "active") expect(state, "active", opts.run);
   else if (state.reason !== "done") return report(state);
   let record;
   try { record = readCheckpoint(state).data; } catch { /* 即使宿主检查点损坏也应能查询和撤权 */ }
   let hint = recovery(state, record);
-  if (hint && record?.selection) {
-    // 只核对已记录的名字、文件和 Git 指纹，不执行验证命令，不发送上下文。
+  let issue;
+  if (hint && hint !== "inspect") {
     try {
-      const actual = snapshot({ ...record.selection, root: opts.root });
-      checkProfile(opts.root, record.selection.profile);
-      if (digest(actual) !== digest(record.snapshot)) hint = "inspect";
+      const selected = record.selection;
+      issue = incompatibility(state, selected, capabilities);
+      const plan = selected?.profile && configuration(opts.root, selected.profile.name);
+      if (selected && (plan?.profile.digest !== selected.profile?.digest ||
+        digest(snapshot({ ...selected, root: opts.root })) !== digest(record.snapshot))) hint = "inspect";
+      if (hint !== "inspect" && ((!state.pending && selected) || needsReviewEvidence(state, record))) {
+        const scope = { root: opts.root, taskRef: opts.taskRef, writable: selected?.writable ?? [],
+          checks: plan?.checks, declared: plan?.deliverables };
+        const contexts = deliveryContext(scope, state);
+        // 没有原文件范围时，无法区分普通词和无扩展名路径。留待接续时用完整原参数核对。
+        if (!selected && contexts.criteria.length) hint = "inspect";
+        else checkResumeReview(state, scope, contexts, record);
+      }
     } catch { hint = "inspect"; }
   }
-  report(state, record, hint, opts);
+  report(state, record, issue ? "inspect" : hint, opts, issue);
 }
 
 export function recovery(state, record) {
@@ -317,7 +356,7 @@ async function drive(adapter, opts) {
   if (mode === "status") {
     requireThat((!run && state.reason === "idle") || (state.run && (!run || state.run === run)),
       guardMessage(state.reason));
-    return status(state, opts);
+    return status(state, opts, api.capabilities);
   }
   expect(state, mode === "resume" ? "active" : "consent", run);
   if (mode === "resume") run = state.run;
@@ -325,8 +364,7 @@ async function drive(adapter, opts) {
   if (!state.pending) requireThat(!cannotMatch(saved?.data), noAssertion);
   opts = resumeOptions(opts, saved?.data.selection);
   const { grants } = opts;
-  requireThat(!grants.includes("finish") || api.capabilities.goalBoundWrites === 1,
-    "当前 CLI 不支持锁内核对收尾操作，请改用手动流程");
+  checkCapabilities(state, opts, api.capabilities);
   opts.branch = git("symbolic-ref", "--short", "HEAD");
   opts.rounds ??= limit(saved?.data.rounds, 6, maxRounds);
   const initial = preflight(opts, api, state, !run);
@@ -349,7 +387,8 @@ async function drive(adapter, opts) {
     reconcile: state.pending, next: state.next, step: state.step, steps: opts.steps,
     previousRounds: record.rounds !== opts.rounds ? record.rounds : undefined,
     endpoint: grants.findLast(g => ["review", "commit", "finish", "archive"].includes(g)), scope: state.scope, initial,
-    notice: (contexts?.criteria.length === 0 ? "未识别到标准验收清单，独立复审将依据任务正文，无法逐项核对。请先检查 PRD。\n" : "") +
+    notice: contexts?.deliveryError ? contexts.deliveryError.message + "。本次仅核实已执行的操作，不申请新许可。" :
+      (contexts?.criteria.length === 0 ? "未识别到标准验收清单，独立复审将依据任务正文，无法逐项核对。请先检查 PRD。\n" : "") +
       (!opts.assertion ? "未设 --assertion。首次验证返回 1 时会保留改动，有可用失败行时可补充标识，否则请人工核查。\n" : "") +
       (record.retryChecks ? "上次验证缺少完整成功依据，继续复审前将重跑原验证两次，请确认命令可重复执行。\n" : "") +
       (run && pastReview ? "只核实已执行的操作。若要继续新的收尾步骤，将先重跑原验证，请确认命令可重复执行。\n" : "") +
@@ -357,6 +396,9 @@ async function drive(adapter, opts) {
   if (mode === "preview") return console.log(JSON.stringify(summary, null, 2));
   if (!state.pending) budget(state, opts, record);
   await consent(summary);
+  // 等待终端确认期间，独立安装的 CLI 可能已切换版本。
+  const confirmedCapabilities = api.readCapabilities();
+  checkCapabilities(state, opts, confirmedCapabilities);
   contexts?.validate();
   requireThat(digest(preflight(opts, api, state, !run)) === digest(initial), "确认期间文件已改变");
   if (!run) {
@@ -375,6 +417,11 @@ async function drive(adapter, opts) {
     observeResult(api, record);
   }
   report(state, record);
+  // 已发生的步骤仍可补确认。核对下一步的实际需要后，才可发出新许可。
+  if (summary.reconcile && state.next !== "done") {
+    checkCapabilities(state, opts, confirmedCapabilities);
+    if (!closing(state.next)) checkResumeReview(state, opts, contexts, record);
+  }
   let stopped = false;
   function cancel() {
     stopped = true;
@@ -391,7 +438,6 @@ async function drive(adapter, opts) {
       const { step, revision } = state;
       const action = mustCheck ? "recheck" : state.next;
       if (mustCheck) {
-        requireThat(api.capabilities.goalRecheck === 1, "当前 CLI 不支持独占复验，请升级后接续或手动核实");
         checkResumeReview(state, opts, contexts, record);
       } else i++;
       contexts.validate();
@@ -492,8 +538,9 @@ export async function runGoal(adapter) {
         command + " preview|run|resume|status|cancel",
         "  用 --current [--context-key KEY] 读取当前绑定，或传 --context-key KEY --task REF",
         "  preview、run 需要 --file PATH 和 --verify '[\"node\",\"check.mjs\"]'，也可用 --verify @checks.json",
-        '  配置示例 {"command":["node","check.mjs"],"assertion":"TestResult","checks":{"AC1":"output passed"}}',
-        "  在预览中核对逐项交付文件。checks 可选，匹配验证标准输出的完整成功行。",
+        '  配置示例 {"command":["node","check.mjs"],"deliverables":{"AC1":["result.txt","guide.md"]},"checks":{"AC1":"output passed"}}',
+        "  预览自动整理必交文件。可用 deliverables 按验收项补充已授权文件，不能遗漏必交文件或扩大权限。",
+        "  配置中的 assertion 和 checks 可选。checks 匹配验证标准输出的完整成功行。",
         "  可选 --read PATH、--assertion TEXT、--test-file PATH、--rounds N、--steps N",
         `  文件可多选。TDD 需要 --test-file 和 --assertion。默认最多 6 轮评审，范围为 1 到 ${maxRounds}。`,
         "  默认停在独立复审通过。按需添加 --commit、--finish、--archive，归档需要同时授权完成。",

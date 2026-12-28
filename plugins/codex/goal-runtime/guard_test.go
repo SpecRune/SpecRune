@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -208,5 +209,38 @@ func TestGuardTaskIdentityRoundTrip(t *testing.T) {
 	replacement := identity(folder, metadata(folder, "in_progress"))
 	if equal(replacement, receiptID) {
 		t.Fatal("same-path replacement was treated as the pinned task")
+	}
+}
+
+func TestFirstPinPublishesOnlyLockedCompleteJournal(t *testing.T) {
+	guardFixture(t)
+	oldRuntime, oldLock := runtimeDir, lock
+	t.Cleanup(func() {
+		if lock != nil {
+			_ = lock.Close()
+		}
+		runtimeDir, lock = oldRuntime, oldLock
+	})
+	runtimeDir = filepath.Dir(stateDir)
+	check(os.Remove(stateDir)) // This fixture starts before the first pin.
+
+	// Fail serialization after opening the private staging directory.
+	expectGuardRefusal(t, "unsupported type", func() {
+		publishFirstPin(doc{"bad": make(chan int)})
+	})
+	if len(must(os.ReadDir(runtimeDir))) != 0 {
+		t.Fatal("failed pin left a journal or staging files")
+	}
+	check(lock.Close())
+
+	state := doc{"contextKey": key, "phase": "running"}
+	publishFirstPin(state)
+	if !equal(decode(read(receipt(thread))), state) {
+		t.Fatal("first receipt not published intact")
+	}
+	observer := must(os.Open(stateDir))
+	defer func() { _ = observer.Close() }()
+	if syscall.Flock(int(observer.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != syscall.EWOULDBLOCK {
+		t.Fatal("published journal not locked")
 	}
 }

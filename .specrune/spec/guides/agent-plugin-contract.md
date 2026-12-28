@@ -216,7 +216,15 @@
 
 恢复到提交、完成或归档时，先核实待确认的既有结果，再独占复验一次。核实已发生的收尾动作须遵守原授权和材料约束。新版发现漏选的交付文件不能阻止补确认已经发生的动作，仍须阻止新的收尾。宿主通过 `goalRecheck` 探测能力。确认复验只释放这次验证，不得同时确认或执行收尾。即使文件未变，依赖或环境也可能已变，验证不通过时不能推进。工作流回执不能替代许可。来源为 `12-27-goal-reliable-resume`。
 
-验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs、python3 -B docs/goal-guard/hosts.py、python3 -B docs/goal-guard/workflow.py、python3 -B docs/goal-guard/reliable.py 和 python3 -B docs/goal-guard/resilience.py。
+共享前台自动从验收项整理交付文件。可在用户指定的验证配置中按验收编号声明必交文件。每个声明须引用现有验收项和原可写范围内不重复的项目路径，不能静默减少必交文件或违反明确排除项。未声明项沿用自动清单。预览、确认、评审和收尾核对同一份映射。验证成功行不能替代文件证据。普通任务无需配置文件。
+
+文件指示和后面的要求分开核对。明确点名的文件即使没有扩展名也要检查原授权。先确定原文中的路径边界，再去掉开头的 `./` 核对同一个项目路径。并列路径用同一规则分组，不论是否已获授权。路径按字面匹配，空白、软换行、嵌套强调和括注说明不能反转含义。括注内引用参考文件不能截断原文件或文件组的要求。可选范围限于对应的一项或一组，不能吞掉下一分句的内容要求。并列文件之间重复文件标记或连续写几段括注时，局部要求不能跨过连词转移到另一份文件。一个要求明确禁止存在或创建的文件，不能在其他要求下改成必交。「文件不得存在」与「文件中不得存在错误」约束的对象不同。局部可选不代表全局禁止。冲突或范围不明时先提示核对或拆分，不能静默挑选一方。
+
+文件与正文按语境区分。明确标注的函数、字段、选项或单测对象不要求额外的文件权限，包括并列的标识符。名称用哪种文字、是否加引号、符号内的点号都不能改变外层要求。文档要说明禁令时，正文或括注中的说明不能免除该文档的交付。同句另有直接针对文件的禁令仍要独立检查，不能只看第一处否定。针对输入条件或其他行为的否定不能当作文件禁令。
+
+首次授权前按实际需要核对 CLI 能力。带空格的评审路径要求 session.context 明确声明 goalReviewPaths=1，不能从 goalRecheck 推断。请求自动提交、完成或归档须具备 goalRecheck=1，默认只到复审的路径不依赖此能力。已发生动作仍可单独核实，不能借补确认执行不兼容的新操作。只读查询要区分历史评审和当前能否接续，缺少必需依据时提示核实，不能显示可直接恢复。来源为 12-27-goal-delivery-contract。
+
+验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs、python3 -B docs/goal-guard/hosts.py、python3 -B docs/goal-guard/workflow.py、python3 -B docs/goal-guard/reliable.py、python3 -B docs/goal-guard/contracts.py 和 python3 -B docs/goal-guard/resilience.py。
 
 ## 兼容规则 {#compatibility}
 

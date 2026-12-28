@@ -262,6 +262,7 @@ type hookResponse struct {
 	GoalBoundWrites  int                      `json:"goalBoundWrites,omitempty"`
 	GoalWorkflow     int                      `json:"goalWorkflow,omitempty"`
 	GoalRecheck      int                      `json:"goalRecheck,omitempty"`
+	GoalReviewPaths  int                      `json:"goalReviewPaths,omitempty"`
 	Decision         *specrune.GoalDecision   `json:"decision,omitempty"`
 	WorkflowReceipts int                      `json:"workflowReceipts,omitempty"`
 	Window           *specrune.WorkflowWindow `json:"window,omitempty"`
@@ -293,6 +294,7 @@ func (a *App) hookDispatchObserved(method string, params json.RawMessage, resp *
 		resp.GoalBoundWrites = 1
 		resp.GoalWorkflow = 1
 		resp.GoalRecheck = 1
+		resp.GoalReviewPaths = 1
 		resp.WorkflowReceipts = specrune.WorkflowSchema
 	case "goal.guard", "workflow.record", "workflow.read":
 		return a.hookWorkflow(method, params, resp)

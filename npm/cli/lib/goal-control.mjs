@@ -12,6 +12,8 @@ export function requireThat(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+export const pathIdentity = name => name.normalize("NFC").toLowerCase();
+
 export function isProjectPath(name) {
   return typeof name === "string" && name.length < 512 &&
     name.split("/").every(p => /^[\p{L}\p{N}_[(\-][\p{L}\p{N}._ ()[\]\-]*$/u.test(p) && !/[. ]$/.test(p));
@@ -100,8 +102,12 @@ export function bridge(binary, repoRoot, contextKey, taskRef) {
     requireThat(out.id === id && out.protocol === 1 && !("error" in out), "hook-serve 不兼容或调用失败");
     return out;
   }
-  const capabilities = rpc("session.context", { mode: "stable" });
-  requireThat(capabilities.goalGuard === 1, "当前 CLI 未提供 goalGuard=1，保留手动流程");
+  function readCapabilities() {
+    const values = rpc("session.context", { mode: "stable" });
+    requireThat(values.goalGuard === 1, "当前 CLI 未提供 goalGuard=1，保留手动流程");
+    return values;
+  }
+  const capabilities = readCapabilities();
   function guard(command, fields = {}) {
     const { decision: d } = rpc("goal.guard", { taskRef, command, ...fields });
     requireThat(d && typeof d.reason === "string" && d.allow === (command === "begin" && d.reason === "reserved"),
@@ -114,7 +120,7 @@ export function bridge(binary, repoRoot, contextKey, taskRef) {
     if (capabilities.goalWorkflow !== 1 || capabilities.workflowReceipts !== 1) return;
     try { rpc("workflow.record", fields); } catch { /* best effort */ }
   }
-  return { cli, task, record, guard, observe, capabilities };
+  return { cli, task, record, guard, observe, capabilities, readCapabilities };
 }
 
 // 不使用 shell，避免超时或撤权后仍有同组模型/测试子进程继续工作。

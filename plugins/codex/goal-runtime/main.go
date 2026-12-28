@@ -170,10 +170,12 @@ func taskAt(cwd string, expected int, args ...string) doc {
 }
 func branch() string           { return git("symbolic-ref", "--quiet", "--short", "HEAD") }
 func receipt(id string) string { return filepath.Join(stateDir, sha([]byte(id))+".json") }
-func save(s doc) {
-	require(os.SameFile(must(lock.Stat()), must(os.Stat(safe(stateDir)))), "guard directory replaced")
-	target := safe(receipt(thread))
-	file := must(os.CreateTemp(stateDir, ".state-*"))
+func save(s doc)               { writeReceipt(receipt(thread), s) }
+
+func writeReceipt(target string, s doc) {
+	dir := filepath.Dir(safe(target))
+	require(os.SameFile(must(lock.Stat()), must(os.Stat(dir))), "guard directory replaced")
+	file := must(os.CreateTemp(dir, ".state-*"))
 	defer func() { _ = os.Remove(file.Name()) }()
 	defer func() { _ = file.Close() }()
 	check(json.NewEncoder(file).Encode(s))
@@ -183,11 +185,43 @@ func save(s doc) {
 	check(lock.Sync())
 }
 
-// Serialize the first native pin with goal.guard's inspect/authorize.
-// Both use the CLI session lock. Keep the two journals mutually exclusive
-// without interpreting, migrating, or removing another guard's records.
-func reserveNativeGuard() {
+// Never publish an empty journal. The locked directory and its first
+// receipt become visible together, even if the coordinator is killed.
+func publishFirstPin(s doc) {
+	parent := must(os.Open(safe(runtimeDir)))
+	defer func() { _ = parent.Close() }()
+	dir := must(os.MkdirTemp(runtimeDir, ".codex-pin-*"))
+	lock = must(os.OpenFile(safe(dir), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0))
+	held := must(lock.Stat())
+	target := filepath.Join(dir, filepath.Base(receipt(thread)))
+	defer func() {
+		if fi, err := os.Lstat(dir); err == nil && os.SameFile(held, fi) {
+			_ = os.Remove(target)
+			_ = os.Remove(dir)
+		}
+	}()
+	waitLock(lock, 0)
+	writeReceipt(target, s)
+	require(os.SameFile(held, must(os.Stat(safe(dir)))), "guard directory replaced")
+	check(os.Rename(dir, safe(stateDir)))
+	check(parent.Sync())
+}
+
+// Inspect through the CLI before taking its session lock. A concurrent
+// first pin may win in the meantime: then use the existing journal lock
+// and recheck all receipts, including interrupted or released operations.
+func reserveNativeGuard(ref string) doc {
 	check(os.MkdirAll(safe(runtimeDir), 0700))
+	shared := filepath.Join(runtimeDir, "goal-v1.json")
+	var first doc
+	var pointer []byte
+	var binding os.FileInfo
+	if !exists(stateDir) && !exists(shared) {
+		dir := dirIdentity(must(os.Stat(validateRef(ref))))
+		binding = must(os.Lstat(safe(sessionPointer())))
+		pointer = read(sessionPointer())
+		first = pinRecord(ref, dir)
+	}
 	name := safe(filepath.Join(runtimeDir, "sessions.lock"))
 	f := must(os.OpenFile(name, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600))
 	defer func() { _ = f.Close() }()
@@ -195,11 +229,30 @@ func reserveNativeGuard() {
 	require(held.Mode().IsRegular(), "invalid session lock")
 	waitLock(f, 3*time.Second)
 	require(os.SameFile(held, must(os.Lstat(safe(name)))), "session lock replaced")
-	require(!exists(filepath.Join(runtimeDir, "goal-v1.json")), "shared Goal record exists, use a separate worktree")
-	check(os.MkdirAll(safe(stateDir), 0700))
+	require(!exists(shared), "shared Goal record exists, use a separate worktree")
+	if exists(safe(stateDir)) {
+		return nil
+	}
+	require(first != nil, "guard state changed during pin")
+	// Older pointers identify a binding by the file itself, not just its contents.
+	current := must(os.Lstat(safe(sessionPointer())))
+	require(!exists(filepath.Join(runtimeDir, "sessions.pending.json")) &&
+		os.SameFile(binding, current) && binding.ModTime().Equal(current.ModTime()) &&
+		bytes.Equal(pointer, read(sessionPointer())), "session binding changed during pin")
+	folder := validateRef(ref)
+	obj := metadata(folder, "in_progress")
+	pinned := first["pin"].(doc)
+	require(empty(obj["completedAt"]) && branch() == obj["branch"] &&
+		equal(identity(folder, obj), pinned["identity"]),
+		"task changed during pin")
+	_, configDigest := readPinConfig()
+	require(configDigest == pinned["config"] && sha(readWorkflow()) == pinned["workflow"],
+		"config or workflow changed during pin")
+	publishFirstPin(first)
+	return first
 }
 
-func prepare(action string) {
+func prepare(action, ref string) doc {
 	root = must(filepath.EvalSymlinks(must(os.Getwd())))
 	spec = filepath.Join(root, ".specrune")
 	tasks = filepath.Join(spec, "tasks")
@@ -219,13 +272,15 @@ func prepare(action string) {
 		require(os.Getenv(name) == "", "unexpected override: "+name)
 	}
 	require(!exists(filepath.Join(root, ".specrune-disabled")), "SpecRune disabled")
-	require(len(bytes.TrimSpace(read(filepath.Join(spec, "workflow.md")))) > 0, "empty workflow")
+	require(len(bytes.TrimSpace(readWorkflow())) > 0, "empty workflow")
 	require(must(filepath.EvalSymlinks(git("rev-parse", "--show-toplevel"))) == root, "run from Git worktree root")
 	safe(sessionPointer())
 	safe(stateDir)
 	run(root, 0, "git", "check-ignore", "-q", "--", must(filepath.Rel(root, receipt(thread))))
 	if action == "pin" {
-		reserveNativeGuard()
+		if first := reserveNativeGuard(ref); first != nil {
+			return first
+		}
 	}
 	require(exists(stateDir), "no guard state in this worktree")
 	if action == "stage" {
@@ -237,9 +292,10 @@ func prepare(action string) {
 		waitLock(lock, 90*time.Second)
 	}
 	require(os.SameFile(must(lock.Stat()), must(os.Stat(safe(stateDir)))), "guard directory replaced while waiting")
+	return nil
 }
 
-func prepareStage() { prepare("stage") }
+func prepareStage() { prepare("stage", "") }
 
 // Never remove the lock or supersede an owner when a subprocess is stuck.
 func waitLock(file *os.File, timeout time.Duration) {
@@ -305,8 +361,10 @@ func request(args []string) (output doc) {
 	}
 	lease := worktreeLease()
 	defer func() { _ = lease.Close() }()
-	prepare(action)
-	state := execute(action, ref)
+	state := prepare(action, ref)
+	if state == nil {
+		state = execute(action, ref)
+	}
 	output = doc{"ok": true}
 	for _, k := range []string{"phase", "taskRef", "completedAt", "archivedRef", "commit"} {
 		if value, ok := state[k]; ok {

@@ -154,7 +154,7 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(json.loads(result.stdout)["phase"], phase, result)
 
-    def shared_inspect(self):
+    def shared_inspect(self, command="inspect"):
         request = dict(
             id=1,
             method="goal.guard",
@@ -162,7 +162,7 @@ class IsolationTests(unittest.TestCase):
                 repoRoot=str(self.repo),
                 contextKey="codex_" + LOCAL,
                 taskRef=REF,
-                command="inspect",
+                command=command,
             ),
         )
         payload = json.dumps(request).encode()
@@ -176,6 +176,115 @@ class IsolationTests(unittest.TestCase):
             timeout=10,
         ).stdout
         return json.loads(out.split(b"\r\n\r\n", 1)[1])["decision"]
+
+    def test_failed_first_pin_does_not_block_preview(self):
+        (self.repo / REF / "review.md").unlink()
+        before = self.shared_inspect("preview")
+        self.assertEqual(before["reason"], "consent")
+        self.assertNotEqual(self.guard("pin", thread="unbound").returncode, 0)
+        self.assertFalse(self.receipts.exists())
+        self.assertEqual(self.shared_inspect("preview"), before)
+        self.expect(self.guard("pin"), "running")
+        self.assertEqual(self.shared_inspect("preview")["reason"], "legacy")
+
+    def test_preexisting_empty_journal_stays_reserved_on_failure(self):
+        self.receipts.mkdir()
+        original = self.receipts.stat()
+        self.assertNotEqual(self.guard("pin", thread="unbound").returncode, 0)
+        self.assertTrue(os.path.samestat(original, self.receipts.stat()))
+        self.assertEqual(self.shared_inspect("preview")["reason"], "legacy")
+
+    def test_shared_claim_during_first_pin(self):
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            self.assertFalse(self.receipts.exists())
+            self.shared_inspect()
+            record = self.receipts.parent / "goal-v1.json"
+            before = record.read_bytes()
+        result = operation.result()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("shared Goal", json.loads(result.stdout)["reason"])
+        self.assertFalse(self.receipts.exists())
+        self.assertEqual(record.read_bytes(), before)
+
+    def test_native_claim_during_first_pin(self):
+        self.bind("other", REF)
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            self.assertFalse(self.receipts.exists())
+            self.expect(self.guard("pin", thread="other"), "running")
+            before = snapshot(self.receipts)
+        result = operation.result()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already guarded", json.loads(result.stdout)["reason"])
+        self.assertEqual(snapshot(self.receipts), before)
+
+    def test_rebind_during_first_pin_does_not_publish(self):
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            self.bind(LOCAL, OTHER)
+        self.assertNotEqual(operation.result().returncode, 0)
+        self.assertFalse(self.receipts.exists())
+        self.expect(self.guard("pin", ref=OTHER), "running")
+
+    def test_replaced_legacy_pointer_during_first_pin(self):
+        # Without a binding ID, even a byte-for-byte copy is a new binding.
+        pointer = self.sessions / f"codex_{LOCAL}.json"
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            moved = pointer.rename(self.root / "old-pointer")
+            pointer.write_bytes(moved.read_bytes())
+        self.assertNotEqual(operation.result().returncode, 0)
+        self.assertFalse(self.receipts.exists())
+
+    def test_branch_change_during_first_pin(self):
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            self.git("switch", "-qc", "different-branch")
+        self.assertNotEqual(operation.result().returncode, 0)
+        self.assertFalse(self.receipts.exists())
+
+    def check_first_pin_input_change(self, name):
+        (self.repo / REF / "review.md").unlink()
+        path = self.repo / ".specrune" / name
+        original = path.read_bytes()
+        wrapper = self.pause_cli("task doc")
+        with self.paused(self.guard, "pin", binary=wrapper) as operation:
+            path.write_bytes(original + b"\n# changed during inspection\n")
+        result = operation.result()
+        self.assertNotEqual(result.returncode, 0, result)
+        self.assertIn("changed during pin", json.loads(result.stdout)["reason"])
+        self.assertFalse(self.receipts.exists())
+        # Shared preview requires an exact workflow template.
+        path.write_bytes(original)
+        self.assertEqual(self.shared_inspect("preview")["reason"], "consent")
+        self.expect(self.guard("pin", binary=wrapper), "running")
+        self.expect(self.guard("status", binary=wrapper), "running")
+
+    def test_workflow_change_during_first_pin(self):
+        self.check_first_pin_input_change("workflow.md")
+
+    def test_config_change_during_first_pin(self):
+        self.check_first_pin_input_change("config.yaml")
+
+    def test_killed_first_pin_leaves_preview_usable(self):
+        (self.repo / REF / "review.md").unlink()
+        wrapper = self.pause_cli("task doc")
+        with subprocess.Popen(
+            **self.invocation("pin", binary=wrapper), start_new_session=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ) as process:
+            try:
+                self.wait_for((self.root / "ready").exists, "pin inspection")
+                self.assertIsNone(process.poll())
+                self.assertEqual(os.getsid(process.pid), process.pid)
+                self.assertEqual(os.getpgid(process.pid), process.pid)
+                os.killpg(process.pid, signal.SIGKILL)
+                self.assertEqual(process.wait(timeout=10), -signal.SIGKILL)
+            finally:
+                (self.root / "release").touch()
+        self.assertFalse(self.receipts.exists())
+        self.assertEqual(self.shared_inspect("preview")["reason"], "consent")
 
     def test_concurrent_pins_own_one_journal(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -598,10 +707,10 @@ class IsolationTests(unittest.TestCase):
                 self.fail(f"Timeout waiting for {description}")
             time.sleep(0.02)
 
-    def lock_held(self):
+    def lock_held(self, directory=None):
         import fcntl
 
-        fd = os.open(self.receipts, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = os.open(directory or self.receipts, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -668,9 +777,11 @@ class IsolationTests(unittest.TestCase):
             ]
 
         with self.paused(self.guard, action, binary=wrapper) as operation:
-            self.assertTrue(self.lock_held())
+            self.assertTrue(self.lock_held(self.repo))
             if action == "pin":
-                self.assertEqual(snapshot(self.receipts), {})
+                self.assertFalse(self.receipts.exists())
+            else:
+                self.assertTrue(self.lock_held())
             before = assets()
             result = self.installer(*args)
             self.assertEqual(result.returncode, 1, result)

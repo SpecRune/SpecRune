@@ -201,26 +201,46 @@ class Reliable(GoalCase):
         self.assertEqual(self.command("git", "rev-list", "--count", "HEAD"), "1")
         self.assertFalse(list((self.root / ".specrune/sessions").glob("*.md")))
 
-    def legacy_checkpoint(self, state):
+    def checkpoint_path(self, state):
         revision = state["revision"] + int(bool(state.get("pending")))
-        path = self.runtime / ("goal-host-" + state["run"] + "-" + str(revision) + ".json")
+        return self.runtime / ("goal-host-" + state["run"] + "-" + str(revision) + ".json")
+
+    @staticmethod
+    def write_checkpoint(path, checkpoint):
+        payload = [checkpoint[k] for k in ("run", "revision", "signature", "data")]
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        checkpoint["checksum"] = hashlib.sha256(raw).hexdigest()
+        path.write_text(json.dumps(checkpoint))
+
+    def legacy_checkpoint(self, state):
+        path = self.checkpoint_path(state)
         checkpoint = json.loads(path.read_text())
         for field in ("selection", "locations", "requirements"):
             checkpoint["data"].pop(field, None)
-        checkpoint["signature"] = checkpoint["signature"].replace("v3:", "v2:")
-        payload = [checkpoint[k] for k in ("run", "revision", "signature", "data")]
-        checkpoint["checksum"] = hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
-        path.write_text(json.dumps(checkpoint))
+        checkpoint["signature"] = checkpoint["signature"].replace("v4:", "v2:")
+        self.write_checkpoint(path, checkpoint)
         return path
 
-    def legacy(self, named):
-        if not named:
-            self.criteria("The output is OK")
+    def legacy(self, named, has_criteria=True):
         self.environment()
         self.drive("run", *self.opts, "--steps", "2")
         state = self.state()
-        self.legacy_checkpoint(state)
-        self.assertEqual(self.state()["recovery"], "resume")
+        self.assertEqual(state["verdict"], "green")
+        path = self.legacy_checkpoint(state)
+        checkpoint = path.read_bytes()
+        events = workflow_events(self.root, self.env)
+        index = self.root / ".specrune/.state/snapshots/index.json"
+        snapshots = index.read_bytes()
+        current = self.state()
+        self.assertEqual((current["completed"], current["next"]), ("review", "commit"))
+        self.assertEqual(current["recovery"], "inspect" if has_criteria else "resume")
+        if has_criteria:
+            self.assertNotIn("verdict", current)
+        self.assertNotIn("requiredFlags", current)
+        self.assertEqual(path.read_bytes(), checkpoint)
+        self.assertEqual(index.read_bytes(), snapshots)
+        self.assertEqual(workflow_events(self.root, self.env), events)
+        self.assertFalse((self.home / "2").exists())
         self.quick_resume(*self.opts[2:6], ok=False)
         self.assertEqual(self.invocations(), 2)
         self.drive("resume", "--run", state["run"], *self.opts, ok=not named)
@@ -235,8 +255,78 @@ class Reliable(GoalCase):
     def test_legacy_unmapped_requires_manual_review(self):
         self.legacy(True)
 
+    def test_legacy_mention_without_selection(self):
+        self.criteria("result.txt 的内容为 OK")
+        self.legacy(True)
+
+    def legacy_extensionless(self, path, criterion):
+        self.criteria(criterion)
+        self.opts.extend(["--file", path])
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        self.write["writes"].append({"path": path, "text": "Required document"})
+        self.green["acceptance"]["AC1"] = path + ":1 The document exists"
+        self.answers(self.write, self.green)
+        preview = json.loads(self.command("node", ENTRY, "preview", *self.context, *self.opts))
+        self.assertEqual(preview["deliverables"], {"AC1": [path]})
+        self.legacy(True)
+
+    def test_legacy_bare_readme(self):
+        self.legacy_extensionless("README", "交付 README")
+
+    def test_legacy_bare_license(self):
+        self.legacy_extensionless("LICENSE", "LICENSE 必须存在")
+
+    def test_legacy_extensionless_subpath(self):
+        self.legacy_extensionless("docs/notice", "Deliver docs/notice")
+
     def test_legacy_complete_options_recheck(self):
+        self.criteria("The output is OK")
         self.legacy(False)
+
+    def test_legacy_no_criteria_can_resume(self):
+        self.criteria()
+        self.green["acceptance"] = {}
+        self.answers(self.write, self.green)
+        self.legacy(False, has_criteria=False)
+
+    def test_status_invalid_review_evidence(self):
+        self.environment()
+        self.drive("run", *self.opts, "--steps", "2")
+        state = self.state()
+        path = self.checkpoint_path(state)
+        original = path.read_bytes()
+        for field, value in [("requirements", "0" * 64), ("locations", {"AC1": [99]}), ("verified", None)]:
+            with self.subTest(field=field):
+                checkpoint = json.loads(original)
+                checkpoint["data"][field] = value
+                self.write_checkpoint(path, checkpoint)
+                current = self.state()
+                self.assertEqual((current["completed"], current["recovery"]), ("review", "inspect"))
+                self.assertNotIn("verdict", current)
+                self.assertNotIn("requiredFlags", current)
+        path.write_bytes(original)
+        self.assertEqual(self.state(), state)
+        self.assertEqual(self.invocations(), 2)
+        self.assertFalse((self.home / "2").exists())
+
+    def test_legacy_commit_reconcile_only(self):
+        self.environment()
+        fault_cli(self.home, self.env, "confirm")
+        proxy = self.home / "cli"
+        proxy.write_text(proxy.read_text().replace('p.get("action")=="implement"', 'p.get("action")=="commit"'))
+        self.drive("run", *self.opts, ok=False)
+        state = self.state()
+        self.assertEqual(state["pending"], "commit")
+        self.legacy_checkpoint(state)
+        self.assertEqual(self.state()["recovery"], "reconcile")
+        confirmed, = self.drive("resume", "--run", state["run"], *self.opts, ok=False)
+        self.assertEqual(confirmed["completed"], "commit")
+        current = self.state()
+        self.assertEqual((current["next"], current["recovery"]), ("finish", "inspect"))
+        self.assertNotIn("pending", current)
+        self.assertEqual(self.invocations(), 2)
+        self.assertEqual(self.command("git", "rev-list", "--count", "HEAD"), "2")
+        self.assertFalse(list((self.root / ".specrune/sessions").glob("*.md")))
 
     def pending_green(self, opts):
         self.environment()
@@ -246,6 +336,7 @@ class Reliable(GoalCase):
         self.drive("run", *opts, ok=False)
         state = self.state()
         self.assertEqual(state["pending"], "review")
+        self.assertEqual(state["recovery"], "reconcile")
         self.assertEqual(self.invocations(), 2)
         path = self.legacy_checkpoint(state)
         previous = path.read_bytes()
@@ -253,6 +344,7 @@ class Reliable(GoalCase):
         self.drive("resume", "--run", state["run"], *opts, ok=False)
         current = self.state()
         self.assertEqual(current.get("pending"), "review", current)
+        self.assertEqual(current["recovery"], "inspect")
         self.assertEqual(current["revision"], state["revision"])
         self.assertNotIn("verdict", current)
         self.assertEqual(path.read_bytes(), previous)
@@ -469,6 +561,7 @@ class Reliable(GoalCase):
         self.assertEqual(self.state()["completed"], "review")
 
     def test_old_cli_never_skips_recheck(self):
+        self.criteria("The output is OK")
         self.drive("run", *self.opts, "--steps", "2")
         proxy = self.home / "cli"
         proxy.write_text("""#!/usr/bin/env python3
@@ -482,8 +575,13 @@ sys.stdout.buffer.write(out.replace(b'"goalRecheck":1', b'"goalRecheck":0'))
         proxy.chmod(0o755)
         self.env.update(REAL_CLI=self.env["SPECRUNE_BIN"], SPECRUNE_BIN=str(proxy))
         self.quick_resume(*self.opts[2:6], ok=False)
-        self.assertEqual(self.state()["next"], "commit")
-        self.assertNotIn("pending", self.state())
+        state = self.state()
+        self.legacy_checkpoint(state)
+        for current in (state, self.state()):
+            self.assertEqual((current["next"], current["recovery"]), ("commit", "inspect"))
+            self.assertIn("goalRecheck", current["compatibilityIssue"])
+            self.assertNotIn("pending", current)
+            self.assertNotIn("verdict", current)
         self.assertEqual(self.command("git", "rev-list", "--count", "HEAD"), "1")
 
 

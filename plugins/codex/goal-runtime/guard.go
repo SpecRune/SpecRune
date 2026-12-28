@@ -119,6 +119,10 @@ func archiveCandidates(ref string) []string {
 	return choices
 }
 
+func readWorkflow() []byte {
+	return read(filepath.Join(spec, "workflow.md"))
+}
+
 func checkWorkflow(workflow []byte) {
 	require(utf8.Valid(workflow), "invalid workflow encoding")
 	titles := map[string]bool{}
@@ -132,13 +136,23 @@ func checkWorkflow(workflow []byte) {
 	}
 }
 
+func readPinConfig() ([]byte, any) {
+	path := safe(filepath.Join(spec, "config.yaml"))
+	if !exists(path) {
+		return nil, nil
+	}
+	config := read(path)
+	require(utf8.Valid(config), "invalid config encoding")
+	return config, sha(config)
+}
+
 func inspect(ref, status string) (doc, doc) {
 	folder := validateRef(ref)
 	bound(ref, status)
 	obj := metadata(folder, status)
 	require(branch() == obj["branch"], "branch does not match the task")
 	ident := identity(folder, obj)
-	workflow := read(filepath.Join(spec, "workflow.md"))
+	workflow := readWorkflow()
 	checkWorkflow(workflow)
 	for _, dep := range ident["dependencies"].([]any) {
 		prior := validateRef(".specrune/tasks/" + str(dep))
@@ -149,13 +163,7 @@ func inspect(ref, status string) (doc, doc) {
 		require(len(choices) == 1 && decode(read(filepath.Join(choices[0], "task.json")))["status"] == "completed",
 			"missing, ambiguous or unfinished dependency")
 	}
-	var config []byte
-	var configDigest any
-	if path := safe(filepath.Join(spec, "config.yaml")); exists(path) {
-		config = read(path)
-		require(utf8.Valid(config), "invalid config encoding")
-		configDigest = sha(config)
-	}
+	config, configDigest := readPinConfig()
 	return doc{
 		"root": root, "identity": ident, "binary": must(filepath.EvalSymlinks(sr)),
 		"workflow": sha(workflow), "config": configDigest, "documents": documents(ref, ident["tracker"], config),
@@ -276,12 +284,16 @@ func pin(ref string) doc {
 		require(entry["taskRef"] != ref && !equal(ident["dir"], dir), "already guarded by another session")
 		require(!empty(ident["dir"]), "invalid guard state")
 	}
+	s := pinRecord(ref, dir)
+	save(s)
+	return s
+}
+
+func pinRecord(ref string, dir []any) doc {
 	pinned, obj := inspect(ref, "in_progress")
 	require(equal(pinned["identity"].(doc)["dir"], dir), "task directory changed during pin")
 	require(empty(obj["completedAt"]), "inconsistent completion date")
-	s := doc{"version": 1, "contextKey": key, "taskRef": ref, "pin": pinned, "phase": "running"}
-	save(s)
-	return s
+	return doc{"version": 1, "contextKey": key, "taskRef": ref, "pin": pinned, "phase": "running"}
 }
 
 // prepare has already acquired the worktree lock. Never replay a transition

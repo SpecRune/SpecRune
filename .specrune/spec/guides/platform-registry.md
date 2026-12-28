@@ -28,7 +28,9 @@ Pi 原生包和受管安装共用扩展。原生包声明扩展和带前缀的�
 
 宿主专属 `specrune-goal` 随插件提供，保留共享技能清单。Pi 原生包声明技能目录，OpenCode 原生插件在宿主支持技能注册时才添加缺失条目。两端受管安装按原有归属规则管理技能文件。普通聊天事件和活动回执不得启动共享驱动。宿主原生目标继续使用原调度器，跨轮按项目模板的步骤标题和正文定位复审与修复，避免把普通流程的编号套在 TDD 上。详见 req:guides/agent-plugin-contract#goal-guard。来源为 `12-27-goal-hosts`、`12-27-goal-workflow-fit`。
 
-验证：node --test plugins/pi/test/goal.test.mjs plugins/opencode/test/goal.test.mjs plugins/dsh/test/goal-host-contract.test.mjs npm/stage.test.mjs。
+修改 Pi 或 OpenCode 的 Goal 技能时，同步本仓库对应的项目副本。包、受管安装和从本仓库直接加载的正文必须一致。此约定只针对本仓库已跟踪的两份文件，不能据此更改用户安装。来源为 `12-27-goal-delivery-contract`。
+
+验证：node --test plugins/pi/test/package.test.mjs plugins/pi/test/goal.test.mjs plugins/opencode/test/goal.test.mjs plugins/dsh/test/goal-host-contract.test.mjs npm/stage.test.mjs。
 
 ### 安装器包名 {#installer-package-names}
 

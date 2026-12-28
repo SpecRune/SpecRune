@@ -70,7 +70,7 @@ npx specrune-codex plugin uninstall
 
 ## 由用户在终端运行共享 Goal
 
-先选定独立工作树。这里的前台命令与下节的原生 Goal、Persistent 使用独立的守卫，同一工作树只能选择一种。已有匹配的原生目标时优先保留原会话。新版 `preview` 和 `status` 不占位。用户确认后才会建立 `.specrune/.runtime/goal-v1.json`，只要记录存在，专用守卫就会拒绝新绑定。旧版预览可能留下该文件。已有 `.specrune/.runtime/codex-goal/` 目录的工作树也无法启动共享驱动。切换方式请使用另一工作树，保留现场以便查证和恢复。
+先选定独立工作树。这里的前台命令与下节的原生 Goal、Persistent 使用独立的守卫，同一工作树只能选择一种。已有匹配的原生目标时优先保留原会话。新版 `preview` 和 `status` 不占位。用户确认后才会建立 `.specrune/.runtime/goal-v1.json`，只要记录存在，专用守卫就会拒绝新绑定。旧版预览可能留下该文件。首次原生绑定在验证完成后才一次登记目录和回执。未绑定、任务变化或竞争失败时不会留下空占位。已有 `.specrune/.runtime/codex-goal/` 目录的工作树仍无法启动共享驱动，即使目录看起来是空的也请保留。切换方式请使用另一工作树，保留现场以便查证和恢复。
 
 安装本 npm 包提供的 `specrune-codex-goal` 命令后，在已激活任务的工作树根目录，用主会话 `specrune task current --json` 给出的身份和完整任务引用预览。下例预览单个文件和对应的本地验证命令，不会授权运行。
 

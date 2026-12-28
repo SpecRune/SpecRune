@@ -5,7 +5,7 @@ import {
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { digest, execute, InvalidProposal, isProjectPath, proposal, requireThat } from "./goal-control.mjs";
+import { digest, execute, InvalidProposal, isProjectPath, pathIdentity, proposal, requireThat } from "./goal-control.mjs";
 import { acceptanceCriteria, deliverables, fixes, review, supportedClaim, verifyDeliverables } from "./goal-review.mjs";
 
 const max = 512 * 1024;
@@ -148,7 +148,8 @@ function modes(root, names) {
 export const closing = action => ["commit", "finish", "archive"].includes(action);
 
 // 无工具模型无法自行补读被裁掉的文件。发送任何材料前，先对照两份编译快照。
-export function materials(api, { root, key, taskRef, writable, checks }, state = {}) {
+export function materials(api, options, state = {}) {
+  const { root, key, taskRef } = options;
   const paths = new Set();
   const sources = new Map();
   function load(role) {
@@ -186,11 +187,30 @@ export function materials(api, { root, key, taskRef, writable, checks }, state =
   }
   const implement = load("implement");
   const check = load("check");
+  return { implement, check, paths: [...paths], validate, ...deliveryContext(options, state) };
+}
+
+// status 也要核对清单，但不能编译快照、派发模型或运行验证命令。
+export function deliveryContext({ root, taskRef, writable, checks, declared, mode }, state = {}) {
   const criteria = acceptanceCriteria(read(root, taskRef + "/prd.md"), { includeContinuations: true });
   requireThat(Object.keys(checks ?? {}).every(id => Number(id.slice(2)) <= criteria.length),
     "验证配置包含清单之外的验收编号，请检查 PRD 和 checks");
-  const required = deliverables(criteria, writable, { afterReview: closing(state.next) });
-  return { implement, check, paths: [...paths], validate, criteria, deliverables: required };
+  try {
+    const forbidden = new Map();
+    const required = deliverables(criteria, writable, {
+      afterReview: mode === "resume" || closing(state.next), declared, forbidden,
+    });
+    const selected = new Set(writable.map(pathIdentity));
+    for (const [path, id] of forbidden) {
+      requireThat(!selected.has(pathIdentity(path)), id + " 禁止存在或创建的文件 " + JSON.stringify(path) +
+        " 与可写范围冲突，请核对 --file 或 --test-file");
+    }
+    return { criteria, deliverables: required };
+  } catch (deliveryError) {
+    // 升级后新识别的交付冲突不能阻碍补确认。待确认绿灯或下一次新许可仍须拦截。
+    if (mode !== "resume" || !state.pending) throw deliveryError;
+    return { criteria, deliveryError };
+  }
 }
 
 export function snapshot(options) {

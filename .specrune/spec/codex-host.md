@@ -29,6 +29,8 @@ CLI 已不再识别平台专属 init 旗标；旧 CLI 写下的文件需用户�
 
 Codex 专用 Goal 初始化与共享守卫首次占用在同一会话锁下互斥。任一记录存在时都不得创建另一种记录，包括旧版预览留下的记录。新版前台预览、查询与未同意的请求不得妨碍启动原生 Goal。来源为 `12-27-goal-hosts`、`12-27-goal-workflow-fit`。
 
+原生首次绑定失败不得留下阻挡共享入口的空占位。首次登记在共同的会话锁下核实互斥并发布。读取任务文档期间绑定、任务身份、工作流或配置已变时，不得登记失效的结果。保持已有记录、目录和不明结果的保护，不允许靠清空或忽略它们来切换入口。来源为 `12-27-goal-delivery-contract`。
+
 Goal 与 Persistent 都需要本轮明确授权。检查同一会话、任务和工作树，分别核对实施、收尾、提交及归档权限。先复核验收和评审证据，归档后核对实际提交。中断或撤权时保留现场。Bash 前置检查只覆盖宿主交给它的命令，不承担通用系统隔离。用户端无需安装 Python 或 Go。
 
 验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs plugins/codex/test/goal-install.test.mjs，隔离回归见 `plugins/codex/test/goal/test_isolation.py`。

@@ -36,6 +36,8 @@
 
 接续范围和未决验证的含义变化时必须升级检查点签名，防止旧版把暂停当成完成或忽略恢复复验。运行号和目标修订号与签名、进度一起校验。只有首次授权的检查点尚无上一步。新版可在原范围内读取可核实的旧检查点，旧格式没有内嵌运行号，仍须核对上一步修订和在途操作。缺少逐项依据的旧绿灯不能替代新版清单验收。补确认待决的通过结论之前也要核对依据，即使操作终点就是复审。已经做过的提交、完成和归档只能核实原结果。用户明确选定的命令配置只保留路径和内容指纹，不能保存断言与成功行明文。旧记录不提供简写范围，须核实完整原参数。来源为 `12-27-goal-workflow-fit`、`12-27-goal-reliable-resume`。
 
+验收项与生效交付清单共同参与依据核对，显式声明受原配置指纹约束。旧检查点缺必需依据时，查询不得提示直接接续。来源为 12-27-goal-delivery-contract。
+
 验证：go test ./internal/specrune -run TestGoalGuard，node --test npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs，python3 -B docs/goal-guard/hosts.py。
 
 ### 调研文件可显示性 {#research-file-visibility}

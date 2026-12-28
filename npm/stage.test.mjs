@@ -420,8 +420,8 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
     assert.ok(fs.existsSync(path.join(dir, pkg.bin[goal])));
     const skillRoot = plugin.source === "codex" ? "goal" : "skills";
     const skill = fs.readFileSync(path.join(dir, skillRoot, "specrune-goal", "SKILL.md"), "utf8");
-    for (const term of ["deliverables", "--verify @verify.json", "resume --current", "requiredFlags",
-      "add-assertion", "retry-checks", "recheck", "inspect", "resume --task REF --context-key KEY --run ID"]) {
+    for (const term of ["deliverables", "AC1", "compatibilityIssue", "--verify @verify.json", "resume --current", "requiredFlags",
+      "add-assertion", "retry-checks", "recheck", "inspect", "full original arguments", "resume --task REF --context-key KEY --run ID"]) {
       assert.ok(skill.includes(term), plugin.name + " 的 Goal 技能缺少 " + term);
     }
     for (const file of ["goal-runner.mjs", "goal-work.mjs", "goal-control.mjs", "goal-review.mjs", "goal-plan.mjs"]) {

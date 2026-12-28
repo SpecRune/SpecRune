@@ -1,7 +1,7 @@
 // 仅终端参数和用户明确选定的验证配置提供命令。检查点只帮助找回原范围。
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
-import { currentBinding, digest, requireThat, uniqueObject } from "./goal-control.mjs";
+import { currentBinding, digest, isProjectPath, pathIdentity, requireThat, uniqueObject } from "./goal-control.mjs";
 import { files, safePath } from "./goal-work.mjs";
 
 export const maxRounds = 50;
@@ -9,7 +9,6 @@ const text = { type: "string" };
 const flag = { type: "boolean" };
 const list = { type: "string", multiple: true, default: [] };
 const closeFlags = ["commit", "finish", "archive"];
-const identity = name => name.normalize("NFC").toLowerCase();
 const singleLine = value => typeof value === "string" && value.trim() && !/[\x00-\x1f\x7f\u2028\u2029]/.test(value);
 
 export function limit(value, initial, max) {
@@ -18,14 +17,22 @@ export function limit(value, initial, max) {
   return Number(value);
 }
 
-function configuration(root, name) {
+export function configuration(root, name) {
   safePath(name);
   const raw = files(root, [name])[name];
   let plan;
   try { plan = uniqueObject(raw); } catch { /* 不输出命令片段 */ }
-  requireThat(plan && Object.keys(plan).every(k => ["command", "assertion", "checks"].includes(k)),
-    "验证配置需为含 command 和可选 assertion、checks 的 JSON 对象，不能有重复字段");
-  const { checks } = plan;
+  requireThat(plan && Object.keys(plan).every(k => ["command", "assertion", "checks", "deliverables"].includes(k)),
+    "验证配置需为含 command 和可选 assertion、checks、deliverables 的 JSON 对象，不能有重复字段");
+  const { checks, deliverables } = plan;
+  if (deliverables !== undefined) {
+    requireThat(deliverables && typeof deliverables === "object" && !Array.isArray(deliverables) &&
+      Object.keys(deliverables).length &&
+      Object.entries(deliverables).every(([id, names]) => /^AC[1-9]\d*$/.test(id) &&
+        Array.isArray(names) && names.length && names.every(isProjectPath) &&
+        new Set(names.map(pathIdentity)).size === names.length),
+    "deliverables 需要按 AC 编号列出非空、不重复的项目相对路径数组");
+  }
   if (checks !== undefined) {
     requireThat(checks && typeof checks === "object" && !Array.isArray(checks) &&
       Object.entries(checks).every(([id, value]) => /^AC[1-9]\d*$/.test(id) && singleLine(value) &&
@@ -45,13 +52,20 @@ function complete(base, v) {
   const tests = v["test-file"];
   const names = [...v.file, ...tests, ...v.read];
   names.forEach(safePath);
-  requireThat(v.file.length && new Set(names.map(identity)).size === names.length,
+  requireThat(v.file.length && new Set(names.map(pathIdentity)).size === names.length,
     "需要 --file，文件不能重复");
-  let verify, profile, checks, profileAssertion;
+  const writable = [...v.file, ...tests];
+  let verify, profile, checks, declared, profileAssertion;
   if (v.verify?.startsWith("@")) {
     const plan = configuration(base.root, v.verify.slice(1));
-    ({ command: verify, profile, checks, assertion: profileAssertion } = plan);
-    requireThat(!names.some(name => identity(name) === identity(profile.name)),
+    ({ command: verify, profile, checks, deliverables: declared, assertion: profileAssertion } = plan);
+    if (declared) {
+      const allowed = new Set(writable);
+      for (const [id, paths] of Object.entries(declared)) {
+        requireThat(paths.every(path => allowed.has(path)), id + " 交付文件不在可写范围，请核对 --file 或 --test-file");
+      }
+    }
+    requireThat(!names.some(name => pathIdentity(name) === pathIdentity(profile.name)),
       "验证配置不能同时作为模型文件");
     requireThat(profileAssertion === undefined || v.assertion === undefined, "请只在一处给出失败标识");
   } else {
@@ -64,8 +78,8 @@ function complete(base, v) {
   requireThat(!v.archive || v.finish, "归档也需要 --finish");
   const grants = tests.length ? ["test", "implement", "review", "fix"] : ["implement", "review", "fix"];
   for (const action of closeFlags) if (v[action]) grants.push(action);
-  return { ...base, writable: [...v.file, ...tests], tests, assertion, context: v.read, verify, grants,
-    profile, checks, profileAssertion: profileAssertion !== undefined };
+  return { ...base, writable, tests, assertion, context: v.read, verify, grants,
+    profile, checks, declared, profileAssertion: profileAssertion !== undefined };
 }
 
 export function options(host, argv, binary) {
