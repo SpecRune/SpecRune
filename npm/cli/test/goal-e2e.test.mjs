@@ -156,6 +156,62 @@ test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并�
   assert.match(archivedReview(task), /Verdict: red[\s\S]*Proof:[\s\S]*Verdict: green/);
 });
 
+function fileSnapshot(path) {
+  const { ino, mtimeNs, mode } = statSync(path, { bigint: true });
+  return { ino, mtimeNs, mode, text: read(path) };
+}
+
+test("混合提议保留原样文件，只提交末尾换行的实际改动", pty, async t => {
+  const same = { path: "status.txt", text: "ready\n" };
+  const p = project(t, [
+    { writes: [same, { path: "result.txt", text: "OK" }] },
+    { verdict: "green", findings: [], verified: {}, acceptance: { AC1: "result.txt:1 Output is OK" } },
+  ]);
+  const { root, task, log, run, command, options } = p;
+  const path = join(root, same.path);
+  writeFileSync(path, same.text, { mode: 0o600 });
+  writeFileSync(join(root, "result.txt"), "OK\n");
+  run("git", "add", "--", same.path, "result.txt");
+  run("git", "commit", "-qm", "existing files");
+  const before = fileSnapshot(path);
+
+  await terminal(p, command("run", ...options, "--file", same.path), true);
+  assert.deepEqual(fileSnapshot(path), before);
+  assert.equal(read(join(root, "result.txt")), "OK");
+  assert.equal(run("git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"), "result.txt");
+  assert.equal(read(log), "implement\nreview\n");
+  assert.equal(read(log + ".checks"), "OK\nOK\n");
+  assert.match(archivedReview(task), /Verdict: green/);
+});
+
+test("原样写回、重复、越权和无效编码均在落盘前拒绝，单独新建空文件有效", pty, async t => {
+  const same = { path: "result.txt", text: "OK" };
+  const context = { path: "notes.txt", text: "read only" };
+  const empty = { path: "empty.txt", text: "" };
+  const invalid = [[same], [empty, same, same], [empty, same, context], [empty, { ...same, text: "\ud800" }]];
+  const p = project(t, [...invalid, [empty]].map(writes => ({ writes })));
+  const { root, log, run, command, options } = p;
+  for (const file of [same, context]) writeFileSync(join(root, file.path), file.text);
+  run("git", "add", "--", same.path, context.path);
+  run("git", "commit", "-qm", "existing files");
+  const snapshot = () => [same, context].map(file => fileSnapshot(join(root, file.path)));
+  const before = snapshot();
+  const scope = [...options, "--file", empty.path, "--read", context.path, "--steps", "1"];
+  let args = command("run", ...scope);
+  for (const writes of invalid) {
+    const output = await terminal(p, args, true, 1);
+    assert.match(output, writes.length === 1 ? /没有有效变更/ : /写入范围、编码或次数不符/);
+    assert.deepEqual(snapshot(), before);
+    assert.ok(!existsSync(join(root, empty.path)) && !existsSync(log + ".checks"));
+    const paused = JSON.parse(run(...command("status")));
+    assert.equal(paused.next, "implement");
+    args = command("resume", "--run", paused.run, ...scope);
+  }
+  await terminal(p, args, true);
+  assert.equal(read(join(root, empty.path)), "");
+  assert.equal(read(log + ".checks"), "OK\n");
+});
+
 test("已有正确文件只报位置会暂停，补充说明后原运行复审归档且不改写或提交", pty, async t => {
   const p = project(t, [
     { writes: [], unchanged: "result.txt:1" },
@@ -169,8 +225,7 @@ test("已有正确文件只报位置会暂停，补充说明后原运行复审�
   run("git", "commit", "-qm", "existing result");
   const status = () => JSON.parse(run(...command("status")));
   function snapshot() {
-    const { ino, mtimeNs } = statSync(path, { bigint: true });
-    return { ino, mtimeNs, text: read(path), head: run("git", "rev-parse", "HEAD") };
+    return { ...fileSnapshot(path), head: run("git", "rev-parse", "HEAD") };
   }
   const before = snapshot();
   const output = await terminal(p, command("run", ...options), true, 1);

@@ -443,6 +443,7 @@ export async function work(adapter, options, api, state, record, current, contex
     const mode = record.snapshot.modes[index];
     requireThat(modes(root, [path])[0] === mode, "文件模式已改变");
     requireThat(read(root, path) === before[path], "目标已改变");
+    if (text === before[path]) continue;
     const temp = target + "." + randomUUID();
     // 新文件遵守 umask。替换已有文件时，创建临时文件后再恢复原普通权限位。
     const fd = openSync(temp, "wx", mode === null ? 0o644 : 0o600);
