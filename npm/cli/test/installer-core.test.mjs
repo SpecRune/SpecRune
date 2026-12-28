@@ -19,6 +19,8 @@ import {
   INSTALLER_CORE_VERSION,
   contentHash,
   createInstaller,
+  detectProjectRoot,
+  findProjectRoot,
   rawHash,
 } from "../lib/installer-core.mjs";
 
@@ -1286,7 +1288,27 @@ test("--dry-run：新项目只打印 init 计划，不 init、不写盘", async 
   assert.equal(existsSync(join(root, ".fake")), false);
 });
 
-test("项目根识别：最近的 .specrune 祖先优先于子目录 cwd", async (t) => {
+test("项目根识别：只有 .specrune/config.yaml 的祖先不算项目", (t) => {
+  const home = tempDir(t);
+  mkdirSync(join(home, ".specrune"), { recursive: true });
+  writeFileSync(join(home, ".specrune", "config.yaml"), "decisions: {}\n");
+  const nested = join(home, "work");
+  mkdirSync(nested, { recursive: true });
+  assert.equal(findProjectRoot(nested, home), nested);
+  assert.equal(detectProjectRoot(nested, {}, { home }), nested);
+});
+
+test("项目根识别：家目录不作为隐式项目祖先", (t) => {
+  const home = tempDir(t);
+  initProject(home);
+  const nested = join(home, "work");
+  mkdirSync(nested, { recursive: true });
+  assert.equal(findProjectRoot(nested, home), nested);
+  assert.equal(detectProjectRoot(nested, {}, { home }), nested);
+  assert.equal(detectProjectRoot(home, {}, { home }), home);
+});
+
+test("项目根识别：最近的已初始化项目祖先优先于子目录 cwd", async (t) => {
   const root = tempDir(t);
   initProject(root);
   const nested = join(root, "a", "b");

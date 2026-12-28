@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 )
 
-// UserConfig 是用户级 `~/.specrune/config.yaml` 的解析结果，与仓库内
-// `.specrune/config.yaml` 分开读取；个人连接与偏好不随仓库共享。
+// UserConfig 是用户级配置（os.UserConfigDir()/specrune/config.yaml）的解析结果，
+// 与仓库内 `.specrune/config.yaml` 分开读取；个人连接与偏好不随仓库共享。
 type UserConfig struct {
 	Raw map[string]any
 }
@@ -30,14 +30,24 @@ func (e *userConfigError) Unwrap() error { return e.err }
 
 // UserConfigPath 返回当前用户的 SpecRune 配置文件路径。
 func UserConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("定位用户配置目录失败: %w", err)
+	}
+	return filepath.Join(dir, "specrune", FileConfig), nil
+}
+
+// legacyUserConfigPath 是旧版放在家目录里的配置路径，只用于兼容读取。
+func legacyUserConfigPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("定位用户目录失败: %w", err)
+		return "", err
 	}
 	return filepath.Join(home, ".specrune", FileConfig), nil
 }
 
-// LoadUserConfig 读取并解析 `~/.specrune/config.yaml`。
+// LoadUserConfig 读取并解析用户级配置；新位置不存在时回退到旧版
+// `~/.specrune/config.yaml`。
 //
 // 文件不存在时返回空配置（所有取值走默认），不报错。返回的错误对象不含文件里的
 // 任何值，调用方可以记录或包装它。
@@ -47,6 +57,13 @@ func LoadUserConfig() (*UserConfig, error) {
 		return nil, err
 	}
 	raw, err := os.ReadFile(path)
+	if err != nil && os.IsNotExist(err) {
+		if legacy, legacyErr := legacyUserConfigPath(); legacyErr == nil {
+			if legacyRaw, legacyReadErr := os.ReadFile(legacy); legacyReadErr == nil {
+				path, raw, err = legacy, legacyRaw, nil
+			}
+		}
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &UserConfig{Raw: map[string]any{}}, nil

@@ -12,12 +12,26 @@ func isolateUserHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	return home
+}
+
+func expectedUserConfigPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "specrune", "config.yaml")
 }
 
 func TestLoadUserConfigReadsHomeDecisionsSettings(t *testing.T) {
 	home := isolateUserHome(t)
-	path := filepath.Join(home, ".specrune", "config.yaml")
+	path := expectedUserConfigPath(t)
+	if strings.HasPrefix(path, filepath.Join(home, ".specrune")) {
+		t.Fatalf("user config should leave ~/.specrune: %q", path)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +76,8 @@ func TestLoadUserConfigMissingUsesDisabledDefaults(t *testing.T) {
 }
 
 func TestLoadUserConfigRejectsMalformedYAML(t *testing.T) {
-	home := isolateUserHome(t)
-	dir := filepath.Join(home, ".specrune")
+	isolateUserHome(t)
+	dir := filepath.Dir(expectedUserConfigPath(t))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +112,8 @@ func TestLoadUserConfigErrorCarriesNoConfigValue(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			home := isolateUserHome(t)
-			path := filepath.Join(home, ".specrune", "config.yaml")
+			isolateUserHome(t)
+			path := expectedUserConfigPath(t)
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -120,8 +134,8 @@ func TestLoadUserConfigErrorCarriesNoConfigValue(t *testing.T) {
 		})
 	}
 	t.Run("read failure", func(t *testing.T) {
-		home := isolateUserHome(t)
-		path := filepath.Join(home, ".specrune", "config.yaml")
+		isolateUserHome(t)
+		path := expectedUserConfigPath(t)
 		// 用目录占住配置文件的位置：读它必然失败。
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
@@ -134,4 +148,55 @@ func TestLoadUserConfigErrorCarriesNoConfigValue(t *testing.T) {
 			t.Fatalf("read error should carry the path: %q", got)
 		}
 	})
+}
+
+func TestLoadUserConfigFallsBackToLegacyHomePath(t *testing.T) {
+	home := isolateUserHome(t)
+	path := filepath.Join(home, ".specrune", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("decisions:\n  enabled: true\n  api_key: legacy-key\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadUserConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := cfg.DecisionsSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settings.Enabled || settings.APIKey != "legacy-key" {
+		t.Fatalf("legacy config not loaded: %+v", settings)
+	}
+}
+
+func TestLoadUserConfigPrefersConfigDirOverLegacy(t *testing.T) {
+	home := isolateUserHome(t)
+	legacy := filepath.Join(home, ".specrune", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("decisions:\n  enabled: true\n  api_key: legacy-key\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	current := expectedUserConfigPath(t)
+	if err := os.MkdirAll(filepath.Dir(current), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte("decisions:\n  enabled: true\n  api_key: current-key\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadUserConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := cfg.DecisionsSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.APIKey != "current-key" {
+		t.Fatalf("current config should win over legacy: %+v", settings)
+	}
 }

@@ -1134,13 +1134,20 @@ function pruneStateDirs(targets) {
   }
 }
 
-// findProjectRoot 从 start 向上找到最近的 .specrune/ 目录。detectProjectRoot
-// 用它决定 project scope 的落点；互斥检测也会用它推断「另一 scope」的位置。
-export function findProjectRoot(start) {
+// 项目根的判据是 .specrune/workflow.md（与 Go 侧 HasWorkflow 同口径），
+// 不能只看 .specrune/ 目录：家目录和缓存里也可能出现同名目录。
+function isProjectRoot(dir) {
+  return existsSync(join(dir, ".specrune", "workflow.md"));
+}
+
+// findProjectRoot 从 start 向上找到最近的已初始化项目根。家目录不作为隐式
+// 祖先命中：~/.specrune 是全局配置落点，把家目录当项目会吞掉它下面所有目录。
+export function findProjectRoot(start, home = homedir()) {
   const origin = resolve(start);
+  const homeAbs = home ? resolve(home) : "";
   let dir = origin;
   for (;;) {
-    if (existsSync(join(dir, ".specrune"))) return dir;
+    if (dir !== homeAbs && isProjectRoot(dir)) return dir;
     const parent = dirname(dir);
     if (parent === dir) return origin;
     dir = parent;
@@ -1170,13 +1177,13 @@ function gitToplevel(start, ctx) {
 }
 
 // detectProjectRoot 决定 project scope 的落点，顺序固定：
-// 显式 --dir → 最近的 .specrune/ 祖先 → git worktree 根 → 起始目录。
+// 显式 --dir → 最近的已初始化项目根 → git worktree 根 → 起始目录。
 // 不使用 SPECRUNE_REPO，避免“在 A 执行、写到 B 项目”的隐式行为。
 export function detectProjectRoot(start, opts = {}, ctx = {}) {
   if (opts.dirExplicit && opts.dir) return resolve(opts.dir);
   const origin = resolve(start || process.cwd());
-  const found = findProjectRoot(origin);
-  if (existsSync(join(found, ".specrune"))) return found;
+  const found = findProjectRoot(origin, ctx.home);
+  if (isProjectRoot(found)) return found;
   const gitRoot = gitToplevel(origin, ctx);
   if (gitRoot) return gitRoot;
   return origin;
@@ -1797,6 +1804,7 @@ function makeContext(adapter, overrides, opts) {
     stderr,
     env,
     cwd,
+    home: overrides.home || homedir(),
     platform,
     arch,
     runSkillsCli: (bundledBinary, args) => runSkillsCli(ctx, bundledBinary, args),
