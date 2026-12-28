@@ -13,17 +13,23 @@
 
 CLI 已不再识别平台专属 init 旗标；旧 CLI 写下的文件需用户按插件 README 的手工删除指引清理。Codex 子代理继承当前模型与权限，模板不锁定模型或放宽沙箱。
 
-两种模式共用包内 `hooks.json` 模板，只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一 `specrune codex-hook` 原生事件适配入口；它直接调用共享 Go 业务，不经帧协议桥、不另起业务子进程。Hook 命令写成带引号的全局 CLI 绝对路径（路径含空格仍可执行），文件模式保留裸命令兼容路径。安装结果须提示用户在 Codex `/hooks` 审阅并信任对应范围的 Hook（信任门禁由宿主执行，SpecRune 不代替用户修改信任状态）。已有 `hooks.json` 只增补自有 Hook，更新只替换自有 Hook、保留用户 Hook，卸载按命令粒度只擦除裸命令与自有 CLI 命令；仅项目级兼容旧 `.codex/specrune/bin/`，卸载只清理旧版二进制与空目录、不递归删除、不跟随链接、保留嵌套用户配置。保留同组用户 Hook 及其组属性；更新将自有命令移至当前模板组避免重复注册；已有自有 Hook 即使无需改写也须记账；无法解析且未装入自有 Hook 的用户配置不认领。安装幂等性按事件和模板 matcher 判定；缺预期 matcher 时迁移自有命令、保留同组用户命令及属性避免重复触发。已有 agent 文件跳过写入时仅对已记账或内容与模板一致的文件恢复登记，同名用户文件不认领。`codex-hook` 的帮助令牌在读取 stdin 前输出帮助并退出 0，其余非空参数仍属用法错误。两种范围的文件均只按模板清单认领，`update` / `uninstall` / `ablate/restore` 不得误管 `.codex/` 下其它用户文件。
+两种模式共用包内 `hooks.json` 会话模板，只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一 `specrune codex-hook` 原生事件适配入口；它直接调用共享 Go 业务，不经帧协议桥、不另起业务子进程。Hook 命令写成带引号的全局 CLI 绝对路径（路径含空格仍可执行），文件模式保留裸命令兼容路径。安装结果须提示用户在 Codex `/hooks` 审阅并信任对应范围的 Hook（信任门禁由宿主执行，SpecRune 不代替用户修改信任状态）。已有 `hooks.json` 只增补自有 Hook，更新只替换自有 Hook、保留用户 Hook，卸载按命令粒度只擦除裸命令与自有 CLI 命令；仅项目级兼容旧 `.codex/specrune/bin/`，卸载只清理旧版二进制与空目录、不递归删除、不跟随链接、保留嵌套用户配置。保留同组用户 Hook 及其组属性；更新将自有命令移至当前模板组避免重复注册；已有自有 Hook 即使无需改写也须记账；无法解析且未装入自有 Hook 的用户配置不认领。安装幂等性按事件和模板 matcher 判定；缺预期 matcher 时迁移自有命令、保留同组用户命令及属性避免重复触发。已有 agent 文件跳过写入时仅对已记账或内容与模板一致的文件恢复登记，同名用户文件不认领。`codex-hook` 的帮助令牌在读取 stdin 前输出帮助并退出 0，其余非空参数仍属用法错误。两种范围的文件均只按模板清单认领，`update` / `uninstall` / `ablate/restore` 不得误管 `.codex/` 下其它用户文件。
 
 验证：node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs。
 
 ## 原生 Hooks 插件 {#codex-native-plugin}
 
-全局宿主默认通过 Codex CLI 注册和移除 `specrune@specrune-local`：市场源位于宿主根下的 specrune-marketplace，三个事件保留模板的 matcher 和超时，不向宿主根 `hooks.json` 写入相同命令；技能与子代理由宿主安装器管理，不随插件包分发。插件图标与另一组合包共用同一资产，纳入市场源和缓存校验；旧版无图标的受管安装可重装升级或直接卸载。独立的 `plugin install|status|uninstall` 只管理此插件，不初始化项目，也不操作技能或子代理；安装器不得替用户信任 Hooks。
+全局宿主默认通过 Codex CLI 注册和移除 `specrune@specrune-local`：市场源位于宿主根下的 specrune-marketplace，三个事件保留模板的 matcher 和超时，不向宿主根 `hooks.json` 写入相同命令；共享技能与子代理由宿主安装器管理。原生插件随包提供 Codex 专属 Goal 技能。插件图标与另一组合包共用同一资产，纳入市场源和缓存校验；旧版无图标的受管安装可重装升级或直接卸载。独立的 `plugin install|status|uninstall` 只管理此插件，不初始化项目，也不操作共享技能或子代理；安装器不得替用户信任 Hooks。
 
 安装与卸载支持 `--dry-run`，状态支持 `--json`；查询与预览不写配置。安装前检查用户和可见项目配置中的其他同插件、内联 Hooks 与 hooks.json 命令：以目标项目目录或实际调用目录为起点检查到 Git 根（避免嵌套 `.specrune/` 遮住父层配置）；文件模式同样拒绝与已登记的原生插件并存；即使 `--force` 也须在初始化项目或改写宿主资产之前阻止重复注入；检查范围不包括其他项目。重复安装不叠加，插件停用或受管文件缺失时可显式重装；目录归属不明或文件被改写时停止覆盖。先执行插件操作再改子代理和技能（防止插件操作失败留下部分变更）；注册失败应回退本次写入，遇并发编辑保留现场并指出需核对的文件。
 
-验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs。
+支持的 macOS、Linux 平台通过原生插件或项目安装器提供 `specrune-goal`。独立的 Bash `PreToolUse` 运行随包的 Go 程序。用户级文件兼容模式及不支持的平台保留原宿主能力。原生插件使用带命名空间的技能名，按受管清单验证技能、可执行文件与缓存。旧版三事件插件可直接升级。项目安装在改动共享资产前检查已有组件、用户修改和待恢复的任务。导出市场目录不等同于注册插件。
+
+首次绑定前还没有回执。支持 Goal 的平台在项目和可见全局插件变更期间须与运行时互斥，从回执和资产检查持续到写入或回滚结束。锁不可用时停止。自动沿用全局安装时，显式项目目录不能遮住调用目录里的活动任务。两处不可见的仓库仍需用户确认。混合所有权的 `hooks.json` 若含解码后重名的键，安装和卸载须保留原文并失败。独立 `goal install` 只允许与项目清单及模板一致的会话命令共存，不迁移会话 Hook。
+
+Goal 与 Persistent 都需要本轮明确授权。检查同一会话、任务和工作树，分别核对实施、收尾、提交及归档权限。先复核验收和评审证据，归档后核对实际提交。中断或撤权时保留现场。Bash 前置检查只覆盖宿主交给它的命令，不承担通用系统隔离。用户端无需安装 Python 或 Go。
+
+验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs plugins/codex/test/goal-install.test.mjs，隔离回归见 `plugins/codex/test/goal/test_isolation.py`。
 
 ## 安装静态预检 {#codex-install-preflight}
 

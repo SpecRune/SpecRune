@@ -16,7 +16,7 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
   // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
-  for (const entry of ["lib", "agents", "assets", "hooks.json"]) {
+  for (const entry of ["lib", "agents", "assets", "goal/specrune-goal", "native", "hooks.json"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
 });

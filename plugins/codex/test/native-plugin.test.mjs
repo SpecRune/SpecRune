@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -8,6 +10,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -18,6 +21,13 @@ import { shim } from "./fake-codex.mjs";
 import { codexPlugin, pluginId } from "../src/native-plugin.mjs";
 
 const real = process.env.WF_CODEX;
+const supported = ["darwin", "linux"].includes(process.platform) && ["arm64", "x64"].includes(process.arch);
+const posix = { skip: !supported && "当前平台无随包 Goal" };
+const binary = "skills/specrune-goal/scripts/specrune-goal";
+const goalHook = [{
+  matcher: "Bash",
+  hooks: [{ type: "command", command: '"${PLUGIN_ROOT}/' + binary + '" hook', timeout: 5 }],
+}];
 
 function fixture(run) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "specrune-codex-plugin-")));
@@ -113,11 +123,17 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
   assert.equal(pluginId, "specrune@specrune-local");
   assert.equal(original.installed, true);
   assert.equal(original.incomplete, false);
-  assert.deepEqual(JSON.parse(readFileSync(original.path)), hooks);
+  const expected = structuredClone(hooks);
+  if (supported) expected.hooks.PreToolUse = goalHook;
+  assert.deepEqual(JSON.parse(readFileSync(original.path)), expected);
+  assert.equal(original.goal.hook, supported);
+  assert.equal(original.goal.installed, supported);
+  assert.equal(original.goal.runtime, supported ? "go" : null);
   assert.deepEqual(readdirSync(join(source, "plugins/specrune")).sort(), [
     ".codex-plugin",
     "assets",
     "hooks",
+    ...(supported ? ["skills"] : []),
   ]);
   const icon = readFileSync(new URL("../assets/specrune.svg", import.meta.url));
   for (const dir of [join(source, "plugins/specrune"), cache]) {
@@ -126,6 +142,19 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
       assert.equal(manifest.interface[field], "./assets/specrune.svg");
     }
     assert.deepEqual(readFileSync(join(dir, "assets/specrune.svg")), icon);
+    if (supported) {
+      assert.equal(manifest.skills, "./skills/");
+      const skill = join(dir, "skills/specrune-goal");
+      assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\$specrune:specrune-goal/);
+      assert.ok(existsSync(join(skill, "agents/openai.yaml")));
+      assert.ok(statSync(join(dir, binary)).mode & 0o100);
+      const cmd = JSON.parse(readFileSync(join(dir, "hooks/hooks.json"))).hooks.PreToolUse[0].hooks[0].command;
+      const result = spawnSync("/bin/sh", ["-c", cmd], {
+        cwd: dir, input: "{}", encoding: "utf8", env: { PATH: "", PLUGIN_ROOT: dir },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "");
+    }
   }
   const text = readFileSync(config, "utf8");
   assert.doesNotMatch(text, /trusted_hash/);
@@ -179,7 +208,7 @@ test("原生插件安装、缺失修复、停用后重装、升级与卸载", { 
 test("旧版无图标的受管插件可升级，图标缺失可修复，用户修改受保护", () =>
   fixture(({ get, source, cache, script }) => {
     write(script, shim);
-    get().install();
+    get({ host: { platform: "win32", arch: "x64" } }).install();
     // 还原旧版生成的清单和缓存，旧包没有 assets 目录。
     const plugin = join(source, "plugins/specrune");
     const manifest = ".codex-plugin/plugin.json";
@@ -209,6 +238,95 @@ test("旧版无图标的受管插件可升级，图标缺失可修复，用户�
       get().install();
       assert.equal(get().incomplete, false);
     }
+  }));
+
+test("无原生程序的平台保留三事件插件，带图标的旧清单可直接升级", () =>
+  fixture(({ get, source, cache, script, hooks }) => {
+    write(script, shim);
+    const old = () => get({ host: { platform: "win32", arch: "x64" } });
+    old().install();
+    assert.equal(old().incomplete, false);
+    assert.deepEqual(JSON.parse(readFileSync(old().path)), hooks);
+    for (const dir of [join(source, "plugins/specrune"), cache]) {
+      assert.equal(existsSync(join(dir, "skills")), false);
+      assert.equal(JSON.parse(readFileSync(join(dir, ".codex-plugin/plugin.json"))).skills, undefined);
+    }
+    if (supported) {
+      assert.equal(get().incomplete, true);
+      get().install();
+      assert.equal(get().goal.hook, true);
+      assert.equal(get().incomplete, false);
+    }
+    get().uninstall();
+    assert.equal(get().installed, false);
+  }));
+
+test("原生 Goal 文件和执行权限丢失可修复，篡改、链接和损坏的清单阻止接管", posix, () =>
+  fixture(({ get, source, cache, script }) => {
+    write(script, shim);
+    get().install();
+    const owner = join(source, ".specrune.json");
+    const managed = readFileSync(owner);
+    const edit = JSON.parse(managed);
+    delete edit.hashes["plugins/specrune/" + binary];
+    write(owner, JSON.stringify(edit, null, 2) + "\n");
+    assert.throws(() => get().install(), /清单已修改/);
+    write(owner, managed);
+    for (const dir of [join(source, "plugins/specrune"), cache]) {
+      const path = join(dir, binary);
+      const expected = readFileSync(path);
+      chmodSync(path, 0o600);
+      assert.equal(get().incomplete, true);
+      assert.equal(get().goal.hook, false);
+      get().install();
+      assert.ok(statSync(path).mode & 0o100);
+      assert.equal(get().incomplete, false);
+      const edited = Buffer.from(expected);
+      edited[edited.length - 1] ^= 1;
+      write(path, edited);
+      assert.throws(() => get().install(), /已修改/);
+      assert.throws(() => get().uninstall(), /已修改/);
+      assert.deepEqual(readFileSync(path), edited);
+      rmSync(path);
+      symlinkSync(script, path);
+      assert.throws(() => get().uninstall(), /不安全/);
+      rmSync(path);
+      assert.equal(get().incomplete, true);
+      get().install();
+      assert.deepEqual(readFileSync(path), expected);
+      assert.equal(get().incomplete, false);
+    }
+  }));
+
+test("原生插件升级失败后按原字节和权限恢复旧缓存", posix, () =>
+  fixture(({ get, source, cache, root, script }) => {
+    write(script, shim);
+    get().install();
+    const path = join(cache, binary);
+    const old = readFileSync(path);
+    const owner = readFileSync(join(source, ".specrune.json"));
+    chmodSync(path, 0o700);
+    write(join(root, "fail-add"), "");
+    assert.throws(() => get({ version: "0.19.1" }).install(), /操作失败/);
+    assert.deepEqual(readFileSync(path), old);
+    assert.equal(statSync(path).mode & 0o777, 0o700);
+    assert.deepEqual(readFileSync(join(source, ".specrune.json")), owner);
+    assert.equal(get().incomplete, false);
+  }));
+
+test("注册市场后缓存被并发编辑，不再更新插件或回退用户修改", posix, () =>
+  fixture(({ get, script, cache }) => {
+    write(script, shim);
+    get().install();
+    const change = `
+if(cmd === 'marketplace' && key === 'add') {
+  fs.writeFileSync(join(cache,'0.14.0','${binary}'),'concurrent edit')
+}
+`;
+    write(script, shim.replace("console.log(JSON.stringify(out))", change + "console.log(JSON.stringify(out))"));
+    assert.throws(() => get({ version: "0.19.1" }).install(), /缓存同时被修改/);
+    assert.equal(readFileSync(join(cache, binary), "utf8"), "concurrent edit");
+    assert.equal(existsSync(join(dirname(cache), "0.19.1")), false);
   }));
 
 test("首次注册失败时保留并发创建的配置", () =>
