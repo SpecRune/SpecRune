@@ -24,6 +24,12 @@ Pi 原生包和受管安装共用扩展。原生包声明扩展和带前缀的�
 
 验证：node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/workflow.test.mjs（包入口、安装诊断、并发会话与结果）。
 
+### 四端 Goal 入口 {#host-goal-entry}
+
+宿主专属 `specrune-goal` 随插件提供，保留共享技能清单。Pi 原生包声明技能目录，OpenCode 原生插件在宿主支持技能注册时才添加缺失条目。两端受管安装按原有归属规则管理技能文件。普通聊天事件和活动回执不得启动共享驱动。详见 req:guides/agent-plugin-contract#goal-guard。来源为 `12-27-goal-hosts`。
+
+验证：node --test plugins/pi/test/goal.test.mjs plugins/opencode/test/goal.test.mjs npm/stage.test.mjs。
+
 ### 安装器包名 {#installer-package-names}
 
 提示与文档中的安装器包名只能取白名单（opencode/pi/codex）；命令占位符用 `<包名>`，不用 `<host>`/`<adapter>`。`dsh` 是标准组合包，不是 npx 安装器；提示必须与白名单同源。

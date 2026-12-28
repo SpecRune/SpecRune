@@ -28,6 +28,7 @@ import (
 var envContract = map[string]string{
 	// 本工具自有（权威）：写侧/注入侧/读取只用这些名字。
 	"SPECRUNE_REPO":                  "strip-in-test",
+	"SPECRUNE_GOAL_OPERATION":        "strip-in-test",
 	"SPECRUNE_ALLOW_HOMEDIR":         "strip-in-test",
 	"SPECRUNE_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
 	"SPECRUNE_DEVELOPER":             "propagate",

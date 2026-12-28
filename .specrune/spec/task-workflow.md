@@ -116,7 +116,7 @@ finish → archive）不再停下询问；merge 仍归用户、禁止 push base
 记录并写会话记录，不再 prompt。`specrune-finish-work` 不再 ask once：只归档绑定任务，
 其它已完成任务列在会话记录；不确定 dirty path 按无关处理并记录。
 
-**R4 DSH goal 与默认对齐**：`specrune-goal` 技能在 `task start` 确认的同一人类轮创建
+**R4 DSH goal 与默认对齐**：在 DSH 原生目标模式中，`specrune-goal` 技能在 `task start` 确认的同一人类轮创建
 goal（该确认即授权），默认无人值守到归档；`ask_user_question` 只留给硬死锁或用户自有
 决策；评审策略检查点与 `specrune-review` 一致。
 

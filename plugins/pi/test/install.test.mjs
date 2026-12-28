@@ -252,7 +252,7 @@ function expectedRels() {
   const prompts = readdirSync(join(PKG_ROOT, "prompts"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `prompts/${n}`);
-  return ["extensions/specrune/index.ts", ...agents, ...prompts].sort();
+  return ["extensions/specrune/index.ts", "skills/specrune-goal/SKILL.md", ...agents, ...prompts].sort();
 }
 
 function assertInstalled(root) {
@@ -418,7 +418,7 @@ test("project 安装不动用户已有的 settings.json，uninstall 后原样保
     raw,
     "受管安装不得摘除原生包或用户原有的 prompts 目录挂载",
   );
-  for (const dir of ["extensions", "agents", "prompts"]) {
+  for (const dir of ["extensions", "agents", "prompts", "skills"]) {
     assert.ok(!existsSync(join(project, ".pi", dir)), `.pi/${dir}/ 应清理`);
   }
   assert.ok(!existsSync(join(project, ".specrune", ".state")), ".specrune/.state 空目录应被清理");

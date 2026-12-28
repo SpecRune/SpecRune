@@ -28,6 +28,7 @@
 
 | 变量 | 读取点 | 分类 | 语义与备注 |
 |---|---|---|---|
+| `SPECRUNE_GOAL_OPERATION` | `core/internal/cli/task.go` | strip-in-test | 仅由宿主为 session record、task finish 或 task archive 设置本次操作号，模型和验证进程不继承 |
 | `SPECRUNE_REPO` | `core/internal/cli/cli.go`、`plugins/opencode/src/plugin.ts` | strip-in-test | 仓库根覆盖，优先于向上查找；事故源，测试入口剥离 |
 | `SPECRUNE_ALLOW_HOMEDIR` | `core/internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关 |
 | `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `core/internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |

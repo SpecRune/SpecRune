@@ -176,6 +176,7 @@ const BUNDLE_PACKAGES = new Set(["specrune-dsh-host"]);
 const SHARED_LIB_RELS = [
   path.join("lib", "installer-core.mjs"),
   path.join("lib", "platforms.cjs"),
+  ...["goal-runner.mjs", "goal-work.mjs", "goal-control.mjs"].map(file => path.join("lib", file)),
 ];
 
 function copySharedLib(sourceDir, dir) {

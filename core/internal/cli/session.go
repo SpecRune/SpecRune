@@ -102,6 +102,8 @@ func (a *App) sessionHelp() {
 
 选项:
   --title <标题>              会话标题（必填）
+  --repo <路径>               项目根目录（受控 Goal 记录需显式指定）
+  --context-key <键>          指定会话身份（受控 Goal 记录需使用原绑定）
   --summary <摘要>            摘要段落正文
   --commit <oid[,oid...]>     提交 OID（7-40 位十六进制，逗号分隔）；用 - 表示无提交
   --commit-subject <oid=主题> 本地解析不了的提交要显式给出主题（可重复，
@@ -324,7 +326,12 @@ func (a *App) cmdSessionRecord(args []string) error {
 	}
 
 	var res ipc.SessionRecordResult
-	res, err = specrune.AddSession(root, params.Options())
+	opts := params.Options()
+	opts.Goal = boundGoalWrite(flags)
+	if opts.Goal != nil && flags.flag("repo") == "" {
+		return usagef("Goal 会话记录需要显式 --repo")
+	}
+	res, err = specrune.AddSession(root, opts)
 	if err != nil {
 		return err
 	}

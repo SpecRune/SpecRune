@@ -32,7 +32,9 @@
 
 选择共享守卫的工作树以独立的 `.specrune/.runtime/goal-v1.json` 保存本次授权范围、会话和任务绑定、评审基线及待确认动作。它与可裁剪的观察窗口分开。核对与原子替换复用会话锁，不能无锁降级。损坏时保留原件，丢失后旧授权不能重放。中断后由宿主核对既有结果，无法确认时保留待确认状态，不重做。见 req:guides/agent-plugin-contract#goal-guard。
 
-验证：go test ./internal/specrune -run TestGoalGuard。
+四端前台驱动的 `.specrune/.runtime/goal-host-<run>-<revision>.json` 检查点只记录授权摘要、工作树及结果指纹、操作标识和复验进度，不能独立授予许可。写入完成检查点后方可补交同一操作的确认。缺失或损坏不重发。来源为 `12-27-goal-hosts`。
+
+验证：go test ./internal/specrune -run TestGoalGuard，python3 -B docs/goal-guard/hosts.py。
 
 ### 调研文件可显示性 {#research-file-visibility}
 

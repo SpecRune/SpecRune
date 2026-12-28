@@ -130,7 +130,7 @@ specrune task start do-something
 
 ## 宿主内入口
 
-11 个共享技能由 `specrune skills install` 或宿主安装器安装。DSH 和 [受支持的 Codex 安装](plugins/codex/README.md#使用-codex-goal-或-persistent) 还分别提供适配各自宿主的 `specrune-goal`。下表列出常用的共享技能。
+11 个共享技能由 `specrune skills install` 或宿主安装器安装。Codex、DSH、Pi 和 OpenCode 分别随宿主包提供 `specrune-goal`。在 macOS 和 Linux 上，用户可从终端明确授权[四端受控运行](docs/goal-guard/README.md)，逐步实施、独立评审、修复、复验和收尾。现有的 [Codex 原生 Goal 或 Persistent](plugins/codex/README.md#使用-codex-goal-或-persistent) 与 DSH 原生目标仍可单独使用。下表列出常用的共享技能。
 
 | 技能 | 作用 |
 | --- | --- |

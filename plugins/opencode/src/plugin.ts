@@ -1105,6 +1105,12 @@ interface ShellEvent {
   env: Record<string, string>;
 }
 interface Host {
+  skill?: {
+    transform: (edit: (editor: {
+      get: (id: string) => unknown;
+      add: (skill: { id: string; name: string; description: string; path: string; content: string }) => void;
+    }) => void) => Promise<unknown>;
+  };
   location?: { directory?: string };
   session: HostSessionApi & { hook: Hook };
   tool: {
@@ -1159,6 +1165,23 @@ async function installShellIdentity(
 }
 
 const SUBAGENT_CACHE_LIMIT = 64;
+
+// 受管安装的 skills/ 已由宿主发现，只有包入口需要注册自身携带的技能。
+async function registerGoalSkill(ctx: Host) {
+  if (!ctx.skill?.transform || path.basename(fileURLToPath(import.meta.url)) !== "plugin.ts") return;
+  try {
+    const id = "specrune-goal";
+    const file = fileURLToPath(new URL("../skills/specrune-goal/SKILL.md", import.meta.url));
+    const text = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    const match = /^---\nname: specrune-goal\ndescription: (.+)\n---\n+([\s\S]+)$/.exec(text);
+    if (!match) return;
+    await ctx.skill.transform(editor => {
+      if (!editor.get(id)) editor.add({ id, name: id, description: match[1], path: file, content: match[2] });
+    });
+  } catch {
+    // 缺少可选技能接口时，普通注入与回执仍可用。
+  }
+}
 
 // 每个 setup 对应宿主的一次项目加载。回执的熔断、活动与工具配对
 // 都限制在本次加载内，不与上下文注入共享故障计数。
@@ -1225,7 +1248,8 @@ const setup = async (ctx: Host) => {
     if (!(await run.active) && runs.get(ev.sessionID) === run) runs.delete(ev.sessionID);
   });
 
-  await Promise.all([promptHook, contextHook]);
+  // 兼容会在 setup 返回后立即投递首轮事件的宿主，先同步挂好会话钩子。
+  await Promise.all([promptHook, contextHook, registerGoalSkill(ctx)]);
   const explicitShell = await installShellIdentity(ctx, (call) =>
     current(call.sessionID)?.calls.get(callKey(call) ?? "") ?? undefined, repoRoot);
 

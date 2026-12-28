@@ -1,4 +1,5 @@
 import test from "node:test";
+import { codexTurn } from "../src/goal-turn.mjs";
 import assert from "node:assert/strict";
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -13,6 +14,7 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.version, "0.1.0");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.bin["specrune-codex"], "bin/specrune-codex.mjs");
+  assert.equal(pkg.bin["specrune-codex-goal"], "bin/specrune-codex-goal.mjs");
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
   // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
@@ -54,4 +56,43 @@ test("hooks.json 只登记三个本工具事件", () => {
     assert.equal(groups[0].hooks[0].command, "specrune codex-hook", `${event} 命令不符`);
   }
   assert.equal(hooks.hooks.SubagentStart[0].matcher, "^specrune_(implement|check|research)$");
+});
+
+test("共享 Goal 使用独立只读会话，完整结束后才返回唯一提议", async () => {
+  const prompt = "中文\nproposal";
+  const begin = { type: "thread.started", thread_id: "fixture" };
+  const start = { type: "turn.started" };
+  const warning = { type: "item.completed", item: { type: "error", severity: "warning" } };
+  const result = { type: "item.completed", item: { type: "agent_message", text: '{"files":[]}' } };
+  const done = { type: "turn.completed" };
+  const turn = (...items) => codexTurn({
+    prompt,
+    async invoke(file, args, { input }) {
+      assert.equal(file, "codex");
+      assert.deepEqual(args.slice(0, 3), ["--no-daemon", "exec", "--json"]);
+      assert.equal(args.at(-1), "-");
+      assert.equal(input, prompt);
+      assert.ok(!args.includes(prompt));
+      for (const flag of ["--no-subagents", "--ephemeral", "--no-read-memories"]) assert.ok(args.includes(flag));
+      for (const feature of ["shell_tool", "unified_exec", "goals", "apps", "plugins", "multi_agent_v2"]) {
+        assert.equal(args[args.indexOf(feature) - 1], "--disable");
+      }
+      assert.equal(args[args.indexOf("--sandbox") + 1], "read-only");
+      return items.map(item => JSON.stringify(item)).join("\n") + "\n";
+    },
+  });
+  assert.equal(await turn(begin, warning, start, result, done), result.item.text);
+  for (const events of [
+    [start, result, done], [begin, start, done], [begin, start, result], [begin, start, result, result, done],
+    [begin, start, { type: "item.completed", item: { type: "command_execution" } }, result, done],
+    [begin, start, result, { type: "turn.failed" }], [begin, start, result, done, start],
+  ]) await assert.rejects(turn(...events), /Codex/);
+});
+
+test("Codex 技能区分用户终端、Persistent 与原生 Goal 的许可边界", () => {
+  const skill = readFileSync(join(PKG_ROOT, "goal/specrune-goal/SKILL.md"), "utf8");
+  assert.match(skill, /specrune-codex-goal[\s\S]+Never run it, approve its prompts/);
+  assert.match(skill, /goal-v1\.json[\s\S]+codex-goal\//);
+  assert.match(skill, /\*\*Persistent\*\*[^\n]+Do not create a Goal/);
+  assert.match(skill, /\*\*Goal\*\*[^\n]+get_goal[^\n]+create_goal/);
 });

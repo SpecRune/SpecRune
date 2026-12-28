@@ -580,6 +580,15 @@ func (a *App) taskCurrent(args []string) error {
 	return nil
 }
 
+// 只在收尾的三条命令读取。变量即使为空也不能退回无条件的手动写入。
+func boundGoalWrite(flags *argSet) *specrune.GoalWrite {
+	op, ok := os.LookupEnv("SPECRUNE_GOAL_OPERATION")
+	if !ok {
+		return nil
+	}
+	return &specrune.GoalWrite{Operation: op, ContextKey: flags.flag("context-key"), Ref: flags.arg(0)}
+}
+
 func (a *App) taskFinish(args []string) error {
 	flags := parseArgs(args, "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -618,7 +627,7 @@ func (a *App) taskFinish(args []string) error {
 		Bypassed    []string `json:"bypassed"`
 		Warnings    []string `json:"warnings"`
 	}
-	fres, err := specrune.FinishTask(root, contextKey, flags.boolFlag("force"))
+	fres, err := specrune.FinishTaskWithGoal(root, contextKey, flags.boolFlag("force"), boundGoalWrite(flags))
 	if err != nil {
 		return err
 	}
@@ -1332,7 +1341,7 @@ func (a *App) taskArchive(args []string) error {
 		Warnings    []string `json:"warnings"`
 	}
 	ares, err := specrune.ArchiveTask(root, specrune.ArchiveParams{
-		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
+		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit, Goal: boundGoalWrite(flags),
 	})
 	if err != nil {
 		return err

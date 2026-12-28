@@ -23,6 +23,7 @@ import (
 func TestMain(m *testing.M) {
 	for _, name := range []string{
 		"SPECRUNE_REPO",
+		"SPECRUNE_GOAL_OPERATION",
 		specrune.EnvDeveloper,
 		specrune.EnvContextID,
 		specrune.EnvPlatform,

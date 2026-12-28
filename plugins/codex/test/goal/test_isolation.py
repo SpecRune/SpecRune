@@ -154,6 +154,57 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(json.loads(result.stdout)["phase"], phase, result)
 
+    def shared_inspect(self):
+        request = dict(
+            id=1,
+            method="goal.guard",
+            params=dict(
+                repoRoot=str(self.repo),
+                contextKey="codex_" + LOCAL,
+                taskRef=REF,
+                command="inspect",
+            ),
+        )
+        payload = json.dumps(request).encode()
+        out = subprocess.run(
+            [BINARY, "hook-serve"],
+            cwd=self.repo,
+            env=self.environment,
+            input=f"Content-Length: {len(payload)}\r\n\r\n".encode() + payload,
+            capture_output=True,
+            check=True,
+            timeout=10,
+        ).stdout
+        return json.loads(out.split(b"\r\n\r\n", 1)[1])["decision"]
+
+    def test_concurrent_pins_own_one_journal(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            shared = pool.submit(self.shared_inspect)
+            native = pool.submit(self.guard, "pin")
+        decision = shared.result()
+        result = native.result()
+        record = self.receipts.parent / "goal-v1.json"
+        self.assertNotEqual(self.receipts.exists(), record.exists())
+        if self.receipts.exists():
+            self.expect(result, "running")
+            self.assertIn(decision["reason"], ("legacy", "busy"))
+            self.assertEqual(self.shared_inspect()["reason"], "legacy")
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("shared Goal", json.loads(result.stdout)["reason"])
+
+    def test_pin_excludes_shared_guard(self):
+        # The real CLI creates a seed even if this deliberately incomplete
+        # fixture cannot authorize. Never interpret or erase that record.
+        record = self.receipts.parent / "goal-v1.json"
+        self.assertFalse(self.shared_inspect()["allow"])
+        before = record.read_bytes()
+        denied = self.guard("pin")
+        self.assertNotEqual(denied.returncode, 0)
+        self.assertIn("shared Goal", json.loads(denied.stdout)["reason"])
+        self.assertFalse(self.receipts.exists())
+        self.assertEqual(record.read_bytes(), before)
+
     def inject(self, shell, action="finish"):
         # Resolve all injection targets against the original repo. The coordinator may
         # execute a scratch CLI in a different cwd, which must stay independent.

@@ -16,6 +16,10 @@ carries no workflow breadcrumb — read it yourself (see *Every round*).
 changes the task status, never substitutes for `task finish`, and never redefines
 what "done" means.
 
+## Separate terminal mode
+
+When the user chooses the shared foreground controller, explain `specrune-dsh-goal --help` and stop here. The user operates it in a trusted worktree on macOS or Linux. Never invoke it or confirm its prompts on the user's behalf. It uses independent headless sessions and its own cancellation and recovery. Do not create or continue a native goal for that worktree in parallel. If a shared run is unresolved, have the user check its status before continuing. The remaining instructions apply to DSH native goals only.
+
 ## When to use
 
 - The user confirmed `specrune task start` (the last human confirmation; Phases 2-3

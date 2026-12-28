@@ -69,6 +69,7 @@ export function injectBundledBinary(source, binPath) {
 }
 
 export const PLUGIN_REL = "plugins/specrune.ts";
+const GOAL_SKILL = "skills/specrune-goal/SKILL.md";
 const AGENTS_REL = "agents";
 const COMMANDS_SRC = "commands";
 const COMMANDS_REL = "commands/specrune";
@@ -146,6 +147,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
     { rel: PLUGIN_REL, content },
     ...listMarkdown(AGENTS_REL, "agents"),
     ...listMarkdown(COMMANDS_SRC, COMMANDS_REL),
+    { rel: GOAL_SKILL, content: readFileSync(join(PKG_ROOT, GOAL_SKILL), "utf8") },
   ];
 }
 
@@ -173,7 +175,7 @@ export function resolveTargets(opts) {
   };
 }
 
-// installedAt 是互斥检测的探针：插件入口、agents、commands 都算安装痕迹。
+// installedAt 是互斥检测的探针：插件入口、agents、commands 和 Goal 技能都算安装痕迹。
 function installedAt(root) {
   const found = [];
   for (const file of templateFiles("")) {

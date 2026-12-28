@@ -196,7 +196,13 @@
 
 可信宿主在主会话确认目标和分项权限后，才可使用 `session.context` 宣告的 `goalGuard=1` 和 `goal.guard`。工作树、绑定、任务代次、规划和流程必须连续。只采纳首次持久化本次操作的允许响应。重复、超时、撤权、证据不足均不得执行。验证评审须关联本次独立轮次、最终裁决与问题复验，工具回执无权放行。完成与归档各自核对磁盘结果。宿主负责取得并复核授权、实际执行、撤权和恢复，手动任务不受影响。详见 `docs/goal-guard/README.md`。来源为 `12-26-shared-goal-guard`。
 
-验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs。
+四端共享前台入口仅从用户终端取得明确范围，按已绑定身份执行。`session.context` 的 `goalBoundWrites=1` 表示支持在 `session record --no-commit`、`task finish` 和 `task archive --no-commit` 的会话锁内复核原任务、绑定及 `SPECRUNE_GOAL_OPERATION`。该变量只约束这三个子进程。受管会话记录使用 `goal-<operation>` 作为幂等键，拒绝重放及覆盖待完成的手动记录。缺此能力不得受控收尾。普通手动命令不变。前台入口用 `snapshot show <id> --full --json` 核对编译正文和快照，任何角色缺清单、裁剪或漏项时不得派发。清单条目必须交付非空正文。按快照的 appendix.startLine 确定正文边界，省略的附录、标题栏和导航指针均不算正文。来源为 `12-27-goal-hosts`。
+
+受控替换文件须在改名前恢复已经核实的普通权限位。umask 只决定新增文件的权限。恢复与提交时发现外部权限改动须停止。
+
+验证依据与模型摘要分开。先从完整 UTF-8 标准输出和标准错误分别提取所有含指定标识的断言行，去掉行首尾空白，保留分流、顺序与重复次数。只把指纹写进检查点。独立检查及修复前重跑必须复现同一失败，不能从截短、拼接后的展示日志重建证据。失败断言总长超过摘要预算则暂停。验证须包含长日志前缀、跨流断句与只有附录的规范反例。
+
+验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs 和 python3 -B docs/goal-guard/hosts.py。
 
 ## 兼容规则 {#compatibility}
 

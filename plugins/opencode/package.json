@@ -7,7 +7,8 @@
     "./server": "./src/plugin.ts"
   },
   "bin": {
-    "specrune-opencode": "bin/specrune-opencode.mjs"
+    "specrune-opencode": "bin/specrune-opencode.mjs",
+    "specrune-opencode-goal": "bin/specrune-opencode-goal.mjs"
   },
   "files": [
     "bin",
@@ -15,6 +16,7 @@
     "lib",
     "agents",
     "commands",
+    "skills",
     "README.md"
   ],
   "engines": {

@@ -1,14 +1,16 @@
 {
   "name": "specrune-pi",
   "version": "0.0.0",
-  "description": "SpecRune 的 Pi 原生扩展包与安装器，共用扩展和命令模板。安装器另行部署共享技能与子代理角色。",
+  "description": "SpecRune 的 Pi 原生扩展包与安装器，共用扩展、命令模板和受控 Goal 技能。安装器另行部署共享技能与子代理角色。",
   "type": "module",
   "bin": {
-    "specrune-pi": "bin/specrune-pi.mjs"
+    "specrune-pi": "bin/specrune-pi.mjs",
+    "specrune-pi-goal": "bin/specrune-pi-goal.mjs"
   },
   "pi": {
     "extensions": ["./src/extension.ts"],
-    "prompts": ["./prompts"]
+    "prompts": ["./prompts"],
+    "skills": ["./skills"]
   },
   "files": [
     "bin",
@@ -16,6 +18,7 @@
     "lib",
     "agents",
     "prompts",
+    "skills",
     "README.md"
   ],
   "engines": {

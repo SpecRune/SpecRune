@@ -69,6 +69,8 @@ type CommitEvidence struct {
 
 // SessionRecordOptions 是一次「记录会话」的输入。
 type SessionRecordOptions struct {
+	// Goal 仅供受管 finish 步骤的会话记录使用，不复用手动记录的 Pending 重试语义。
+	Goal *GoalWrite
 	// Title 是会话标题（记录的 title 字段与时间线标题）。
 	Title string
 	// Commit 是逗号分隔的提交 OID（每个 7-40 位十六进制），`-` 表示无提交。
@@ -679,6 +681,22 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		summary = "Session summary was not supplied."
 	}
 
+	// 一直持锁到记录落盘，期间无法切换任务或撤销本次操作。
+	if opts.Goal != nil {
+		if !opts.NoCommit || opts.Goal.ContextKey != opts.ContextKey || opts.IdempotencyKey != "" {
+			return out, errGoalWrite
+		}
+		lock, err := lockSessions(repoRoot)
+		if err != nil {
+			return out, err
+		}
+		defer lock.release()
+		opts.IdempotencyKey = "goal-" + opts.Goal.Operation
+		if err := opts.Goal.checkRecord(repoRoot, lock, opts.IdempotencyKey); err != nil {
+			return out, err
+		}
+	}
+
 	activeRef := ResolveActiveTaskFull(repoRoot, ResolveOptions{
 		ContextKeyOverride:      opts.ContextKey,
 		AllowEnvironmentContext: true,
@@ -704,6 +722,9 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 
 	// 重试收敛：同 session 的 Pending 记录覆盖（Completed 记录不动），否则新 ID。
 	existingPath, existingRec, exists := findSessionRecordBySession(repoRoot, session)
+	if opts.Goal != nil && exists {
+		return out, errGoalWrite
+	}
 	now := time.Now()
 	id, created := existingRec.ID, existingRec.Created
 	if !exists {

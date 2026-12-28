@@ -90,9 +90,11 @@ func goalBaseline(raw []byte) reviewBaseline { return reviewBaseline{len(raw), H
 
 func (s *goalState) current(root, key string) bool {
 	// 归档本身会移走任务并清除指针，确认时查目标目录。
-	if s.Pending == "archive" {
-		return true
-	}
+	return s.Pending == "archive" || s.bound(root, key)
+}
+
+// 归档写入前仍须验证原绑定。只有确认结果时才允许任务已搬走。
+func (s *goalState) bound(root, key string) bool {
 	task, err := workflowBinding(root, key, s.Ref)
 	if err != nil || task.ref != s.Ref || task.id != s.Task || task.binding != s.Binding {
 		return false

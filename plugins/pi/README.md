@@ -4,7 +4,7 @@ SpecRune 的 Pi Agent 宿主扩展与安装器。
 
 ## 选择安装入口
 
-Pi 原生包提供扩展和三个命令模板。需要同时部署共享技能和子代理角色时，使用下方的 npx 安装器。两种入口共用 `src/extension.ts`，都需要能找到独立的 SpecRune CLI。运行时依次检查 `SPECRUNE_BIN`、PATH、安装器记录的路径和兼容的平台包。原生包不会安装 CLI 或初始化项目。
+Pi 原生包提供扩展、三个命令模板和 Pi 专用的 `specrune-goal` 技能。需要同时部署共享技能和子代理角色时，使用下方的 npx 安装器。两种入口共用 `src/extension.ts`，都需要能找到独立的 SpecRune CLI。运行时依次检查 `SPECRUNE_BIN`、PATH、安装器记录的路径和兼容的平台包。原生包不会安装 CLI 或初始化项目。
 
 ### Pi 原生包
 
@@ -30,7 +30,7 @@ cd <项目>
 npx specrune-pi install --developer 你的名字
 ```
 
-global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skills/`）：
+global 模式用 `-g`，装一次所有项目共用（共享技能在 `~/.agents/skills/`）：
 
 ```bash
 npx specrune-pi install -g
@@ -42,7 +42,7 @@ npx specrune-pi install -g
 
 ### 安装模式与四宿主矩阵
 
-`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
+`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。共享技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
 
 | 适配器 | npm 包 | global | project |
 |---|---|---|---|
@@ -54,7 +54,7 @@ npx specrune-pi install -g
 本适配器是 `pi`，两种 scope 都支持：
 
 - **project**（默认）：`.specrune/`、`.agents/skills/` 与 `.pi/` 都在项目内。
-- **global**（`-g`）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`。
+- **global**（`-g`）：项目里只有 `.specrune/`，共享技能在 `~/.agents/skills/`。
 
 Windows 完整示例（PowerShell）：
 
@@ -63,17 +63,18 @@ cd C:\path\to\project
 npx specrune-pi install --developer "你的名字"
 ```
 
-技能由 CLI 统一安装：`specrune skills install --adapter pi --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入。
+共享技能由 CLI 统一安装：`specrune skills install --adapter pi --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入。
 
-安装器写入三类内容：
+安装器写入四类内容：
 
 | 内容 | 位置（global） | 说明 |
 |---|---|---|
 | `extensions/specrune/index.ts` | `~/.pi/agent/extensions/specrune/` | 逐轮注入与子代理派发 |
 | `agents/specrune-*.md` | `~/.pi/agent/agents/` | implement / check / research 子代理的角色定义；由子代理扩展读取，Pi 本体不内置子代理 |
 | `prompts/specrune-*.md` | `~/.pi/agent/prompts/` | `/specrune-start` 等命令；薄指针，正文在技能里 |
+| `skills/specrune-goal/SKILL.md` | `~/.pi/agent/skills/specrune-goal/` | Pi 专用 Goal 操作说明，由本插件管理 |
 
-Pi 自动发现宿主目录下的 `extensions/` 与 `prompts/`（项目级 `.pi/` 同理），不需要在
+Pi 自动发现宿主目录下的 `extensions/`、`prompts/` 和 `skills/`（项目级 `.pi/` 同理），不需要在
 配置里登记。`agents/` 不由 Pi 本体读取——Pi 不内置子代理，角色
 文件由用户另装的子代理扩展按其规则读取——同样不需要登记。
 
@@ -82,6 +83,25 @@ Pi 自动发现宿主目录下的 `extensions/` 与 `prompts/`（项目级 `.pi/
 
 Pi 开了 `enableSkillCommands`，技能另以 `/skill:<name>` 进 `/` 列表；正文只留一份在技能里，
 避免 prompt 与技能两个入口各自升级。
+
+## 受控 Goal
+
+[前台命令](../../docs/goal-guard/README.md)适用于 macOS 和 Linux。首次预览即建立共享记录，请使用与 Codex 专用守卫分开的工作树。
+
+在 Pi 主会话中运行 `specrune task current --json`，取得当前已激活任务的 `contextKey` 和完整的 `taskRef`。可用 `/skill:specrune-goal` 查看操作说明。技能只提供指导，普通对话和工作流回执都不会启动续轮。
+
+由用户在同一可信工作树的终端运行 `specrune-pi-goal --help`。如果未全局安装，用 `node /path/to/package/bin/specrune-pi-goal.mjs` 调用已核实来源的解包文件，或以 `npx --package=specrune-pi -- specrune-pi-goal` 为命令前缀。仅安装 Pi 扩展不会把终端命令加入 PATH。
+
+以下示例用 `result.txt` 和项目已有的 `check.mjs` 预览。请替换为实际绑定、允许修改的文件和已经检查过的验证命令。
+
+```sh
+specrune-pi-goal preview --context-key pi_EXAMPLE --task .specrune/tasks/01-01-example \
+  --file result.txt --verify '["node","check.mjs"]'
+```
+
+核对任务、文件、验证命令和模型后，将 `preview` 换成 `run` 并在终端确认。只按需添加 `--commit`、`--finish` 和 `--archive`，归档需要同时授权完成。前台驱动会按许可推进，保留运行号。查看、撤权和恢复分别使用 `status`、`cancel`、`resume`，传入原 `--context-key`、`--task` 与 `--run`，其余参数以帮助为准。结果不明时先核实，避免重复执行。
+
+每步调用独立的 Pi 非交互会话。Pi 1.6.0 在该路径不保存会话、不加载扩展、项目上下文或 MCP，也不启用工具。`--offline` 仅禁用启动时联网。任务材料与指定文件仍会交给用户配置的默认模型，可能产生费用。需要扩展提供的模型在此路径不可用。验证命令由本地驱动执行，请只选自己信任的命令。
 
 ## 命令
 

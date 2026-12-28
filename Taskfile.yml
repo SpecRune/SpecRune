@@ -57,7 +57,7 @@ tasks:
   npm:test:
     desc: npm 打包、发布脚本、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
     cmds:
-      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
+      - node --test npm/cli/test/goal.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
   codex:goal:test:
     desc: 检查独立的 Codex Goal 模块并生成当前平台的测试程序
@@ -73,8 +73,8 @@ tasks:
     # 显式列文件而不是用 shell 通配：task 在 Windows 上的默认 shell 不保证
     # 展开 glob，漏跑的测试与通过的测试在输出里长得一样。
     cmds:
-      - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/workflow.test.mjs
-      - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs plugins/pi/test/workflow.test.mjs
+      - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/workflow.test.mjs plugins/opencode/test/goal.test.mjs
+      - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs plugins/pi/test/workflow.test.mjs plugins/pi/test/goal.test.mjs
       - node docs/workflow-receipts/replay.mjs docs/workflow-receipts/pi-v1.json docs/workflow-receipts/opencode-v1.json
       # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。

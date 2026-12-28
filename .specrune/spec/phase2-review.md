@@ -147,7 +147,7 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 把它当用户改过的文件保护。改模板时只手工同步变化的句子，逐字与渲染结果一致；不要 `--force`（会冲掉
 定制），不手改哈希。未跑过 check 的旧任务没有
 `review.md`；第一轮 check 创建它，trivial 任务不受影响。`Proof:` 行只是账本里的一种事件，存量 `review.md`
-不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。DSH 的 `specrune-goal` 技能同步新契约：
+不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。DSH 的 `specrune-goal` 技能在原生目标模式同步新契约：
 `task start` 确认的同一人类轮创建 goal，评审策略检查点与 `specrune-review` 一致，不再 3 轮交账本。
 
 验证：go test ./internal/specrune ./internal/cli（workflow sync 与模板哈希断言）。

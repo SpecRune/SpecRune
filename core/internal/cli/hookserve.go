@@ -259,6 +259,7 @@ type hookResponse struct {
 	Skipped          bool                     `json:"skipped,omitempty"`
 	Status           string                   `json:"status,omitempty"`
 	GoalGuard        int                      `json:"goalGuard,omitempty"`
+	GoalBoundWrites  int                      `json:"goalBoundWrites,omitempty"`
 	Decision         *specrune.GoalDecision   `json:"decision,omitempty"`
 	WorkflowReceipts int                      `json:"workflowReceipts,omitempty"`
 	Window           *specrune.WorkflowWindow `json:"window,omitempty"`
@@ -287,6 +288,7 @@ func (a *App) hookDispatchObserved(method string, params json.RawMessage, resp *
 		resp.Volatile = res.Volatile
 		resp.Status = res.Status
 		resp.GoalGuard = 1
+		resp.GoalBoundWrites = 1
 		resp.WorkflowReceipts = specrune.WorkflowSchema
 	case "goal.guard", "workflow.record", "workflow.read":
 		return a.hookWorkflow(method, params, resp)

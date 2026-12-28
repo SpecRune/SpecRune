@@ -930,8 +930,16 @@ func lockTaskStatus(repoRoot, taskDir string, original os.FileInfo) (*kernelLock
 //
 // 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
 func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) {
+	return FinishTaskWithGoal(repoRoot, contextKey, force, nil)
+}
+
+// FinishTaskWithGoal 对受管写入额外核对一次性操作和原绑定。
+func FinishTaskWithGoal(repoRoot, contextKey string, force bool, goal *GoalWrite) (*FinishResult, error) {
 	active, binding := resolveActiveBinding(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
 	res := &FinishResult{}
+	if goal != nil && (force || active.TaskRef == "" || goal.Ref != active.TaskRef || goal.ContextKey != contextKey) {
+		return nil, errGoalWrite
+	}
 	if active.TaskRef == "" {
 		return res, nil
 	}
@@ -960,12 +968,15 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 
 	expected := observeWorkflow(repoRoot)
 	var err error
-	expected.workflowTask, err = writeFinishStatus(repoRoot, contextKey, taskJSON, binding, force, res)
+	expected.workflowTask, err = writeFinishStatus(repoRoot, contextKey, taskJSON, binding, force, res, goal)
 	if err != nil {
 		return nil, err
 	}
 	res.Completed = true
 	recordWorkflowTask(repoRoot, contextKey, expected, "finish")
+	if goal != nil {
+		return res, nil
+	}
 
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
@@ -974,7 +985,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 	return res, nil
 }
 
-func writeFinishStatus(repoRoot, contextKey, taskJSON, binding string, force bool, res *FinishResult) (workflowTask, error) {
+func writeFinishStatus(repoRoot, contextKey, taskJSON, binding string, force bool, res *FinishResult, goal *GoalWrite) (workflowTask, error) {
 	dir := filepath.Dir(taskJSON)
 	original, err := taskDirectoryInfo(dir)
 	if err != nil {
@@ -986,6 +997,9 @@ func writeFinishStatus(repoRoot, contextKey, taskJSON, binding string, force boo
 	}
 	defer lock.release()
 	active, current := resolveActiveBinding(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
+	if err := goal.checkLocked(repoRoot, lock, "finish", active.TaskRef); err != nil {
+		return workflowTask{}, err
+	}
 	if active.TaskRef != res.PreviousRef || current != binding {
 		return workflowTask{}, fmt.Errorf("活跃任务已变更，未完成: %s", res.PreviousRef)
 	}
@@ -1033,7 +1047,8 @@ func writeFinishStatus(repoRoot, contextKey, taskJSON, binding string, force boo
 
 // ArchiveParams 是归档输入。
 type ArchiveParams struct {
-	Ref string
+	Goal *GoalWrite
+	Ref  string
 	// SkipBranchValidation 跳过分支元数据校验。它放行归档但不改元数据：自相矛盾或
 	// 缺失的分支字段仍原样记录。
 	SkipBranchValidation bool
@@ -1086,7 +1101,10 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	res := &ArchiveResult{DirName: dirName}
 	var modifiedChildren []string
 	clearRef := RelativeTaskRef(taskDir, repoRoot)
-	change, err := beginSessionChange(repoRoot, clearRef, "", original)
+	if p.Goal != nil && (!p.NoCommit || p.SkipBranchValidation || p.Ref != clearRef) {
+		return nil, errGoalWrite
+	}
+	change, err := beginGoalSessionChange(repoRoot, clearRef, "", original, p.Goal)
 	if err != nil {
 		return nil, err
 	}
@@ -1199,6 +1217,9 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 		}
 	}
 
+	if p.Goal != nil {
+		return res, nil
+	}
 	if hErr := RunTaskHooks("after_archive", filepath.Join(dest, FileTaskJSON), repoRoot, cfg); hErr != nil {
 		res.Warnings = append(res.Warnings, hErr.Error())
 	}

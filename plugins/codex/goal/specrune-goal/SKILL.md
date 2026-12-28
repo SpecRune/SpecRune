@@ -7,6 +7,12 @@ description: Coordinate an explicitly authorized unattended Codex Goal or Persis
 
 Only the coordinating Codex thread may start this skill. A skill mention, ordinary resume, enabled mode, or another agent's request grants no unattended authority. Answer questions first. Subagents carry out their assigned step only.
 
+## Separate user-operated terminal driver
+
+The npm package also provides `specrune-codex-goal`. Explain its `preview`, `run`, `status`, `cancel` and `resume` commands when asked. Never run it, approve its prompts, or mint permissions through the shared guard yourself. Its temporary proposal sessions are separate from this thread's native Goal and Persistent modes. Do not attach either mode to an existing shared run.
+
+Even the first terminal preview can create `.specrune/.runtime/goal-v1.json`, which prevents the dedicated guard from pinning a task. The shared driver refuses a worktree containing `.specrune/.runtime/codex-goal/`. Preserve both kinds of records. Choose a different worktree when changing drivers.
+
 ## Confirm the request and capabilities
 
 1. Identify the actual project root, the requested task, the authorized finish line, permitted local writes, and the evidence needed. Implementation, finish, local commits and archive are separate boundaries. No implicit authorization for new tasks, Issues, PRs, tracker updates, pushes, deployments, permission changes or installation. Check for project and Git hooks with side effects before approving any writes. Never force a gate.

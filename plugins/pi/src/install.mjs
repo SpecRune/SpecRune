@@ -70,8 +70,9 @@ export function injectBundledBinary(source, binPath) {
 export const EXTENSION_REL = "extensions/specrune/index.ts";
 export const AGENTS_REL = "agents";
 export const PROMPTS_REL = "prompts";
+const GOAL_SKILL = "skills/specrune-goal/SKILL.md";
 export const SETTINGS_REL = "settings.json";
-// Pi 自动发现 extensions/ 与 prompts/，安装器不写 settings.json。这两条只用来
+// Pi 自动发现 extensions/、prompts/ 与 skills/，安装器不写 settings.json。这两条只用来
 // 识别并摘除旧版安装器留下的条目。
 export const EXTENSION_MOUNT = "./extensions/specrune/index.ts";
 export const PROMPTS_MOUNT = "./prompts";
@@ -109,8 +110,8 @@ const USAGE = `specrune-pi — 把 SpecRune 的 Pi 扩展装进宿主目录
 ${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
-Pi 自动发现 extensions/ 与 prompts/；agents/ 是子代理扩展读取角色定义的约定目录，
-Pi 本体不内置子代理。安装器往这三个约定目录落文件，并记一份安装状态。
+Pi 自动发现 extensions/、prompts/ 与 skills/；agents/ 是子代理扩展读取角色定义的约定目录，
+Pi 本体不内置子代理。安装器往这四个约定目录落文件，并记一份安装状态。
 uninstall 只摘掉 settings.json 里能确认归属的旧版挂载，保留其它配置。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
@@ -129,7 +130,7 @@ function listMarkdown(dir) {
 }
 
 // templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：Pi 自动
-// 发现扩展与 prompts，安装器不写它；旧版留下的挂载只在 uninstall 时按键擦除，
+// 发现扩展、技能与 prompts，安装器不写它；旧版留下的挂载只在 uninstall 时按键擦除，
 // 不能按「整文件哈希」删除。
 //
 // 只有 global 安装把解析到的本机二进制注入扩展：project 的扩展文件通常随仓库
@@ -146,6 +147,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
     { rel: EXTENSION_REL, content },
     ...listMarkdown(AGENTS_REL),
     ...listMarkdown(PROMPTS_REL),
+    { rel: GOAL_SKILL, content: readFileSync(join(PKG_ROOT, GOAL_SKILL), "utf8") },
   ];
 }
 
@@ -256,7 +258,7 @@ function settingsPath(targets) {
   return join(targets.root, SETTINGS_REL);
 }
 
-// installedAt 是互斥检测的探针：扩展、agents、prompts，以及旧版安装器写进
+// installedAt 是互斥检测的探针：扩展、agents、prompts、Goal 技能，以及旧版安装器写进
 // settings.json 的扩展挂载都算；`./prompts` 太通用，单独出现不算。
 function installedAt(root) {
   const found = [];

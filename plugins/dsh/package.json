@@ -11,7 +11,8 @@
     "./locale/*.json": "./locale/*.json"
   },
   "bin": {
-    "specrune-dsh": "bin/specrune-dsh.mjs"
+    "specrune-dsh": "bin/specrune-dsh.mjs",
+    "specrune-dsh-goal": "bin/specrune-dsh-goal.mjs"
   },
   "files": [
     "bin",

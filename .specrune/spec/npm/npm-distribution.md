@@ -6,6 +6,8 @@
 
 父包 `specrune` 提供 JS 启动器与安装器共享核心，六个平台包各携带一个 Go 二进制；平台包只通过 `optionalDependencies` 精确锁同版本并声明 os/cpu，不声明 `exports`，其 `bin` 键不能与父包全局 shim 争名。插件安装器共享核心由 stage 复制进各包 `lib`，安装器只保留适配差异；标准 DSH 组合包改为精确 `dependencies.specrune`。安装器无参数等价 `install`（只读入口 help/version/status/dry-run 除外），Go 主 CLI 无参数打印帮助并退 0，两者不要合并。project 安装缺工作流文件时先调用自带 CLI `init`，失败则不写宿主文件；dry-run 不写盘。安装器解析共享 CLI 时优先显式 `SPECRUNE_BIN`/环境，再 PATH 和全局布局；找不到或版本不足时仅交互非 CI 可补装，否则给可操作命令并非零退出，不能留半装状态。各宿主运行时文件只写 CLI 绝对路径或占位符，不复制二进制；具体落点与解析链见 req:upgrade-contract#installer-self-update、req:guides/platform-registry#installer-package-names。
 
+四个宿主包各带独立的 `specrune-<host>-goal` 终端入口和专属技能。stage 向三个安装器复制前台驱动模块，DSH 通过精确版本的 CLI 依赖读取同一套模块。来源为 `12-27-goal-hosts`。
+
 `specrune-codex` 随包提供 Codex 专属 Goal 技能。stage 从独立 Go 模块构建 macOS 和 Linux 的 x64、arm64 程序，忽略开发机已有的 native 目录。用户无需运行额外的安装脚本。
 
 验证：node --test npm/stage.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/npx-bootstrap.test.mjs。

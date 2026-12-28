@@ -142,8 +142,17 @@ type sessionChange struct {
 }
 
 func beginSessionChange(root, ref, movedTo string, original os.FileInfo) (*sessionChange, error) {
+	return beginGoalSessionChange(root, ref, movedTo, original, nil)
+}
+
+func beginGoalSessionChange(root, ref, movedTo string, original os.FileInfo, goal *GoalWrite) (*sessionChange, error) {
 	lock, err := lockSessions(root)
 	if err != nil {
+		return nil, err
+	}
+	// savePendingSessions 会使旧指针暂时不可读，必须先在同一把锁内核对。
+	if err := goal.checkLocked(root, lock, "archive", ref); err != nil {
+		lock.release()
 		return nil, err
 	}
 	plan, err := planTaskSessions(root, ref, movedTo, original)

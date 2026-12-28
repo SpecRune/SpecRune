@@ -59,3 +59,14 @@ test("Pi 原生入口直接加载扩展和三条带前缀的命令", () => {
   const prompts = readdirSync(join(PKG_ROOT, pkg.pi.prompts[0])).filter((n) => n.endsWith(".md"));
   assert.deepEqual(prompts.sort(), ["specrune-finish-work.md", "specrune-next.md", "specrune-start.md"]);
 });
+
+test("Pi 原生与项目技能同源，显式入口由用户调用", () => {
+  assert.deepEqual(pkg.pi.skills, ["./skills"]);
+  assert.ok(pkg.files.includes("skills"));
+  assert.equal(pkg.bin["specrune-pi-goal"], "bin/specrune-pi-goal.mjs");
+  const rel = "skills/specrune-goal/SKILL.md";
+  const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+  assert.match(text, /^---\nname: specrune-goal\ndescription: .+\n---\n/);
+  assert.match(text, /specrune-pi-goal/);
+  assert.equal(readFileSync(resolve(PKG_ROOT, "../../.pi", rel), "utf8"), text);
+});

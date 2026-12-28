@@ -415,6 +415,14 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
       assert.ok(fs.existsSync(path.join(dir, rel)), `${plugin.name} 缺资产 ${rel}`);
     }
 
+    const goal = "specrune-" + plugin.source + "-goal";
+    assert.equal(pkg.bin[goal], "bin/" + goal + ".mjs");
+    assert.ok(fs.existsSync(path.join(dir, pkg.bin[goal])));
+    for (const file of ["goal-runner.mjs", "goal-work.mjs", "goal-control.mjs"]) {
+      const owner = plugin.source === "dsh" ? path.join(outDir, "specrune") : dir;
+      assert.deepEqual(fs.readFileSync(path.join(owner, "lib", file)),
+        fs.readFileSync(path.join(npmDir, "cli", "lib", file)));
+    }
     const binPath = path.join(dir, plugin.binFile);
     assert.ok(fs.existsSync(binPath), `${plugin.name} 缺少入口 ${plugin.binFile}`);
     if (!isWindows) {
@@ -425,7 +433,7 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
   const opencode = readJson(path.join(outDir, "specrune-opencode", "package.json"));
   assert.equal(opencode.exports?.["./server"], "./src/plugin.ts");
   const pi = readJson(path.join(outDir, "specrune-pi", "package.json"));
-  assert.deepEqual(pi.pi, { extensions: ["./src/extension.ts"], prompts: ["./prompts"] });
+  assert.deepEqual(pi.pi, { extensions: ["./src/extension.ts"], prompts: ["./prompts"], skills: ["./skills"] });
   const dshDir = path.join(outDir, "specrune-dsh-host");
   const dsh = readJson(path.join(dshDir, "package.json"));
   assert.deepEqual(dsh.dsh, { manifestVersion: 1, bundle: { patch: "./cordis.patch.yml" } });

@@ -183,6 +183,22 @@ func save(s doc) {
 	check(lock.Sync())
 }
 
+// Serialize the first native pin with goal.guard's inspect/authorize.
+// Both use the CLI session lock. Keep the two journals mutually exclusive
+// without interpreting, migrating, or removing another guard's records.
+func reserveNativeGuard() {
+	check(os.MkdirAll(safe(runtimeDir), 0700))
+	name := safe(filepath.Join(runtimeDir, "sessions.lock"))
+	f := must(os.OpenFile(name, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600))
+	defer func() { _ = f.Close() }()
+	held := must(f.Stat())
+	require(held.Mode().IsRegular(), "invalid session lock")
+	waitLock(f, 3*time.Second)
+	require(os.SameFile(held, must(os.Lstat(safe(name)))), "session lock replaced")
+	require(!exists(filepath.Join(runtimeDir, "goal-v1.json")), "shared Goal record exists, use a separate worktree")
+	check(os.MkdirAll(safe(stateDir), 0700))
+}
+
 func prepare(action string) {
 	root = must(filepath.EvalSymlinks(must(os.Getwd())))
 	spec = filepath.Join(root, ".specrune")
@@ -209,7 +225,7 @@ func prepare(action string) {
 	safe(stateDir)
 	run(root, 0, "git", "check-ignore", "-q", "--", must(filepath.Rel(root, receipt(thread))))
 	if action == "pin" {
-		check(os.MkdirAll(stateDir, 0700))
+		reserveNativeGuard()
 	}
 	require(exists(stateDir), "no guard state in this worktree")
 	if action == "stage" {

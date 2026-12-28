@@ -216,7 +216,7 @@ function expectedRels() {
   const commands = readdirSync(join(PKG_ROOT, "commands"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `commands/specrune/${n}`);
-  return [PLUGIN_REL, ...agents, ...commands].sort();
+  return [PLUGIN_REL, ...agents, ...commands, "skills/specrune-goal/SKILL.md"].sort();
 }
 
 function assertInstalled(root) {
@@ -543,7 +543,7 @@ test("注入路径变化时按更新覆盖，不判成用户改动", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stderr, /--force/, "注入路径变化是升级，不是用户改动");
   assert.match(res.stdout, /更新 1 /);
-  assert.match(res.stdout, /未变 6/);
+  assert.ok(res.stdout.includes(`未变 ${expectedRels().length - 1}`));
 
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.ok(plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));

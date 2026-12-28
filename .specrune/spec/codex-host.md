@@ -27,6 +27,8 @@ CLI 已不再识别平台专属 init 旗标；旧 CLI 写下的文件需用户�
 
 首次绑定前还没有回执。支持 Goal 的平台在项目和可见全局插件变更期间须与运行时互斥，从回执和资产检查持续到写入或回滚结束。锁不可用时停止。自动沿用全局安装时，显式项目目录不能遮住调用目录里的活动任务。两处不可见的仓库仍需用户确认。混合所有权的 `hooks.json` 若含解码后重名的键，安装和卸载须保留原文并失败。独立 `goal install` 只允许与项目清单及模板一致的会话命令共存，不迁移会话 Hook。
 
+Codex 专用 Goal 初始化与共享守卫首次探测在同一会话锁下互斥。任一记录存在时都不得创建另一种记录。首次预览也会建立共享记录。来源为 `12-27-goal-hosts`。
+
 Goal 与 Persistent 都需要本轮明确授权。检查同一会话、任务和工作树，分别核对实施、收尾、提交及归档权限。先复核验收和评审证据，归档后核对实际提交。中断或撤权时保留现场。Bash 前置检查只覆盖宿主交给它的命令，不承担通用系统隔离。用户端无需安装 Python 或 Go。
 
 验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs plugins/codex/test/goal-install.test.mjs，隔离回归见 `plugins/codex/test/goal/test_isolation.py`。

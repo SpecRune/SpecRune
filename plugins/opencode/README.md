@@ -80,10 +80,11 @@ npx specrune-opencode install --developer "你的名字"
 
 技能由 CLI 统一安装：`specrune skills install --adapter opencode --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
 
-安装器写入三类文件：
+安装器写入四类文件：
 
 | 文件 | 位置（global） | 说明 |
 |---|---|---|
+| `skills/specrune-goal/SKILL.md` | `~/.config/opencode/skills/` | OpenCode 专属的 Goal 操作说明 |
 | `plugins/specrune.ts` | `~/.config/opencode/plugins/` | 逐轮注入、工作流回执和兼容的 shell 身份传递 |
 | `agents/specrune-*.md` | `~/.config/opencode/agents/` | implement / check / research 子代理 |
 | `commands/specrune/*.md` | `~/.config/opencode/commands/specrune/` | `/specrune/start` 等命令；薄指针，正文在技能里 |
@@ -96,6 +97,16 @@ npx specrune-opencode install --developer "你的名字"
 状态写在 `<配置根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/opencode.json`），记录 `{ protocol, version, cli, cliPath, files }`。
 运行时插件读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的卸载、重装与运行期定位。
+
+## 在终端使用受控 Goal
+
+[前台命令](../../docs/goal-guard/README.md)适用于 macOS 和 Linux。首次预览即建立共享记录，请使用与 Codex 专用守卫分开的工作树。
+
+`specrune-goal` 技能说明如何在当前主会话核实任务，由用户在终端启动。项目安装放在 `.opencode/skills/specrune-goal/`，全局安装放在 OpenCode 配置根的 `skills/`。原生包在已启用的项目通过 OpenCode 2.6.7 的 `skill.transform` 注册同一份技能。独立的 `specrune skills install` 只处理共享技能。
+
+在主会话中先查看 `specrune task current --json`。确认工作树、分支和已激活的叶任务后，在项目根目录运行 `specrune-opencode-goal --help`。通过 npx 安装时可使用 `npx --package=specrune-opencode -- specrune-opencode-goal --help`。先用 `preview` 核对准确的 `--context-key`、`--task`、所选文件和验证命令。用 `run` 在前台确认并启动。提交、完成和归档各自需要授权。保留运行编号，用原身份、任务与 `--run` 查询 `status`、撤销 `cancel` 或恢复 `resume`。遇到结果未知的操作，先检查已有结果，不要重复运行或删除状态。
+
+每次实施、检查或修复都通过 `opencode run --standalone` 开启新会话，关闭工具和分享，使用临时工作目录，覆盖子进程的 `OPENCODE_CONFIG_CONTENT`。请先确认可信的 OpenCode 全局配置、插件和默认模型。任务资料及选择的文件将交给该模型，可能产生费用并保存在本地会话历史中。只有同一消息中带正常终态的单步文本回复会进入下一层校验。退出前台进程不会在原聊天窗口继续执行，普通插件也不会因收到事件而启动 Goal。
 
 ## 命令
 

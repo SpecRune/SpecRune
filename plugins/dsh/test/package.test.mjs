@@ -696,3 +696,15 @@ test("apply → quarantineLegacy：旧安装被隔离，state 原地保留（假
     else process.env.DSH_HOME = saved;
   }
 });
+
+test("独立 Goal 前台驱动与 DSH 原生目标不叠加", () => {
+  const entry = pkg.bin["specrune-dsh-goal"];
+  assert.equal(entry, "bin/specrune-dsh-goal.mjs");
+  const runner = readFileSync(join(PKG_ROOT, entry), "utf8");
+  assert.match(runner, /"headless", "--patch", patch, "--permission-mode", "read-only", "--approval-policy", "never"/);
+  assert.ok(runner.includes("DSH_HOME: join(cwd"));
+  const yaml = readFileSync(join(PKG_ROOT, "bin/goal-no-tools.yml"), "utf8");
+  for (const id of ["goal-round-driver", "tool-goal", "tool-bash", "tool-subagent", "tool-fs", "tool-web"]) {
+    assert.ok(yaml.includes("- id: " + id + "\n  disabled: true"));
+  }
+});
