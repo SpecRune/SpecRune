@@ -12,6 +12,11 @@ export function requireThat(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+export function isProjectPath(name) {
+  return typeof name === "string" && name.length < 512 &&
+    name.split("/").every(p => /^[\p{L}\p{N}_[(\-][\p{L}\p{N}._ ()[\]\-]*$/u.test(p) && !/[. ]$/.test(p));
+}
+
 export async function consent(summary) {
   requireThat(process.stdin.isTTY && process.stderr.isTTY, "必须在用户终端确认，不能通过管道授权");
   const code = randomBytes(4).toString("hex");
@@ -27,6 +32,11 @@ export async function consent(summary) {
   if (summary.tests.length) console.error("仅测试步骤可写", quote(summary.tests));
   if (summary.context.length) console.error("只读文件", quote(summary.context));
   if (summary.materials) console.error("任务材料", quote(summary.materials), "清单验收项", summary.criteria);
+  if (summary.deliverables && Object.keys(summary.deliverables).length) {
+    console.error("逐项交付文件", quote(summary.deliverables));
+  }
+  if (summary.profile) console.error("验证配置", quote(summary.profile.name));
+  if (summary.checks) console.error("逐项成功行", quote(summary.checks));
   console.error("验证命令", quote(summary.verify));
   if (summary.assertion) console.error("预期失败断言", quote(summary.assertion));
   console.error(summary.notice);
@@ -159,7 +169,7 @@ export class InvalidProposal extends Error {}
 
 // JSON.parse 会覆盖重复字段。有效 JSON 里的每个字符串外冒号对应一个成员，
 // 与解码后的成员总数对照也能发现不同转义写出的同名键。
-function uniqueObject(json) {
+export function uniqueObject(json) {
   let members = 0;
   const result = JSON.parse(json, (_, value) => {
     if (value && typeof value === "object" && !Array.isArray(value)) members += Object.keys(value).length;

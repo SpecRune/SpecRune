@@ -19,7 +19,7 @@ func TestGoalGuardBridge(t *testing.T) {
 	}
 	got := serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", key), call(root), call(other)})
 	if got[0]["goalGuard"] != float64(1) || got[0]["goalBoundWrites"] != float64(1) ||
-		got[0]["goalWorkflow"] != float64(1) || got[0]["workflowReceipts"] != float64(1) {
+		got[0]["goalWorkflow"] != float64(1) || got[0]["goalRecheck"] != float64(1) || got[0]["workflowReceipts"] != float64(1) {
 		t.Fatal("需要同时保留上下文、回执和 Goal 能力")
 	}
 	if got[1]["decision"] == nil || got[1]["decision"].(map[string]any)["allow"] != false || got[2]["error"] == nil {

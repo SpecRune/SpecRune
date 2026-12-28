@@ -20,7 +20,12 @@ what "done" means.
 
 When the user chooses the shared foreground controller, explain `specrune-dsh-goal --help` and stop here. The user operates it in a trusted worktree on macOS or Linux. Never invoke it or confirm its prompts on the user's behalf. It uses independent headless sessions and its own cancellation and recovery. Do not create or continue a native goal for that worktree in parallel. If a shared run is unresolved, have the user check its status before continuing. The remaining instructions apply to DSH native goals only.
 
-Keep an existing matching native goal in its original session. For the separate terminal mode, the user can inspect the scope with `preview` and find a lost run ID with `specrune-dsh-goal status --current --context-key KEY`. Neither takes a reservation. Use the exact original `--run` for `resume` or `cancel`. A pending action needs evidence before any further work.
+Keep an existing matching native goal in its original session. For the separate terminal mode, the user can inspect the scope with `preview` and find a lost run ID with `specrune-dsh-goal status --current --context-key KEY`. Neither takes a reservation. Use the exact original `--run` for `cancel` or explicit `--task` recovery. A pending action needs evidence before any further work.
+
+- Compare the preview's `deliverables` with the checklist, including continuation lines and optional files. Require a citation for each required file. Users can choose a trusted `--verify @verify.json` profile with a command, an optional assertion and exact standard output lines for individual criteria.
+- With the original binding, use `resume --current` and the verified key. Supply the missing inputs from `requiredFlags` or reuse the full original parameters. After archive clears the binding, use `resume --task REF --context-key KEY --run ID` with the original values and required inputs to confirm the existing result.
+- For `add-assertion`, identify a real failure line before suggesting a marker. For `retry-checks`, check missing lines and environmental changes. Two consecutive successful checks are required before review.
+- Resuming a new closing step requires confirmation and fresh verification. For `recheck`, investigate the failure first. For `inspect`, preserve the worktree and check the evidence manually. Silent failures cannot supply a marker. Missing evidence from an older review blocks new closing actions. Never extend the original permissions or repeat an uncertain write.
 
 ## When to use
 
@@ -164,6 +169,10 @@ project's actual workflow and dispatch mode. Dispatch specrune_implement /
 specrune_check when required. Never invent a step.
 Keep the original worktree, approved scope and any local-only limit.
 Report the active step and the evidence at each review or change of phase.
+Verify each named deliverable against its own evidence. After a pause,
+reconcile attempted writes first. Before a new finish, commit or archive,
+repeat approved checks that are safe to run again. Stop on failure or
+uncertainty.
 
 After dispatching a sub-agent, end the round. Do not `sleep` and poll for it: the
 next goal round is already queued, and it starts by reading review.md and

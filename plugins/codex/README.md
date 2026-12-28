@@ -78,7 +78,7 @@ npx specrune-codex plugin uninstall
 specrune-codex-goal preview --context-key "$KEY" --task "$REF" --file result.txt --verify '["node","check.mjs"]'
 ```
 
-预览不派发模型。用户在终端明确批准 `run` 后，每份提议都会通过独立、临时的 `codex exec` 会话生成。使用只读沙箱并停用内置 shell、网页搜索、插件、应用和原生 Goal。请先核对受信的本机配置、MCP、模型服务与可发送的材料。命令需要支持这些选项的 Codex CLI。缺能力、会话异常或结果不明时停止。可用 `specrune-codex-goal status --current --context-key "$KEY"` 找回同一绑定的运行号。取消和恢复用 `cancel` 和 `resume`，带原 `--run`，具体参数见 `specrune-codex-goal --help`。模型不得自行批准或启动该命令。
+预览不派发模型。用户在终端明确批准 `run` 后，每份提议都会通过独立、临时的 `codex exec` 会话生成。使用只读沙箱并停用内置 shell、网页搜索、插件、应用和原生 Goal。请先核对受信的本机配置、MCP、模型服务与可发送的材料。命令需要支持这些选项的 Codex CLI。缺能力、会话异常或结果不明时停止。可用 `specrune-codex-goal status --current --context-key "$KEY"` 找回同一绑定的运行号。同一绑定可用 `resume --current --context-key KEY` 按 `requiredFlags` 补充原参数。在受信项目中用 `--verify @verify.json` 可复用验证配置。撤权和按任务引用接续要带原 `--run`。复审后恢复到收尾会先复验，详见[交付物与恢复说明](../../docs/goal-guard/README.md)。模型不得自行批准或启动该命令。
 
 ## 使用 Codex Goal 或 Persistent
 

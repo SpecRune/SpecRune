@@ -124,8 +124,14 @@ func (s *goalState) inspect(root, key string) GoalDecision {
 	return s.decision("active")
 }
 
+// recheck 仅持有当前收尾步骤的验证权。Next 不变，写操作仍要另取一次许可。
+func (s *goalState) mayRecheck() bool {
+	return s.Round > 0 && (s.Next == "commit" || s.Next == "finish" || s.Next == "archive") &&
+		slices.Contains(s.Grants, s.Next)
+}
+
 func (s *goalState) matches(in GoalInput) bool {
-	return s.Pending != "" && in.Action == s.Pending && in.Operation == s.Operation && in.Step == s.step(s.Pending)
+	return s.Pending != "" && in.Action == s.Pending && in.Operation == s.Operation && in.Step == s.step(s.Next)
 }
 
 func GoalGuard(root, key string, in GoalInput) GoalDecision {
@@ -225,7 +231,9 @@ func GoalGuard(root, key string, in GoalInput) GoalDecision {
 		if s.Pending != "" {
 			return s.decision("pending")
 		}
-		if !slices.Contains(s.Grants, in.Action) || in.Action != s.Next || in.Step != s.step(in.Action) {
+		allowed := in.Action == s.Next && slices.Contains(s.Grants, in.Action) ||
+			in.Action == "recheck" && s.mayRecheck()
+		if !allowed || in.Step != s.step(s.Next) {
 			return s.decision("denied")
 		}
 		var id [16]byte

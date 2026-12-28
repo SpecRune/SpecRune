@@ -5,14 +5,12 @@ import {
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { digest, execute, InvalidProposal, proposal, requireThat } from "./goal-control.mjs";
-import { acceptanceCriteria, fixes, review, supportedClaim } from "./goal-review.mjs";
+import { digest, execute, InvalidProposal, isProjectPath, proposal, requireThat } from "./goal-control.mjs";
+import { acceptanceCriteria, deliverables, fixes, review, supportedClaim, verifyDeliverables } from "./goal-review.mjs";
 
 const max = 512 * 1024;
 export function safePath(name) {
-  const valid = typeof name === "string" && name.length < 512 &&
-    name.split("/").every(p => /^[\p{L}\p{N}_-][\p{L}\p{N}._-]*$/u.test(p) && !p.endsWith("."));
-  requireThat(valid, "文件必须是项目相对路径，不得含隐藏目录或特殊路径");
+  requireThat(isProjectPath(name), "文件必须是项目相对路径，不得含隐藏目录或特殊路径");
 }
 
 function read(root, name) {
@@ -56,21 +54,52 @@ export function changes(before, writable, writes) {
   return after;
 }
 
+const logLimit = 4096;
+
+// 每个合法标识都是某段单行文本的子串。整段匹配已超预算时，缩短标识只会命中更多行。
+function canAddAssertion(lines) {
+  const seen = new Set();
+  // 从末尾找失败行，至多扫描完整输出 16 次，避免大量不同短行都命中超长行时反复扫描。
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (line.length > logLimit) continue;
+    for (const marker of line.split(/[\x00-\x1f\x7f\u2028\u2029]/)) {
+      if (!marker.trim() || seen.has(marker)) continue;
+      if (seen.size === 16) return false;
+      seen.add(marker);
+      let size = -1;
+      for (const candidate of lines) {
+        if (candidate.includes(marker)) size += candidate.length + 1;
+        if (size > logLimit) break;
+      }
+      if (size <= logLimit) return true;
+    }
+  }
+  return false;
+}
+
 // 分流核实全部断言。检查点只记录指纹，给模型的摘要不参与复验。
-export function verificationResult({ code, stdout, stderr }, assertion) {
+export function verificationResult({ code, stdout, stderr }, assertion, checks) {
   const streams = [stdout, stderr];
   const summary = { code, digest: digest([code, ...streams]) };
   if (code === 0) {
-    summary.log = streams.join("\n").slice(-4096);
-    return { summary, failure: null };
+    summary.log = streams.join("\n").slice(-logLimit);
+    return { summary, failure: null, missing: missingChecks(stdout, checks) };
   }
-  requireThat(code === 1 && assertion, "验证异常或缺少预期失败断言，暂停执行");
-  const groups = streams.map(text => text.split(/\r?\n/).map(s => s.trim()).filter(s => s.includes(assertion)));
+  requireThat(code === 1, "验证程序异常退出，请先核实环境及文件，不能自动重试");
+  const groups = streams.map(text => text.split(/\r?\n/).map(s => s.trim()).filter(s => assertion ? s.includes(assertion) : s));
   const lines = groups.flat();
+  if (!assertion) return { summary, needsAssertion: canAddAssertion(lines) };
   requireThat(lines.length > 0, "验证输出缺少预期失败断言");
   summary.log = lines.join("\n");
-  requireThat(summary.log.length <= 4096, "失败断言超出摘要上限，请缩小验证范围");
+  requireThat(summary.log.length <= logLimit, "失败断言超出摘要上限，请缩小验证范围");
   return { summary, failure: digest(groups), lines };
+}
+
+function missingChecks(stdout, checks) {
+  if (!checks) return [];
+  const lines = new Set(stdout.split(/\r?\n/));
+  return Object.keys(checks).filter(id => !lines.has(checks[id]));
 }
 
 export function git(...args) {
@@ -116,8 +145,10 @@ function modes(root, names) {
   });
 }
 
+export const closing = action => ["commit", "finish", "archive"].includes(action);
+
 // 无工具模型无法自行补读被裁掉的文件。发送任何材料前，先对照两份编译快照。
-export function materials(api, { root, key, taskRef }) {
+export function materials(api, { root, key, taskRef, writable, checks }, state = {}) {
   const paths = new Set();
   const sources = new Map();
   function load(role) {
@@ -155,8 +186,11 @@ export function materials(api, { root, key, taskRef }) {
   }
   const implement = load("implement");
   const check = load("check");
-  const criteria = acceptanceCriteria(read(root, taskRef + "/prd.md"));
-  return { implement, check, paths: [...paths], validate, criteria };
+  const criteria = acceptanceCriteria(read(root, taskRef + "/prd.md"), { includeContinuations: true });
+  requireThat(Object.keys(checks ?? {}).every(id => Number(id.slice(2)) <= criteria.length),
+    "验证配置包含清单之外的验收编号，请检查 PRD 和 checks");
+  const required = deliverables(criteria, writable, { afterReview: closing(state.next) });
+  return { implement, check, paths: [...paths], validate, criteria, deliverables: required };
 }
 
 export function snapshot(options) {
@@ -195,12 +229,34 @@ const shape = {
   test: 'Write a failing test. Return {"writes":[{"path":"...","text":"complete new file contents"}]}.',
   implement: 'Implement the approved task. Return {"writes":[{"path":"...","text":"complete new file contents"}]}. Only if already satisfied, return {"writes":[],"unchanged":"file:line specific existing implementation"} with a real line of a writable file. Do not manufacture changes.',
   fix: 'Fix every open finding. Return {"writes":[{"path":"...","text":"complete new file contents"}],"fixes":{"F1":{"change":"...","proof":"file:line failingAssertion observed failure"}}}. Cite a real non-empty line in files before applying the change. Follow file:line with one exact failing verification output line from failingLog. Use real evidence only.',
-  review: 'You are a fresh independent specrune-check. Compare original (null means absent) with files. Verify earlier fixes first, then every requirement, regression risk and whether specs need changes. Return {"verdict":"green","findings":[],"verified":{},"reopened":{},"acceptance":{}}. For each prior open id give evidence in exactly one of verified or reopened, keyed by id. For green, acceptance must map each element of criteria, in order, to distinct evidence, e.g. {"AC1":"file:line specific observation"}. Cite real, non-empty, 1-based lines in files. For defects, insufficient evidence or failed checks return red with new findings [{"location":"file:line","evidence":"...","reason":"..."}] or reopened ids. Use single-line evidence. Do not copy secrets or logs into evidence.',
+  review: 'You are a fresh independent specrune-check. Compare original (null means absent) with files. Verify earlier fixes first, then every requirement, regression risk and whether specs need changes. Return {"verdict":"green","findings":[],"verified":{},"reopened":{},"acceptance":{}}. For each prior open id give evidence in exactly one of verified or reopened, keyed by id. For green, acceptance must map each element of criteria, in order, to distinct evidence, e.g. {"AC1":"file:line specific observation"}. Cite real, non-empty, 1-based lines in files. Include a citation to every file named for that AC in deliverables. For multiple files use an array of these evidence strings. Preserve spaces inside filenames. For defects, insufficient evidence or failed checks return red with new findings [{"location":"file:line","evidence":"...","reason":"..."}] or reopened ids. Use single-line evidence. Do not copy secrets or logs into evidence.',
 };
+
+function runCheck({ root, verify }, current) {
+  const env = { ...process.env, SPECRUNE_REPO: root };
+  delete env.SPECRUNE_GOAL_OPERATION;
+  return execute(verify[0], verify.slice(1), { cwd: root, env, current, verification: true });
+}
+
+// 重新核对当前交付物。旧运行没有提供所需位置时，不能用早先的结论收尾。
+export function confirmDeliverables(options, contexts, record) {
+  if (record.requirements) requireThat(record.requirements === digest([contexts.criteria, contexts.deliverables]),
+    "验收清单或交付文件映射与复审时不一致，请先人工核查");
+  if (!Object.keys(contexts.deliverables).length) return;
+  verifyDeliverables(contexts.deliverables, files(options.root, options.writable), record.locations);
+}
 
 export async function work(adapter, options, api, state, record, current, contexts) {
   const action = state.pending;
-  const { root, taskRef, writable, context, verify } = options;
+  const { root, taskRef, writable, context } = options;
+  if (closing(action) || action === "recheck") confirmDeliverables(options, contexts, record);
+  if (action === "recheck") {
+    const { code, stdout, stderr } = await runCheck(options, current);
+    current();
+    const missing = code === 0 ? missingChecks(stdout, options.checks) : [];
+    record.recheck = { passed: code === 0 && !missing.length, code, digest: digest([code, stdout, stderr]), missing };
+    return record.recheck;
+  }
   if (action === "commit") {
     record.commit = commit(options, current, record);
     return record.commit || ["unchanged", record.snapshot.head];
@@ -213,7 +269,7 @@ export async function work(adapter, options, api, state, record, current, contex
     api.record(state.operation, "--title", "SpecRune Goal " + taskRef, "--commit", record.commit || "-",
       "--summary", "Independent review passed in round " + state.round +
         (record.unchanged ? " (already satisfied)" : "") + ". See review.md for findings" + checks + ".",
-      "--test", verified, "--no-commit");
+      "--test", verified + (record.recheck?.passed ? " Rechecked on resume " + record.recheck.digest : ""), "--no-commit");
     current();
     const result = api.task(state.operation, "finish", taskRef);
     requireThat(result.completed && result.previousRef === taskRef && !result.bypassed?.length, "任务完成结果不匹配");
@@ -237,13 +293,52 @@ export async function work(adapter, options, api, state, record, current, contex
       digest(files(root, names)) === digest(expected) && read(root, ledger) === baseline &&
       git("rev-parse", "HEAD") === record.snapshot.head, "任务文件或 HEAD 在执行期间改变");
   }
-  const env = { ...process.env, SPECRUNE_REPO: root };
-  delete env.SPECRUNE_GOAL_OPERATION;
   async function check() {
-    const result = await execute(verify[0], verify.slice(1), { cwd: root, env, current, verification: true });
-    return verificationResult(result, options.assertion);
+    const result = await runCheck(options, current);
+    if (action === "review" && record.lastCheck?.code === 0 && result.code === 1) {
+      record.retryChecks = {};
+      throw new InvalidProposal("验证由成功变为失败，请核实环境与原命令");
+    }
+    if (action === "review" && record.needsAssertion) {
+      unchanged(before);
+      // 首次失败未带标识，只有遇到同一次失败的完整输出才允许补充断言。
+      if (!options.assertion || result.code !== 1 || digest([result.code, result.stdout, result.stderr]) !== record.lastCheck.digest) {
+        throw new InvalidProposal("未复现首次验证失败，请核实验证条件和 --assertion");
+      }
+      let failed;
+      try { failed = verificationResult(result, options.assertion); }
+      catch { throw new InvalidProposal("失败标识没有对应的可核实输出，请核实 --assertion"); }
+      record.failure = failed.failure;
+      delete record.needsAssertion;
+      return failed;
+    }
+    return verificationResult(result, options.assertion, options.checks);
   }
-  const checked = action === "review" ? await check() : undefined;
+  let checked;
+  if (action === "review") {
+    try {
+      // 上次没有两份有效的成功结果，重新确认后从第一份开始。每次都核对现场。
+      const attempts = record.retryChecks ? 2 : 1;
+      for (let i = 0; i < attempts; i++) {
+        checked = await check();
+        if (record.lastCheck?.code === 0 && checked.missing?.length) {
+          record.retryChecks = { missing: checked.missing };
+          throw new InvalidProposal("验证未输出成功行 " + checked.missing.join(", "));
+        }
+        if (i + 1 < attempts) {
+          unchanged(before);
+          record.lastCheck = { code: checked.summary.code, digest: checked.summary.digest };
+        }
+      }
+      delete record.retryChecks;
+    } catch (error) {
+      if (error instanceof InvalidProposal) {
+        unchanged(before);
+        error.beforeProposal = true;
+      }
+      throw error;
+    }
+  }
   unchanged(before);
   const role = action === "review" ? "check" : "implement";
   const verification = checked?.summary;
@@ -263,7 +358,9 @@ export async function work(adapter, options, api, state, record, current, contex
     checked ? 'Only for non-blocking observations unrelated to unmet requirements, a finding may include "severity":"minor" or "nit" and "defer":"specific reason". All other findings stay open. Never defer an acceptance criterion.' : "",
     shape[action], state.round >= 3 ? "Strategy checkpoint: re-read requirements, specs and all failed rounds. Use a different approach. Do not weaken acceptance criteria." : "",
     JSON.stringify({ action, step: state.step, writable: allowed, files: before, task: contexts[role], review: baseline,
-      criteria: contexts.criteria, original: checked ? originalFiles(writable, record.snapshot.head) : undefined,
+      criteria: contexts.criteria, deliverables: contexts.deliverables,
+      checkedCriteria: verification?.code === 0 ? Object.keys(options.checks ?? {}) : undefined,
+      original: checked ? originalFiles(writable, record.snapshot.head) : undefined,
       assertion: options.assertion, previousCheck: record.lastCheck, failingLog: repeated?.summary.log,
       open: record.open.ids, verification }),
   ].join("\n");
@@ -279,7 +376,7 @@ export async function work(adapter, options, api, state, record, current, contex
     let round;
     try {
       round = review(result, state, record.open, verification.code === 0, {
-        files: before, criteria: contexts.criteria, head: record.snapshot.head, digest: verification.digest,
+        files: before, criteria: contexts.criteria, deliverables: contexts.deliverables, head: record.snapshot.head, digest: verification.digest,
       });
       requireThat(Buffer.byteLength((baseline || "") + round.text) <= max, "评审记录超出文件上限");
     } catch (error) {
@@ -287,7 +384,11 @@ export async function work(adapter, options, api, state, record, current, contex
     }
     appendFileSync(join(root, ledger), round.text);
     record.open = round.open;
-    if (!round.open.ids.length) record.verified = verification.digest;
+    if (!round.open.ids.length) {
+      record.verified = verification.digest;
+      record.locations = round.locations;
+      record.requirements = digest([contexts.criteria, contexts.deliverables]);
+    }
     return;
   }
   const noChange = action === "implement" && Array.isArray(result.writes) && !result.writes.length;
@@ -335,10 +436,12 @@ export async function work(adapter, options, api, state, record, current, contex
   const tested = await check();
   unchanged(after);
   if (action === "test") requireThat(tested.failure, "TDD 必须先复现预期断言失败");
-  if (noChange && tested.failure) throw new InvalidProposal("验证未通过，不能接受无需修改的提议");
+  if (noChange && tested.summary.code !== 0) throw new InvalidProposal("验证未通过，不能接受无需修改的提议");
   record.unchanged = noChange;
   record.lastCheck = { code: tested.summary.code, digest: tested.summary.digest };
   record.failure = tested.failure;
+  if (tested.needsAssertion) record.needsAssertion = true;
+  if (tested.missing?.length) record.retryChecks = { missing: tested.missing };
   record.snapshot.data = digest(after);
   if (note) appendFileSync(join(root, ledger), note);
   return [digest(after), tested.summary.digest];

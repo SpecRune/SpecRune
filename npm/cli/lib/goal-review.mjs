@@ -1,4 +1,4 @@
-import { requireThat } from "./goal-control.mjs";
+import { isProjectPath, requireThat } from "./goal-control.mjs";
 
 function column(prefix, n = 0) {
   for (const c of prefix) n += c === "\t" ? 4 - n % 4 : 1;
@@ -24,7 +24,7 @@ function listBody(body, indent, levels, previous) {
     indent = column(list[0], indent);
     const padding = indent - end;
     // 空列表项和首行是缩进代码的列表项，都以标记后一列作为正文起点。
-    levels.push(padding >= 1 && padding <= 4 ? indent : end + 1);
+    levels.push({ base: padding >= 1 && padding <= 4 ? indent : end + 1, paragraphs: levels.at(-1).paragraphs });
     if (padding > 4) return { body: null };
     body = body.slice(list[0].length);
   }
@@ -194,9 +194,9 @@ function acceptanceTitle(text) {
 }
 
 // 沿用 PRD 二级标题和任务清单约定。忽略示例代码，保留已勾选条目，按出现顺序编号。
-export function acceptanceCriteria(prd) {
+export function acceptanceCriteria(prd, { includeContinuations = false } = {}) {
   const criteria = [];
-  const levels = [0];
+  const levels = [{ base: 0 }];
   let active = false;
   let fence;
   let html;
@@ -230,8 +230,8 @@ export function acceptanceCriteria(prd) {
     if (rawTail) checkRawText(item, true);
     // 列表内的围栏随列表项结束。顶层或列表正文再缩进四列就是代码，不能开关围栏。
     const dropped = [];
-    while (indent < levels.at(-1)) dropped.push(levels.pop());
-    const base = levels.at(-1);
+    while (indent < levels.at(-1).base) dropped.push(levels.pop());
+    const { base } = levels.at(-1);
     const heading = base === 0 && indent < 4 && /^##[ \t]+(.+)$/s.exec(item);
     if (html) {
       requireThat(base === html.base, htmlHint);
@@ -246,7 +246,10 @@ export function acceptanceCriteria(prd) {
     }
     if (indent - base >= 4) {
       // 缩进代码不能打断已有段落。
-      if (previous?.base === base && previous.kind !== "table") block = previous;
+      if (previous?.base === base && previous.kind !== "table") {
+        block = previous;
+        block.paragraph?.push(item);
+      }
       continue;
     }
     if (fence && base === fence.base) {
@@ -261,72 +264,219 @@ export function acceptanceCriteria(prd) {
       "PRD 验收节内的单横线含义不明，请在列表前加空行或用 ## 明确标题");
     const { body, unordered } = listBody(item, indent, levels, priorTask ? undefined : sameLevel);
     if (body === null) continue;
+    const level = levels.at(-1);
     if (!body) {
-      block = { kind: "emptyItem", base: levels.at(-1) };
+      block = { kind: "emptyItem", base: level.base };
       continue;
     }
     const context = sameLevel ?? (previous?.lazy ? { kind: "uncertain" } : undefined);
     const end = htmlEnd(body, body === item ? context : undefined);
     if (end) {
-      if (!end(body)) html = { end, base: levels.at(-1), closed: end === untilBlank && hasClosingTag(body) };
+      if (!end(body)) html = { end, base: level.base, closed: end === untilBlank && hasClosingTag(body) };
       continue;
     }
     const marker = openingFence(body);
     if (marker) {
-      fence = { marker, base: levels.at(-1) };
+      fence = { marker, base: level.base };
       continue;
     }
+    let content = body;
     if (heading) {
       active = acceptanceTitle(heading[1]);
     } else if (active && checkbox.test(body)) {
       requireThat(body !== item || !inParagraph, "PRD 验收项无法打断普通段落，请在清单前加空行");
       const check = body !== item && /^\[[ \txX]\][ \t]+(.+)$/s.exec(body);
       const label = check && visibleText(check[1]);
-      if (unordered && check) nestedTask = taskBlock(check[1], levels.at(-1));
+      if (unordered && check) nestedTask = taskBlock(check[1], level.base);
       requireThat(label, nestedTask ? taskHint : "验收项格式不明或没有正文，请先核对 PRD");
-      criteria.push(label);
+      if (includeContinuations) {
+        level.paragraphs = [];
+        criteria.push(level.paragraphs);
+        content = check[1];
+      } else criteria.push(label);
     }
-    block = textBlock(body, levels.at(-1), body === item ? previous : undefined, dropped.at(-1));
+    block = textBlock(body, level.base, body === item ? previous : undefined, dropped.at(-1)?.base);
     // 省略列表缩进的普通续行仍属于原段落，后续块可以重新缩进到原列表层级。
     if (block?.lazy) {
       nestedTask = priorTask;
       while (dropped.length) levels.push(dropped.pop());
     }
+    // 普通子清单沿用父项，子复选框独立编号。退层后继续归到仍在列表内的那一项。
+    const paragraphs = levels.at(-1).paragraphs;
+    if (paragraphs && block?.kind === "paragraph") {
+      if (body === item && previous?.paragraph) block.paragraph = previous.paragraph;
+      else {
+        block.paragraph = [];
+        paragraphs.push(block.paragraph);
+      }
+      block.paragraph.push(content);
+    }
   }
   requireThat(!html || html.end === untilBlank, htmlHint);
+  // 在段落内合并软换行再去除行内注释，保留字面路径中的空格。
+  if (includeContinuations) return criteria.map(parts => parts.map(lines => visibleText(lines.join(" "))).filter(Boolean).join("\n"));
   return criteria;
 }
 
-function verifyLocation(location, files) {
-  const match = /^(\S+):([1-9]\d*)$/.exec(location);
+// 只消费当前文件的完整后置条件。未闭合的括注或紧接下一路径的操作属于后文。
+function optionalSuffix(after, hasNext) {
+  const tail = after.trimStart().replace(/^[*”’）):：]+/, "").trimStart();
+  const note = /^[（(]([^（）()]*)[）)]/.exec(tail);
+  const stop = /[，,。.;；、!?！？\n]|\band\b|[和及与]/i.exec(tail);
+  if (!note && !stop && hasNext) return 0;
+  const right = (note?.[1] ?? tail.slice(0, stop?.index)).trim();
+  if (/^(?:(?:为|是)?(?:可选|备选|非必需|非必须)|可省略|保持不变)$/.test(right) ||
+    /^(?:无需|不需要|不要求|不必|可不|不应|不得|不)(?:生成|交付|存在|创建|修改|更新|提供)?$/.test(right) ||
+    /^(?:(?:is )?(?:optional|an alternative|not (?:required|needed|mandatory))|(?:may|can) be (?:absent|omitted))$/i.test(right) ||
+    /^if (?:needed|necessary|desired)$/i.test(right) ||
+    /^(?:must|should) (?:remain unchanged|not (?:exist|be (?:created|modified|changed|required)))$/i.test(right)) {
+    return after.length - tail.length + (note?.[0].length ?? right.length);
+  }
+  return 0;
+}
+
+function deliveryIntent(before, after) {
+  const left = before.trim().replace(/[:：*“‘（(]+$/, "").trimEnd();
+  const right = after.trim().replace(/^[*”’）):：]+/, "").trimStart();
+  const either = /^(?:[(（]\s*)?(?:or|或|或者)$/i;
+  if (either.test(left) || either.test(right) || (/\bleave$/i.test(left) && /^unchanged\b/i.test(right))) return "local";
+  const verb = left.replace(/文件$|\b(?:(?:an?|the) )?(?:new )?file(?: named)?$/i, "").trimEnd();
+  const create = /(?:新增|新建|添加|创建|生成|交付|提供|\b(?:create|add|generate|deliver|produce|provide|write))$/i;
+  const prefix = verb.replace(create, "")
+    .replace(/(?:修改|更新|写入|\b(?:require|modify|change|edit|touch|include|creating|changing|modifying|touching))$/i, "")
+    .trimEnd().replace(/[:：]$/, "").trimEnd();
+  if (/(?:可选[项的地]?|备选的?|按需|无需|不必|不用|不要|不需要|不要求|禁止|不得|不再|不应|不|删除|移除)$/.test(prefix) ||
+    /\b(?:optional(?:ly)?|alternative|not|cannot|(?:do|must|should|ca)n['’]t|never|without|no need (?:to|for)|no changes to|skip|delete|remove)$/i.test(prefix)) return "optional";
+  if (/[（(]\s*(?:可选[项的地]?|备选|按需|optional(?:ly)?|if (?:needed|necessary|desired))\s*[）)]$/i.test(prefix)) return "local";
+  if (/(?:如何|能否|可以|\b(?:how to|whether to|can|could|may))$/i.test(prefix)) return "mention";
+  return create.test(verb) ? "create" : "mention";
+}
+
+// 中文动词和助词可与拉丁文件名紧邻，其他字母或数字不能截成独立文件名。
+function continuesWord(char, edge) {
+  return char && /[\p{L}\p{M}\p{N}]/u.test(char) &&
+    !(/\p{Script=Han}/u.test(char) && !/\p{Script=Han}/u.test(edge));
+}
+
+export function deliverables(criteria, writable, { afterReview = false } = {}) {
+  const result = {};
+  // 优先取最长的字面路径，避免把 User Guide.md 同时认成 Guide.md。
+  const names = [...writable].sort((a, b) => b.length - a.length)
+    .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const quoted = /`[^`]+`|"[^"]+"|(?<!\w)'[^']+'|“[^”]+”|‘[^’]+’/;
+  // 链接按目标识别。标签可以包含 [id]，路径可以包含 (tabs) 或用尖括号包住空格。
+  const link = /!?\[(?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])*\]\((<[^<>\r\n]+>|(?:[^()\s]|\([^()\s]*\))+)\)/;
+  const bare = /(?:(?:\[[\w.[\]-]+\]|\([\w.-]+\))\/)?[\w-][\w.()/[\]\-]*\.[A-Za-z][\w-]*/;
+  const startPath = /(?<![\w./\\-])(?:\.\/)?/;
+  const endPath = /(?![\w/\\-]|\.(?=\S))/;
+  const pattern = new RegExp("(" + quoted.source + ")|" + link.source + "|" + startPath.source +
+    "(?:" + [...names, bare.source].join("|") + ")" + endPath.source, "gu");
+  const allowed = new Set(writable);
+  for (const [i, item] of criteria.entries()) {
+    const key = "AC" + (i + 1);
+    const found = new Set();
+    const matches = [];
+    for (const match of item.matchAll(pattern)) {
+      const name = match[1] ? match[1].slice(1, -1) : match[2]?.replace(/^<|>$/g, "").split("#", 1)[0] ?? match[0];
+      const path = name.replace(/^\.\//, "");
+      // 未选择的路径只对明显的文件名检查创建指令，不读取文件，也不扩展授权。
+      if (!allowed.has(path) && (!/\.[a-z][\w-]*$/i.test(path) || !isProjectPath(path))) continue;
+      const start = match.index;
+      const end = start + match[0].length;
+      if (!match[1] && !match[2]) {
+        if (continuesWord(item[end], path.at(-1))) continue;
+        if (continuesWord(item[start - 1], path[0]) &&
+          deliveryIntent(item.slice(0, start), item.slice(end)) !== "create") continue;
+      }
+      matches.push({ start, end, path });
+    }
+    let intent = "mention";
+    let cursor = 0;
+    for (const [j, { start, end, path }] of matches.entries()) {
+      const before = item.slice(cursor, start);
+      const after = item.slice(end, matches[j + 1]?.start);
+      const suffix = optionalSuffix(after, j + 1 < matches.length);
+      cursor = end + suffix;
+      const current = deliveryIntent(before, after);
+      // 单个文件的括注和后置条件不传递给并列文件。“无需修改 A 和 B”仍按整组处理。
+      if (current === "local") {
+        if (intent === "optional") intent = "mention";
+        continue;
+      }
+      if (current !== "mention" || !/^(?:and|和|及|与|、|,|，)$/i.test(before.trim())) intent = current;
+      if (suffix || intent === "optional") continue;
+      // 复审后保留完整交付要求。旧操作补确认不能补授权，新的收尾另行核对原范围。
+      if (allowed.has(path) || (afterReview && intent === "create")) found.add(path);
+      else requireThat(intent !== "create", key + " 要求交付未授权的文件，请核对 PRD 或补充 --file " + JSON.stringify(path));
+    }
+    if (found.size) result[key] = [...found];
+  }
+  return result;
+}
+
+function verifyLocation(location, files, lines = new Map()) {
+  const match = /^([^:]+):([1-9]\d*)$/.exec(location);
   requireThat(match && files && Object.hasOwn(files, match[1]), "证据需要已授权的文件和行号");
-  const text = files[match[1]];
-  requireThat(typeof text === "string" && text.split(/\r?\n/)[Number(match[2]) - 1]?.trim(),
-    "证据位置不存在或为空行");
+  const path = match[1];
+  const number = Number(match[2]);
+  const text = files[path];
+  if (!lines.has(path) && typeof text === "string") lines.set(path, text.split(/\r?\n/));
+  requireThat(lines.get(path)?.[number - 1]?.trim(), "证据位置不存在或为空行 " + location);
+  return { path, number };
+}
+
+function claimParts(value, files, lines) {
+  const text = line(value);
+  const match = /^([^:]+:[1-9]\d*)\s+(\S.*)$/.exec(text);
+  requireThat(match, "证据需要文件、行号和具体说明");
+  const location = verifyLocation(match[1], files, lines);
+  return { ...location, text, normalized: match[1] + " " + match[2].replace(/\s+/g, " ") };
 }
 
 export function supportedClaim(value, files) {
-  const claim = line(value);
-  const match = /^(\S+)\s+(\S.*)$/.exec(claim);
-  requireThat(match, "证据需要文件、行号和具体说明");
-  verifyLocation(match[1], files);
-  return claim;
+  return claimParts(value, files).text;
 }
 
-function acceptance(map, { criteria = [], files }) {
-  if (!criteria.length && map === undefined) return [];
+// 检查点仅需保留按交付映射排列的行号。复核时重新读取文件，不依赖评审说明。
+export function verifyDeliverables(required, files, locations = {}) {
+  requireThat(locations && typeof locations === "object" && !Array.isArray(locations) &&
+    Object.keys(locations).length === Object.keys(required).length, "缺少原逐项交付依据，请核对评审");
+  const lines = new Map();
+  for (const [key, paths] of Object.entries(required)) {
+    const numbers = locations[key];
+    requireThat(Object.hasOwn(locations, key) && Array.isArray(numbers) && numbers.length === paths.length,
+      key + " 的交付文件与评审记录不符");
+    for (const [i, path] of paths.entries()) {
+      requireThat(Number.isSafeInteger(numbers[i]) && numbers[i] > 0, key + " 需要交付文件 " + path + " 的行号和依据");
+      verifyLocation(path + ":" + numbers[i], files, lines);
+    }
+  }
+}
+
+function acceptance(map, { criteria = [], files, deliverables: required = {} }, details) {
+  if (!criteria.length && map === undefined) map = {};
   requireThat(map && typeof map === "object" && !Array.isArray(map) &&
     Object.keys(map).length === criteria.length, "缺少逐项验收依据");
   const seen = new Set();
-  return criteria.map((_, i) => {
+  const lines = new Map();
+  const locations = {};
+  for (const i of criteria.keys()) {
     const key = "AC" + (i + 1);
     requireThat(Object.hasOwn(map, key), "缺少验收依据 " + key);
-    const claim = supportedClaim(map[key], files);
-    const normalized = claim.replace(/\s+/g, " ");
-    requireThat(!seen.has(normalized), "不同验收项需要独立依据");
-    seen.add(normalized);
-    return key + "=" + claim;
-  });
+    const claims = Array.isArray(map[key]) ? map[key] : [map[key]];
+    requireThat(claims.length, "缺少验收依据 " + key);
+    const cited = new Map();
+    for (const value of claims) {
+      const claim = claimParts(value, files, lines);
+      requireThat(!seen.has(claim.normalized), "不同验收项需要独立依据");
+      seen.add(claim.normalized);
+      cited.set(claim.path, claim.number);
+      details.push(key + "=" + claim.text);
+    }
+    if (Object.hasOwn(required, key)) locations[key] = required[key].map(path => cited.get(path));
+  }
+  verifyDeliverables(required, files, locations);
+  if (Object.keys(locations).length) return locations;
 }
 
 function line(value) {
@@ -370,21 +520,21 @@ export function review(result, state, open, passed, evidence = {}) {
     "未通过验收或候选结论与问题不一致");
   const details = [];
   if (evidence.head) details.push("base=" + evidence.head, "verification=" + evidence.digest);
-  if (verdict === "green") details.push(...acceptance(result.acceptance, evidence));
+  const locations = verdict === "green" && acceptance(result.acceptance, evidence, details);
   text += "### Round " + round + "\n" + (details.length ? "Diff: " + details.join(" | ") + "\n" : "") +
     "Reviewer: specrune-check\nOperation: " + state.operation +
     "\nCandidate: " + verdict + "\nVerdict: " + verdict + "\n";
-  return { text, open: { count, ids } };
+  return { text, open: { count, ids }, ...(locations && { locations }) };
 }
 
 export function fixes(result, ids, round, lines, files) {
   requireThat(ids.length > 0 && result && Object.keys(result).length === ids.length, "缺少逐项修复依据");
   return ids.map(id => {
     const { change, proof } = result[id];
-    requireThat(/^\S+:[1-9]\d* +\S+ +\S.*$/.test(line(proof)), "Proof 需要文件行号、失败断言和依据");
-    verifyLocation(line(proof).split(" ")[0], files);
-    const assertion = line(proof).replace(/^\S+ +/, "");
-    requireThat(lines.includes(assertion), "修复依据与实际验证失败行不一致");
+    const match = /^([^:]+:[1-9]\d*) +(\S+ +\S.*)$/.exec(line(proof));
+    requireThat(match, "Proof 需要文件行号、失败断言和依据");
+    verifyLocation(match[1], files);
+    requireThat(lines.includes(match[2]), "修复依据与实际验证失败行不一致");
     return "### " + id + "\n- Fix" + round + " fixed: " + line(change) + "\n  Proof: " + line(proof) + "\n";
   }).join("");
 }

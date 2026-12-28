@@ -184,6 +184,9 @@ func (s *goalState) confirm(root, key, evidence string) bool {
 			}
 			s.Ledger = goalBaseline(b)
 			s.Next = "review"
+		case "recheck":
+			// 无论测试通过或失败，仅确认命令已返回，不推进工作流。
+			return s.mayRecheck()
 		case "commit", "external":
 			s.afterReview(s.Pending)
 		default:

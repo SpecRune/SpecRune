@@ -32,7 +32,9 @@
 
 **复杂度判据**只数结构不数语义：验收标准节的 checkbox 行数与交付物节的列表行数；缺省阈值验收 > 5、交付物 > 3 即判定超限，可被 `task.json.meta.decompose_threshold`（形如 `5/3`）覆盖，写坏退回缺省；标题不存在或内容不是列表 → 计 0、不报错（格式自由不能误拦，代价是压扁验收可绕过阈值，由强制理由与落盘审计兜住）。
 
-验证：go test ./internal/specrune ./internal/cli（阈值判定、字段读写与旧任务兼容断言；`TestOldTaskWithoutNewFieldsBehavesAsBefore`）。
+同一份明确的验收清单在启动提示与共享 Goal 预览中应得到同样的计数，包括中英文多节、带编号或括注的标题、有序和嵌套复选项。围栏及注释中的示例不计入，也不能提前结束验收节。计数服务于拆分提示，不能取代拆分理由。普通任务容许的模糊排版不因此被拒，Goal 对无法核实的排版仍在授权前说明原因。Go 启动不依赖 Node，两个入口通过同一组清单样例对账。来源为 `12-27-goal-reliable-resume`。
+
+验证：go test ./internal/specrune ./internal/cli（含 `TestOldTaskWithoutNewFieldsBehavesAsBefore` 和 `TestTaskComplexityGoalAcceptance`）。另在仓库根运行 node --test npm/cli/test/goal-acceptance.test.mjs。
 
 #### `task start` 闸门 {#task-decomposition-gate}
 

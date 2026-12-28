@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -172,7 +173,8 @@ test("resolveGlobalCli：npm root -g 档取平台包里的真二进制", (t) => 
 // npm i -g 默认把依赖嵌套在 <prefix>/node_modules/specrune/node_modules/ 下，不会
 // 提升到 <npm root -g> 同级；只查提升布局会让"装成功了却探测不到"。
 test("resolveGlobalCli：npm root -g 档认 npm i -g 的嵌套平台包", (t) => {
-  const root = tempDir(t);
+  // Node 模块解析使用物理路径，macOS 的临时目录可能经 /var 链接到 /private/var。
+  const root = realpathSync(tempDir(t));
   const specruneDir = join(root, "specrune");
   mkdirSync(specruneDir, { recursive: true });
   writeFileSync(

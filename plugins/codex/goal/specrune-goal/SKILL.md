@@ -11,7 +11,12 @@ Only the coordinating Codex thread may start this skill. A skill mention, ordina
 
 The npm package also provides `specrune-codex-goal`. Explain its `preview`, `run`, `status`, `cancel` and `resume` commands when asked. Never run it, approve its prompts, or mint permissions through the shared guard yourself. Its temporary proposal sessions are separate from this thread's native Goal and Persistent modes. Do not attach either mode to an existing shared run.
 
-Stay with a matching native Goal or Persistent run. The user can check a proposed terminal scope with `preview`, or recover a run ID with `specrune-codex-goal status --current --context-key KEY`. Neither reserves the worktree. For `resume` or `cancel` require the original `--run`. The shared driver creates `.specrune/.runtime/goal-v1.json` after terminal consent. Older drivers can leave that file after preview. A shared record prevents native pinning, and the shared driver refuses a worktree containing `.specrune/.runtime/codex-goal/`. Preserve existing records. Use a separate worktree if changing drivers.
+Stay with a matching native Goal or Persistent run. The user can check a proposed terminal scope with `preview`, or recover a run ID with `specrune-codex-goal status --current --context-key KEY`. Neither reserves the worktree. For `cancel` and explicit `--task` recovery require the original `--run`. The shared driver creates `.specrune/.runtime/goal-v1.json` after terminal consent. Older drivers can leave that file after preview. A shared record prevents native pinning, and the shared driver refuses a worktree containing `.specrune/.runtime/codex-goal/`. Preserve existing records. Use a separate worktree if changing drivers.
+
+- Compare the preview's `deliverables` with the checklist, including continuation lines and optional files. Require a citation for each required file. Users can choose a trusted `--verify @verify.json` profile with a command, an optional assertion and exact standard output lines for individual criteria.
+- With the original binding, use `resume --current` and the verified key. Supply the missing inputs from `requiredFlags` or reuse the full original parameters. After archive clears the binding, use `resume --task REF --context-key KEY --run ID` with the original values and required inputs to confirm the existing result.
+- For `add-assertion`, identify a real failure line before suggesting a marker. For `retry-checks`, check missing lines and environmental changes. Two consecutive successful checks are required before review.
+- Resuming a new closing step requires confirmation and fresh verification. For `recheck`, investigate the failure first. For `inspect`, preserve the worktree and check the evidence manually. Silent failures cannot supply a marker. Missing evidence from an older review blocks new closing actions. Never extend the original permissions or repeat an uncertain write.
 
 ## Confirm the request and capabilities
 
@@ -48,7 +53,7 @@ Resolve `GUARD` to `scripts/specrune-goal` beside this SKILL.md and `REF` to the
 
 ## Finish only within the approved scope
 
-Skip steps beyond the approved objective. At each boundary verify actual evidence.
+Skip steps beyond the approved objective. Verify each named deliverable against its own evidence. After a pause, reconcile any attempted write first. Before the next authorized finish, commit or archive, repeat the approved, repeatable checks on the current worktree. Stop if they fail or cannot safely be repeated.
 
 1. Confirm all acceptance criteria, tests, current diff and independent review. Resolve findings before recording a final standalone `Verdict: green` in the task's review.md. Never add a verdict to satisfy a parser. If the project does not allow this format, stop before automated finish.
 2. At the authorized finish step use `"$GUARD" finish --ref "$REF"`. Expect `finished` with completion date and the same binding. On resume from `finished`, verify earlier evidence and proceed to outstanding wrap-up.

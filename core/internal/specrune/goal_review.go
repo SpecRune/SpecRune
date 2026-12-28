@@ -43,9 +43,13 @@ type goalFinding struct {
 	state string
 }
 
+// 保留旧账本的无空格路径。含空格的路径只允许段内空格，首个冒号后是行号。
+const goalPathPart = `[\pL\pN_(\[-](?:[\pL\pN_.()\[\] -]*[\pL\pN_()\[\]-])?`
+const goalLocation = `(?:\S+|` + goalPathPart + `(?:/` + goalPathPart + `)*):[1-9][0-9]*`
+
 var (
-	goalFindingTitle = regexp.MustCompile(`^### (F[1-9][0-9]*)(?: · (blocker|major|minor|nit) · [^\s]+:[1-9][0-9]*)?$`)
-	goalProof        = regexp.MustCompile(`^\S+:[1-9][0-9]* +\S+ +\S.*$`)
+	goalFindingTitle = regexp.MustCompile(`^### (F[1-9][0-9]*)(?: · (blocker|major|minor|nit) · ` + goalLocation + `)?$`)
+	goalProof        = regexp.MustCompile(`^` + goalLocation + ` +\S+ +\S.*$`)
 	goalRoundTitle   = regexp.MustCompile(`^### Round ([1-9][0-9]*)(?: — [0-9]{4}-[0-9]{2}-[0-9]{2})?$`)
 )
 

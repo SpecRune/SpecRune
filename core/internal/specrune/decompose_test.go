@@ -7,6 +7,7 @@ package specrune
 // 脏依赖不告警不会报错，只会让 agent 在错误的树上取活。三条都只能靠断言钉住。
 
 import (
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,36 @@ func writePRD(t *testing.T, dir, body string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// 与 npm/cli/test/goal-acceptance.test.mjs 共用清单，Go 测试不依赖 Node。
+func TestTaskComplexityGoalAcceptance(t *testing.T) {
+	raw, err := os.ReadFile("testdata/goal-acceptance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name  string `json:"name"`
+		PRD   string `json:"prd"`
+		Count int    `json:"count"`
+	}
+	if err := jsonv2.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			dir := writeTaskForDecompose(t, t.TempDir(), "10-25-acceptance", "", nil)
+			writePRD(t, dir, tc.PRD)
+			task, err := LoadTask(dir)
+			if err != nil || task == nil {
+				t.Fatalf("LoadTask: %v", err)
+			}
+			got := TaskComplexityFor(task)
+			if got.Acceptance != tc.Count || got.Over != (tc.Count > DefaultAcceptanceThreshold) {
+				t.Fatalf("验收应为 %d 条，实际 %+v", tc.Count, got)
+			}
+		})
+	}
 }
 
 // TestTaskComplexityCountsStructure：两个信号各自按规定的语法计数。

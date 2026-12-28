@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 // 对应契约见 req:plugins/dsh-panel-state#scope（面板迁出、保留历史状态）。
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -194,7 +194,8 @@ test("locate.js 的依赖树档认三种布局：pnpm 兄弟、提升 node_modul
     };
 
     // ① 提升布局：<root>/node_modules/<pkg>/bin/<BIN>
-    const hoist = mkdtempSync(join(tmpdir(), "specrune-locate-hoist-"));
+    const tempRoot = realpathSync(tmpdir());
+    const hoist = mkdtempSync(join(tempRoot, "specrune-locate-hoist-"));
     plant(join(hoist, "node_modules", platformPkg, "bin", name));
     const hoistLocate = join(hoist, "node_modules", "specrune-dsh-host", "locate.js");
     mkdirSync(dirname(hoistLocate), { recursive: true });
@@ -202,7 +203,7 @@ test("locate.js 的依赖树档认三种布局：pnpm 兄弟、提升 node_modul
     imports.push(hoist);
 
     // ② pnpm 的 .pnpm 兄弟布局：<root>/node_modules/.pnpm/<host>/node_modules/<pkg>/bin/<BIN>
-    const pnpm = mkdtempSync(join(tmpdir(), "specrune-locate-pnpm-"));
+    const pnpm = mkdtempSync(join(tempRoot, "specrune-locate-pnpm-"));
     const pnpmNodeModules = join(pnpm, "node_modules", ".pnpm", `specrune-dsh-host@${pkg.version}`, "node_modules");
     plant(join(pnpmNodeModules, platformPkg, "bin", name));
     const pnpmLocate = join(pnpmNodeModules, "specrune-dsh-host", "locate.js");
@@ -211,7 +212,7 @@ test("locate.js 的依赖树档认三种布局：pnpm 兄弟、提升 node_modul
     imports.push(pnpm);
 
     // ③ 都没有：落回裸名（让 spawn 报 ENOENT）。
-    const bare = mkdtempSync(join(tmpdir(), "specrune-locate-bare-"));
+    const bare = mkdtempSync(join(tempRoot, "specrune-locate-bare-"));
     writeFileSync(join(bare, "locate.js"), readFileSync(join(PKG_ROOT, "locate.js"), "utf8"));
 
     const hoistMod = await import(pathToFileURL(hoistLocate).href);

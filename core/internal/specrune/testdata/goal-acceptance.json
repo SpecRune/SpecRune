@@ -1,0 +1,23 @@
+[
+  {"name": "five", "prd": "## 验收标准\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n- [ ] 第 4 项需求\n- [ ] 第 5 项需求\n", "count": 5},
+  {"name": "six", "prd": "## 验收标准\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n- [ ] 第 4 项需求\n- [ ] 第 5 项需求\n- [ ] 第 6 项需求\n", "count": 6},
+  {"name": "ordered", "prd": "## 验收标准\n1. [ ] 第 1 项需求\n2. [ ] 第 2 项需求\n3. [ ] 第 3 项需求\n4. [ ] 第 4 项需求\n5. [ ] 第 5 项需求\n6. [ ] 第 6 项需求\n", "count": 6},
+  {"name": "annotated", "prd": "## 验收标准（第一阶段）\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n- [ ] 第 4 项需求\n- [ ] 第 5 项需求\n- [ ] 第 6 项需求\n", "count": 6},
+  {"name": "example", "prd": "## 验收标准\n- [ ] 第 1 项需求\n\n```md\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n- [ ] 第 4 项需求\n- [ ] 第 5 项需求\n- [ ] 第 6 项需求\n```\n", "count": 1},
+  {"name": "two_sections", "prd": "## 验收标准\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n\n## Acceptance Criteria\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n", "count": 6},
+  {"name": "sample_heading", "prd": "## 验收标准\n- [ ] 第 1 项需求\n\n```md\n## 示例\n```\n\n- [ ] 第 1 项需求\n- [ ] 第 2 项需求\n- [ ] 第 3 项需求\n- [ ] 第 4 项需求\n- [ ] 第 5 项需求\n", "count": 6},
+  {"name": "nested", "prd": "## 验收标准\n- [ ] 父项\n  - [ ] 第 1 项需求\n  - [ ] 第 2 项需求\n  - [ ] 第 3 项需求\n  - [ ] 第 4 项需求\n  - [ ] 第 5 项需求\n", "count": 6},
+  {"name": "numbered_bom", "prd": "\ufeff  ##\t2.1) acceptance CRITERIA (release) ### <!-- note -->\r\n1)\t[X] First\r\n\t+\t[\t]\tChild\r\n## Other\r\n- [ ] Hidden", "count": 2},
+  {"name": "comments", "prd": "<!--\n## 验收标准\n- [ ] Sample\n-->\n## 验收<!--note-->标准\n- [x] One <!-- Note -->\n  <!--\n  ## Other\n  - [ ] Sample\n  -->\n  + [x] Child\n<!--\n## Example\n~~~\n-->\n* [ ] Two", "count": 3},
+  {"name": "indented_code", "prd": "## Requirements\n\n    ```\n## 验收标准\n\n\t- [ ] Sample\n    ## Other\n\n1. [ ] One\n\n       - [ ] Sample\n- [ ] Two", "count": 2},
+  {"name": "nested_fence", "prd": "## 验收标准\n- 10. - [x] One\n        ~~~md\n        - [ ] Sample\n        ~~~\n      + [ ] Two\n      ```md\n      ## Sample\n- [ ] Three", "count": 3},
+  {"name": "fence_end", "prd": "## 验收标准\n- [x] One\n~~~~\n~~~\n~~~~\u3000\n    ~~~~\n## Example\n- [ ] Sample\n~~~~~\t\n+ [ ] Two", "count": 2},
+  {"name": "html_blocks", "prd": "## 验收标准\n<pre><code>\n\n## Example\n- [x] Sample\n</code></pre>\n1) [x] One\n\n<details>\n## Example\n\n- [ ] Two\n\n</details>", "count": 2},
+  {"name": "html_table", "prd": "## 验收标准\nA | B\n-- | --\n<span title=\"a > b\">\n## Example\n</span>\n\n- [ ] One", "count": 1},
+  {"name": "paragraph", "prd": "## 验收标准\nText\n2. More\n   ~~~md\n## Example\n~~~\n- [ ] One\n\n- Group\ncontinued\n  ## Nested\n  - [ ] Child", "count": 2},
+  {"name": "direct_children", "prd": "## 验收标准\n- [ ] 1. Write OK\n  2) [ ] Child\n\n-\t-\tGroup\n\t\t+ [X] Second child", "count": 3},
+  {"name": "other_titles", "prd": "## 验收标准（ ）\n- [ ] Hidden\n## Acceptance Criteria (draft) (closed)\n- [x] Hidden\n## 验收标准（note)\n- [ ] Hidden\n## 验收标准草案\n- [ ] Hidden", "count": 0},
+  {"name": "non_task", "prd": "## 验收标准\n- Note\n1. Explain\n### Details\n- plain text\n## Other\n- [ ] Hidden", "count": 0},
+  {"name": "code_first", "prd": "## 验收标准\n-     code\n\n    - [ ] Child", "count": 1},
+  {"name": "inline_code", "prd": "## 1. 验收标准（`<!--`） <!-- note -->\n1) [ ] One\n## Acceptance Criteria (\\<!--)\n- [ ] Two", "count": 2}
+]

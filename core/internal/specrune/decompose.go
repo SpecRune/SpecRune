@@ -27,8 +27,6 @@ const (
 	DefaultAcceptanceThreshold  = 5
 	DefaultDeliverableThreshold = 3
 	decomposeThresholdMetaKey   = "decompose_threshold"
-	acceptanceHeadingZH         = "验收标准"
-	acceptanceHeadingEN         = "Acceptance Criteria"
 	deliverableHeadingZH        = "交付物"
 	deliverableHeadingEN        = "Deliverables"
 )
@@ -66,9 +64,8 @@ func TaskComplexity(prdPath string) Complexity {
 // 闸门要能在没有 prd.md 的仓库里跑同一套计数。
 func complexityOfText(text string) Complexity {
 	c := Complexity{ThresholdAcc: DefaultAcceptanceThreshold, ThresholdDel: DefaultDeliverableThreshold}
-	sections := scanMarkdownSections(text)
-	c.Acceptance = countSectionListItems(sections, []string{acceptanceHeadingZH, acceptanceHeadingEN}, true)
-	c.Deliverables = countSectionListItems(sections, []string{deliverableHeadingZH, deliverableHeadingEN}, false)
+	c.Acceptance = countAcceptanceCriteria(text)
+	c.Deliverables = countDeliverables(scanMarkdownSections(text))
 	return c
 }
 
@@ -152,19 +149,15 @@ func parseNonNegativeInt(s string) (int, bool) {
 	return n, true
 }
 
-// countSectionListItems 数某个二级章节下的列表行。
-//
-// checkboxOnly 为真时只数 `- [ ]` / `- [x]`（验收标准）；为假时数所有列表行
-// （交付物）。两者必须分开：验收标准的正文里常有解释性的普通列表，把它们算进去
-// 会让「把解释写详细点」就触发闸门。
-func countSectionListItems(sections []markdownSection, headings []string, checkboxOnly bool) int {
+// 交付物沿用首个匹配章节的列表行数，普通列表也算。
+func countDeliverables(sections []markdownSection) int {
 	for _, sec := range sections {
-		if !headingMatchesAny(sec.Heading, headings) {
+		if !headingMatchesAny(sec.Heading, []string{deliverableHeadingZH, deliverableHeadingEN}) {
 			continue
 		}
 		n := 0
 		for line := range strings.SplitSeq(sec.Body, "\n") {
-			if isListLine(line, checkboxOnly) {
+			if isDeliverableLine(line) {
 				n++
 			}
 		}
@@ -175,15 +168,8 @@ func countSectionListItems(sections []markdownSection, headings []string, checkb
 
 var orderedItemRe = regexp.MustCompile(`^\d+[.)]\s+`)
 
-// checkboxRe 认 GFM 任务清单：`- [ ] x` / `- [x] x`，方括号里是一个空格或 x。
-var checkboxRe = regexp.MustCompile(`^[-*+]\s+\[[ xX]\](\s|$)`)
-
-// isListLine 判定一行是不是列表项（允许前置缩进，嵌套项同样计数）。
-func isListLine(line string, checkboxOnly bool) bool {
+func isDeliverableLine(line string) bool {
 	trimmed := strings.TrimLeft(line, " \t")
-	if checkboxOnly {
-		return checkboxRe.MatchString(trimmed)
-	}
 	if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ") {
 		return true
 	}

@@ -99,7 +99,7 @@ specrune-pi-goal preview --context-key pi_EXAMPLE --task .specrune/tasks/01-01-e
   --file result.txt --verify '["node","check.mjs"]'
 ```
 
-核对任务、文件、验证命令和模型后，将 `preview` 换成 `run` 并在终端确认。只按需添加 `--commit`、`--finish` 和 `--archive`，归档需要同时授权完成。前台驱动会按许可推进，保留运行号。用 `specrune-pi-goal status --current --context-key KEY` 查看进度、找回运行号。撤权用 `cancel`，恢复用 `resume`，都需要同一任务、身份和原 `--run`。结果不明时先核实，避免重复执行。
+核对任务、文件、验证命令和模型后，将 `preview` 换成 `run` 并在终端确认。只按需添加 `--commit`、`--finish` 和 `--archive`，归档需要同时授权完成。前台驱动会按许可推进，保留运行号。用 `specrune-pi-goal status --current --context-key KEY` 查看进度、找回运行号。同一绑定可用 `resume --current --context-key KEY` 按 `requiredFlags` 补充原参数。在受信项目中用 `--verify @verify.json` 可复用验证配置。撤权和按任务引用接续要带原 `--run`。复审后恢复到收尾会先复验，详见[交付物与恢复说明](../../docs/goal-guard/README.md)。结果不明时先核实，避免重复执行。
 
 每步调用独立的 Pi 非交互会话。Pi 1.6.0 在该路径不保存会话、不加载扩展、项目上下文或 MCP，也不启用工具。`--offline` 仅禁用启动时联网。任务材料与指定文件仍会交给用户配置的默认模型，可能产生费用。需要扩展提供的模型在此路径不可用。验证命令由本地驱动执行，请只选自己信任的命令。
 

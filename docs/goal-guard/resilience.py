@@ -176,6 +176,7 @@ class Resilience(GoalCase):
         self.drive("run", *self.opts, ok=False)
         state = self.status()
         self.assertEqual(state["next"], "fix")
+        self.assertEqual(state.get("verdict"), "red")
         self.assertNotIn("pending", state)
         self.assertIn("Verdict: red", self.ledger.read_text())
         self.drive("resume", "--run", state["run"], *self.opts, ok=False)
@@ -214,13 +215,18 @@ class Resilience(GoalCase):
         self.command("git", "commit", "-qm", "original")
         (self.task / "prd.md").write_text("# Write OK\n## 验收标准\n- [ ] 输出 OK\n+ [x] 保留验证逻辑\n")
         self.answers(WRITE, GREEN, dict(GREEN, acceptance={"AC1": "result.txt:1 输出 OK", "AC2": "check.mjs:1 原断言未变"}))
+        # The check file is an approved model input. The command, arguments and its output stay private.
+        (self.root / "verify-private.mjs").write_text('import "./check.mjs"; console.log("private-output")')
         flags = [*self.limited, "--read", "check.mjs"]
+        flags[flags.index("--verify") + 1] = json.dumps(["node", "verify-private.mjs", "private-argument"])
         first = self.drive("run", *flags, ok=False)
         self.assertEqual(first[-1]["reason"], "paused")
         self.assertFalse(self.ledger.exists())
         state = self.status()
         self.assertEqual(state["next"], "review")
         self.assertNotIn("pending", state)
+        self.assertEqual(state.get("completed"), "implement")
+        self.assertNotIn("verdict", state)
         self.drive("resume", "--run", state["run"], *flags)
         for index in [1, 2]:
             request = self.prompt(index)
@@ -232,8 +238,11 @@ class Resilience(GoalCase):
         self.assertIn("AC1=result.txt:1", ledger)
         self.assertIn("AC2=check.mjs:1", ledger)
         self.assertEqual(ledger.count("Verdict: green"), 1)
-        self.assertNotIn("原文", self.stored())
-        self.assertNotIn("check.mjs", self.stored())
+        stored = self.stored()
+        for private in ("原文", "verify-private.mjs", "private-argument", "private-output", "TestResult", "原断言未变"):
+            self.assertNotIn(private, stored)
+        for path in self.runtime.glob("goal-host-*.json"):
+            self.assertEqual(json.loads(path.read_text())["data"]["selection"]["context"], ["check.mjs"])
 
     def test_missing_ordered_evidence_after_indented_examples(self):
         (self.task / "prd.md").write_text(

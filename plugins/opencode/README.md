@@ -104,7 +104,7 @@ npx specrune-opencode install --developer "你的名字"
 
 `specrune-goal` 技能说明如何在当前主会话核实任务，由用户在终端启动。项目安装放在 `.opencode/skills/specrune-goal/`，全局安装放在 OpenCode 配置根的 `skills/`。原生包在已启用的项目通过 OpenCode 2.6.7 的 `skill.transform` 注册同一份技能。独立的 `specrune skills install` 只处理共享技能。
 
-在主会话中先查看 `specrune task current --json`。确认工作树、分支和已激活的叶任务后，在项目根目录运行 `specrune-opencode-goal --help`。通过 npx 安装时可使用 `npx --package=specrune-opencode -- specrune-opencode-goal --help`。先用 `preview` 核对准确的 `--context-key`、`--task`、所选文件和验证命令。用 `run` 在前台确认并启动。提交、完成和归档各自需要授权。用 `specrune-opencode-goal status --current --context-key KEY` 查看进度、找回运行号。撤权用 `cancel`，恢复用 `resume`，都需要同一任务、身份和原 `--run`。遇到结果未知的操作，先检查已有结果，不要重复运行或删除状态。
+在主会话中先查看 `specrune task current --json`。确认工作树、分支和已激活的叶任务后，在项目根目录运行 `specrune-opencode-goal --help`。通过 npx 安装时可使用 `npx --package=specrune-opencode -- specrune-opencode-goal --help`。先用 `preview` 核对准确的 `--context-key`、`--task`、所选文件和验证命令。用 `run` 在前台确认并启动。提交、完成和归档各自需要授权。用 `specrune-opencode-goal status --current --context-key KEY` 查看进度、找回运行号。同一绑定可用 `resume --current --context-key KEY` 按 `requiredFlags` 补充原参数。在受信项目中用 `--verify @verify.json` 可复用验证配置。撤权和按任务引用接续要带原 `--run`。复审后恢复到收尾会先复验，详见[交付物与恢复说明](../../docs/goal-guard/README.md)。遇到结果未知的操作，先检查已有结果，不要重复运行或删除状态。
 
 每次实施、检查或修复都通过 `opencode run --standalone` 开启新会话，关闭工具和分享，使用临时工作目录，覆盖子进程的 `OPENCODE_CONFIG_CONTENT`。请先确认可信的 OpenCode 全局配置、插件和默认模型。任务资料及选择的文件将交给该模型，可能产生费用并保存在本地会话历史中。只有同一消息中带正常终态的单步文本回复会进入下一层校验。退出前台进程不会在原聊天窗口继续执行，普通插件也不会因收到事件而启动 Goal。
 

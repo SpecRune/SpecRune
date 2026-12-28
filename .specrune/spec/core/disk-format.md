@@ -32,11 +32,11 @@
 
 选择共享守卫的工作树以独立的 `.specrune/.runtime/goal-v1.json` 保存本次授权范围、会话和任务绑定、评审基线及待确认动作。它与可裁剪的观察窗口分开。核对与原子替换复用会话锁，不能无锁降级。损坏时保留原件，丢失后旧授权不能重放。中断后由宿主核对既有结果，无法确认时保留待确认状态，不重做。见 req:guides/agent-plugin-contract#goal-guard。
 
-四端前台驱动的 `.specrune/.runtime/goal-host-<run>-<revision>.json` 检查点只记录授权摘要、工作树及结果指纹、操作标识和复验进度，不能独立授予许可。确认和未应用提议的暂停使用不同凭据。检查点只能补交同一操作的同一种结果，缺失或损坏不重发。恢复沿用原轮数，达到上限后仅用户明确扩大轮数时允许保留其他范围继续。不得保存原始命令、回复或验证日志。来源为 `12-27-goal-hosts`、`12-27-goal-workflow-fit`。
+四端前台驱动的 `.specrune/.runtime/goal-host-<run>-<revision>.json` 检查点保留授权摘要、文件选择、配置路径及指纹、操作标识、交付行号和复验进度，不能独立授予许可。确认和未应用提议的暂停使用不同凭据。检查点只能补交同一操作的同一种结果，缺失或损坏不重发。恢复沿用原轮数，达到上限后仅用户明确扩大轮数时允许保留其他范围继续。不得保存原始命令、回复或验证日志。来源为 `12-27-goal-hosts`、`12-27-goal-workflow-fit`。
 
-新版前台写入带 `v2:` 前缀的检查点签名，防止旧版把暂停当成完成。运行号和目标修订号与签名、进度一起校验。只有首次授权的检查点尚无上一步。新版可在原范围内读取可核实的旧检查点，旧格式没有内嵌运行号，仍须核对上一步修订和在途操作。缺少逐项依据的旧绿灯不能替代新版清单验收。守卫文件仍为 v1。来源为 `12-27-goal-workflow-fit`。
+接续范围和未决验证的含义变化时必须升级检查点签名，防止旧版把暂停当成完成或忽略恢复复验。运行号和目标修订号与签名、进度一起校验。只有首次授权的检查点尚无上一步。新版可在原范围内读取可核实的旧检查点，旧格式没有内嵌运行号，仍须核对上一步修订和在途操作。缺少逐项依据的旧绿灯不能替代新版清单验收。补确认待决的通过结论之前也要核对依据，即使操作终点就是复审。已经做过的提交、完成和归档只能核实原结果。用户明确选定的命令配置只保留路径和内容指纹，不能保存断言与成功行明文。旧记录不提供简写范围，须核实完整原参数。来源为 `12-27-goal-workflow-fit`、`12-27-goal-reliable-resume`。
 
-验证：go test ./internal/specrune -run TestGoalGuard，python3 -B docs/goal-guard/hosts.py。
+验证：go test ./internal/specrune -run TestGoalGuard，node --test npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs，python3 -B docs/goal-guard/hosts.py。
 
 ### 调研文件可显示性 {#research-file-visibility}
 
