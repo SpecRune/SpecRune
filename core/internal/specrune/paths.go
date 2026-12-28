@@ -297,6 +297,16 @@ func NormalizeTaskRef(ref string) string {
 	return ref
 }
 
+func taskRefCandidate(norm, root string) string {
+	if filepath.IsAbs(norm) {
+		return norm
+	}
+	if strings.HasPrefix(norm, DirWorkflow+"/") {
+		return filepath.Join(root, filepath.FromSlash(norm))
+	}
+	return filepath.Join(TasksDir(root), filepath.FromSlash(norm))
+}
+
 // ResolveTaskRef 把任务引用解析为绝对路径，并保证不逃出仓库。所有读取活跃任务的
 // 路径都要经过这里：引用会经会话指针往返，`..` 段得以存活。
 func ResolveTaskRef(ref, repoRoot string) (string, error) {
@@ -309,14 +319,7 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 		return "", err
 	}
 
-	var candidate string
-	if filepath.IsAbs(norm) {
-		candidate = norm
-	} else if strings.HasPrefix(norm, DirWorkflow+"/") {
-		candidate = filepath.Join(root, filepath.FromSlash(norm))
-	} else {
-		candidate = filepath.Join(TasksDir(root), filepath.FromSlash(norm))
-	}
+	candidate := taskRefCandidate(norm, root)
 
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {

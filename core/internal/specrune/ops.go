@@ -474,6 +474,9 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 			"  提示：用任务名（如 'my-task'）或完整路径（如 '%s/%s/01-31-my-task'）", ref, DirWorkflow, DirTasks))
 		return problems
 	}
+	if invalidArchiveRef(repoRoot, ref, taskDir) {
+		return append(problems, fmt.Sprintf("归档引用含链接或指向其他目录，无法核实依赖: %s", ref))
+	}
 
 	for _, name := range []string{FileImplementJL, FileCheckJL} {
 		path := filepath.Join(taskDir, name)
@@ -545,6 +548,41 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 	return problems
 }
 
+// 只认 archive/<月>/<任务> 这一级。仅比较归档根解析后的路径，会把
+// archive 反指的活跃树也当作历史记录。大小写别名还须核对文件系统身份。
+func archivedTaskDir(root, dir string) bool {
+	archive := filepath.Dir(filepath.Dir(dir))
+	return strings.EqualFold(filepath.Base(archive), DirArchive) && sameDirectory(archive, ArchiveDir(root))
+}
+
+func sameDirectory(a, b string) bool {
+	left, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	right, err := os.Stat(b)
+	return err == nil && os.SameFile(left, right)
+}
+
+// 链接后接 .. 时，词法清理与 ResolveTaskRef 可能落在不同目录。
+// 任一侧涉及归档，都要核对实际身份，再逐层检查原引用中的链接。
+func invalidArchiveRef(root, ref, resolved string) bool {
+	dir := filepath.Clean(taskRefCandidate(NormalizeTaskRef(ref), root))
+	if !archivedTaskDir(root, dir) && !archivedTaskDir(root, resolved) {
+		return false
+	}
+	if !sameDirectory(dir, resolved) {
+		return true
+	}
+	month := filepath.Dir(dir)
+	for _, path := range []string{dir, month, filepath.Dir(month)} {
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // dependencyProblems 是依赖表的三条条款（req:task-decomposition#task-depends-on-contract）：
 //
 //  1. 依赖不在活跃树且无法核实已完成的同父归档 → problem
@@ -553,7 +591,14 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 //
 // 归档只用来证明前项已完成，不加入活跃树的环检测。
 func dependencyProblems(repoRoot string, t *TaskInfo) []string {
+	archivedChild := archivedTaskDir(repoRoot, t.Directory)
 	if len(t.DependsOn) == 0 {
+		// 宽松读取可能丢弃无效成员，或让后一个空数组覆盖同名字段。
+		if _, present := t.Raw["depends_on"]; archivedChild && present {
+			if _, err := readDependencyRecord(t.Directory, true); err != nil {
+				return []string{fmt.Sprintf("归档任务的依赖记录无效: %s（%v）", t.DirName, err)}
+			}
+		}
 		return nil
 	}
 	active, _ := IterActiveTasks(TasksDir(repoRoot))
@@ -563,22 +608,39 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 	}
 
 	var problems []string
-	lookup := dependencyLookup{root: repoRoot}
+	lookup := dependencyLookup{root: repoRoot, validatingArchive: archivedChild}
+	activeParent := byName[t.Parent]
+	parent := activeParent
+	if archivedChild {
+		// 待验项本身也必须是唯一的归档记录，才能借父清单证明兄弟关系。
+		child := lookup.validationRecord(t.DirName, false)
+		parent = nil
+		if child != nil && sameDirectory(child.Directory, t.Directory) && t.Parent != t.DirName {
+			parent = lookup.validationRecord(t.Parent, activeParent != nil)
+		}
+	}
+	listed := parent != nil && slices.Contains(parent.Children, t.DirName)
 	for _, dep := range t.DependsOn {
 		if strings.TrimSpace(dep) == "" {
+			if archivedChild {
+				problems = append(problems, fmt.Sprintf("归档任务 %s 的依赖表含空白目录名", t.DirName))
+			}
 			continue
 		}
 		target, ok := byName[dep]
-		if !ok {
-			parent := byName[t.Parent]
-			if parent != nil && slices.Contains(parent.Children, t.DirName) && slices.Contains(parent.Children, dep) {
-				prior, archived, err := lookup.read(dep)
-				if err == nil && archived && prior.Parent == t.Parent && IsTerminalStatus(prior.Status) {
+		if !ok || archivedChild {
+			if listed && dep != t.DirName && dep != t.Parent && slices.Contains(parent.Children, dep) {
+				prior := lookup.validationRecord(dep, ok && activeParent != nil)
+				if prior != nil && prior.Parent == t.Parent && IsTerminalStatus(prior.Status) {
 					continue
 				}
 			}
-			problems = append(problems, fmt.Sprintf(
-				"依赖指向不存在的任务: %s -> %s（活跃树里找不到该目录，也无法核实已完成的同父归档）", t.DirName, dep))
+			if archivedChild {
+				problems = append(problems, fmt.Sprintf("无法核实同父且已完成的依赖: %s -> %s", t.DirName, dep))
+			} else {
+				problems = append(problems, fmt.Sprintf(
+					"依赖指向不存在的任务: %s -> %s（活跃树里找不到该目录，也无法核实已完成的同父归档）", t.DirName, dep))
+			}
 			continue
 		}
 		if target.Parent != t.Parent {
@@ -600,6 +662,19 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 			"依赖成环: %s", strings.Join(cycle, " -> ")))
 	}
 	return problems
+}
+
+// 后继可以先于父任务和已完成的前项归档。核实后继时已建立归档索引，
+// 只有其中没有同名目录，才能采信仍在活跃树的父任务或前项。
+func (l *dependencyLookup) validationRecord(name string, allowActive bool) *TaskInfo {
+	record, archived, err := l.read(name)
+	if err != nil {
+		return nil
+	}
+	if _, conflict := l.archives[name]; !archived && (!allowActive || conflict) {
+		return nil
+	}
+	return record
 }
 
 // dependencyGraph 构造活跃任务的依赖邻接表，只保留**同父且存在**的边。

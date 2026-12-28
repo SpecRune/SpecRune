@@ -198,9 +198,10 @@ func DepSatisfied(root, ref string) bool {
 // 只在活跃目录已移走时查归档。一次取活共用目录索引，不为每条边解析全部历史任务。
 // 先按实际目录项判重，再读命中的记录，避免坏记录在列表中过滤掉后留下一个假唯一项。
 type dependencyLookup struct {
-	root       string
-	archives   map[string]string
-	archiveErr error
+	root              string
+	archives          map[string]string
+	archiveErr        error
+	validatingArchive bool
 }
 
 func indexArchivedDependencies(root string) (map[string]string, error) {
@@ -278,19 +279,43 @@ func (l *dependencyLookup) read(name string) (task *TaskInfo, archived bool, err
 	} else if !fi.Mode().IsRegular() {
 		return nil, false, fmt.Errorf("请核对 %s，要求普通文件", path)
 	}
-	if !archived {
+	if !archived && !l.validatingArchive {
 		t, err := LoadTask(dir)
 		return t, false, err
 	}
-	raw, err := os.ReadFile(path)
+	t, err := readDependencyRecord(dir, l.validatingArchive)
+	return t, archived, err
+}
+
+func readDependencyRecord(dir string, strictLists bool) (*TaskInfo, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, FileTaskJSON))
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var data map[string]any
 	if err := jsonv2.Unmarshal(raw, &data); err != nil {
-		return nil, false, fmt.Errorf("归档 task.json 读取失败：%w", err)
+		return nil, fmt.Errorf("归档 task.json 读取失败：%w", err)
 	}
-	return &TaskInfo{DirName: name, Parent: str(data["parent"]), Status: str(data["status"])}, true, nil
+	if strictLists {
+		for _, key := range []string{"children", "depends_on"} {
+			if _, exists := data[key]; !exists {
+				continue
+			}
+			list, ok := data[key].([]any)
+			if !ok {
+				return nil, fmt.Errorf("%s 应为任务目录名列表", key)
+			}
+			for _, item := range list {
+				if strings.TrimSpace(str(item)) == "" {
+					return nil, fmt.Errorf("%s 含无效任务目录名", key)
+				}
+			}
+		}
+	}
+	return &TaskInfo{
+		DirName: filepath.Base(dir), Directory: dir, Parent: str(data["parent"]),
+		Status: str(data["status"]), Children: toStringSlice(data["children"]),
+	}, nil
 }
 
 // task next（req:task-decomposition#task-next-contract）

@@ -9,6 +9,7 @@ package specrune
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -536,6 +537,237 @@ func TestDependencyProblemsArchivedParentList(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkArchivedDependencyProblems(t, root, next, len(children) != 2)
+	}
+}
+
+func TestDependencyProblemsArchivedChild(t *testing.T) {
+	const (
+		parent = "archive/2026-12/10-25-parent"
+		first  = "archive/2026-10/10-25-first"
+		next   = "archive/2026-11/10-25-next"
+		list   = `{"status":"completed","children":["10-25-first","10-25-next"]}`
+		prior  = `{"parent":"10-25-parent","status":"completed"}`
+		child  = `{"title":"next","description":"d","parent":"10-25-parent","status":"completed","depends_on":["10-25-first"]}`
+	)
+	for _, tc := range []struct {
+		name         string
+		change, body string
+		active       []string
+		link         string
+		upper        bool
+		ok           bool
+	}{
+		{name: "跨月归档", ok: true},
+		{name: "归档根大小写别名", upper: true, ok: true},
+		{name: "大小写别名不能绕过取消", upper: true, active: []string{parent, first}, change: first, body: `{"parent":"10-25-parent","status":"canceled"}`},
+		{name: "旧终态", change: first, body: `{"parent":"10-25-parent","status":"done"}`, ok: true},
+		{name: "历史依赖不参与环检测", change: first, body: `{"parent":"10-25-parent","status":"completed","depends_on":["10-25-next"]}`, ok: true},
+		{name: "父仍活跃", active: []string{parent}, ok: true},
+		{name: "父和已完成的前项仍活跃", active: []string{parent, first}, ok: true},
+		{name: "活跃子不能借用归档父", active: []string{next}},
+		{name: "父已归档前项仍活跃", active: []string{first}},
+		{name: "活跃前项未完成", active: []string{parent, first}, change: first, body: `{"parent":"10-25-parent","status":"in_progress"}`},
+		{name: "父缺失", change: parent},
+		{name: "父记录损坏", change: parent, body: "{"},
+		{name: "父清单歧义", change: parent, body: `{"children":[],"children":["10-25-first","10-25-next"]}`},
+		{name: "活跃父清单歧义", active: []string{parent}, change: parent, body: `{"children":[],"children":["10-25-first","10-25-next"]}`},
+		{name: "父清单含非字符串", change: parent, body: `{"children":[false,"10-25-first","10-25-next"]}`},
+		{name: "活跃父清单含非字符串", active: []string{parent}, change: parent, body: `{"children":[false,"10-25-first","10-25-next"]}`},
+		{name: "活跃前项状态歧义", active: []string{parent, first}, change: first, body: `{"status":"canceled","status":"completed","parent":"10-25-parent"}`},
+		{name: "活跃前项归属歧义", active: []string{parent, first}, change: first, body: `{"status":"completed","parent":"other","parent":"10-25-parent"}`},
+		{name: "依赖表含非字符串", change: next, body: strings.Replace(child, "[", "[false,", 1)},
+		{name: "父未列前项", change: parent, body: `{"children":["10-25-next"]}`},
+		{name: "父未列待验项", change: parent, body: `{"children":["10-25-first"]}`},
+		{name: "父清单只有简称", change: parent, body: `{"children":["first","next"]}`},
+		{name: "前项缺失", change: first},
+		{name: "前项损坏", change: first, body: "{"},
+		{name: "前项跨父", change: first, body: `{"parent":"10-25-other","status":"completed"}`},
+		{name: "前项未完成", change: first, body: `{"parent":"10-25-parent","status":"in_progress"}`},
+		{name: "前项取消", change: first, body: `{"parent":"10-25-parent","status":"canceled"}`},
+		{name: "依赖自身", change: next, body: strings.Replace(child, "10-25-first", "10-25-next", 1)},
+		{name: "父同名", change: "archive/2026-10/10-25-parent", body: list},
+		{name: "前项同名", change: "archive/2026-12/10-25-first", body: prior},
+		{name: "待验项同名", change: "archive/2026-12/10-25-next", body: child},
+		{name: "活跃父同名", change: "10-25-parent", body: list},
+		{name: "活跃父损坏", change: "10-25-parent", body: "{"},
+		{name: "活跃前项同名", change: "10-25-first", body: prior},
+		{name: "父仍活跃且前项同名", active: []string{parent}, change: "10-25-first", body: prior},
+		{name: "活跃待验项同名", change: "10-25-next", body: child},
+		{name: "父目录链接", link: parent},
+		{name: "父记录链接", link: parent + "/" + FileTaskJSON},
+		{name: "前项记录链接", link: first + "/" + FileTaskJSON},
+		{name: "待验记录链接", link: next + "/" + FileTaskJSON},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), DefaultWorkflowMD())
+			files := map[string]string{parent: list, first: prior, next: child}
+			if tc.change != "" {
+				files[tc.change] = tc.body
+			}
+			ref := next
+			if tc.upper {
+				if !volumeCaseInsensitive(t, root) {
+					t.Skip("当前卷区分大小写，无法用 ARCHIVE 访问 archive")
+				}
+				ref = strings.Replace(next, "archive/", "ARCHIVE/", 1)
+			}
+			for _, dir := range tc.active {
+				files[filepath.Base(dir)] = files[dir]
+				delete(files, dir)
+				if dir == next {
+					ref = filepath.Base(next)
+				}
+			}
+			for dir, body := range files {
+				if body != "" {
+					writeFile(t, filepath.Join(TasksDir(root), dir, FileTaskJSON), body)
+				}
+			}
+			if tc.link != "" {
+				path, dest := filepath.Join(TasksDir(root), tc.link), filepath.Join(root, "outside")
+				if err := os.Rename(path, dest); err != nil {
+					t.Fatal(err)
+				}
+				mustSymlink(t, dest, path)
+			}
+			var before map[string]specFileSnap
+			if tc.link == "" {
+				before = snapshotSpecFiles(t, root)
+			}
+			problems := ValidateProject(root, filepath.Join(TasksDir(root), ref), "")
+			if before != nil && !maps.Equal(before, snapshotSpecFiles(t, root)) {
+				t.Fatal("校验改写了仓库文件")
+			}
+			if tc.ok {
+				if len(problems) != 0 {
+					t.Fatalf("完整的归档依赖不应报错：%v", problems)
+				}
+			} else if len(problems) != 1 || !strings.Contains(problems[0], "10-25-next -> ") {
+				t.Fatalf("未能核实同父归档依赖时应报错：%v", problems)
+			} else if ref != filepath.Base(next) && !strings.Contains(problems[0], "无法核实同父且已完成的依赖") {
+				t.Fatalf("归档关系存疑时不应断言任务不存在：%v", problems)
+			}
+		})
+	}
+}
+
+func TestDependencyProblemsArchivedEmptyList(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		ok           bool
+	}{
+		{"重复键不能覆盖依赖", `,"depends_on":["missing"],"depends_on":[]`, false},
+		{"全部成员无效", `,"depends_on":[false]`, false},
+		{"空字符串", `,"depends_on":[""]`, false},
+		{"空白成员", `,"depends_on":["   "]`, false},
+		{"空表", `,"depends_on":[]`, true},
+		{"无依赖", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), DefaultWorkflowMD())
+			dir := filepath.Join(ArchiveDir(root), "2026-11", "10-25-next")
+			writeFile(t, filepath.Join(dir, FileTaskJSON), `{"title":"next","description":"d"`+tc.fields+`}`)
+			problems := ValidateProject(root, dir, "")
+			if tc.ok && len(problems) != 0 || !tc.ok && (len(problems) != 1 || !strings.Contains(problems[0], "依赖")) {
+				t.Fatalf("归档依赖记录应通过=%v，实际问题 %v", tc.ok, problems)
+			}
+		})
+	}
+}
+
+func TestDependencyProblemsArchiveLinks(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	const month, alias = "archive/2026-11", "archive/2026-11/10-25-alias"
+	for _, tc := range []struct{ name, link, target, ref string }{
+		{"归档根指回活跃树", DirArchive, ".", next},
+		{"月份指向活跃树", month, ".", month + "/" + next},
+		{"待验项指向活跃任务", alias, next, alias},
+		{"待验项指向另一归档", alias, month + "/" + next, alias},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), DefaultWorkflowMD())
+			seedGraph(t, root, parent, []string{first, next}, map[string][]string{next: {first}},
+				map[string]string{first: StatusCompleted, next: StatusCompleted})
+			link, target := filepath.Join(TasksDir(root), tc.link), filepath.Join(TasksDir(root), tc.target)
+			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.target == month+"/"+next {
+				if err := os.Rename(filepath.Join(TasksDir(root), next), target); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mustSymlink(t, target, link)
+			problems := ValidateProject(root, tc.ref, "")
+			if tc.ref == next {
+				if len(problems) != 0 {
+					t.Fatalf("归档根链接不应影响活跃依赖：%v", problems)
+				}
+			} else if len(problems) != 1 || !strings.Contains(problems[0], "依赖") {
+				t.Fatalf("不能借链接目标的依赖记录通过校验：%v", problems)
+			}
+			if tc.ref != next {
+				for _, suffix := range []string{"/", "/.", "///"} {
+					ref := filepath.Join(TasksDir(root), tc.ref) + filepath.FromSlash(suffix)
+					if got := ValidateProject(root, ref, ""); len(got) != 1 || !strings.Contains(got[0], "依赖") {
+						t.Errorf("绝对路径尾缀 %q 不应掩盖归档链接：%v", suffix, got)
+					}
+					if tc.target == month+"/"+next {
+						if got := ValidateProject(root, target+filepath.FromSlash(suffix), ""); len(got) != 0 {
+							t.Errorf("真实归档附加尾缀 %q 后应通过：%v", suffix, got)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDependencyProblemsArchiveIdentity(t *testing.T) {
+	const parent, first, next = "10-25-parent", "10-25-first", "10-25-next"
+	root := t.TempDir()
+	writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), DefaultWorkflowMD())
+	deps := map[string][]string{next: {first}}
+	seedGraph(t, root, parent, []string{first, next}, deps, map[string]string{first: StatusCompleted, next: StatusCompleted})
+	active := filepath.Join(TasksDir(root), next)
+	month := filepath.Join(ArchiveDir(root), "2026-11")
+	archived := filepath.Join(month, next)
+	if err := os.MkdirAll(month, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(active, archived); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(archived, "research"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "checkout")
+	mustSymlink(t, root, alias)
+	// 保留原始写法，filepath.Join 会提前消去链接后的上级目录。
+	for _, dir := range []string{archived, filepath.Join(ArchiveDir(alias), "2026-11", next)} {
+		if got := ValidateProject(root, dir+filepath.FromSlash("/research/.."), ""); len(got) != 0 {
+			t.Fatalf("真实目录回到原任务应通过：%v", got)
+		}
+	}
+	mustSymlink(t, filepath.Join(archived, "research"), filepath.Join(TasksDir(root), first, "jump"))
+	ref := filepath.Join(TasksDir(root), first) + filepath.FromSlash("/jump/..")
+	if got := ValidateProject(root, ref, ""); len(got) != 1 || !strings.Contains(got[0], "依赖") {
+		t.Errorf("整理后的活跃引用不能借实际读取的归档通过校验：%v", got)
+	}
+
+	seedGraph(t, root, parent, []string{first, next}, deps, map[string]string{first: StatusCanceled})
+	if err := os.Mkdir(filepath.Join(active, "research"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSymlink(t, active, filepath.Join(month, "jump"))
+	mustSymlink(t, filepath.Join(active, "research"), filepath.Join(archived, "jump"))
+	for _, ref := range []string{archived + filepath.FromSlash("/jump/.."), month + filepath.FromSlash("/jump/../"+next)} {
+		if got := ValidateProject(root, ref, ""); len(got) != 1 || !strings.Contains(got[0], "依赖") {
+			t.Errorf("整理后的归档引用不能借实际读取的活跃任务通过校验：%s，实际 %v", ref, got)
+		}
 	}
 }
 

@@ -66,7 +66,9 @@
 
 指向的任务目录在活跃树里不存在，且不能按 req:task-decomposition#task-next-contract 确认是父任务仍列出的、已完成的唯一同父归档子任务 → problem；指向的不是同一父的兄弟 → problem；依赖成环（DFS，带环路径如 `a -> b -> a`） → problem。已完成的归档前项不再参与活跃树的环检测。悬空边与跨父边不进邻接表（各有自己的条款，混进去只会让环路径出现不存在的节点）。来源为 `12-27-goal-workflow-fit`。
 
-验证：go test ./internal/specrune ./internal/cli（`TestDependencyProblems`、`TestFindDependencyCycle`、`TestTaskValidateDependencyClauses`）。
+校验已归档的子任务时，父任务也可能已经归档。按完整目录名跨月核实，父任务须同时列出待验项和它所依赖的另一项。父任务仍活跃时，两个子任务可以按任意顺序归档。归档引用与实际读取的任务必须指向同一目录。路径中既有链接又有上级目录时，单看整理后的路径可能误用另一任务的记录。记录缺失、损坏、指向链接或存在同名歧义时，不能据此认定依赖已完成。活跃子任务仍须由活跃父任务确认归档前项。来源为 `12-28-validate-archived-dependencies`。
+
+验证：go test ./internal/specrune ./internal/cli（`TestDependencyProblems`、`TestDependencyProblemsArchivedChild`、`TestFindDependencyCycle`、`TestTaskValidateDependencyClauses`）。
 
 ### 重命名与兼容 {#decomposition-compat}
 
