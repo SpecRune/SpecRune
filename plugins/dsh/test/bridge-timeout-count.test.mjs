@@ -45,7 +45,7 @@ test(
           getContextOrder: () => 1,
         },
       };
-      apply(ctx, { quarantineLegacy: "off" });
+      apply(ctx, { quarantineLegacy: "off", autoInstallSkills: false });
       const assemble = handlers.get("system-prompt/assemble");
       const context = {
         agent: { session: { id: "session-timeout-regression", header: { cwd: repo } } },
