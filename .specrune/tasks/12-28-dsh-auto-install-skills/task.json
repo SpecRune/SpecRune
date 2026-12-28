@@ -1,0 +1,29 @@
+{
+  "id": "dsh-auto-install-skills",
+  "name": "dsh-auto-install-skills",
+  "title": "DSH 插件激活时自动安装共享技能",
+  "description": "DSH 插件激活时用随包 CLI 自动执行 skills install --adapter dsh，使共享技能和斜杠命令无需手工步骤即可用；CLI 本体由发布包 dependencies.specrune 自动安装。失败不阻断插件启动。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-28",
+  "completedAt": "2026-12-29",
+  "branch": "feature/12-28-dsh-auto-install-skills",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "改动集中在 plugins/dsh（激活逻辑、测试、文档）与一处根 README 文案，验收标准 1 条，无需拆分。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#226"
+  }
+}
