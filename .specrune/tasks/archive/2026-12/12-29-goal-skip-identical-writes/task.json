@@ -1,0 +1,30 @@
+{
+  "id": "goal-skip-identical-writes",
+  "name": "goal-skip-identical-writes",
+  "title": "Goal 应用多文件提议时保留内容相同的文件",
+  "description": "四端共享前台在保留全部校验的前提下，只替换内容真正变化的文件，避免改变其他文件的编号和时间。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": "feature/specrune-goal-workflow",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "d0e1ddb171fa9cddc16722062cd54406771085c9",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "只改变共享写入循环对同文条目的处理，回归必须同时证明其他条目仍生效且校验未放宽。",
+  "relatedFiles": [
+    "npm/cli/lib/goal-work.mjs",
+    "npm/cli/test/goal-e2e.test.mjs"
+  ],
+  "notes": "",
+  "meta": {}
+}

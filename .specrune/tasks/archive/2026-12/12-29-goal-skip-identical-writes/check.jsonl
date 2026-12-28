@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"四端共享 Goal 写入授权、证据校验及复审要求。"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"下游项目隔离测试及先复现再修复。"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"相关回归和提交前门禁。"}
