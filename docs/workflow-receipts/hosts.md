@@ -2,15 +2,15 @@
 
 ## 离线核对
 
-在本目录用 Node.js 重放两份脱敏样例，无需宿主、CLI 或账号。
+在 SpecRune 源码根目录用 Node.js 重放两份脱敏样例，无需宿主、CLI 或账号。
 
 ```sh
-node replay.mjs pi-v1.json opencode-v1.json
+node npm/cli/test/workflow-receipts/replay.mjs npm/cli/test/workflow-receipts/pi-v1.json npm/cli/test/workflow-receipts/opencode-v1.json
 ```
 
-[Pi 样例](pi-v1.json) 有 14 条事件，四次工具成功、一次失败。[OpenCode 样例](opencode-v1.json) 有 12 条事件，三次成功、一次失败。两端都只有一条 `2.2` 指南，最后一次工具执行 `exit 7`，随后会话停止。脚本逐个切分事件，核对快照和增量重放一致。标识、任务名和时间已替换。
+[Pi 样例](../../npm/cli/test/workflow-receipts/pi-v1.json) 有 14 条事件，四次工具成功、一次失败。[OpenCode 样例](../../npm/cli/test/workflow-receipts/opencode-v1.json) 有 12 条事件，三次成功、一次失败。两端都只有一条 `2.2` 指南，最后一次工具执行 `exit 7`，随后会话停止。脚本逐个切分事件，核对快照和增量重放一致。标识、任务名和时间已替换。
 
-两份样例中，第 2 条开始执行工具，第 3 条才绑定任务。第 4 条结果的 `beginSeq` 仍为 2，不能算到新绑定的任务上。多会话、撤权、评审、完成和拒绝上报的合成示例见 [v1.json](v1.json)，合并规则见[读取契约](README.md)。
+两份样例中，第 2 条开始执行工具，第 3 条才绑定任务。第 4 条结果的 `beginSeq` 仍为 2，不能算到新绑定的任务上。多会话、撤权、评审、完成和拒绝上报的合成示例见 [v1.json](../../core/internal/cli/testdata/e2e/workflow-receipts/v1.json)，合并规则见[读取契约](README.md)。
 
 ## 版本与入口
 
@@ -33,10 +33,10 @@ Codex 和 DSH 仅回归既有接口。基线已移除 Claude Code 适配器，�
 1. 从宿主的原生包配置或对应安装器的 `status` 确认**已安装**。让宿主通过 PATH 或 `SPECRUNE_BIN` 找到可信 CLI。
 2. 临时设置 `SPECRUNE_PLUGIN_DEBUG=1`，重启宿主，在启用的项目中发送一条消息。首轮日志出现 `注入 STABLE` 和 `注入易变段`，可确认插件**已加载**并连通 CLI。检查后关闭调试，分享日志前去掉路径和会话标识。
 3. 在同一主会话的 shell 工具中对可启动的测试任务执行 `specrune task start <任务>`，再执行 `specrune task current --json` 核对绑定。另起一次工具调用执行 `exit 7`，等待宿主结束本轮。
-4. 在本目录运行以下命令，把参数换成刚才的项目根目录。[读取脚本](read.mjs) 只调用 `workflow.read`，无需会话身份。
+4. 在 SpecRune 源码根目录运行以下命令，将 `/path/to/project` 换成刚才的项目根目录。[读取脚本](../../npm/cli/test/workflow-receipts/read.mjs) 只调用 `workflow.read`，无需会话身份。
 
 ```sh
-node read.mjs /path/to/project
+node npm/cli/test/workflow-receipts/read.mjs "/path/to/project"
 ```
 
 | 状态 | 在窗口中核对 |

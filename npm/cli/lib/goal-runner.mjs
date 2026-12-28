@@ -249,6 +249,7 @@ function report(d, record, recovery, opts, compatibilityIssue) {
 // 评审可引用可写、测试和只读文件。旧 CLI 可能写入后才发现无法解析账本。
 function incompatibility({ next, pending }, { writable = [], context = [], grants = [next] } = {}, capabilities) {
   if (pending || next === "done") return;
+  if (capabilities.goalInput !== 1) return "当前 CLI 不支持统一验收解析 (goalInput=1)，请升级 CLI 或走手动流程";
   if (!closing(next) && capabilities.goalReviewPaths !== 1 &&
       [...writable, ...context].some(path => path.includes(" "))) {
     return "当前 CLI 未声明支持带空格的评审路径 (goalReviewPaths=1)，请升级 CLI 或手动处理";
@@ -267,7 +268,7 @@ function checkCapabilities(state, opts, capabilities) {
   requireThat(!issue, issue);
 }
 
-function status(state, opts, capabilities) {
+function status(state, opts, api) {
   if (state.reason === "active") expect(state, "active", opts.run);
   else if (state.reason !== "done") return report(state);
   let record;
@@ -277,14 +278,14 @@ function status(state, opts, capabilities) {
   if (hint && hint !== "inspect") {
     try {
       const selected = record.selection;
-      issue = incompatibility(state, selected, capabilities);
+      issue = incompatibility(state, selected, api.capabilities);
       const plan = selected?.profile && configuration(opts.root, selected.profile.name);
       if (selected && (plan?.profile.digest !== selected.profile?.digest ||
         digest(snapshot({ ...selected, root: opts.root })) !== digest(record.snapshot))) hint = "inspect";
       if (hint !== "inspect" && ((!state.pending && selected) || needsReviewEvidence(state, record))) {
         const scope = { root: opts.root, taskRef: opts.taskRef, writable: selected?.writable ?? [],
           checks: plan?.checks, declared: plan?.deliverables };
-        const contexts = deliveryContext(scope, state);
+        const contexts = deliveryContext(api, scope, state);
         // 没有原文件范围时，无法区分普通词和无扩展名路径。留待接续时用完整原参数核对。
         if (!selected && contexts.criteria.length) hint = "inspect";
         else checkResumeReview(state, scope, contexts, record);
@@ -356,7 +357,7 @@ async function drive(adapter, opts) {
   if (mode === "status") {
     requireThat((!run && state.reason === "idle") || (state.run && (!run || state.run === run)),
       guardMessage(state.reason));
-    return status(state, opts, api.capabilities);
+    return status(state, opts, api);
   }
   expect(state, mode === "resume" ? "active" : "consent", run);
   if (mode === "resume") run = state.run;

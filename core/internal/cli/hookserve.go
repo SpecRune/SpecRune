@@ -123,6 +123,7 @@ func (a *App) hookServeHelp() {
   session.context   编译会话上下文，返回 text / stable / volatile / status
   workflow.state    返回当前阶段的注入块，返回 block / skipped / status
   goal.guard        用户明确授权后核对单步与恢复依据（goalGuard=1），支持只读预览和查询（goalWorkflow=1）
+                    配套 task goal-input 可只读解析验收材料（goalInput=1）
   workflow.record   在当前项目记录宿主活动或工具回执（session.context 返回 workflowReceipts=1 时）
   workflow.read     只读当前项目的工作流窗口，返回 window（可带 epoch / after 增量读取）
 
@@ -261,6 +262,7 @@ type hookResponse struct {
 	GoalGuard        int                      `json:"goalGuard,omitempty"`
 	GoalBoundWrites  int                      `json:"goalBoundWrites,omitempty"`
 	GoalWorkflow     int                      `json:"goalWorkflow,omitempty"`
+	GoalInput        int                      `json:"goalInput,omitempty"`
 	GoalRecheck      int                      `json:"goalRecheck,omitempty"`
 	GoalReviewPaths  int                      `json:"goalReviewPaths,omitempty"`
 	Decision         *specrune.GoalDecision   `json:"decision,omitempty"`
@@ -293,6 +295,7 @@ func (a *App) hookDispatchObserved(method string, params json.RawMessage, resp *
 		resp.GoalGuard = 1
 		resp.GoalBoundWrites = 1
 		resp.GoalWorkflow = 1
+		resp.GoalInput = 1
 		resp.GoalRecheck = 1
 		resp.GoalReviewPaths = 1
 		resp.WorkflowReceipts = specrune.WorkflowSchema

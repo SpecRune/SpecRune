@@ -4,8 +4,10 @@
 
 ## 在下游项目试读
 
+在下游项目根目录运行以下命令，将 `/path/to/SpecRune` 换成 SpecRune 源码根目录的绝对路径。
+
 ```sh
-node /path/to/workflow-receipts/read.mjs .
+node "/path/to/SpecRune/npm/cli/test/workflow-receipts/read.mjs" .
 ```
 
 示例仅请求 `workflow.read`。项目目录由参数显式给出，可通过 `SPECRUNE_BIN` 选择可信的 CLI 绝对路径。应用可监听用户选择的项目中 `.specrune/.runtime/` 的变动，按 `workflow-v1.json` 文件名合并重复通知，重新请求窗口。丢通知时重读，进程恢复时先取完整窗口。不要直接解释临时文件、锁或磁盘私有字段。无需写指针或调用 `session.context`。在同一工作树按请求顺序应用响应，拒绝错配的 id，切换项目需清空游标。
@@ -80,23 +82,23 @@ Verdict: green
 
 ## 离线联调
 
-两端的入口、兼容版本、实际加载与回滚见 [Pi 与 OpenCode 工作流联调](hosts.md)。在本目录重放 [Pi](pi-v1.json) 和 [OpenCode](opencode-v1.json) 的脱敏样例，核对工具结果与每个增量分界点。
+两端的入口、兼容版本、实际加载与回滚见 [Pi 与 OpenCode 工作流联调](hosts.md)。在 SpecRune 源码根目录重放 [Pi](../../npm/cli/test/workflow-receipts/pi-v1.json) 和 [OpenCode](../../npm/cli/test/workflow-receipts/opencode-v1.json) 的脱敏样例，核对工具结果与每个增量分界点。
 
 ```sh
-node replay.mjs pi-v1.json opencode-v1.json
+node npm/cli/test/workflow-receipts/replay.mjs npm/cli/test/workflow-receipts/pi-v1.json npm/cli/test/workflow-receipts/opencode-v1.json
 ```
 
-[v1.json](v1.json) 包含合成的首次响应 `snapshot`、下一次响应 `delta` 和应被拒绝的上报参数 `rejected`。不包含设备、用户或真实项目标识。时间戳刻意重复，重放以序号为准。在本目录运行以下示例无需宿主或账号。
+[v1.json](../../core/internal/cli/testdata/e2e/workflow-receipts/v1.json) 包含合成的首次响应 `snapshot`、下一次响应 `delta` 和应被拒绝的上报参数 `rejected`。不包含设备、用户或真实项目标识。时间戳刻意重复，重放以序号为准。在 SpecRune 源码根目录运行以下示例，无需宿主或账号。
 
 ```sh
 node --input-type=module - <<'JS'
 import { readFileSync } from "node:fs";
-import { mergeWindow } from "./read.mjs";
-const { snapshot, delta } = JSON.parse(readFileSync("v1.json"));
+import { mergeWindow } from "./npm/cli/test/workflow-receipts/read.mjs";
+const { snapshot, delta } = JSON.parse(readFileSync("core/internal/cli/testdata/e2e/workflow-receipts/v1.json"));
 const window = mergeWindow(snapshot, delta);
 console.table(window.events.map(({ seq, host, kind, step, outcome, verdict }) =>
   ({ seq, host, kind, step, outcome, verdict })));
 JS
 ```
 
-这组样例验证消费逻辑。要验证生产协议，在源码的 `core` 目录运行 `go test -count=1 ./internal/cli -run TestWorkflowReceiptConsumer`。用例构建真实二进制，在临时下游项目内用独立子进程并发交错上报，断言正反例、去重、增量与快照一致。宿主原生加载需要分别实测。
+从源码根目录运行 `go -C core test -count=1 ./internal/cli -run TestWorkflowReceiptConsumer` 可检查真实 CLI 并发上报、拒绝异常请求和重复结果去重。`task npm:test` 验证只读示例合并窗口的规则，并在 macOS 和 Linux 用前台的实际运行记录核对增量与快照。宿主原生加载需要分别实测。

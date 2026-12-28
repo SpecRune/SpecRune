@@ -38,7 +38,7 @@
 
 验收项与生效交付清单共同参与依据核对，显式声明受原配置指纹约束。旧检查点缺必需依据时，查询不得提示直接接续。来源为 12-27-goal-delivery-contract。
 
-验证：go test ./internal/specrune -run TestGoalGuard，node --test npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs，python3 -B docs/goal-guard/hosts.py。
+验证：go test ./internal/specrune -run TestGoalGuard，node --test npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs，另由 task pr 检查真实工作树的暂停和接续。
 
 ### 调研文件可显示性 {#research-file-visibility}
 

@@ -105,91 +105,6 @@ func TestGuardReservationFollowsTaskDirectory(t *testing.T) {
 	}
 }
 
-func TestGuardFinalReviewDecision(t *testing.T) {
-	guardFixture(t)
-	path := filepath.Join(tasks, "review.md")
-	green := "Verdict: green\n"
-	for _, text := range []string{
-		"", "Candidate: green", "Candidate Verdict: green", green + "Verdict: red",
-		green + "Candidate: green", green + "Candidate: red", green + "**Verdict**：red",
-		"Verdict: red\n    Verdict: green", "<!--\n" + green + "-->",
-		"~~~example\n" + green + "~~~", "````\n```\n" + green + "````",
-		"Verdict: green (pending)",
-	} {
-		check(os.WriteFile(path, []byte(text), 0600))
-		expectGuardRefusal(t, "Verdict: green", func() { review(tasks) })
-	}
-	for _, text := range []string{
-		green, "Verdict: red\r\nCandidate: green\r\n- **Verdict**：**green**\r\n",
-		green + "~~~\nVerdict: red\n~~~\n", "  ```txt\nCandidate: red\n  ```\n" + green,
-	} {
-		check(os.WriteFile(path, []byte(text), 0600))
-		if review(tasks) != sha([]byte(text)) {
-			t.Fatal("ledger digest must include the exact original bytes")
-		}
-	}
-}
-
-func TestGuardFinalReviewDecisionComments(t *testing.T) {
-	guardFixture(t)
-	path := filepath.Join(tasks, "review.md")
-	const green = "Verdict: green\n"
-	for _, tc := range []struct {
-		name, text string
-		allow      bool
-	}{
-		{"comment inside fence", green + "~~~html\n<!--\n~~~\nCandidate: red\n", false},
-		{"comment cannot span fence", green + "~~~html\n<!--\n~~~\nCandidate: red\n-->\n", false},
-		{"comment in fence info", green + "~~~html <!--\n~~~\nCandidate: red\n", false},
-		{"fence inside comment", green + "<!--\n~~~\n-->\nCandidate: red\n", false},
-		{"hidden verdict", "<!--\n~~~\n" + green + "-->\n", false},
-		{"unclosed comment", green + "<!--\nCandidate: red\n", false},
-		{"unclosed fence", green + "~~~\nCandidate: red\n", false},
-		{"split verdict", "Ver<!-- -->dict: green", false},
-		{"split color", "Verdict: gr<!-- -->een", false},
-		{"split decision", "Verdict: <!-- -->green", false},
-		{"split candidate", green + "Candidate<!-- -->: red", false},
-		{"visible candidate", green + "<!-- note --> Candidate: red", false},
-		{"candidate after text", green + "note<!-- -->Candidate: red", false},
-		{"inline example", green + "\nEvidence: Markdown opening delimiter `<!--`.\n\nCandidate: red\n\nEvidence: closing delimiter `-->`.\n", false},
-		{"double backtick example", green + "Example: ``<!--``\nCandidate: red\n``-->``", false},
-		{"escaped example", green + "Note: \\<!--\nCandidate: red\n-->", false},
-		{"ambiguous inline comment", green + "Note: `<!--` Candidate: red `-->`", false},
-		{"ambiguous after text", green + "Example: <!--\nCandidate: red\n-->", false},
-		{"closing example cannot create verdict", "Example: `<!--`\nCandidate: red\nExample: --> Verdict: green", false},
-		{"multiline inline code", green + "Example: `text\nstart <!--\nCandidate: red\n--> end`", false},
-		{"visible fresh verdict", green + "Example: `<!--`\nCandidate: red\n`-->`\n" + green, true},
-		{"multiline comment", green + "  <!-- note\nCandidate: red\n-->", true},
-		{"after example", "~~~html\n<!--\n~~~\n" + green, true},
-		{"hidden fence", "<!--\n~~~\n-->\n" + green, true},
-		{"hidden candidate", green + "<!-- Candidate: red -->", true},
-		{"inline hidden candidate", green + "a<!-- Candidate: red -->b", true},
-		{"trailing comment", "Verdict: green <!-- note -->", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			check(os.WriteFile(path, []byte(tc.text), 0600))
-			if !tc.allow {
-				expectGuardRefusal(t, "Verdict: green", func() { review(tasks) })
-			} else if review(tasks) != sha([]byte(tc.text)) {
-				t.Fatal("ledger digest must include the exact original bytes")
-			}
-		})
-	}
-}
-
-func TestGuardWorkflowAndScope(t *testing.T) {
-	const block = "[workflow-state:in_progress]\nStep 2.2 load review\n[/workflow-state:in_progress]\n"
-	checkWorkflow([]byte(block + "#### 2.2 Review\n"))
-	expectGuardRefusal(t, "missing workflow step 2.2", func() {
-		checkWorkflow([]byte(block + "#### 2.20 Review\n"))
-	})
-	v := "- [x] tested\n  * [X] tested\n- [ ] testing\n[f] note"
-	want := "- [ ] tested\n  * [ ] tested\n- [ ] testing\n[f] note"
-	if got := normalizedPRD(v); got != want {
-		t.Fatalf("unexpected normalized document %q", got)
-	}
-}
-
 func TestGuardTaskIdentityRoundTrip(t *testing.T) {
 	guardFixture(t)
 	folder := filepath.Join(tasks, "01-02-item")
@@ -242,5 +157,58 @@ func TestFirstPinPublishesOnlyLockedCompleteJournal(t *testing.T) {
 	defer func() { _ = observer.Close() }()
 	if syscall.Flock(int(observer.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != syscall.EWOULDBLOCK {
 		t.Fatal("published journal not locked")
+	}
+}
+
+func TestGuardGoalInput(t *testing.T) {
+	guardFixture(t)
+	old := sr
+	t.Cleanup(func() { sr = old })
+	sr = filepath.Join(root, "fixture cli")
+	check(os.WriteFile(sr, []byte(`#!/bin/sh
+set -eu
+test "$*" = "task goal-input $TEST_KIND --stdin --json"
+cat > received
+printf '%s\n' "$TEST_REPLY"
+exit "$TEST_EXIT"
+`), 0700))
+	t.Setenv("TEST_EXIT", "0")
+	raw := []byte("- [X] 条目\r\n")
+	digest := sha(raw)
+	scope := sha([]byte("- [ ] 条目\r\n"))
+	for _, tc := range []struct {
+		kind, field string
+		value       any
+		want        string
+	}{
+		{"scope", "scope", scope, scope},
+		{"workflow", "valid", true, digest},
+		{"review", "approved", true, digest},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Setenv("TEST_KIND", tc.kind)
+			reply := doc{"version": 1, "kind": tc.kind, "digest": digest, tc.field: tc.value}
+			call := func() string {
+				t.Setenv("TEST_REPLY", string(must(json.Marshal(reply))))
+				return goalInput(tc.kind, raw)
+			}
+			if got := call(); got != tc.want || string(read(filepath.Join(root, "received"))) != string(raw) {
+				t.Fatalf("input or digest mismatch: %q", got)
+			}
+			for _, bad := range []struct {
+				key   string
+				value any
+			}{
+				{"version", "1"}, {"version", 2}, {"kind", "other"}, {"digest", scope},
+				{tc.field, "true"}, {tc.field, false}, {tc.field, nil},
+			} {
+				original := reply[bad.key]
+				reply[bad.key] = bad.value
+				expectGuardRefusal(t, "", func() { call() })
+				reply[bad.key] = original
+			}
+			t.Setenv("TEST_EXIT", "2")
+			expectGuardRefusal(t, "goal-input", func() { call() })
+		})
 	}
 }

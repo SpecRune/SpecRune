@@ -296,6 +296,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task add-context <任务> <implement|check> <文件> [原因]
   task list-context <任务>
   task validate <任务>
+  task goal-input <criteria|scope|workflow|review> --stdin [--json]
   task add-subtask <父> <子>
   task remove-subtask <父> <子>
   task set-branch <任务> <分支>

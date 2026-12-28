@@ -1,0 +1,151 @@
+// 只替换 Pi 的模型响应。前台、终端确认、核心、验证命令和 Git 均走生产入口。
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import { basename, delimiter, dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { readWindow } from "./workflow-receipts/read.mjs";
+
+const entry = fileURLToPath(new URL("../../../plugins/pi/bin/specrune-pi-goal.mjs", import.meta.url));
+const key = "pi_fixture";
+const read = path => readFileSync(path, "utf8");
+const answers = [
+  { writes: [{ path: "result.txt", text: "NO" }] },
+  { verdict: "red", verified: {}, findings: [{ location: "result.txt:1", evidence: "NO", reason: "Expected OK" }] },
+  { writes: [{ path: "result.txt", text: "OK" }],
+    fixes: { F1: { change: "corrected output", proof: "result.txt:1 TestResult expected OK, got NO" } } },
+  { verdict: "green", findings: [], verified: { F1: "TestResult passes with OK" }, acceptance: { AC1: "result.txt:1 Output is OK" } },
+];
+
+function project(t) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "goal cli ")));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
+  const root = join(home, "repo");
+  mkdirSync(root);
+  let cli = process.env.SPECRUNE_TEST_BIN;
+  if (!cli) {
+    cli = join(home, "specrune");
+    execFileSync("go", ["build", "-o", cli, "./cmd/specrune"], { cwd: new URL("../../../core/", import.meta.url) });
+  }
+  const env = {
+    HOME: home, USERPROFILE: home, TMPDIR: home, PATH: home + delimiter + process.env.PATH,
+    GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull, GIT_AUTHOR_NAME: "Fixture", GIT_COMMITTER_NAME: "Fixture",
+    GIT_AUTHOR_EMAIL: "test@example.org", GIT_COMMITTER_EMAIL: "test@example.org",
+    SPECRUNE_BIN: cli, SPECRUNE_NO_UPDATE: "1", SPECRUNE_AUTO_UPDATE: "0", SHELL: "/bin/sh",
+  };
+  const run = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, env, stdio: "pipe", timeout: 60_000, encoding: "utf8" }).trim();
+  const sr = (...args) => JSON.parse(run(cli, ...args, "--context-key", key, "--json"));
+  run("git", "init", "-q", "-b", "fixture");
+  sr("init", "--developer", "fixture", "--tracker", "local");
+  const { taskRef } = sr("task", "create", "test", "--slug", "test", "--description", "Write OK", "--base-branch", "main", "--no-start");
+  const task = join(root, taskRef);
+  writeFileSync(join(task, "prd.md"), "## 验收标准\r\n- [ ] 交付 result.txt，guide.md 和 extra.md 都\r\n  不得创建。\r\n");
+  sr("task", "set-decompose", taskRef, "One file");
+  for (const role of ["implement", "check"]) sr("task", "add-context", taskRef, role, ".specrune/spec/backend/index.md", "Fixture");
+  sr("task", "start", taskRef);
+  writeFileSync(join(root, "check.mjs"), 'import fs from "node:fs"; if(fs.readFileSync("result.txt","utf8") !== "OK") ' +
+    '{console.error("TestResult expected OK, got NO");process.exit(1)}');
+  run("git", "add", "--", "check.mjs");
+  run("git", "commit", "-qm", "fixture");
+  const log = join(home, "calls");
+  writeFileSync(join(home, "pi"), String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const log = process.env.HOME + "/calls";
+const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
+const prompt = fs.readFileSync(0, "utf8").trimEnd().split("\n");
+const { action } = JSON.parse(prompt.pop());
+fs.appendFileSync(log, action + "\n");
+if (action === "review") fs.writeFileSync(log + ".prompt", prompt.join("\n"));
+console.log(JSON.stringify(${JSON.stringify(answers)}[calls.length]));
+`, { mode: 0o755 });
+  const command = (mode, ...args) => [process.execPath, entry, mode, "--task", taskRef, "--context-key", key, ...args];
+  const options = ["--file", "result.txt", "--verify", '["node","check.mjs"]', "--assertion", "TestResult",
+    "--commit", "--finish", "--archive"];
+  return { env, root, task, log, run, options, command };
+}
+
+// BSD script 接收 argv、要求真正的管道，util-linux 的 -c 接收 shell 字符串。
+async function terminal({ env, root }, args, approve) {
+  const darwin = process.platform === "darwin";
+  const quoted = args.map(s => "'" + s.replaceAll("'", "'\\''") + "'").join(" ");
+  const child = spawn(darwin ? "/bin/bash" : "/usr/bin/script", darwin
+    ? ["-c", 'exec /usr/bin/script "$@" < <(cat)', "script", "-q", devNull, ...args]
+    : ["-qefc", quoted, devNull], { env, cwd: root, detached: true });
+  let output = "", answered = false;
+  const timeout = setTimeout(() => {
+    if (child.pid > 0 && child.exitCode === null) {
+      try { process.kill(-child.pid, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
+    }
+  }, 120_000);
+  child.once("exit", () => child.stdin.destroy());
+  function consume(chunk) {
+    output += chunk;
+    const challenge = !answered && output.match(/ ([a-f0-9]{8}) > /);
+    if (challenge) {
+      answered = true;
+      child.stdin.write((approve ? challenge[1] : "no") + "\n");
+    }
+  }
+  child.stdout.setEncoding("utf8").on("data", consume);
+  child.stderr.setEncoding("utf8").on("data", consume);
+  try {
+    const [code, signal] = await once(child, "close");
+    assert.ok(answered && !signal && code === (approve ? 0 : 1), output.slice(-2000));
+    return output;
+  } finally {
+    clearTimeout(timeout);
+    child.stdin.destroy();
+  }
+}
+
+const posix = { skip: process.platform === "win32" && "前台驱动需要 POSIX 进程组" };
+test("真实 CLI 预览解析跨行禁令，拒绝通过管道授权", posix, t => {
+  const { root, log, run, command, options } = project(t);
+  const plan = JSON.parse(run(...command("preview", ...options)));
+  assert.equal(plan.criteria, 1);
+  assert.deepEqual(plan.deliverables, { AC1: ["result.txt"] });
+  assert.throws(() => run(...command("preview", ...options, "--file", "guide.md")), /guide\.md.*冲突/);
+  assert.throws(() => run(...command("run", ...options)), /终端确认/);
+  assert.equal(JSON.parse(run(...command("status"))).reason, "idle");
+  assert.ok(!existsSync(log) && !existsSync(join(root, "result.txt")));
+});
+
+test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并归档一次", {
+  skip: !["darwin", "linux"].includes(process.platform) && "需要 macOS 或 Linux 的 script 伪终端",
+}, async t => {
+  const p = project(t);
+  const { root, log, task, run, command, options } = p;
+  const status = () => JSON.parse(run(...command("status")));
+  assert.match(await terminal(p, command("run", ...options), false), /未授权/);
+  assert.equal(status().reason, "idle");
+  assert.ok(!existsSync(log));
+  await terminal(p, command("run", ...options, "--steps", "2"), true);
+  const paused = status();
+  const first = readWindow(root, undefined, p.env);
+  assert.equal(paused.next, "fix");
+  const prompt = read(log + ".prompt");
+  assert.match(prompt, /one 1-based line number per location.*never a range/);
+  assert.match(prompt, /multiple locations.*array of separate evidence strings/);
+  assert.equal(read(join(root, "result.txt")), "NO");
+  assert.match(read(join(task, "review.md")), /Verdict: red/);
+  await terminal(p, command("resume", "--run", paused.run, ...options), true);
+  const done = status();
+  const window = readWindow(root, first, p.env);
+  assert.deepEqual(window, readWindow(root, undefined, p.env));
+  assert.deepEqual(window.events.filter(e => e.kind === "review").map(e => e.verdict), ["red", "green"]);
+  assert.deepEqual([done.run, done.reason, done.next], [paused.run, "done", "done"]);
+  assert.equal(read(log), "implement\nreview\nfix\nreview\n");
+  assert.equal(run("git", "show", "HEAD:result.txt"), "OK");
+  assert.equal(run("git", "rev-list", "--count", "HEAD"), "2");
+  assert.equal(run("git", "diff", "--cached", "--name-only"), "");
+  assert.equal(readdirSync(join(root, ".specrune/sessions")).filter(name => name.endsWith(".md")).length, 1);
+  assert.ok(!existsSync(task));
+  const history = join(dirname(task), "archive");
+  const archived = readdirSync(history).map(month => join(history, month, basename(task))).filter(existsSync);
+  assert.equal(archived.length, 1);
+  assert.equal(JSON.parse(read(join(archived[0], "task.json"))).status, "completed");
+  assert.match(read(join(archived[0], "review.md")), /Verdict: red[\s\S]*Proof:[\s\S]*Verdict: green/);
+});

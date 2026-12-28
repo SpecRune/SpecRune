@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-export function readWindow(project, previous) {
+export function readWindow(project, previous, env = process.env) {
   const repoRoot = resolve(project);
   const cursor = previous?.epoch ? { epoch: previous.epoch, after: previous.seq } : {};
   const body = Buffer.from(JSON.stringify({ id: 1, method: "workflow.read", params: { repoRoot, ...cursor } }));
-  const { status, stdout } = spawnSync(process.env.SPECRUNE_BIN || "specrune", ["hook-serve"], {
-    cwd: repoRoot, timeout: 3000, maxBuffer: 1024 * 1024, windowsHide: true,
+  const { status, stdout } = spawnSync(env.SPECRUNE_BIN || "specrune", ["hook-serve"], {
+    cwd: repoRoot, env, timeout: 3000, maxBuffer: 1024 * 1024, windowsHide: true,
     input: Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]),
   });
   if (status !== 0 || !stdout) throw Error("无法读取工作流窗口");

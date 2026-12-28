@@ -54,10 +54,20 @@ tasks:
     cmds:
       - node npm/stage.mjs --tag {{.VERSION}}
 
+  goal:test:cli:
+    # 两个进程测试共用本次源码的 CLI，不读取用户安装，也不替换常规构建产物。
+    internal: true
+    run: once
+    cmds:
+      - task: build
+        vars: { OUT: ../bin/goal-test }
+
   npm:test:
     desc: npm 打包、发布脚本、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
     cmds:
-      - node --test npm/cli/test/goal.test.mjs npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs npm/cli/test/goal-acceptance.test.mjs npm/cli/test/goal-deliverables.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
+      - task: goal:test:cli
+      - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" node --test npm/cli/test/goal-e2e.test.mjs
+      - node --test npm/cli/test/workflow-receipts.test.mjs npm/cli/test/goal.test.mjs npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs npm/cli/test/goal-deliverables.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
   codex:goal:test:
     desc: 检查独立的 Codex Goal 模块并生成当前平台的测试程序
@@ -65,7 +75,8 @@ tasks:
     dir: plugins/codex
     cmds:
       - go -C goal-runtime vet ./...
-      - go -C goal-runtime test ./...
+      - task: goal:test:cli
+      - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" go -C goal-runtime test -count=1 ./...
       - node build-goal.mjs
 
   plugins:test:
@@ -75,7 +86,7 @@ tasks:
     cmds:
       - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/workflow.test.mjs plugins/opencode/test/goal.test.mjs
       - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs plugins/pi/test/workflow.test.mjs plugins/pi/test/goal.test.mjs
-      - node docs/workflow-receipts/replay.mjs docs/workflow-receipts/pi-v1.json docs/workflow-receipts/opencode-v1.json
+      - node npm/cli/test/workflow-receipts/replay.mjs npm/cli/test/workflow-receipts/pi-v1.json npm/cli/test/workflow-receipts/opencode-v1.json
       # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs plugins/dsh/test/bridge-timeout-count.test.mjs plugins/dsh/test/hook-bridge.test.mjs
@@ -110,7 +121,7 @@ tasks:
   pr:
     desc: 建 PR 前的完整预检（唯一对外入口）：lint → Go 全量 → npm 单测 → 插件测试 → 本机构建
     # 顺序有意如此：静态检查最快失败、`go fix -diff` 命中时连编译都不必等；构建放最后，
-    # 它是唯一走 ldflags 注入与链接路径的一步（test 只编译包）。
+    # 进程测试先在独立目录构建测试用 CLI，正式产物仍在全部测试之后生成。
     # 命令清单只在这一处出现：.github/workflows/ci.yml、release.yml 与 release:check
     # 都调本任务，复制清单正是 #76 漏跑 modernize 的成因。
     cmds:

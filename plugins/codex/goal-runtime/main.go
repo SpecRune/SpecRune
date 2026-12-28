@@ -136,10 +136,15 @@ func read(path string) []byte {
 }
 
 func run(cwd string, expected int, name string, args ...string) []byte {
+	return runWithInput(cwd, expected, nil, name, args...)
+}
+
+func runWithInput(cwd string, expected int, input io.Reader, name string, args ...string) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = cwd
+	cmd.Stdin = input
 	cmd.WaitDelay = 2 * time.Second
 	// A live child must keep the flock after the parent dies. Closing the
 	// final reference releases it; explicitly unlocking would race the child.
@@ -157,7 +162,11 @@ func run(cwd string, expected int, name string, args ...string) []byte {
 		}
 	}
 	if cmd.ProcessState.ExitCode() != expected {
-		panic(fmt.Errorf("%s %s exited %d %.400s", filepath.Base(name), args[0], cmd.ProcessState.ExitCode(), strings.TrimSpace(stderr.String())))
+		command := args[0]
+		if input != nil {
+			command = strings.Join(args, " ")
+		}
+		panic(fmt.Errorf("%s %s exited %d %.400s", filepath.Base(name), command, cmd.ProcessState.ExitCode(), strings.TrimSpace(stderr.String())))
 	}
 	return out
 }

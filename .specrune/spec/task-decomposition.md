@@ -32,9 +32,9 @@
 
 **复杂度判据**只数结构不数语义：验收标准节的 checkbox 行数与交付物节的列表行数；缺省阈值验收 > 5、交付物 > 3 即判定超限，可被 `task.json.meta.decompose_threshold`（形如 `5/3`）覆盖，写坏退回缺省；标题不存在或内容不是列表 → 计 0、不报错（格式自由不能误拦，代价是压扁验收可绕过阈值，由强制理由与落盘审计兜住）。
 
-同一份明确的验收清单在启动提示与共享 Goal 预览中应得到同样的计数，包括中英文多节、带编号或括注的标题、有序和嵌套复选项。围栏及注释中的示例不计入，也不能提前结束验收节。计数服务于拆分提示，不能取代拆分理由。普通任务容许的模糊排版不因此被拒，Goal 对无法核实的排版仍在授权前说明原因。Go 启动不依赖 Node，两个入口通过同一组清单样例对账。来源为 `12-27-goal-reliable-resume`。
+同一份明确的验收清单在启动提示与共享 Goal 预览中应得到同样的计数，包括中英文多节、带编号或括注的标题、有序和嵌套复选项。围栏及注释中的示例不计入，也不能提前结束验收节。计数服务于拆分提示，不能取代拆分理由。普通任务容许的模糊排版不因此被拒，Goal 对无法核实的排版仍在授权前说明原因。启动不依赖 Node。前台按 req:guides/agent-plugin-contract#goal-guard 读取同一个核心扫描器生成的正文，自动执行额外要求条目内容和续行归属明确。来源为 `12-27-goal-reliable-resume` 和 `12-28-goal-upstream-review`。
 
-验证：go test ./internal/specrune ./internal/cli（含 `TestOldTaskWithoutNewFieldsBehavesAsBefore` 和 `TestTaskComplexityGoalAcceptance`）。另在仓库根运行 node --test npm/cli/test/goal-acceptance.test.mjs。
+验证：go test ./internal/specrune ./internal/cli（含 `TestOldTaskWithoutNewFieldsBehavesAsBefore`、`TestTaskComplexityGoalAcceptance`、`TestGoalCriteriaParagraphs` 和 `TestGoalCriteriaAmbiguity`）。
 
 #### `task start` 闸门 {#task-decomposition-gate}
 
@@ -48,7 +48,7 @@
 
 归档时父任务保留 `children`。活跃目录已经移走，且按完整目录名只能找到一份可读、同父、状态为 `completed` 或 `done` 的归档记录时，`task next` 将其视为已完成的前项，不再告警。目录仍在但缺记录、找不到归档、归属错误、记录无法读取或存在同名歧义时保留告警。已知未完成的依赖仍列入 `waitingOn`。共享 Goal 在有告警时停止，不能通过匹配提示文字自行放行，也不能自动启动下一项。来源为 `12-27-goal-workflow-fit`。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`、`TestNextSubtasks` 系列），另用构建出的 CLI 运行 python3 -B docs/goal-guard/resilience.py。
+验证：go test ./internal/cli ./internal/specrune（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`、`TestNextSubtasks` 系列）。
 
 #### 依赖满足的判据 {#dep-satisfied}
 

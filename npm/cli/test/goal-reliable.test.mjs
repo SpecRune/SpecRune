@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { deliveryContext, safePath, verificationResult } from "../lib/goal-work.mjs";
+import { planDelivery, safePath, verificationResult } from "../lib/goal-work.mjs";
 import { budget, checkResumeReview, options, readCheckpoint, restore, saveCheckpoint, recovery, resumeHint } from "../lib/goal-runner.mjs";
 import { digest } from "../lib/goal-control.mjs";
 
@@ -253,31 +253,26 @@ test("旧 v3 检查点仍需匹配原运行、修订与权限", t => {
 test("升级时新识别的交付文件不能妨碍核实旧写入，也不能用于申请下一步", t => {
   fixture(t);
   const opts = { mode: "resume", root: process.cwd(), taskRef: base[1], writable: ["result.txt"] };
-  mkdirSync(opts.taskRef, { recursive: true });
-  writeFileSync(join(opts.taskRef, "prd.md"), "## 验收标准\n- [ ] 新增指南.md，包含使用说明\n");
+  const criteria = ["新增指南.md，包含使用说明"];
   for (const pending of ["test", "implement", "fix"]) {
     const state = { pending, next: pending };
-    const ctx = deliveryContext(opts, state);
+    const ctx = planDelivery(criteria, opts, state);
     assert.deepEqual(ctx.deliverables, { AC1: ["指南.md"] });
     assert.doesNotThrow(() => checkResumeReview(state, opts, ctx, {}));
     assert.throws(() => checkResumeReview({ next: "review" }, opts, ctx, {}), /原授权范围.*指南\.md/);
   }
-  assert.throws(() => deliveryContext({ ...opts, mode: "run" }), /--file/);
+  assert.throws(() => planDelivery(criteria, { ...opts, mode: "run" }), /--file/);
 });
 
 test("明确禁止存在或创建的路径不能进入普通或测试可写范围", t => {
   fixture(t);
-  mkdirSync(base[1], { recursive: true });
-  const prd = join(base[1], "prd.md");
   for (const flag of ["--file", "--test-file"]) {
     for (const path of ["guide.md", "GUIDE.md"]) {
       const opts = options("pi", ["preview", ...base, "--file", "result.txt", flag, path,
         "--verify", JSON.stringify(command)]);
-      writeFileSync(prd, "## 验收标准\n- [ ] 交付 result.txt，guide.md 不能存在。\n");
-      assert.throws(() => deliveryContext(opts), /AC1.*guide\.md.*--file.*--test-file/);
+      assert.throws(() => planDelivery(["交付 result.txt，guide.md 不能存在。"], opts), /AC1.*guide\.md.*--file.*--test-file/);
       for (const note of ["是可选的", "无需修改"]) {
-        writeFileSync(prd, "## 验收标准\n- [ ] 交付 result.txt，guide.md " + note + "。\n");
-        assert.deepEqual(deliveryContext(opts).deliverables, { AC1: ["result.txt"] });
+        assert.deepEqual(planDelivery(["交付 result.txt，guide.md " + note + "。"], opts).deliverables, { AC1: ["result.txt"] });
       }
     }
   }
@@ -286,13 +281,12 @@ test("明确禁止存在或创建的路径不能进入普通或测试可写范�
 test("升级后新识别的禁止项或跨项冲突只允许核实既成结果，不能确认绿灯或继续执行", t => {
   fixture(t);
   const opts = { mode: "resume", root: process.cwd(), taskRef: base[1], writable: ["result.txt", "guide.md"] };
-  mkdirSync(opts.taskRef, { recursive: true });
-  for (const second of ["", "- [ ] 交付 guide.md。\n"]) {
+  for (const second of ["", "交付 guide.md。"]) {
     const conflict = second ? /AC2.*AC1.*冲突.*guide\.md/ : /AC1.*guide\.md.*--file/;
-    writeFileSync(join(opts.taskRef, "prd.md"), "## 验收标准\n- [ ] 交付 result.txt，guide.md 不得存在。\n" + second);
+    const criteria = ["交付 result.txt，guide.md 不得存在。", second].filter(Boolean);
     for (const pending of ["test", "implement", "fix", "recheck", "commit", "finish", "review"]) {
       const state = { pending, next: pending === "recheck" ? "commit" : pending };
-      const ctx = deliveryContext(opts, state);
+      const ctx = planDelivery(criteria, opts, state);
       assert.doesNotThrow(() => checkResumeReview(state, opts, ctx, { open: { ids: ["F1"] } }));
       if (pending === "review") {
         assert.throws(() => checkResumeReview(state, opts, ctx, { open: { ids: [] } }), conflict);
@@ -300,7 +294,7 @@ test("升级后新识别的禁止项或跨项冲突只允许核实既成结果�
       for (const next of ["review", "fix", "commit", "finish", "archive"]) {
         assert.throws(() => checkResumeReview({ next }, opts, ctx, {}), conflict);
       }
-      assert.throws(() => deliveryContext({ ...opts, checks: { AC3: "unknown" } }, state), /清单之外/);
+      assert.throws(() => planDelivery(criteria, { ...opts, checks: { AC3: "unknown" } }, state), /清单之外/);
     }
   }
 });

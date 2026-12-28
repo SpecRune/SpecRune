@@ -126,10 +126,10 @@ Pi 1.6.0 的原生包和受管副本同时存在时，扩展通过共享事件�
 
 在临时下游项目中用 Pi 1.6.0 的 `--offline --mode rpc` 验证原生和受管两种来源，分别覆盖项目和全局范围。模型响应由本机回环服务固定提供，Bash 和 CLI 实际执行。一次样例依次启动任务、查询当前任务、读取阶段 2.2、请求不存在的 9.9、执行 `exit 7`。前四次工具返回成功，只有 2.2 产生指南，最后一次失败。五次工具调用和一条最终回复共六帧模型响应，扩展未追加回合。
 
-在源码仓库根目录可用以下命令离线重放[脱敏样例](../../docs/workflow-receipts/pi-v1.json)。样例重映射了标识、任务名和时钟，不能据此判断当前是否活跃。读取约定见[工作流记录](../../docs/workflow-receipts/README.md)。
+在源码仓库根目录可用以下命令离线重放[脱敏样例](../../npm/cli/test/workflow-receipts/pi-v1.json)。样例重映射了标识、任务名和时钟，不能据此判断当前是否活跃。读取约定见[工作流记录](../../docs/workflow-receipts/README.md)。
 
 ```bash
-node docs/workflow-receipts/replay.mjs docs/workflow-receipts/pi-v1.json
+node npm/cli/test/workflow-receipts/replay.mjs npm/cli/test/workflow-receipts/pi-v1.json
 ```
 
 ## 开发

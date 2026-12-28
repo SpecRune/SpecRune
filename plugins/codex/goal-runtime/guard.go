@@ -11,15 +11,9 @@ import (
 )
 
 var (
-	activeRef      = regexp.MustCompile(`^\.specrune/tasks/[\p{L}\p{N}_][\p{L}\p{N}_.-]*$`)
-	onlineMode     = regexp.MustCompile(`(?m)^\s*mode:\s*["']?online\b`)
-	checkBox       = regexp.MustCompile(`(?m)^([ \t]*[-*+] )\[[ xX]\] `)
-	workflowBlock  = regexp.MustCompile(`(?s)\[workflow-state:[^\]]+\](.*?)\[/workflow-state:[^\]]+\]`)
-	stepMention    = regexp.MustCompile(`(?i)\bstep\s+(\d+\.\d+)\b`)
-	stepTitle      = regexp.MustCompile(`(?m)^####\s+(\d+\.\d+)\s+\S`)
-	reviewFence    = regexp.MustCompile(`^ {0,3}(\x60{3,}|~{3,})`)
-	reviewDecision = regexp.MustCompile(`(?i)\b(?:verdict|candidate)\b\s*\**\s*[:：]`)
-	finalGreen     = regexp.MustCompile(`(?i)^\s*(?:[-*] )?(?:\*\*)?verdict(?:\*\*)?\s*[:：]\s*(?:\*\*)?green(?:\*\*)?\s*$`)
+	activeRef   = regexp.MustCompile(`^\.specrune/tasks/[\p{L}\p{N}_][\p{L}\p{N}_.-]*$`)
+	onlineMode  = regexp.MustCompile(`(?m)^\s*mode:\s*["']?online\b`)
+	scopeDigest = regexp.MustCompile("^[0-9a-f]{64}$")
 )
 
 func validateRef(ref string) string {
@@ -72,7 +66,7 @@ func identity(folder string, obj doc) doc {
 func documents(ref string, tracker any, config []byte) doc {
 	slug := filepath.Base(ref)
 	prd := safe(filepath.Join(root, ref, "prd.md"))
-	safe(filepath.Join(runtimeDir, "tasks", slug, "body.md"))
+	cache := taskCache(ref)
 	info := taskAt(root, 0, "doc", ref)
 	docs, _ := info["docs"].(doc)
 	require(info["ok"] == true && info["task"] == slug && docs["prd"] == true, "no authoritative PRD")
@@ -80,22 +74,53 @@ func documents(ref string, tracker any, config []byte) doc {
 	if onlineMode.Match(config) {
 		require(mode == "online", "online tracker silently fell back to local")
 	}
+	source := prd
 	if mode == "online" {
 		require(!empty(tracker) && equal(info["source"], tracker) && !empty(info["fetched"]),
 			"online cache lacks a matching source and fetch time")
+		source = cache
 	} else {
-		require(mode == "local" && len(bytes.TrimSpace(read(prd))) > 0, "missing local PRD")
+		require(mode == "local", "invalid PRD source")
 	}
+	before := read(source)
+	require(len(bytes.TrimSpace(before)) > 0, "missing PRD")
 	response := taskAt(root, 0, "doc", ref, "prd")
 	require(response["ok"] == true && response["task"] == slug && response["doc"] == "prd", "wrong PRD response")
 	body := str(response["body"])
 	require(strings.TrimSpace(body) != "" && !strings.ContainsAny(body, "\ufffd\x00"), "empty or invalid PRD")
-	return doc{"mode": mode, "prd": sha([]byte(normalizedPRD(body))), "fetched": info["fetched"]}
+	scope := goalInput("scope", []byte(body))
+	require(bytes.Equal(before, read(source)), "PRD changed during inspection")
+	return doc{"mode": mode, "prd": scope, "fetched": info["fetched"]}
 }
 
-// Checking off a criterion is allowed. Editing its description changes scope.
-func normalizedPRD(body string) string {
-	return checkBox.ReplaceAllString(body, "$1[ ] ")
+// Bind every reply to the exact bytes obtained from the trusted reader.
+// An older CLI's help or unrelated JSON cannot substitute for this check.
+func goalInput(kind string, raw []byte) string {
+	out := runWithInput(root, 0, bytes.NewReader(raw), sr, "task", "goal-input", kind, "--stdin", "--json")
+	reply := decode(out)
+	digest := sha(raw)
+	require(equal(reply["version"], 1) && reply["kind"] == kind && reply["digest"] == digest,
+		"incompatible or stale task goal-input response")
+	switch kind {
+	case "scope":
+		scope := str(reply["scope"])
+		require(scopeDigest.MatchString(scope), "invalid goal-input scope digest")
+		return scope
+	case "workflow":
+		require(reply["valid"] == true, "invalid goal-input workflow")
+	case "review":
+		require(reply["approved"] == true, "need an unambiguous final Verdict: green")
+	default:
+		panic(fmt.Errorf("unknown goal-input kind %q", kind))
+	}
+	return digest
+}
+
+func goalFile(kind, path string) string {
+	raw := read(path)
+	digest := goalInput(kind, raw)
+	require(bytes.Equal(raw, read(path)), kind+" changed during inspection")
+	return digest
 }
 
 // Enumerate literal names instead of globbing the worktree path. Repositories
@@ -123,19 +148,6 @@ func readWorkflow() []byte {
 	return read(filepath.Join(spec, "workflow.md"))
 }
 
-func checkWorkflow(workflow []byte) {
-	require(utf8.Valid(workflow), "invalid workflow encoding")
-	titles := map[string]bool{}
-	for _, title := range stepTitle.FindAllStringSubmatch(string(workflow), -1) {
-		titles[title[1]] = true
-	}
-	for _, block := range workflowBlock.FindAllStringSubmatch(string(workflow), -1) {
-		for _, step := range stepMention.FindAllStringSubmatch(block[1], -1) {
-			require(titles[step[1]], "missing workflow step "+step[1])
-		}
-	}
-}
-
 func readPinConfig() ([]byte, any) {
 	path := safe(filepath.Join(spec, "config.yaml"))
 	if !exists(path) {
@@ -152,8 +164,7 @@ func inspect(ref, status string) (doc, doc) {
 	obj := metadata(folder, status)
 	require(branch() == obj["branch"], "branch does not match the task")
 	ident := identity(folder, obj)
-	workflow := readWorkflow()
-	checkWorkflow(workflow)
+	workflow := goalFile("workflow", filepath.Join(spec, "workflow.md"))
 	for _, dep := range ident["dependencies"].([]any) {
 		prior := validateRef(".specrune/tasks/" + str(dep))
 		choices := archiveCandidates(prior)
@@ -166,87 +177,12 @@ func inspect(ref, status string) (doc, doc) {
 	config, configDigest := readPinConfig()
 	return doc{
 		"root": root, "identity": ident, "binary": must(filepath.EvalSymlinks(sr)),
-		"workflow": sha(workflow), "config": configDigest, "documents": documents(ref, ident["tracker"], config),
+		"workflow": workflow, "config": configDigest, "documents": documents(ref, ident["tracker"], config),
 	}, obj
 }
 
-// Comments can conceal examples, but joining text across one must never
-// manufacture a green verdict. A split decision still invalidates older ones.
-func reviewLine(line string, comment bool) (open, decision, green bool) {
-	var text strings.Builder
-	parts := 0
-	ambiguous := false
-	leadingComment := comment || strings.HasPrefix(strings.TrimSpace(line), "<!--")
-	for {
-		if comment {
-			_, rest, closed := strings.Cut(line, "-->")
-			if !closed {
-				// A multiline comment must start on its own line. After
-				// prose the delimiter may be a literal Markdown example.
-				ambiguous = ambiguous || parts > 0
-				break
-			}
-			line = rest
-		}
-		head, rest, opened := strings.Cut(line, "<!--")
-		if strings.TrimSpace(head) != "" {
-			parts++
-			decision = decision || reviewDecision.MatchString(head)
-		}
-		// A quoted or escaped opener must never conceal a newer
-		// decision. Invalidate prior approval until a fresh verdict.
-		if opened && strings.ContainsAny(head, "`\\") {
-			ambiguous = true
-		}
-		text.WriteString(head)
-		comment = opened
-		if !comment {
-			break
-		}
-		line = rest
-	}
-	if ambiguous {
-		return comment, true, false
-	}
-	if parts > 1 {
-		return comment, decision || reviewDecision.MatchString(text.String()), false
-	}
-	return comment, decision, decision && !leadingComment && finalGreen.MatchString(text.String())
-}
-
-// Only a final standalone verdict is authoritative. A newer candidate, even a
-// green one, still needs the coordinator's decision. Ignore Markdown examples.
 func review(folder string) string {
-	raw := read(filepath.Join(folder, "review.md"))
-	require(utf8.Valid(raw), "invalid review encoding")
-	body := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	var fence string
-	var comment, green bool
-	for line := range strings.SplitSeq(strings.ReplaceAll(body, "\r", "\n"), "\n") {
-		if !comment {
-			if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
-				continue
-			}
-			if marker := reviewFence.FindStringSubmatch(line); marker != nil {
-				if fence == "" {
-					fence = marker[1]
-				} else if strings.HasPrefix(marker[1], fence) && strings.TrimSpace(line[len(marker[0]):]) == "" {
-					fence = ""
-				}
-				continue
-			}
-			if fence != "" {
-				continue
-			}
-		}
-		open, decision, approved := reviewLine(line, comment)
-		comment = open
-		if decision {
-			green = approved
-		}
-	}
-	require(fence == "" && !comment && green, "need an unambiguous final Verdict: green")
-	return sha(raw)
+	return goalFile("review", filepath.Join(folder, "review.md"))
 }
 
 func active(s doc, finished bool) doc {

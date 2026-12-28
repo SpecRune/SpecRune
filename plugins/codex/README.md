@@ -239,13 +239,6 @@ node build-goal.mjs
 WF_CODEX="$(command -v codex)" node --test test/*.test.mjs
 ```
 
-下面的集成测试在临时 Git 仓库运行，需要可执行的 SpecRune CLI。三种工作流测试另需 Codex CLI 和 Python 3.14，使用回环服务提供脚本化的模型响应与计划批准，不会调用外部模型。
+在仓库根目录运行 `task codex:goal:test` 可单独检查原生守卫。Go 测试在临时 Git 仓库启动当前源码构建的 CLI 和守卫，验证共享入口与原生入口互斥、强制中断后的恢复和归档。测试无需模型账号，桌面 Persistent 的交互需在桌面环境另验。
 
-```sh
-python3 -B test/goal/test_isolation.py
-python3 -B test/goal/workflow.py .
-TEST_MARKETPLACE=managed python3 -B test/goal/workflow.py .
-TEST_MARKETPLACE=1 python3 -B test/goal/workflow.py .
-```
-
-三条路径依次覆盖项目安装、默认全局插件和自有市场导出。每条路径均检查原生 Goal、四个独立子线程、首审和复审的技能正文、规范更新、会话记录及归档提交。桌面 Persistent 需要另行验证。
+原生守卫通过[核心的只读接口](../../docs/goal-guard/README.md#让核心读取任务文档)核对 PRD 范围、工作流与最终裁决。升级插件时请一并升级 CLI。若旧 CLI 无法识别 `task goal-input`，请保留原任务和回执，改用手动流程。

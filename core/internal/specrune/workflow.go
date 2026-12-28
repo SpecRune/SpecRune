@@ -2,6 +2,7 @@ package specrune
 
 import (
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,25 +16,28 @@ import (
 // 本文件解析 `.specrune/workflow.md` 并把实时任务状态映射成逐轮面包屑。
 // workflow.md 是唯一真值来源，代码里不内置任何状态文案的兜底字典。
 
+const (
+	// 保留整个数字开头的候选项，只有 N.M 能与步骤标题相等。
+	// 内部的点和字母不能截掉（2.1.2、2.1b），句末的点不属于编号。
+	stepToken    = `\.?\d(?:\.*[\pL\pN_])*`
+	stepListSep  = `(?:,\s*)?(?:&|\band\b|\bthen\b)|,`
+	stepRangeSep = `(?:[-–—]|\bto\b|\bthrough\b)`
+	// 行末若只有区间分隔符，也要保留它，不能把缺少上界的区间认作单点。
+	stepItem = stepToken + `(?:\s*` + stepRangeSep + `\s*(?:` + stepToken + `|$))*`
+)
+
 var (
 	// 平台标记：`[A, B, C]` / `[/A, B, C]`
 	platformMarkerRe = regexp.MustCompile(`^\[(/?)([A-Za-z][^\[\]]*)\]\s*$`)
 	// 步骤标题：`#### 1.0 Title`
-	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b.*$`)
+	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b(.*)$`)
 	// 带 `[required]` 标记的步骤标题。标记只在标题里（native 把它包在反引号里、
 	// tdd 裸写），所以判据是 `[required` 这个前缀而不是整个标记字面量。
 	requiredStepRe = regexp.MustCompile(`(?m)^####\s+(\d+)\.(\d+)\b[^\n]*\[required\b`)
-	// 面包屑块正文里对步骤的引用。捕获组 1 取 `step`/`steps` 之后的整串编号（由 citesStep 解析）。
-	//
-	// 三种写法都必须认，否则这条检查会自己制造假缺陷：单点 `Step 2.1`、
-	// 并列 `steps 2.1 and 2.2`（native 的 inline 块这么写）、区间 `Steps 2.1-2.3`（tdd）。
-	// 后接分隔符集合必须与 stepChainSplitRe 的并列分隔符一致，否则切分时无从谈起。
-	// 连字符一并接受 `–` / `—`。
-	stepRefRe = regexp.MustCompile(`(?i)\bsteps?\s+(\d+\.\d+(?:\s*(?:[-–—]|,|&|\band\b|\bthen\b|\bto\b|\bthrough\b)\s*\d+\.\d+)*)`)
-	// 引用串里的并列分隔符。区间分隔符不在此列——`2.1-2.3` 必须整体进 stepRangeRe。
-	stepChainSplitRe = regexp.MustCompile(`(?i)\s*(?:,|&|\band\b|\bthen\b)\s*`)
-	// 引用串里的一个区间项：连字符族 + to/through。只是形状匹配，同阶段才插值是 rangeCites 的判据。
-	stepRangeRe = regexp.MustCompile(`^(\d+)\.(\d+)\s*(?:[-–—]|\bto\b|\bthrough\b)\s*(\d+)\.(\d+)$`)
+	// 先取整串引用，再只按并列分隔符切分。
+	stepRefRe        = regexp.MustCompile(`(?im)\bsteps?\s+(` + stepItem + `(?:\s*(?:` + stepListSep + `)\s*` + stepItem + `)*)`)
+	stepChainSplitRe = regexp.MustCompile(`(?i)\s*(?:` + stepListSep + `)\s*`)
+	stepRangeRe      = regexp.MustCompile(`(?i)^(\d+)\.(\d+)\s*` + stepRangeSep + `\s*(\d+)\.(\d+)$`)
 	// 面包屑标签块：`[workflow-state:STATUS]` ... `[/workflow-state:STATUS]`
 	//
 	// RE2 不支持反向引用，故把闭合标签名也捕获下来，在 findStateBlocks 里比较两者是否相等。
@@ -656,49 +660,57 @@ func phaseStatuses(phase string) []string {
 	}
 }
 
-// citesStep 判断一段正文是否提到了某个步骤：先按 stepChainSplitRe 把整串编号切成并列项，
-// 每项再交给 stepRangeRe 判区间。
-//
-// 单点、并列、区间三种都必须处理：漏掉任一种会把已被引用的必做步报成「无人引用」，
-// 自己制造假缺陷，而假缺陷会教用户忽略整条检查。
-func citesStep(text, stepID string) bool {
-	for _, m := range stepRefRe.FindAllStringSubmatch(text, -1) {
-		for _, item := range stepChainSplitRe.Split(m[1], -1) {
-			item = strings.TrimSpace(item)
-			if item == "" {
-				continue
-			}
-			if item == stepID {
-				return true
-			}
-			if r := stepRangeRe.FindStringSubmatch(item); r != nil && rangeCites(r, stepID) {
-				return true
+// 单点只含 first。跨阶段的区间只认明写的两个端点，不能替另一阶段
+// 凭空插值。保留范围而非预先展开，避免由不可信编号决定内存或循环次数。
+type stepReference struct {
+	first, last string
+	phase       string
+	lo, hi      int
+	invalid     bool
+}
+
+func parseStepReference(item string) stepReference {
+	m := stepRangeRe.FindStringSubmatch(item)
+	if m == nil {
+		return stepReference{first: item}
+	}
+	r := stepReference{first: m[1] + "." + m[2], last: m[3] + "." + m[4]}
+	if m[1] == m[3] {
+		lo, err1 := strconv.Atoi(m[2])
+		hi, err2 := strconv.Atoi(m[4])
+		r.phase, r.lo, r.hi = m[1], lo, hi
+		r.invalid = err1 != nil || err2 != nil || hi < lo
+	}
+	return r
+}
+
+// 引用和反向可达性检查共用单点、并列、区间三种语法。
+func stepReferences(text string) iter.Seq[stepReference] {
+	return func(yield func(stepReference) bool) {
+		for _, m := range stepRefRe.FindAllStringSubmatch(text, -1) {
+			for _, item := range stepChainSplitRe.Split(m[1], -1) {
+				if item = strings.TrimSpace(item); item != "" && !yield(parseStepReference(item)) {
+					return
+				}
 			}
 		}
 	}
-	return false
 }
 
-// rangeCites 判断一个区间项 `A.B-C.D` 是否覆盖 stepID。两端点按字面计入，哪怕跨阶段——
-// `Steps 2.1-3.1` 确实提到了 2.1。
-//
-// 插值只在同阶段时做：跨阶段展开 `2.1-3.1` 会造出没人写过的 `3.0`，那是 Phase 3 的步骤
-// 却由 Phase 2 的块背书，正是 stepReferencedInPhase 要防的。
-func rangeCites(r []string, stepID string) bool {
-	if r[1]+"."+r[2] == stepID || r[3]+"."+r[4] == stepID {
-		return true
-	}
-	if r[1] != r[3] {
-		return false
-	}
-	lo, err1 := strconv.Atoi(r[2])
-	hi, err2 := strconv.Atoi(r[4])
-	if err1 != nil || err2 != nil || hi < lo {
-		return false
-	}
-	for n := lo + 1; n < hi; n++ {
-		if r[1]+"."+strconv.Itoa(n) == stepID {
+func citesStep(text, stepID string) bool {
+	for r := range stepReferences(text) {
+		if r.invalid {
+			continue
+		}
+		if r.first == stepID || r.last != "" && r.last == stepID {
 			return true
+		}
+		if r.phase != "" {
+			phase, suffix, _ := strings.Cut(stepID, ".")
+			n, err := strconv.Atoi(suffix)
+			if err == nil && phase == r.phase && suffix == strconv.Itoa(n) && n > r.lo && n < r.hi {
+				return true
+			}
 		}
 	}
 	return false

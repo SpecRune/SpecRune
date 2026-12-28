@@ -139,10 +139,10 @@ OpenCode 1.18.13 的加载器要求旧式 `server()`。测试中它在插件加�
 
 工作流上报要求 CLI 在成功的上下文响应中返回 `protocol=1` 和 `workflowReceipts=1`。主会话的 shell 在单次执行环境内传递身份，命令原文保持不变。旧环境保留兼容路径，票据有歧义时不推测归属。工具执行以实际结果为准，退出 7 应记录失败。后台启动、子代理派发或进程断开都不能证明任务完成。遇到缺失结果按未知处理，断开后的活动按窗口内的到期时间失效。
 
-在临时项目、隔离用户目录和回环固定响应服务中运行 OpenCode 2.6.7。模型回复按脚本提供，shell 和 SpecRune CLI 实际执行。原生入口的[脱敏样例](../../docs/workflow-receipts/opencode-v1.json)依次启动任务、读取绑定、查询步骤 2.2、执行 `exit 7`。标识、任务名和时钟已重映射。在源码仓库根目录可按[只读约定](../../docs/workflow-receipts/README.md)离线验证。
+在临时项目、隔离用户目录和回环固定响应服务中运行 OpenCode 2.6.7。模型回复按脚本提供，shell 和 SpecRune CLI 实际执行。原生入口的[脱敏样例](../../npm/cli/test/workflow-receipts/opencode-v1.json)依次启动任务、读取绑定、查询步骤 2.2、执行 `exit 7`。标识、任务名和时钟已重映射。在源码仓库根目录可按[只读约定](../../docs/workflow-receipts/README.md)离线验证。
 
 ```bash
-node docs/workflow-receipts/replay.mjs docs/workflow-receipts/opencode-v1.json
+node npm/cli/test/workflow-receipts/replay.mjs npm/cli/test/workflow-receipts/opencode-v1.json
 ```
 
 ## 从项目级旧插件迁移

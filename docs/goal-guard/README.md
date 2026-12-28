@@ -53,6 +53,7 @@ specrune-pi-goal run "${args[@]}"
 - 默认运行到验证通过的评审。`--commit` 只提交显式文件，要求暂存区为空，发现提交钩子时停下。`--finish` 写入本地会话记录并完成任务。`--archive` 还需 `--finish`。会话记录和归档使用 `--no-commit`，不附带提交。驱动不提供推送或创建 PR 的动作。
 - 在 `## 验收标准` 或 `## Acceptance Criteria` 下面写任务清单，例如 `- [ ] 输出符合要求` 或 `1. [x] 原接口仍可用`。前台也识别标题编号和一对简短括注。建议在正文和清单之间留空行，续行对齐所属列表项。每个复选框后直接写要求。若提示复选框后又开启了一个块，请把不同要求拆成各自一行，例如把“输出结果”和“补使用说明”写成两个独立的清单项。含标题或清单的示例建议放在代码围栏中。结束围栏后请勿留全角空格。若预览提示 HTML 边界不明，请在示例前后各加一个空行。若属性值里有 `</pre>` 等结束标记，且提示无法确认清单范围，请用比内部围栏更长的代码围栏包住整个 HTML 示例，把真正的验收清单放在围栏外，再运行 `preview`。启动前核对 `criteria` 项数。数量为零时会提示只能按正文复审。若和预期不符，请先检查 PRD，别急着授权。
 - 独立评审用工作树起点和当前文件对照，绿灯要给每个条目提供独立、能定位到所选文件非空行的证据。结论与验收映射写入 `review.md`，不修改锁定的 PRD。检查位置不能证明描述的语义，重要结论仍应核对原文和测试。
+- 如果验收包含“测试先失败、再实现”，让验证命令在成功时报告先前观察到的失败和对应的阶段。只看到最后的文件和成功结果，复审无法证明二者的先后顺序。
 - 已符合要求时，实施建议可给出空 `writes` 和 `unchanged`，说明哪个可写文件的哪一行已实现要求。仍需验证及独立复审。若已授权提交且没有差异，`skipped=unchanged` 表示未创建空提交。
 
 ### 把验收要求和真实文件对应起来
@@ -67,11 +68,11 @@ specrune-pi-goal run "${args[@]}"
 
 对齐清单项的普通续行也会用于识别交付文件。例如“新增 `guide.md`（无需修改 `notes.md`）”仍须交付 `guide.md`。把代码示例放进围栏，将可选条件写在对应文件附近。
 
-先核对预览中的 `criteria` 和 `deliverables`。验收项点名的可写交付文件须有自己的真实行号。只用结果文件的第一行无法证明交了使用说明。一项点名多个文件时，评审须返回多条依据组成的数组。允许多个要求引用同一个位置并指出各自的事实。可写范围里其余文件不会自动变成必交文件。对未选文件的明确创建要求，先核实范围，驱动不会自行扩大权限。自由文本、别名和可选条件可能产生歧义，请改写清单后再批准。行号只能证明所指内容存在，内容质量仍要靠检查程序和独立评审。
+先核对预览中的 `criteria` 和 `deliverables`。验收项点名的可写交付文件须有自己的真实行号。每处使用单个行号，例如 `order notes.txt:2 第二行是 shipped`。不要写 `:1-2` 或 `:2:4`。只用结果文件的第一行无法证明交了使用说明。一项需要引用多处时，评审须返回多条依据组成的数组。允许多个要求引用同一个位置并指出各自的事实。可写范围里其余文件不会自动变成必交文件。对未选文件的明确创建要求，先核实范围，驱动不会自行扩大权限。自由文本、别名和可选条件可能产生歧义，请改写清单后再批准。行号只能证明所指内容存在，内容质量仍要靠检查程序和独立评审。
 
 简单任务用上面的命令和清单即可，不必维护第二份配置。例如「交付 `result.txt`，可选 `notes.md`，`guide.md` 必须存在」的预览应显示 `{"AC1":["result.txt","guide.md"]}`。如果预览有遗漏，先明确要求。对于多个输出共用一项、验收项只写功能效果或路径容易混淆的情况，也可以用下面的配置指定必交文件。
 
-如果预览少列了文件或要求意外的写权限，先核实要求，再决定是否授权。
+自动识别适合明确点名路径、动作和要求的中英文清单，例如 “Create `guide.md`” 或 “`notes.md` 可选”。代词、别名、隐含路径或多个否定共用一句时，请拆成独立要求。若文件只能从上下文推知，请用 `--verify @verify.json` 的 `deliverables` 明确列出，再核对预览。配置不能越过禁令或用来掩盖歧义。
 
 - 标出文件和代码中的名称。例如「交付文件 `README`」明确要求一份文件。「交付 `guide.md`（说明字段 `user.id` 的值不得修改）」只要求指南，无需给 `user.id` 同名文件写权限。
 - 文件名本身以“文件”开头时，用反引号标明完整名称。例如「交付文件 `文件说明.md`」。
@@ -149,15 +150,32 @@ specrune-pi-goal cancel --current --context-key "$key" --run "$id"
 
 提示不授予执行权限。更改参数、派发规范、绑定或工作树后原检查点可能无法使用。`.specrune/.runtime/goal-host-<run>-<revision>.json` 保存文件范围、权限、验证配置路径、指纹和复验进度，不保存原始验证命令、断言、模型回复和日志。遇到未知结果，不删记录、不重发动作。撤权后仍显示 `pending` 时必须先人工核实。
 
-### 验证范围
+## 让核心读取任务文档
 
-在 macOS arm64 用真实 Codex CLI 0.180.0-alpha.5.1、DSH headless 0.4.0-rc.1、Pi 1.6.0、OpenCode 2.6.7 连接本机服务，检查连续推进和分段恢复。模型回复和终端确认由测试脚本提供。未验证付费模型、桌面 Persistent 或 DSH 桌面端。DSH 宿主包的版本要求以包清单为准。Windows 保留手动流程。
+四个前台和 Codex 原生守卫需要与插件配套的 SpecRune CLI。在项目根目录可先对照一份 PRD 看看核心识别了什么。
+
+```sh
+specrune task goal-input criteria --stdin --json < ".specrune/tasks/<任务目录>/prd.md"
+```
+
+把 `<任务目录>` 替换为实际目录。此命令只解析标准输入。它不会定位项目、改变任务、生成回执或请求模型。输入须为不超过 4 MiB 的非空 UTF-8 文档，不能含 NUL。用法错误退出 2，文档无效或有歧义退出 1，诊断写到标准错误。文档可判定时退出 0，调用者还要读取结果。
+
+| 类别 | 结果和用途 |
+| --- | --- |
+| `criteria` | `criteria` 按顺序返回验收正文，保留续行并忽略示例。没有标准清单时返回空数组，预览会提示无法逐项核对 |
+| `scope` | `scope` 是兼容 Codex 原生 v1 绑定的 PRD 摘要。原有无序清单的勾选状态可变，其他正文仍参与比较 |
+| `workflow` | `valid: true` 表示文档里的状态块和步骤引用通过检查。旧项目可以没有状态块 |
+| `review` | 只有 `approved: true` 表示有最终通过的裁决。仅有候选意见、遗留未决问题或过期裁决都会返回 `false` |
+
+每个 JSON 结果都含 `version: 1`、原请求的 `kind` 和标准输入原始字节的 SHA-256 小写十六进制 `digest`。调用者须核对三者及对应字段的类型。读取结果不能授权任何操作。自动复审还要校验当前操作号、账本连续性和修复证据。旧 CLI 缺少接口时，先升级或按手动流程处理。
+
+复查旧任务时，原生守卫仍可读取没有 `Operation` 的简写。发现有明确编号时，修复和复验要能对应到同一问题。重大问题不能在报告的同一轮直接关闭。带 `Operation` 的记录必须符合完整的自动评审格式。若旧记录只用一段文字描述如何解决，工具可能无法核实，请保留原记录并人工复核。
 
 ## 发起与确认
 
 先在主会话确认目标及分项权限，按项目流程执行 `specrune task start <任务>`。用 `specrune task current --json` 核实主会话的 `contextKey`、`taskRef` 和 `in_progress` 状态。首次接入要求有非空 `prd.md`、空或不存在的 `review.md`，以及当前 CLI 内置的 native 或 tdd 模板原文。不要为接入而清空已有账本或覆盖自定义流程。
 
-在对应工作树启动 CLI。先核对成功的 `session.context` 响应含 `protocol=1` 和 `goalGuard=1`。新版前台还要求 `goalWorkflow=1`。受控收尾还要求 `goalBoundWrites=1`，只给 `session record --no-commit`、`task finish <完整引用>` 和 `task archive <完整引用> --no-commit` 子进程设置 `SPECRUNE_GOAL_OPERATION` 为本次操作号。显式传原 `--repo` 和 `--context-key`。CLI 在会话锁内再次核对绑定、任务、权限和操作号。会话记录使用 finish 的同一操作号。每帧以 `Content-Length: <JSON 的 UTF-8 字节数>\r\n\r\n` 开头。下例只展示帧体，字段值须取自实际主会话。
+在对应工作树启动 CLI。先核对成功的 `session.context` 响应含 `protocol=1` 和 `goalGuard=1`。前台申请新操作前还要核对 `goalWorkflow=1` 和 `goalInput=1`。受控收尾还要求 `goalBoundWrites=1`，只给 `session record --no-commit`、`task finish <完整引用>` 和 `task archive <完整引用> --no-commit` 子进程设置 `SPECRUNE_GOAL_OPERATION` 为本次操作号。显式传原 `--repo` 和 `--context-key`。CLI 在会话锁内再次核对绑定、任务、权限和操作号。会话记录使用 finish 的同一操作号。每帧以 `Content-Length: <JSON 的 UTF-8 字节数>\r\n\r\n` 开头。下例只展示帧体，字段值须取自实际主会话。
 
 ```json
 {"id":1,"method":"goal.guard","params":{"repoRoot":"/path/to/project","contextKey":"codex_example","taskRef":".specrune/tasks/01-10-example","command":"preview"}}
@@ -199,7 +217,7 @@ Candidate: green
 Verdict: green
 ```
 
-有问题时按[示例脚本](verify.mjs)追加问题、未通过的评审记录、修复证据和复验结果。问题编号从 `F1` 连续递增。`blocker` 和 `major` 均要求修复记录、含文件行号及失败断言的 `Proof:`，再由后续独立轮标为 `verified`。未关闭的问题不能通过。守卫只接受严格格式，不会从示例代码块、注释或旧轮次中推断结论。
+发现问题时，依次追加发现、未通过的裁决、修复证据和复验结果，参见[核心账本用例](../../core/internal/specrune/goal_review_test.go)。问题编号从 `F1` 连续递增。`blocker` 和 `major` 均要求修复记录、含文件行号及失败断言的 `Proof:`，再由后续独立轮标为 `verified`。未关闭的问题不能通过。守卫只接受严格格式，不会从示例代码块、注释或旧轮次中推断结论。
 
 `finish` 要核对原绑定任务已为 `completed`。`archive` 要核对原路径消失、会话已解绑、归档目录仍是原物理目录，且任务状态、计划和账本匹配。宿主应检查项目自定义钩子及副作用，归档用 `specrune task archive <任务> --no-commit`，避免附带未授权的提交。
 
@@ -212,17 +230,14 @@ Verdict: green
 
 ## 离线复现
 
-在源码根目录用 Git、Go 和 Node.js 20 以上版本运行。示例在临时项目中模拟两种宿主身份、用户许可和评审内容，每次调用都启动独立 CLI 进程，无需模型账号。
+在源码根目录运行 `task pr` 即可执行下列检查，无需付费模型。只验证单个模块时可分别运行。
 
 ```sh
-(cd core && go test -count=1 -run '^TestGoal' ./internal/specrune ./internal/cli)
-(cd core && go build -o ../bin/specrune ./cmd/specrune)
-SPECRUNE_BIN="$PWD/bin/specrune" node docs/goal-guard/verify.mjs
+go -C core test -count=1 -run '^TestGoal' ./internal/specrune ./internal/cli
+task npm:test
+task codex:goal:test
 ```
 
-在 macOS 或 Linux 上另可运行 `python3 -B docs/goal-guard/hosts.py`。它以模拟宿主进程、临时 Git 项目和真实 CLI 验证四个命令，覆盖连续执行、暂停恢复、换任务、丢失响应和撤权。可用 `GOAL_BIN_DIR` 指向安装后包含四个命令的目录。
-
-`verify.mjs` 检查并发、应答丢失、仅有候选意见、完成与归档分开确认，以及撤权后的手动流程。
-
-用 `python3 -B docs/goal-guard/contracts.py` 验证四端必交文件、配置漂移、旧 CLI 能力与补确认。另跑 `python3 -B docs/goal-guard/reliable.py` 检查四端交付、简短接续、成功行、路径和复验。用 `python3 -B docs/goal-guard/workflow.py` 核对授权终点、普通及 TDD 回执和验收依据。`python3 -B docs/goal-guard/resilience.py` 复现并发、暂停、丢响应、依赖和多轮评审。这些回归使用临时项目、伪终端及脚本回复，无需配置模型。
-单独执行 `python3 -B docs/goal-guard/resilience.py Resilience.test_fifty_rounds` 可复验 49 轮红灯后通过、8 次恢复和观察窗口裁剪。完整运行 `resilience.py` 已包括这一项。
+- Go 核心验证清单、步骤、裁决、单步授权与回执。普通任务的拆分提示不依赖 Node。
+- Node 用隔离的临时项目、真实 CLI 与 Git 运行 Pi 前台，仅模拟模型回复。在 macOS 和 Linux 上用 `script` 的伪终端检查拒绝、同意、暂停后续跑、提交及归档。Windows 不运行需要 POSIX 进程组的前台。
+- Codex 的 Go 模块直接启动守卫与 CLI，覆盖首次绑定竞争、读取时文档改变、强制中断及恢复。支持的平台以 `Taskfile.yml` 为准。

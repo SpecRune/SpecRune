@@ -3,12 +3,15 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
@@ -124,23 +127,127 @@ func TestWorkflowReceiptGuide(t *testing.T) {
 	}
 }
 
-// 跨进程、跨语言接线。常规 Go 测试同时覆盖公开给下游的只读示例和夹具。
+// 两个宿主在同一工作树复用工具号。每次上报都由一个独立 CLI 进程完成。
 func TestWorkflowReceiptConsumer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("工作流回执 E2E 需编译真实 CLI")
 	}
-	node := bridgeParityNode(t)
 	root, _ := initProject(t)
 	task := createTestTask(t, root)
-	home := t.TempDir()
-	cmd := exec.Command(node, filepath.Join("testdata", "e2e", "workflow_receipts.mjs"), root, task)
-	cmd.Env = bridgeParityEnv(os.Environ(), map[string]string{
-		"HOME": home, "USERPROFILE": home, "SPECRUNE_BIN": buildRealSpecrune(t),
-		"SPECRUNE_AUTO_UPDATE": "0", "SPECRUNE_PLUGIN_DEBUG": "0",
-	})
-	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "workflow-receipts-v1 verified") {
-		t.Fatalf("回执重放失败: %v\n%s", err, out)
+	home, bin := t.TempDir(), buildRealSpecrune(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	command := func(args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir, cmd.WaitDelay = root, 2*time.Second
+		cmd.Env = []string{"HOME=" + home, "USERPROFILE=" + home,
+			"CFFIXED_USER_HOME=" + home, "SPECRUNE_AUTO_UPDATE=0", "SPECRUNE_NO_UPDATE=1"}
+		return cmd
+	}
+	const op = "bc3c5e866a69ecdbf2cc1840b7a91fb4"
+	sessions := []struct{ host, key, outcome string }{
+		{"pi", "pi_fixture01", "succeeded"}, {"opencode", "opencode_fixture02", "failed"},
+	}
+	var begins, ends []map[string]any
+	for _, s := range sessions {
+		cmd := command("task", "start", task, "--allow-empty-context", "--context-key", s.key)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("绑定 %s 失败: %v\n%s", s.host, err, out)
+		}
+		begins = append(begins, map[string]any{"contextKey": s.key, "kind": "begin", "operation": op, "action": "tool"})
+		ends = append(ends, map[string]any{"contextKey": s.key, "kind": "end", "operation": op, "outcome": s.outcome})
+	}
+
+	// 先启动整批进程再写入请求，避免等待第一份回复时把两个写者串行化。
+	record := func(reject bool, batch ...map[string]any) {
+		t.Helper()
+		type child struct {
+			cmd *exec.Cmd
+			in  io.WriteCloser
+			out bytes.Buffer
+		}
+		children := make([]child, len(batch))
+		for i := range children {
+			c := &children[i]
+			c.cmd = command("hook-serve")
+			c.cmd.Stdout = &c.out
+			var err error
+			if c.in, err = c.cmd.StdinPipe(); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if c.cmd.ProcessState == nil {
+					_ = c.in.Close()
+					_ = c.cmd.Wait()
+				}
+			}()
+		}
+		for i, params := range batch {
+			var frame bytes.Buffer
+			params["repoRoot"] = root
+			writeHookFrame(t, &frame, receiptFrame("record", params))
+			if _, err := frame.WriteTo(children[i].in); err != nil {
+				t.Fatal(err)
+			}
+			if err := children[i].in.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range children {
+			c := &children[i]
+			if err := c.cmd.Wait(); err != nil {
+				t.Fatalf("上报 %v 失败: %v", batch[i], err)
+			}
+			r := readHookResponse(t, bufio.NewReader(&c.out))
+			if r["id"] != float64(17) || r["protocol"] != float64(1) || (r["error"] != nil) != reject {
+				t.Fatalf("上报 %v 得到异常响应: %v", batch[i], r)
+			}
+		}
+	}
+	var sample struct {
+		Rejected []map[string]any `json:"rejected"`
+	}
+	raw := readFileString(t, filepath.Join("testdata", "e2e", "workflow-receipts", "v1.json"))
+	if err := json.Unmarshal([]byte(raw), &sample); err != nil || len(sample.Rejected) == 0 {
+		t.Fatalf("缺少拒绝样例: %v", err)
+	}
+	path := filepath.Join(root, ".specrune", ".runtime", "workflow-v1.json")
+	before := readFileString(t, path)
+	for _, bad := range sample.Rejected {
+		record(true, bad)
+	}
+	if readFileString(t, path) != before {
+		t.Fatal("被拒绝的上报改变了窗口")
+	}
+	record(false, begins...)
+	record(false, ends...)
+	before = readFileString(t, path)
+	record(false, ends...)
+	if readFileString(t, path) != before {
+		t.Fatal("重复的终态改变了窗口")
+	}
+	w, err := specrune.ReadWorkflowEvents(root, "", 0)
+	if err != nil || len(w.Events) != 6 {
+		t.Fatalf("回执丢失或重复: %+v, %v", w, err)
+	}
+	byHost := make(map[string][]specrune.WorkflowEvent)
+	for _, e := range w.Events {
+		byHost[e.Host] = append(byHost[e.Host], e)
+	}
+	for _, s := range sessions {
+		events := byHost[s.host]
+		if len(events) != 3 {
+			t.Fatalf("%s 回执数量错误: %+v", s.host, events)
+		}
+		bind, begin, end := events[0], events[1], events[2]
+		if bind.Kind != "bind" || begin.Kind != "begin" || end.Kind != "end" || end.Outcome != s.outcome ||
+			begin.Operation != op || end.Operation != op || begin.BeginSeq != 0 || end.BeginSeq != begin.Seq ||
+			begin.Session != bind.Session || end.Session != bind.Session || end.Generation != bind.Generation {
+			t.Fatalf("%s 操作归属或结果错误: %+v", s.host, events)
+		}
 	}
 }
 

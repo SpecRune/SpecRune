@@ -31,9 +31,11 @@ Codex 专用 Goal 初始化与共享守卫首次占用在同一会话锁下互�
 
 原生首次绑定失败不得留下阻挡共享入口的空占位。首次登记在共同的会话锁下核实互斥并发布。读取任务文档期间绑定、任务身份、工作流或配置已变时，不得登记失效的结果。保持已有记录、目录和不明结果的保护，不允许靠清空或忽略它们来切换入口。来源为 `12-27-goal-delivery-contract`。
 
+原生守卫保留宿主会话、文件身份、锁和事务，文档判定复用 req:guides/agent-plugin-contract#goal-guard 的核心只读接口。原生既有绑定仍允许只改勾选状态，改变已确认的范围必须停止。
+
 Goal 与 Persistent 都需要本轮明确授权。检查同一会话、任务和工作树，分别核对实施、收尾、提交及归档权限。先复核验收和评审证据，归档后核对实际提交。中断或撤权时保留现场。Bash 前置检查只覆盖宿主交给它的命令，不承担通用系统隔离。用户端无需安装 Python 或 Go。
 
-验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs plugins/codex/test/goal-install.test.mjs，隔离回归见 `plugins/codex/test/goal/test_isolation.py`。
+验证：node --test plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs plugins/codex/test/goal-install.test.mjs，另在仓库根目录运行 go -C plugins/codex/goal-runtime test ./...。
 
 ## 安装静态预检 {#codex-install-preflight}
 

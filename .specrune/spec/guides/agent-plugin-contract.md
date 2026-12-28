@@ -224,7 +224,9 @@
 
 首次授权前按实际需要核对 CLI 能力。带空格的评审路径要求 session.context 明确声明 goalReviewPaths=1，不能从 goalRecheck 推断。请求自动提交、完成或归档须具备 goalRecheck=1，默认只到复审的路径不依赖此能力。已发生动作仍可单独核实，不能借补确认执行不兼容的新操作。只读查询要区分历史评审和当前能否接续，缺少必需依据时提示核实，不能显示可直接恢复。来源为 12-27-goal-delivery-contract。
 
-验证：go test ./internal/cli ./internal/specrune -run TestGoal，另用构建出的 CLI 运行 node docs/goal-guard/verify.mjs、python3 -B docs/goal-guard/hosts.py、python3 -B docs/goal-guard/workflow.py、python3 -B docs/goal-guard/reliable.py、python3 -B docs/goal-guard/contracts.py 和 python3 -B docs/goal-guard/resilience.py。
+工作流、评审和验收的解释由核心负责。共享前台在授权前及确认后核对 `session.context` 的 `goalInput=1`。宿主把已核实来源的原文交给只读的 `task goal-input`，校验返回的版本、类别和原文摘要后再使用结果。缺少能力、来源不符或内容有歧义时，不得切回另一套解析规则或据此授予许可。原生任务的最终裁决不替代共享前台对评审操作号、历史和修复证据的核对。来源为 `12-28-goal-upstream-review`。
+
+验证：在仓库根目录运行 task pr，含核心解析、Codex 并发与中断及共享前台的跨进程检查。
 
 ## 兼容规则 {#compatibility}
 

@@ -28,7 +28,7 @@ func writePRD(t *testing.T, dir, body string) string {
 	return path
 }
 
-// 与 npm/cli/test/goal-acceptance.test.mjs 共用清单，Go 测试不依赖 Node。
+// 明确的验收清单在启动提示和 Goal 预览中必须同数，包含已勾选项。
 func TestTaskComplexityGoalAcceptance(t *testing.T) {
 	raw, err := os.ReadFile("testdata/goal-acceptance.json")
 	if err != nil {
@@ -53,6 +53,10 @@ func TestTaskComplexityGoalAcceptance(t *testing.T) {
 			got := TaskComplexityFor(task)
 			if got.Acceptance != tc.Count || got.Over != (tc.Count > DefaultAcceptanceThreshold) {
 				t.Fatalf("验收应为 %d 条，实际 %+v", tc.Count, got)
+			}
+			items, err := GoalCriteria(tc.PRD)
+			if err != nil || items == nil || len(items) != tc.Count {
+				t.Fatalf("Goal 应为 %d 条，实际 %q, %v", tc.Count, items, err)
 			}
 		})
 	}

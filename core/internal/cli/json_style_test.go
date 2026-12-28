@@ -80,7 +80,7 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：49 处 gate
+// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`。
 // 总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
@@ -365,6 +365,13 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			}
 			app.Stdin = strings.NewReader("台账正文")
 			return jsonCLI(app, "task", "tracker", "comment", ref, "--stdin", "--json")
+		}},
+
+	{anchor: "goal_input.go:taskGoalInput#1", kind: jsonGate, note: "从标准输入解析验收项，不访问任务目录",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonFreshApp(t)
+			app.Stdin = strings.NewReader("## 验收标准\n- [ ] 修改说明\n")
+			return jsonCLI(app, "task", "goal-input", "criteria", "--stdin", "--json")
 		}},
 
 	// 12-01 tracker 模式：正文读写、迁移、init 选择（req:external-tracker#tracker-body-sections）。
@@ -682,8 +689,8 @@ func TestJSONCheckpointCountsMatchSpec(t *testing.T) {
 			reads++
 		}
 	}
-	if gates != 51 || reads != 6 {
-		t.Errorf("--json 检查点计数：gate %d（spec 写 51）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
+	if gates != 52 || reads != 6 {
+		t.Errorf("--json 检查点计数：gate %d（spec 写 52）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
 	}
 }
 

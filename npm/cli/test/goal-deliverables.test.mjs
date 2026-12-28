@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { materials } from "../lib/goal-work.mjs";
 import { checkResumeReview } from "../lib/goal-runner.mjs";
-import { acceptanceCriteria, deliverables, fixes, review, supportedClaim, verifyDeliverables } from "../lib/goal-review.mjs";
+import { deliverables, fixes, review, supportedClaim, verifyDeliverables } from "../lib/goal-review.mjs";
 
 const state = { operation: "a".repeat(32) };
 const open = { count: 0, ids: [] };
@@ -49,6 +49,9 @@ test("证据、问题和修复依据按字面保留路径内空格与括号", ()
   const location = path + ":2";
   const observed = location + " explains usage";
   assert.equal(supportedClaim(observed, files), observed);
+  const evidence = { files, criteria: ["Provide the guide"], deliverables: { AC1: [path] } };
+  assert.throws(() => green({ AC1: path + ":1-2 explains usage" }, evidence), /文件、行号和具体说明/);
+  assert.match(green({ AC1: [path + ":1 title", observed] }, evidence).text, /explains usage/);
   const finding = { location, evidence: "No sample", reason: "Needs an example" };
   const red = review({ verdict: "red", findings: [finding], verified: {} }, state, open, false,
     { files, criteria, deliverables: required });
@@ -57,7 +60,7 @@ test("证据、问题和修复依据按字面保留路径内空格与括号", ()
   const failure = "TestGuide expected sample at guide.md:1";
   const note = proof => fixes({ F1: { change: "add example", proof } }, ["F1"], 1, [failure], files);
   assert.ok(note(location + " " + failure).includes("Proof: " + location + " " + failure));
-  for (const bad of [path + ":0", path + ":3", path + ":02", location.replace("  ", " "), "Guide.md:2", "../" + location]) {
+  for (const bad of [path + ":0", path + ":3", path + ":02", path + ":1-2", path + ":2:4", location.replace("  ", " "), "Guide.md:2", "../" + location]) {
     assert.throws(() => supportedClaim(bad + " text", files));
     assert.throws(() => note(bad + " " + failure));
   }
@@ -177,7 +180,8 @@ test("收尾只需保存已核实的行号，复验拒绝丢失、空行和旧�
   }
 });
 
-function materialSource(t, prd) {
+function materialSource(t, items) {
+  const prd = items.join("\r\n");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "goal-prd-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const taskRef = ".specrune/tasks/01-01-demo";
@@ -185,7 +189,7 @@ function materialSource(t, prd) {
   mkdirSync(join(root, taskRef), { recursive: true });
   writeFileSync(join(root, taskRef, "prd.md"), prd);
   writeFileSync(join(root, "spec.md"), "Test spec");
-  const api = { cli(command, action, arg, role) {
+  const api = { criteria(text) { assert.equal(text, prd); return items; }, cli(command, action, arg, role) {
     const context = prd + "\nTest spec";
     if (command === "context") return { task: taskRef, role, context, snapshotId: role };
     const meta = { id: arg, agent: arg, kind: "subagent", taskRef, repoRoot: root, contextKey: key, droppedCount: 0, entryCount: 2 };
@@ -196,23 +200,20 @@ function materialSource(t, prd) {
   return (writable, state) => materials(api, { root, key, taskRef, writable }, state);
 }
 
-test("生产材料保留验收续行，错引结果文件不能代替缺失的说明书", t => {
-  const prd = ["## 验收标准", "- [ ] result.txt 的内容为 OK", "- [ ] 新增",
-    "  `guide.md`，包含使用说明。", "", "  ```text", "  新增 `example.md`", "  ```"].join("\r\n");
-  const load = materialSource(t, prd);
+test("生产材料保留核心的验收正文，错引结果文件不能代替缺失的说明书", t => {
+  const load = materialSource(t, [criteria[0], "新增 `guide.md`，包含使用说明。"]);
   const evidence = load(Object.keys(files));
   const wrong = { AC1: result, AC2: "result.txt:1 Describes usage" };
   assert.throws(() => green(wrong, { ...evidence, files: { ...files, "guide.md": null } }), /AC2.*guide\.md/);
   assert.deepEqual(evidence.deliverables, required);
   assert.deepEqual(evidence.criteria, [criteria[0], "新增 `guide.md`，包含使用说明。"]);
-  assert.deepEqual(acceptanceCriteria(prd), [criteria[0], "新增"]);
   assert.deepEqual(green({ AC1: result, AC2: guide }, { ...evidence, files }).locations, { AC1: [1], AC2: [2] });
   assert.throws(() => load(["result.txt"]), /AC2.*--file.*guide\.md/);
 });
 
 for (const [pending, next] of [["commit", "finish"], ["finish", "archive"]]) {
   test("原范围未选必交文件时只核实已执行的 " + pending + "，不得继续 " + next, t => {
-    const load = materialSource(t, "## 验收标准\n- [ ] 输出符合要求\n- [ ] 新增 `guide.md`");
+    const load = materialSource(t, ["输出符合要求", "新增 `guide.md`"]);
     const writable = ["result.txt"];
     const state = { pending, next: pending };
     const legacy = { open, verified: "old-digest" };
@@ -226,20 +227,6 @@ for (const [pending, next] of [["commit", "finish"], ["finish", "archive"]]) {
     assert.deepEqual(writable, ["result.txt"]);
   });
 }
-
-test("验收正文按列表层级归属，保留路径空格，排除示例、注释和相邻段落", () => {
-  const path = "app/(user)/[id]/User  Guide.md";
-  const prd = ["## Acceptance Criteria", "1. [ ] Write", "   `result.txt`.", "   - [x] Create",
-    "     `" + path + "`. <!-- 暂不考虑", "     `extra.md` -->", "",
-    "   新增 `guide.md`。", "   <!--", "   Create `extra.md`", "   -->",
-    "   ~~~md", "   - [ ] Create `extra.md`", "   ~~~", "", "       Create `extra.md`",
-    "", "Create `extra.md`.", "", "- [ ] Document", "the change in `changelog.md`.",
-    "- [ ] 新增", "      `notes.md`", "- 另有 `extra.md`", "## Other", "- [ ] Create `extra.md`"].join("\n");
-  const items = acceptanceCriteria(prd, { includeContinuations: true });
-  assert.equal(items.length, 4);
-  assert.deepEqual(deliverables(items, [...Object.keys(files), path, "changelog.md", "notes.md"]),
-    { AC1: ["result.txt", "guide.md"], AC2: [path], AC3: ["changelog.md"], AC4: ["notes.md"] });
-});
 
 test("括注修饰下一文件时保留上一文件的交付要求", () => {
   const writable = ["guide.md", "notes.md", "extra.md"];
@@ -272,7 +259,7 @@ test("局部可选括注只修饰对应文件，不传到相邻必交文件", ()
 test("下一行的可选操作和未选中的参考文件不能抵消本项必交要求", () => {
   for (const detail of ["\n  无需修改 `notes.md`", "\n\n  可选新增 `notes.md`", "（无需修改 `LICENSE`）",
     "（无需修改其他文件）", "（无需包含图片）", " (optional: include screenshots)"]) {
-    const items = acceptanceCriteria("## 验收标准\n- [ ] 新增 `guide.md`" + detail, { includeContinuations: true });
+    const items = ["新增 `guide.md`" + detail];
     assert.deepEqual(deliverables(items, ["guide.md", "notes.md"]), { AC1: ["guide.md"] }, detail);
     assert.throws(() => deliverables(items, []), /AC1.*--file.*guide\.md/, detail);
   }
@@ -729,10 +716,10 @@ test("文件标记穿过局部限定继续约束并列路径，未选后项时�
   }
 });
 
-test("并列要求中的空白、软换行和强调格式不改变正负语气", () => {
+test("并列要求中的空白和强调格式不改变正负语气", () => {
   const paths = ["result.txt", "notes.md", "guide.md", "extra.md"];
   const expected = { AC1: ["result.txt", "guide.md", "extra.md"] };
-  for (const gap of [" ", "  ", "\t", "　", "\n  "]) {
+  for (const gap of [" ", "  ", "\t", "　"]) {
     for (const [text, banned] of [
       ["guide.md 和 extra.md 都" + gap + "不得创建", true],
       ["guide.md 和 extra.md（均" + gap + "**不得**存在）", true],
@@ -742,7 +729,7 @@ test("并列要求中的空白、软换行和强调格式不改变正负语气",
       ["可选 notes.md，guide.md 与 extra.md 均" + gap + "_需交付_"],
       ["可选 notes.md，guide.md 和 extra.md 都" + gap + "不能存在错误"],
     ]) {
-      const ac = acceptanceCriteria("## 验收标准\n- [ ] 交付 result.txt，" + text + "。\n", { includeContinuations: true });
+      const ac = ["交付 result.txt，" + text + "。"];
       const forbidden = new Map();
       const plan = banned ? { AC1: ["result.txt"] } : expected;
       assert.deepEqual(deliverables(ac, paths, { forbidden }), plan, text);

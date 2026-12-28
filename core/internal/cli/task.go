@@ -20,7 +20,7 @@ var taskSubcommands = []string{
 	"create", "start", "current", "finish", "next", "list", "show", "archive",
 	"list-archive", "rename", "add-context", "list-context", "validate",
 	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
-	"set-scope", "set-meta", "set-status", "set-decompose", "tracker", "doc",
+	"set-scope", "set-meta", "set-status", "set-decompose", "tracker", "doc", "goal-input",
 }
 
 func (a *App) cmdTask(args []string) error {
@@ -87,6 +87,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.cmdTracker(rest)
 	case "doc":
 		return a.taskDoc(rest)
+	case "goal-input":
+		return a.taskGoalInput(rest)
 	}
 	// req:cli-contract#cli-self-discovery-contract：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
@@ -144,6 +146,9 @@ func (a *App) taskHelp() {
                           数量与 --file 相等时按顺序配对，只给一条则用于全部
   list-context <任务>     列出任务清单条目
   validate <任务>         校验任务清单
+  `+goalInputHelp()+`
+                          只读解析标准输入中的验收清单、任务范围、工作流或最终评审
+                          输入为不超过 4 MiB 的 UTF-8 文档，不读取项目文件
   add-subtask <父> <子>   建立父子任务关联
   remove-subtask <父> <子>
                           解除父子任务关联

@@ -55,7 +55,9 @@ function client(binary, repoRoot) {
   const env = { ...process.env, SPECRUNE_REPO: repoRoot, SPECRUNE_AUTO_UPDATE: "0", SPECRUNE_NO_UPDATE: "1" };
   delete env.SPECRUNE_GOAL_OPERATION;
   const execute = (args, input, operation) => execFileSync(binary, args, {
-    cwd: repoRoot, env: operation ? { ...env, SPECRUNE_GOAL_OPERATION: operation } : env, input, timeout: 15000, maxBuffer: 2 ** 21, windowsHide: true,
+    cwd: repoRoot, env: operation ? { ...env, SPECRUNE_GOAL_OPERATION: operation } : env, input, timeout: 15000, windowsHide: true,
+    // 512 KiB 的 PRD 在 JSON 里逐字转义时最多膨胀约六倍。
+    maxBuffer: args[1] === "goal-input" ? 2 ** 22 : 2 ** 21,
     stdio: ["pipe", "pipe", "pipe"],
   });
   return execute;
@@ -83,6 +85,28 @@ export function currentBinding(binary, root, host, key) {
   requireThat(bound && !bound.stale && bound.contextKey === expected &&
     bound.source === "session:" + expected && bound.taskRef, missing);
   return bound;
+}
+
+// 由同一份核心代码读取验收正文。摘要绑定此次传入的原始字节，不能使用检查点的 JSON 摘要。
+export function criteriaFromCLI(run, prd) {
+  requireThat(typeof prd === "string" && prd.trim(), "缺少 PRD 正文");
+  const incompatible = "无法核实 task goal-input 的结果，请升级配套的 SpecRune CLI 或走手动流程";
+  let raw;
+  try {
+    raw = run(["task", "goal-input", "criteria", "--stdin", "--json"], prd);
+  } catch (error) {
+    // 不输出外部程序的错误原文，避免把用户的 PRD 或环境信息写进终端。
+    if (error.status === 1) throw new Error("PRD 验收清单不明确，请用 specrune task goal-input criteria --stdin < prd.md 查看修正建议");
+    throw new Error(incompatible);
+  }
+  let reply;
+  try {
+    if (isUtf8(raw)) reply = uniqueObject(raw.toString("utf8"));
+  } catch { /* 不转发可能包含正文的解析错误 */ }
+  requireThat(reply?.version === 1 && reply.kind === "criteria" &&
+    reply.digest === createHash("sha256").update(prd).digest("hex") &&
+    Array.isArray(reply.criteria) && reply.criteria.every(item => typeof item === "string" && item.trim()), incompatible);
+  return reply.criteria;
 }
 
 export function bridge(binary, repoRoot, contextKey, taskRef) {
@@ -120,7 +144,8 @@ export function bridge(binary, repoRoot, contextKey, taskRef) {
     if (capabilities.goalWorkflow !== 1 || capabilities.workflowReceipts !== 1) return;
     try { rpc("workflow.record", fields); } catch { /* best effort */ }
   }
-  return { cli, task, record, guard, observe, capabilities, readCapabilities };
+  const criteria = prd => criteriaFromCLI(execute, prd);
+  return { cli, task, record, guard, observe, capabilities, readCapabilities, criteria };
 }
 
 // 不使用 shell，避免超时或撤权后仍有同组模型/测试子进程继续工作。

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { digest, execute, InvalidProposal, isProjectPath, pathIdentity, proposal, requireThat } from "./goal-control.mjs";
-import { acceptanceCriteria, deliverables, fixes, review, supportedClaim, verifyDeliverables } from "./goal-review.mjs";
+import { deliverables, fixes, review, supportedClaim, verifyDeliverables } from "./goal-review.mjs";
 
 const max = 512 * 1024;
 export function safePath(name) {
@@ -151,7 +151,8 @@ export const closing = action => ["commit", "finish", "archive"].includes(action
 export function materials(api, options, state = {}) {
   const { root, key, taskRef } = options;
   const paths = new Set();
-  const sources = new Map();
+  const prd = taskRef + "/prd.md";
+  const sources = new Map([[prd, digest(read(root, prd))]]);
   function load(role) {
     const compiled = api.cli("context", "compile", "--role", role, "--task", taskRef);
     requireThat(compiled.role === role && compiled.task === taskRef && compiled.context &&
@@ -187,12 +188,18 @@ export function materials(api, options, state = {}) {
   }
   const implement = load("implement");
   const check = load("check");
-  return { implement, check, paths: [...paths], validate, ...deliveryContext(options, state) };
+  const delivery = deliveryContext(api, options, state);
+  validate();
+  return { implement, check, paths: [...paths], validate, ...delivery };
 }
 
 // status 也要核对清单，但不能编译快照、派发模型或运行验证命令。
-export function deliveryContext({ root, taskRef, writable, checks, declared, mode }, state = {}) {
-  const criteria = acceptanceCriteria(read(root, taskRef + "/prd.md"), { includeContinuations: true });
+export function deliveryContext(api, options, state) {
+  const criteria = api.criteria(read(options.root, options.taskRef + "/prd.md"));
+  return planDelivery(criteria, options, state);
+}
+
+export function planDelivery(criteria, { writable, checks, declared, mode }, state = {}) {
   requireThat(Object.keys(checks ?? {}).every(id => Number(id.slice(2)) <= criteria.length),
     "验证配置包含清单之外的验收编号，请检查 PRD 和 checks");
   try {
@@ -249,7 +256,7 @@ const shape = {
   test: 'Write a failing test. Return {"writes":[{"path":"...","text":"complete new file contents"}]}.',
   implement: 'Implement the approved task. Return {"writes":[{"path":"...","text":"complete new file contents"}]}. Only if already satisfied, return {"writes":[],"unchanged":"file:line specific existing implementation"} with a real line of a writable file. Do not manufacture changes.',
   fix: 'Fix every open finding. Return {"writes":[{"path":"...","text":"complete new file contents"}],"fixes":{"F1":{"change":"...","proof":"file:line failingAssertion observed failure"}}}. Cite a real non-empty line in files before applying the change. Follow file:line with one exact failing verification output line from failingLog. Use real evidence only.',
-  review: 'You are a fresh independent specrune-check. Compare original (null means absent) with files. Verify earlier fixes first, then every requirement, regression risk and whether specs need changes. Return {"verdict":"green","findings":[],"verified":{},"reopened":{},"acceptance":{}}. For each prior open id give evidence in exactly one of verified or reopened, keyed by id. For green, acceptance must map each element of criteria, in order, to distinct evidence, e.g. {"AC1":"file:line specific observation"}. Cite real, non-empty, 1-based lines in files. Include a citation to every file named for that AC in deliverables. For multiple files use an array of these evidence strings. Preserve spaces inside filenames. For defects, insufficient evidence or failed checks return red with new findings [{"location":"file:line","evidence":"...","reason":"..."}] or reopened ids. Use single-line evidence. Do not copy secrets or logs into evidence.',
+  review: 'You are a fresh independent specrune-check. Compare original (null means absent) with files. Verify earlier fixes first, then every requirement, regression risk and whether specs need changes. Return {"verdict":"green","findings":[],"verified":{},"reopened":{},"acceptance":{}}. For each prior open id give evidence in exactly one of verified or reopened, keyed by id. For green, acceptance must map each element of criteria, in order, to distinct evidence, e.g. {"AC1":"file:line specific observation"}. Cite a real non-empty line in files with one 1-based line number per location (e.g. "User Guide.md:2 explains setup", never a range like :1-3 or a column like :2:4). Include every file named for that AC in deliverables. For multiple locations, use an array of separate evidence strings. Preserve spaces inside filenames. For defects, insufficient evidence or failed checks return red with new findings [{"location":"file:line","evidence":"...","reason":"..."}] or reopened ids. Use single-line evidence. Do not copy secrets or logs into evidence.',
 };
 
 function runCheck({ root, verify }, current) {
