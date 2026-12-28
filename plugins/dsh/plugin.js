@@ -1,6 +1,6 @@
 // SpecRune 的 DeepSeek Harness (Cordis) 宿主插件。
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
 import { quarantineLegacy } from "./quarantine.mjs";
+import { dshHome } from "./state-dir.mjs";
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
 // 都在 Agent 的关键路径上。
@@ -50,6 +51,7 @@ const BUDGET_MISS_EXIT_CODE = 3;
 // 预算档位表只在 Go 侧（cli/hookserve.go 按方法查表）：多个宿主共用同一座桥，预算只能
 // 有一个来源。它必须大于桥的最高档（800ms），否则兜底会抢在档位之前把请求掐掉。
 const BRIDGE_FALLBACK_MS = 1_500;
+const SKILLS_INSTALL_TIMEOUT_MS = 20_000;
 
 // HookBridge 是一次性的注入桥：每次调用 spawn 一个 `specrune hook-serve` 子进程，
 // 发一帧、读一帧、随即终止。
@@ -528,6 +530,63 @@ export const createVolatileCache = (limit = VOLATILE_CACHE_LIMIT) => {
   };
 };
 
+export function installSharedSkills({
+  locate = locateSpecruneBinary,
+  spawnSyncImpl = spawnSync,
+  env = process.env,
+  warn = (text) => process.stderr.write(`${text}\n`),
+  info = () => {},
+} = {}) {
+  const binary = locate();
+  const args = ["skills", "install", "--adapter", "dsh", "--scope", "global", "--json"];
+  const home = dshHome();
+  if (home) args.push("--skills-dir", join(home, "skills"));
+  const plan = specruneSpawnPlan(binary, args);
+  const manual = `\`${binary} skills install --adapter dsh --scope global\``;
+  const fail = (reason, detail) => {
+    warn(
+      `[specrune] 警告：自动安装共享技能失败（${detail}）——共享技能与 /specrune-* 命令可能不可用。` +
+        `可手动运行 ${manual} 排查。`,
+    );
+    return { ok: false, reason, message: detail };
+  };
+  let res;
+  try {
+    res = spawnSyncImpl(plan.command, plan.args, {
+      cwd: homedir() || process.cwd(),
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: SKILLS_INSTALL_TIMEOUT_MS,
+      maxBuffer: 8 * 1024 * 1024,
+      ...plan.options,
+    });
+  } catch (err) {
+    return fail("spawn", err?.message ?? String(err));
+  }
+  if (res?.error) return fail("spawn", res.error.message ?? String(res.error));
+  if (res?.status !== 0) {
+    const detail = (res?.stderr || "").trim();
+    return fail("exit", `exit ${res?.status ?? "?"}${detail ? `：${detail}` : ""}`);
+  }
+  let result;
+  try {
+    result = JSON.parse(res.stdout || "");
+  } catch {
+    return fail("parse", "skills install 的输出不是合法 JSON");
+  }
+  for (const warning of Array.isArray(result?.warnings) ? result.warnings : []) {
+    warn(`[specrune] 技能安装提示：${warning}`);
+  }
+  const created = result?.created?.length ?? 0;
+  const updated = result?.updated?.length ?? 0;
+  const refreshed = result?.refreshed?.length ?? 0;
+  if (created + updated + refreshed > 0) {
+    info(`[specrune] 已自动安装共享技能（新增 ${created}、更新 ${updated}、刷新 ${refreshed}）`);
+  }
+  return { ok: true, result };
+}
+
 export function apply(ctx, config) {
   // 旧安装隔离：0.2.0 及更早把包副本写进 <DSH_HOME>/specrune，那份代码已不被任何
   // loader 行引用。首启把它移进 backup-<时间戳>/，state/ 原地留给新状态目录。
@@ -543,6 +602,23 @@ export function apply(ctx, config) {
     quarantineLegacy({ mode, log });
   } catch (err) {
     ctx.logger?.warn?.(`specrune: 旧安装隔离失败：${err?.message || err}`);
+  }
+
+  if (config?.autoInstallSkills !== false) {
+    try {
+      installSharedSkills({
+        warn: (text) => {
+          if (typeof ctx.logger?.warn === "function") ctx.logger.warn(text);
+          else process.stderr.write(`${text}\n`);
+        },
+        info: (text) => {
+          if (typeof ctx.logger?.info === "function") ctx.logger.info(text);
+          else debug(text);
+        },
+      });
+    } catch (err) {
+      ctx.logger?.warn?.(`specrune: 自动安装共享技能失败：${err?.message || err}`);
+    }
   }
 
   // **仓库根不能在这里定死。** apply 在宿主启动时跑一次，那时的 process.cwd() 是宿主
