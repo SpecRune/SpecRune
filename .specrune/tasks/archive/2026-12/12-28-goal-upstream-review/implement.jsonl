@@ -1,0 +1,11 @@
+{"file":".specrune/spec/core/jscompat-primitives.md","reason":"转换只保留一处实现"}
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"JSON、用法错误和命令边界"}
+{"file":".specrune/spec/task-decomposition.md","reason":"保留计数与拆分契约"}
+{"file":".specrune/spec/task-workflow.md","reason":"使用核心已有步骤与状态块"}
+{"file":".specrune/spec/phase2-review.md","reason":"评审确认、修复和复验"}
+{"file":".specrune/spec/codex-host.md","reason":"原生守卫与宿主隔离"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"共享前台的协议与失效模式"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"实机、隔离与失败对照"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"自动化测试与门禁"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"不发布测试和样例"}
+{"file":".specrune/spec/scope.md","reason":"下游项目优先"}
