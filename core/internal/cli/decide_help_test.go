@@ -198,7 +198,7 @@ func TestDecideGroupHelpStructure(t *testing.T) {
 	}
 	headings := []string{
 		"用法:",
-		"启用（~/.specrune/config.yaml；enabled 缺省 false，只有显式 true 才可能联网）:",
+		"启用（用户配置目录下的 specrune/config.yaml：Linux 为 ~/.config/specrune/config.yaml，Windows 为 %AppData%\\specrune\\config.yaml；enabled 缺省 false，只有显式 true 才可能联网）:",
 		"共用规则:", "  输入：", "  判定：", "  输出与审计：", "  宿主处理：", "  边界：",
 	}
 	for _, name := range decideSubcommands {
