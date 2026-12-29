@@ -44,12 +44,6 @@ func dryOpts(root string) SkillsOptions {
 	return opts
 }
 
-func forceOpts(root string) SkillsOptions {
-	opts := extraOpts(root)
-	opts.Force = true
-	return opts
-}
-
 func extraManifestPath(root string) string {
 	return filepath.Join(root, ".agents", "skills", GlobalSkillsManifestName)
 }
@@ -209,21 +203,6 @@ func readTestFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-func extraSkillExtra(t *testing.T, root string) SkillsExtra {
-	t.Helper()
-	manifest, ok, err := LoadSkillsManifest(extraManifestPath(root))
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for _, extra := range manifest.Extras {
-		if extra.Adapter == "dsh" {
-			return extra
-		}
-	}
-	t.Fatalf("技能清单应记录 dsh 额外落点，实际 %#v", manifest.Extras)
-	return SkillsExtra{}
-}
-
 func extraBaselineHash(extra SkillsExtra, rel string) string {
 	for _, f := range extra.Files {
 		if f.Path == rel {
@@ -231,17 +210,6 @@ func extraBaselineHash(extra SkillsExtra, rel string) string {
 		}
 	}
 	return ""
-}
-
-func installExtraCopy(t *testing.T, root string) {
-	t.Helper()
-	forceCopyFallback(t)
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if extra := extraSkillExtra(t, root); extra.Mode != SkillsModeCopy {
-		t.Fatalf("测试前提失败：额外落点应是复制回退，实际 %q", extra.Mode)
-	}
 }
 
 func copyAbs(root, rel string) string {
@@ -255,54 +223,6 @@ func sharedAbs(root, rel string) string {
 // ageSharedAndCopy 把共享根与副本里的同一个文件一起写成旧内容，并把两处
 // 清单哈希改成旧内容的哈希——即「本工具上次写的就是这份旧内容，之后 CLI
 // 升级、模板变了」的升级前状态。
-func ageSharedAndCopy(t *testing.T, root, rel, oldContent string) {
-	t.Helper()
-	for _, abs := range []string{sharedAbs(root, rel), copyAbs(root, rel)} {
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(abs, []byte(oldContent), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	oldHash := ComputeHash(oldContent)
-	manifestPath := extraManifestPath(root)
-	manifest, ok, err := LoadSkillsManifest(manifestPath)
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for i := range manifest.Files {
-		if manifest.Files[i].Path == rel {
-			manifest.Files[i].SHA256 = oldHash
-		}
-	}
-	for i := range manifest.Extras {
-		for j := range manifest.Extras[i].Files {
-			if manifest.Extras[i].Files[j].Path == rel {
-				manifest.Extras[i].Files[j].SHA256 = oldHash
-			}
-		}
-	}
-	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func dropExtraBaseline(t *testing.T, root string) {
-	t.Helper()
-	manifestPath := extraManifestPath(root)
-	manifest, ok, err := LoadSkillsManifest(manifestPath)
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for i := range manifest.Extras {
-		manifest.Extras[i].Files = nil
-	}
-	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestSkillsManifestExtraFilesRoundTrip：额外落点的逐文件基线是清单的新可选
 // 字段，不升 version；读写一轮不能把它弄丢，旧清单（没有该字段）照常可读。
 func TestSkillsManifestExtraFilesRoundTrip(t *testing.T) {
@@ -376,17 +296,6 @@ func mustJSONQuote(s string) string {
 // 里点名，同一技能里其它没改的文件照常刷新。
 // TestInstallSkillsKeepsUserAddedAndDeletedCopyFiles：用户新增的文件不动，用户
 // 删掉的文件不复活。
-func firstReferenceRel(t *testing.T, skill string) string {
-	t.Helper()
-	for _, s := range assets.Skills() {
-		if s.Name == skill && s.Rel != "SKILL.md" {
-			return s.Rel
-		}
-	}
-	t.Fatalf("测试前提失败：%s 没有 SKILL.md 之外的文件", skill)
-	return ""
-}
-
 // upgradeSharedOnly 只把共享根里的文件升级成新内容并同步主清单哈希——即
 // update 写完共享根、额外落点副本还没轮到的那一刻。
 func upgradeSharedOnly(t *testing.T, root, rel, newContent string) {
@@ -489,16 +398,6 @@ func loadProjectManifest(t *testing.T, root string) *SkillsManifest {
 		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	return manifest
-}
-
-func setSkillFileHash(files []SkillsManifestFile, path, hash string) []SkillsManifestFile {
-	for i := range files {
-		if files[i].Path == path {
-			files[i].SHA256 = hash
-			return files
-		}
-	}
-	return append(files, SkillsManifestFile{Path: path, SHA256: hash})
 }
 
 // TestRefreshSkillCopyKeepsFileUpstreamStoppedDistributing：判定表第 6 行——
