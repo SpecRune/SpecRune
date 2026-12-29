@@ -95,8 +95,10 @@ func skillSurface(repoRoot string) SkillSurface {
 		}
 	}
 	addManifest(ProjectSkillsManifestPath(repoRoot), repoRoot)
-	if globalRoot, err := skillsGlobalRoot(); err == nil {
-		addManifest(filepath.Join(globalRoot, GlobalSkillsManifestName), globalRoot)
+	for _, adapter := range SkillsAdapters {
+		if globalRoot, err := skillsGlobalRootForAdapter(adapter); err == nil {
+			addManifest(filepath.Join(globalRoot, GlobalSkillsManifestName), globalRoot)
+		}
 	}
 	return out
 }

@@ -11,7 +11,7 @@
 
 `specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
 `specrune skills`，技能与宿主遵循相同的 `--scope`。首次无参数安装时
-Codex 默认 global，OpenCode / Pi 默认 project，DSH 仅 global。
+Codex 默认 global，OpenCode / Pi 默认 project，DSH 支持 global / project（插件自动安装用 global）。
 项目安装缺 `.specrune/workflow.md` 时会先自动调用
 `specrune init --dir <项目根> [--developer <名字>]`；`-g` 等价 `--scope global`
 且与 `--scope` 互斥。`specrune skills` 子命令的 `--scope` 默认值仍是 global，
@@ -19,17 +19,19 @@ project 仍要求目标目录已初始化。
 
 | 模式 | 技能落点 | 项目内资产 |
 |---|---|---|
-| `global`（默认） | `~/.agents/skills/`；DSH 额外 `$DSH_HOME/skills/` 或 `--skills-dir` | 只有 `.specrune/` |
+| `global`（默认） | 宿主原生用户目录：codex `~/.agents/skills/`；pi `~/.pi/agent/skills/`；opencode `~/.config/opencode/skills/`；dsh `$DSH_HOME/skills/`（默认 `~/.dsh/skills/`，`--skills-dir` 可覆盖） | 只有 `.specrune/` |
 | `project` | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录 |
 
 - `--adapter` 取 `opencode` / `pi` / `codex` / `dsh`，是**宿主适配器标识**，
-  不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Codex 双 scope；
-  DSH 只 global（project 自动纠正）。纠正发生在插件安装器层，必须输出实际 scope。
+  不是 OS / 机器名。四个适配器都支持 global / project。
   独立的 `specrune-codex plugin` 命令只管理 Hooks（req:codex-host#codex-native-plugin）。
 - project scope 要求目标目录已有 `.specrune/`；缺失时 fail-closed 并提示
   `specrune init`，不落任何技能文件。
-- 同一宿主 global / project 互斥：两处同时启用会重复注入；`init` / `update` 检测到
-  两处都有受管技能时只提示迁移，不自动搬。
+- 同一宿主在同一项目 global / project 互斥：project 安装检测到该宿主 global 清单非空时
+  默认拒绝并提示先 remove/migrate；`skills migrate` 内部允许先写目标后删源。
+  `init` / `update` 检测到两处都有受管技能时只提示迁移，不自动搬。
+- global 安装不再跨宿主共享：DSH/Pi/OpenCode 只写自己的原生用户目录；Codex 的
+  `~/.agents/skills` 是它唯一的用户级原生目录。project 仍统一 `.agents/skills`。
 
 验证：go test ./internal/cli（两种模式落点与 project 前置断言）。
 
@@ -51,11 +53,12 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
   文件绝对路径，没有时省略（req:skills-commands#skills-copy-refresh）。**其余数组字段即使为空
   也必须是 `[]`、不能是 `null`**：消费方按「键恒在、可能空」写代码，`null` 会把它们逼进
   双重判空；实现靠构造时初始化成空切片保证，不靠序列化层后处理。
-- 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
-  `~/.agents/skills/.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
+- 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局在各宿主原生目录下的
+  `.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
-- 额外落点优先目录链接，失败回退真实副本并记录 `mode=symlink|copy`；DSH 路径由
-  安装器传入，CLI 不猜。复制回退的副本不随共享根走，刷新规则见下。
+- 旧清单里的额外落点仍按链接/副本规则清理；新安装不再产生额外落点。旧全局
+  `~/.agents/skills` 中的 pi/opencode/dsh 安装会在 install 时按 adapter 迁移：先写原生目录，
+  再摘除旧清单中的该 adapter；只有最后一个 adapter 离开且哈希匹配时才删除旧文件。
 - DSH 标准组合包激活时自动用随包 CLI 执行
   `specrune skills install --adapter dsh --scope global --skills-dir <DSH_HOME>/skills`
   （插件配置 `autoInstallSkills: false` 可关闭）；CLI 由组合包的精确版本

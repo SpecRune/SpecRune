@@ -13,7 +13,7 @@ commands, `/skill:specrune-next` reaches the same body.
 Read the skill from the shared skill root (project first, then global):
 
 - Project: `.agents/skills/specrune-next/SKILL.md`
-- Global: `~/.agents/skills/specrune-next/SKILL.md`
+- Global: `~/.config/opencode/skills/specrune-next/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter opencode` for the same scope as this install.

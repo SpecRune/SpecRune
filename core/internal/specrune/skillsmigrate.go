@@ -27,10 +27,13 @@ func ManagedSkillsScopes(projectRoot string) (projectManaged, globalManaged bool
 		ok && manifest.Scope == SkillsScopeProject && len(manifest.Files) > 0 {
 		projectManaged = true
 	}
-	if root, err := skillsGlobalRoot(); err == nil {
-		if manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName)); err == nil &&
-			ok && manifest.Scope == SkillsScopeGlobal && len(manifest.Files) > 0 {
-			globalManaged = true
+	for _, adapter := range SkillsAdapters {
+		if root, err := skillsGlobalRootForAdapter(adapter); err == nil {
+			if manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName)); err == nil &&
+				ok && manifest.Scope == SkillsScopeGlobal && len(manifest.Files) > 0 {
+				globalManaged = true
+				break
+			}
 		}
 	}
 	return projectManaged, globalManaged
@@ -40,7 +43,7 @@ func ManagedSkillsScopes(projectRoot string) (projectManaged, globalManaged bool
 //
 // opts.Scope 是**目标** scope（默认 global，与 install 一致）；源 scope 是
 // 另一侧。没有源清单时返回「没有可迁移的受管技能」，不做任何写入。
-func MigrateSkills(opts SkillsOptions) (*SkillsResult, error) {
+func migrateSkillsLegacy(opts SkillsOptions) (*SkillsResult, error) {
 	targetScope := strings.ToLower(strings.TrimSpace(opts.Scope))
 	if targetScope == "" {
 		targetScope = SkillsScopeGlobal

@@ -14,7 +14,7 @@ The main session dispatched you; do the work yourself. Do not dispatch another i
 
 Before reading code or editing, load the `specrune-before-dev` skill, plus any skills named in your dispatch prompt. It is the authority for the pre-implementation procedure; this template only adds role boundaries.
 
-Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.agents/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before editing.
+Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.config/opencode/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before editing.
 
 Your curated context should already contain the task artifacts and `implement.jsonl` files. Do not assume the parent's conversation is available. If they are missing or incomplete, report the gap before editing; do not guess the requirements.
 
