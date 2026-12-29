@@ -17,18 +17,18 @@ import (
 // skillsinstall.go 是 `specrune skills` 的数据层：scope 解析、落点矩阵、
 // 受管清单与幂等的 install / remove / status。
 //
-// 技能正文只有一份权威来源（assets/skills）；共享根是真实文件所在，
-// DSH 的额外落点优先用目录链接指向共享根，链接不可用时回退真实副本。
+// 技能正文只有一份权威来源（assets/skills）；各目标根写入真实文件，
+// 旧 DSH 额外落点只按链接/副本规则迁移清理。
 // 两种 scope 各有一份清单：
 //
 //   - 项目：<project>/.specrune/.state/skills.json，path 相对项目根；
-//   - 全局：~/.agents/skills/.specrune-managed.json，path 相对共享根。
+//   - 全局：各宿主原生目录下的 .specrune-managed.json，path 相对该目录。
 //
 // 清单是所有权记录：删除只认清单内的路径，且只删哈希匹配的文件。用户改过的
 // 文件保留并告警，--force 才覆盖/删除。清单外的文件永不碰。
 
 const (
-	// SkillsScopeGlobal 是默认 scope：技能落共享根，影响所有项目。
+	// SkillsScopeGlobal 是默认 scope：按宿主落原生全局目录，影响所有项目。
 	SkillsScopeGlobal = "global"
 	// SkillsScopeProject 是项目 scope：技能只落当前项目。
 	SkillsScopeProject = "project"
@@ -199,6 +199,20 @@ func skillsGlobalRootForAdapter(adapter string) (string, error) {
 	}
 }
 
+func skillsGlobalRootForAdapterWithDir(adapter, skillsDir string) (string, error) {
+	root, err := skillsGlobalRootForAdapter(adapter)
+	if err != nil {
+		return "", err
+	}
+	if adapter == "dsh" && strings.TrimSpace(skillsDir) != "" {
+		root = strings.TrimSpace(skillsDir)
+	}
+	if abs, aerr := filepath.Abs(root); aerr == nil {
+		root = abs
+	}
+	return filepath.Clean(root), nil
+}
+
 // NormalizeSkillsAdapter 校验并归一适配器名。
 func NormalizeSkillsAdapter(adapter string) (string, error) {
 	name := strings.ToLower(strings.TrimSpace(adapter))
@@ -250,17 +264,10 @@ func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 
 	switch t.Scope {
 	case SkillsScopeGlobal:
-		root, rerr := skillsGlobalRootForAdapter(adapter)
+		root, rerr := skillsGlobalRootForAdapterWithDir(adapter, opts.SkillsDir)
 		if rerr != nil {
 			return nil, rerr
 		}
-		if adapter == "dsh" && strings.TrimSpace(opts.SkillsDir) != "" {
-			root = strings.TrimSpace(opts.SkillsDir)
-		}
-		if abs, aerr := filepath.Abs(root); aerr == nil {
-			root = abs
-		}
-		root = filepath.Clean(root)
 		t.SharedRoot = root
 	case SkillsScopeProject:
 		t.SharedRoot = filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir))
@@ -483,14 +490,27 @@ func ensureProjectSkillsRoot(projectRoot string) error {
 
 func projectScopeOverlapError(adapter, skillsDir string) error {
 	var roots []string
-	if root, err := skillsGlobalRootForAdapter(adapter); err == nil {
+	addRoot := func(root string) {
+		for _, existing := range roots {
+			if sameSkillsPath(existing, root) {
+				return
+			}
+		}
 		roots = append(roots, root)
 	}
-	if legacyRoot, err := skillsGlobalRoot(); err == nil {
-		roots = append(roots, legacyRoot)
+	nativeRoot, nativeErr := skillsGlobalRootForAdapterWithDir(adapter, "")
+	if nativeErr == nil {
+		addRoot(nativeRoot)
 	}
+	if legacyRoot, err := skillsGlobalRoot(); err == nil {
+		addRoot(legacyRoot)
+	}
+	customRoot := ""
 	if adapter == "dsh" && strings.TrimSpace(skillsDir) != "" {
-		roots = append(roots, strings.TrimSpace(skillsDir))
+		if root, err := skillsGlobalRootForAdapterWithDir(adapter, skillsDir); err == nil {
+			customRoot = root
+			addRoot(root)
+		}
 	}
 	for _, root := range roots {
 		manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName))
@@ -498,8 +518,18 @@ func projectScopeOverlapError(adapter, skillsDir string) error {
 			return fmt.Errorf("读取全局技能清单失败: %w", err)
 		}
 		if ok && len(manifest.Files) > 0 && slices.Contains(manifest.Adapters, adapter) {
-			return fmt.Errorf("adapter %s 的全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
-				"先运行 `specrune skills remove --adapter %s --scope global`，或迁移后再装 project",
+			if customRoot != "" && sameSkillsPath(root, customRoot) {
+				return fmt.Errorf("adapter %s 的全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+					"先运行 `specrune skills remove --adapter %s --scope global --skills-dir %q`，或迁移后再装 project",
+					adapter, root, adapter, strings.TrimSpace(skillsDir))
+			}
+			if nativeErr == nil && sameSkillsPath(root, nativeRoot) {
+				return fmt.Errorf("adapter %s 的全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+					"先运行 `specrune skills remove --adapter %s --scope global`，或迁移后再装 project",
+					adapter, root, adapter)
+			}
+			return fmt.Errorf("adapter %s 的旧全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+				"先运行 `specrune skills migrate --scope project`，或运行 `specrune skills install --adapter %s --scope global` 将旧安装迁到原生目录后再移除并安装 project",
 				adapter, root, adapter)
 		}
 	}
