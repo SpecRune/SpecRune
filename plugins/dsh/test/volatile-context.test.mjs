@@ -48,7 +48,7 @@ const captureRegistrations = () => {
       getContextOrder: () => 1,
     },
   };
-  apply(ctx, {});
+  apply(ctx, { autoInstallSkills: false });
   return { sections, contexts };
 };
 

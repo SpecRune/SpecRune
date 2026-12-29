@@ -260,7 +260,11 @@ test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {
   assert.equal(shim.options.windowsVerbatimArguments, true);
 
   const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
-  assert.equal((source.match(/specruneSpawnPlan\(/g) ?? []).length, 2, "bridge 与 runCliJson 都要走 specruneSpawnPlan");
+  assert.equal(
+    (source.match(/specruneSpawnPlan\(/g) ?? []).length,
+    3,
+    "bridge、runCliJson 与技能自动安装都要走 specruneSpawnPlan",
+  );
   assert.doesNotMatch(source, /spawn\(locateSpecruneBinary\(\)/, "不得把定位结果直接塞给 spawn");
 });
 
@@ -338,7 +342,7 @@ test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
   const saved = process.env.DSH_HOME;
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), "specrune-dsh-apply-"));
   try {
-    mod.apply(fakeCtx, {});
+    mod.apply(fakeCtx, { autoInstallSkills: false });
     for (const d of cleanups) d();
   } finally {
     if (saved === undefined) delete process.env.DSH_HOME;
@@ -570,7 +574,7 @@ test("subagent/start 行为：按 provider 在子代理自己的 ctx 注册 spec
   const saved = process.env.DSH_HOME;
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), "specrune-role-section-"));
   try {
-    mod.apply(fakeCtx, {});
+    mod.apply(fakeCtx, { autoInstallSkills: false });
     assert.ok(listeners.has("subagent/start"), "apply 必须注册 subagent/start 监听器");
 
     const impl = makeAgent();
@@ -687,7 +691,7 @@ test("apply → quarantineLegacy：旧安装被隔离，state 原地保留（假
     logger: { info: () => {}, warn: () => {} },
   };
   try {
-    mod.apply(fakeCtx, {});
+    mod.apply(fakeCtx, { autoInstallSkills: false });
     const backups = readdirSync(root).filter((n) => n.startsWith("backup-"));
     assert.equal(backups.length, 1, "apply 应把旧安装隔离到 backup-*");
     assert.ok(!existsSync(join(root, "plugin.js")), "旧代码已移走");
