@@ -238,7 +238,7 @@ func (a *App) skillsHelp() {
                            （是宿主适配器标识，不是 OS / 机器名）
   --scope global|project   安装范围，默认 global；migrate 时是目标 scope
   --dir <路径>             项目根（project scope 用；缺省当前目录）
-  --skills-dir <路径>      DSH 额外技能目录，覆盖 DSH_HOME/skills
+  --skills-dir <路径>      DSH 全局技能目录，覆盖 DSH_HOME/skills
   --dry-run                只输出计划，不写任何文件
   --force                  覆盖用户改过的文件 / 删除用户改过的受管文件
   --json                   稳定 JSON 输出（adapter / scope / sharedRoot /
@@ -246,16 +246,18 @@ func (a *App) skillsHelp() {
                            warnings；migrate 另有 moved / kept）
   help, -h, --help         显示本帮助
 
-两种安装模式（同一宿主二选一，避免逐轮重复注入）:
-  global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
-  project         技能落 <项目>/.agents/skills；宿主文件与 .specrune/ 都在项目内
+两种安装模式（同一宿主在同一项目二选一，避免重复技能）:
+  global（默认）  技能落各宿主原生用户目录；项目里只有 .specrune/
+  project         技能统一落 <项目>/.agents/skills；宿主文件与 .specrune/ 都在项目内
 
-  opencode / pi / codex 的插件和技能都支持两种范围。
-  宿主安装器新装默认 project，技能随插件安装。dsh 仅支持 global（project 纠正为 global）。
+  opencode / pi / codex / dsh 都支持两种范围。project 安装检测到同宿主 global 已受管时
+  默认拒绝；先 remove global 或 migrate。
 
 落点:
-  opencode / pi / codex    共享根（global: ~/.agents/skills；project: <dir>/.agents/skills）
-  dsh                      共享根 + <DSH_HOME>/skills（project scope 纠正为 global）
+  global   codex ~/.agents/skills；pi ~/.pi/agent/skills；
+           opencode ~/.config/opencode/skills；dsh <DSH_HOME>/skills（默认 ~/.dsh/skills）
+  project  所有宿主 <dir>/.agents/skills
+  旧全局 ~/.agents/skills 中的 pi/opencode/dsh 安装会在 install 时按 adapter 安全迁移。
 
 切换示例:
   specrune skills migrate --scope project   # 从 global 切到当前项目

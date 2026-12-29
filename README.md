@@ -68,8 +68,8 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 | 模式 | 适用场景 | 技能落点 | 项目里有什么 |
 |---|---|---|---|
-| **global**（`-g`，Codex 默认，DSH 仅此范围） | 一台机器多个项目共用 | `~/.agents/skills/`；DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
-| **project**（OpenCode、Pi 默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
+| **global**（`-g`，Codex 默认） | 一台机器多个项目共用，但只给该宿主 | 各宿主原生目录：Codex `~/.agents/skills/`、Pi `~/.pi/agent/skills/`、OpenCode `~/.config/opencode/skills/`、DSH `<DSH_HOME>/skills/` | 只有 `.specrune/` |
+| **project**（OpenCode、Pi 默认） | 项目锁版本 / 跨宿主共享 | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
 
 四宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
 
@@ -78,7 +78,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `opencode` | `specrune-opencode` | global / project | global / project | |
 | `pi` | `specrune-pi` | global / project | global / project | |
 | `codex` | `specrune-codex` | global / project | global / project | [原生插件](plugins/codex/README.md) 默认管理三个会话 Hook，技能和子代理全局安装。macOS、Linux 的 arm64 和 x64 另带 [Goal 技能](plugins/codex/README.md#使用-codex-goal-或-persistent) 与 Bash 前置检查。安装后在 Codex 的 `/hooks` 审阅并信任 |
-| `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
+| `dsh` | `specrune-dsh-host` | 仅 global | global / project | 插件只自动装 global；技能可用 `--scope project` 写项目共享根 |
 
 首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法。DSH 是例外：它是标准组合包，在 DSH 的 Plugins 页安装/更新/卸载（或 `dsh plugin --profile <profile> add specrune-dsh-host`），不走 npx 安装器；组合包自带 SpecRune CLI 依赖，并在激活时自动安装共享技能。
 

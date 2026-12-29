@@ -17,18 +17,18 @@ import (
 // skillsinstall.go 是 `specrune skills` 的数据层：scope 解析、落点矩阵、
 // 受管清单与幂等的 install / remove / status。
 //
-// 技能正文只有一份权威来源（assets/skills）；共享根是真实文件所在，
-// DSH 的额外落点优先用目录链接指向共享根，链接不可用时回退真实副本。
+// 技能正文只有一份权威来源（assets/skills）；各目标根写入真实文件，
+// 旧 DSH 额外落点只按链接/副本规则迁移清理。
 // 两种 scope 各有一份清单：
 //
 //   - 项目：<project>/.specrune/.state/skills.json，path 相对项目根；
-//   - 全局：~/.agents/skills/.specrune-managed.json，path 相对共享根。
+//   - 全局：各宿主原生目录下的 .specrune-managed.json，path 相对该目录。
 //
 // 清单是所有权记录：删除只认清单内的路径，且只删哈希匹配的文件。用户改过的
 // 文件保留并告警，--force 才覆盖/删除。清单外的文件永不碰。
 
 const (
-	// SkillsScopeGlobal 是默认 scope：技能落共享根，影响所有项目。
+	// SkillsScopeGlobal 是默认 scope：按宿主落原生全局目录，影响所有项目。
 	SkillsScopeGlobal = "global"
 	// SkillsScopeProject 是项目 scope：技能只落当前项目。
 	SkillsScopeProject = "project"
@@ -102,6 +102,8 @@ type SkillsOptions struct {
 	// AddedSkills 是本次在共享根新建了 SKILL.md 的技能名（dry-run 下是计划）。
 	// 额外落点里缺失的技能目录只有属于这里才新建，其余按用户删除处理。
 	AddedSkills map[string]bool
+	// AllowScopeOverlap 只给 skills migrate 使用：先写目标 scope，再删源。
+	AllowScopeOverlap bool
 }
 
 // SkillsResult 是 skills 子命令的稳定输出。--json 的字段名是契约
@@ -152,12 +154,63 @@ func SkillsManifestPath(scope, projectRoot string) (string, error) {
 	}
 }
 
+func skillsManifestPathForTargets(t *SkillsTargets) string {
+	if t.Scope == SkillsScopeProject {
+		return ProjectSkillsManifestPath(t.ProjectRoot)
+	}
+	return filepath.Join(t.SharedRoot, GlobalSkillsManifestName)
+}
+
+func skillsManifestBaseForTargets(t *SkillsTargets) string {
+	if t.Scope == SkillsScopeProject {
+		return t.ProjectRoot
+	}
+	return t.SharedRoot
+}
+
+// skillsGlobalRoot 是旧版跨宿主共享根，保留给 Codex 与旧清单迁移。
 func skillsGlobalRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
 		return "", fmt.Errorf("无法确定用户家目录，不能定位全局技能目录")
 	}
 	return filepath.Join(home, ".agents", "skills"), nil
+}
+
+func skillsGlobalRootForAdapter(adapter string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return "", fmt.Errorf("无法确定用户家目录，不能定位全局技能目录")
+	}
+	switch adapter {
+	case "codex":
+		return filepath.Join(home, ".agents", "skills"), nil
+	case "pi":
+		return filepath.Join(home, ".pi", "agent", "skills"), nil
+	case "opencode":
+		return filepath.Join(home, ".config", "opencode", "skills"), nil
+	case "dsh":
+		if dshHome := strings.TrimSpace(os.Getenv("DSH_HOME")); dshHome != "" {
+			return filepath.Join(dshHome, "skills"), nil
+		}
+		return filepath.Join(home, ".dsh", "skills"), nil
+	default:
+		return "", fmt.Errorf("未知的技能 adapter: %q", adapter)
+	}
+}
+
+func skillsGlobalRootForAdapterWithDir(adapter, skillsDir string) (string, error) {
+	root, err := skillsGlobalRootForAdapter(adapter)
+	if err != nil {
+		return "", err
+	}
+	if adapter == "dsh" && strings.TrimSpace(skillsDir) != "" {
+		root = strings.TrimSpace(skillsDir)
+	}
+	if abs, aerr := filepath.Abs(root); aerr == nil {
+		root = abs
+	}
+	return filepath.Clean(root), nil
 }
 
 // NormalizeSkillsAdapter 校验并归一适配器名。
@@ -172,10 +225,9 @@ func NormalizeSkillsAdapter(adapter string) (string, error) {
 	return name, nil
 }
 
-// ResolveSkillsTargets 按 adapter / scope 解析共享根与额外落点。
+// ResolveSkillsTargets 按 adapter / scope 解析主落点。
 //
-// DSH 不支持 project scope：矩阵规定纠正为 global，并输出实际 scope；
-// 初始化阶段不静默改变用户意图，所以调用方必须把 Warnings 展示出来。
+// global 落各宿主原生用户目录；project 统一落项目 .agents/skills。
 func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 	adapter, err := NormalizeSkillsAdapter(opts.Adapter)
 	if err != nil {
@@ -210,15 +262,9 @@ func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 		ProjectRoot:    projectRoot,
 	}
 
-	if adapter == "dsh" && scope == SkillsScopeProject {
-		t.Scope = SkillsScopeGlobal
-		t.Warnings = append(t.Warnings,
-			"dsh 不支持 project scope，已按 global 安装（可通过 --skills-dir 指定 DSH 的技能目录）")
-	}
-
 	switch t.Scope {
 	case SkillsScopeGlobal:
-		root, rerr := skillsGlobalRoot()
+		root, rerr := skillsGlobalRootForAdapterWithDir(adapter, opts.SkillsDir)
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -227,44 +273,8 @@ func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 		t.SharedRoot = filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir))
 	}
 
-	addExtra := func(root string) {
-		root = strings.TrimSpace(root)
-		if root == "" {
-			return
-		}
-		if abs, aerr := filepath.Abs(root); aerr == nil {
-			root = abs
-		}
-		root = filepath.Clean(root)
-		if sameSkillsPath(root, t.SharedRoot) {
-			return
-		}
-		for _, ex := range t.ExtraRoots {
-			if sameSkillsPath(ex.Root, root) {
-				return
-			}
-		}
-		t.ExtraRoots = append(t.ExtraRoots, SkillsExtra{Adapter: adapter, Root: root})
-	}
-
-	switch adapter {
-	case "dsh":
-		skillsDir := strings.TrimSpace(opts.SkillsDir)
-		if skillsDir == "" {
-			if dshHome := strings.TrimSpace(os.Getenv("DSH_HOME")); dshHome != "" {
-				skillsDir = filepath.Join(dshHome, "skills")
-			}
-		}
-		if skillsDir == "" {
-			t.Warnings = append(t.Warnings,
-				"未设置 --skills-dir 或 DSH_HOME，无法确定 DSH 的额外技能目录；只写共享根 "+t.SharedRoot)
-		} else {
-			addExtra(skillsDir)
-		}
-	default:
-		if strings.TrimSpace(opts.SkillsDir) != "" {
-			t.Warnings = append(t.Warnings, "--skills-dir 仅对 dsh 生效，已忽略")
-		}
+	if adapter != "dsh" && strings.TrimSpace(opts.SkillsDir) != "" {
+		t.Warnings = append(t.Warnings, "--skills-dir 仅对 dsh 生效，已忽略")
 	}
 
 	return t, nil
@@ -478,6 +488,221 @@ func ensureProjectSkillsRoot(projectRoot string) error {
 	return nil
 }
 
+func projectScopeOverlapError(adapter, skillsDir string) error {
+	var roots []string
+	addRoot := func(root string) {
+		for _, existing := range roots {
+			if sameSkillsPath(existing, root) {
+				return
+			}
+		}
+		roots = append(roots, root)
+	}
+	nativeRoot, nativeErr := skillsGlobalRootForAdapterWithDir(adapter, "")
+	if nativeErr == nil {
+		addRoot(nativeRoot)
+	}
+	if legacyRoot, err := skillsGlobalRoot(); err == nil {
+		addRoot(legacyRoot)
+	}
+	customRoot := ""
+	if adapter == "dsh" && strings.TrimSpace(skillsDir) != "" {
+		if root, err := skillsGlobalRootForAdapterWithDir(adapter, skillsDir); err == nil {
+			customRoot = root
+			addRoot(root)
+		}
+	}
+	for _, root := range roots {
+		manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName))
+		if err != nil {
+			return fmt.Errorf("读取全局技能清单失败: %w", err)
+		}
+		if ok && len(manifest.Files) > 0 && slices.Contains(manifest.Adapters, adapter) {
+			if customRoot != "" && sameSkillsPath(root, customRoot) {
+				return fmt.Errorf("adapter %s 的全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+					"先运行 `specrune skills remove --adapter %s --scope global --skills-dir %q`，或迁移后再装 project",
+					adapter, root, adapter, strings.TrimSpace(skillsDir))
+			}
+			if nativeErr == nil && sameSkillsPath(root, nativeRoot) {
+				return fmt.Errorf("adapter %s 的全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+					"先运行 `specrune skills remove --adapter %s --scope global`，或迁移后再装 project",
+					adapter, root, adapter)
+			}
+			return fmt.Errorf("adapter %s 的旧全局受管技能已存在（%s）；同一宿主在同一项目只启用一种 scope。"+
+				"先运行 `specrune skills migrate --scope project`，或运行 `specrune skills install --adapter %s --scope global` 将旧安装迁到原生目录后再移除并安装 project",
+				adapter, root, adapter)
+		}
+	}
+	return nil
+}
+
+func privateProjectSkillWarnings(projectRoot string) []string {
+	roots := []string{
+		filepath.Join(projectRoot, ".pi", "skills"),
+		filepath.Join(projectRoot, ".opencode", "skills"),
+		filepath.Join(projectRoot, ".dsh", "skills"),
+	}
+	var warnings []string
+	for _, root := range roots {
+		for _, skill := range assets.Skills() {
+			if skill.Rel != "SKILL.md" {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(root, skill.Name, "SKILL.md")); err == nil {
+				warnings = append(warnings, fmt.Sprintf(
+					"宿主私有项目技能 %s 会覆盖共享 .agents/skills 的同名技能；请保留一份或确认优先级",
+					filepath.Join(root, skill.Name)))
+			}
+		}
+	}
+	return warnings
+}
+
+func prepareLegacyGlobalExtra(t *SkillsTargets, opts SkillsOptions, res *SkillsResult) error {
+	if t.Scope != SkillsScopeGlobal || t.Adapter == "codex" {
+		return nil
+	}
+	legacyRoot, err := skillsGlobalRoot()
+	if err != nil || sameSkillsPath(t.SharedRoot, legacyRoot) {
+		return nil
+	}
+	legacyManifest, ok, err := LoadSkillsManifest(filepath.Join(legacyRoot, GlobalSkillsManifestName))
+	if err != nil || !ok {
+		return err
+	}
+	for _, extra := range legacyManifest.Extras {
+		if extra.Adapter != t.Adapter {
+			continue
+		}
+		info, lerr := lstatIfPresent(extra.Root)
+		if lerr != nil {
+			return lerr
+		}
+		if info == nil {
+			continue
+		}
+		sameAsLegacy := false
+		if extraInfo, serr := os.Stat(extra.Root); serr == nil {
+			if legacyInfo, lerr := os.Stat(legacyRoot); lerr == nil && os.SameFile(extraInfo, legacyInfo) {
+				sameAsLegacy = true
+			}
+		}
+		if info.Mode()&os.ModeSymlink != 0 || sameAsLegacy {
+			if !opts.DryRun {
+				if rerr := os.Remove(extra.Root); rerr != nil {
+					return rerr
+				}
+			}
+			res.Removed = append(res.Removed, extra.Root)
+			continue
+		}
+		removed, kept, warnings, rerr := removeSkillsExtraForTarget(extra.Root, legacyRoot, opts.Force, opts.DryRun)
+		if rerr != nil {
+			return rerr
+		}
+		res.Removed = append(res.Removed, removed...)
+		res.Warnings = append(res.Warnings, warnings...)
+		if kept {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 中仍有受保护文件，迁移后按同名文件规则处理", extra.Root))
+		}
+	}
+	return nil
+}
+
+func cleanupLegacyGlobalAdapter(t *SkillsTargets, opts SkillsOptions, res *SkillsResult) error {
+	if t.Scope != SkillsScopeGlobal || t.Adapter == "codex" {
+		return nil
+	}
+	legacyRoot, err := skillsGlobalRoot()
+	if err != nil || sameSkillsPath(t.SharedRoot, legacyRoot) {
+		return nil
+	}
+	legacyManifestPath := filepath.Join(legacyRoot, GlobalSkillsManifestName)
+	legacyManifest, ok, err := LoadSkillsManifest(legacyManifestPath)
+	if err != nil || !ok {
+		return err
+	}
+	hadAdapter := slices.Contains(legacyManifest.Adapters, t.Adapter)
+	hadExtra := false
+	var keptExtras []SkillsExtra
+	for _, extra := range legacyManifest.Extras {
+		if extra.Adapter == t.Adapter {
+			hadExtra = true
+			if !sameSkillsPath(extra.Root, t.SharedRoot) {
+				if info, _ := lstatIfPresent(extra.Root); info != nil {
+					keptExtras = append(keptExtras, extra)
+				}
+			}
+			continue
+		}
+		keptExtras = append(keptExtras, extra)
+	}
+	if !hadAdapter && !hadExtra {
+		return nil
+	}
+	legacyManifest.Extras = keptExtras
+	legacyManifest.Adapters = removeString(legacyManifest.Adapters, t.Adapter)
+
+	if len(legacyManifest.Adapters) == 0 {
+		var keptFiles []SkillsManifestFile
+		for _, f := range legacyManifest.Files {
+			if err := ValidateManagedRelativePath(f.Path); err != nil {
+				res.Warnings = append(res.Warnings, err.Error())
+				keptFiles = append(keptFiles, f)
+				continue
+			}
+			abs := filepath.Join(legacyRoot, filepath.FromSlash(f.Path))
+			if !withinPath(abs, legacyRoot) {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("旧技能路径逃出 %s: %s，保留", legacyRoot, f.Path))
+				keptFiles = append(keptFiles, f)
+				continue
+			}
+			info, lerr := lstatIfPresent(abs)
+			if lerr != nil {
+				return lerr
+			}
+			if info == nil {
+				continue
+			}
+			if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s 不是受管技能文件，保留", abs))
+				keptFiles = append(keptFiles, f)
+				continue
+			}
+			raw, rerr := os.ReadFile(abs)
+			if rerr != nil {
+				return rerr
+			}
+			if !opts.Force && ComputeHash(string(raw)) != f.SHA256 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s 内容已被改动，保留；--force 才删除", abs))
+				keptFiles = append(keptFiles, f)
+				continue
+			}
+			if !opts.DryRun {
+				if rerr := os.Remove(abs); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+					return rerr
+				}
+			}
+			res.Removed = append(res.Removed, abs)
+		}
+		legacyManifest.Files = keptFiles
+		if len(keptFiles) > 0 {
+			legacyManifest.Adapters = []string{t.Adapter}
+		}
+	}
+	if opts.DryRun {
+		return nil
+	}
+	if skillsManifestEmpty(legacyManifest) {
+		if rerr := os.Remove(legacyManifestPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			return rerr
+		}
+	} else if serr := SaveSkillsManifest(legacyManifestPath, legacyManifest); serr != nil {
+		return serr
+	}
+	return nil
+}
+
 // InstallSkills 把当前版本的技能资产装到目标 scope。
 //
 // 幂等：内容一致的文件计入 skipped；内容不同的已有文件默认保留并告警，
@@ -487,16 +712,23 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	res := newSkillsResult(t)
+	res.DryRun = opts.DryRun
 	if t.Scope == SkillsScopeProject {
+		if !opts.AllowScopeOverlap {
+			if err := projectScopeOverlapError(t.Adapter, opts.SkillsDir); err != nil {
+				return nil, err
+			}
+		}
 		if err := ensureProjectSkillsRoot(t.ProjectRoot); err != nil {
 			return nil, err
 		}
-	}
-
-	manifestPath, err := SkillsManifestPath(t.Scope, t.ProjectRoot)
-	if err != nil {
+		res.Warnings = append(res.Warnings, privateProjectSkillWarnings(t.ProjectRoot)...)
+	} else if err := prepareLegacyGlobalExtra(t, opts, res); err != nil {
 		return nil, err
 	}
+
+	manifestPath := skillsManifestPathForTargets(t)
 	manifest, exists, err := LoadSkillsManifest(manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("读取技能清单失败: %w", err)
@@ -510,11 +742,6 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	manifest.Scope = t.Scope
 	manifest.Adapters = sortedUniqueStrings(manifest.Adapters, t.Adapter)
 
-	res := newSkillsResult(t)
-	res.DryRun = opts.DryRun
-	if t.Scope == SkillsScopeProject {
-		res.Warnings = append(res.Warnings, globalSkillsWarning(t.Adapter)...)
-	}
 	fileIndex := make(map[string]SkillsManifestFile, len(manifest.Files))
 	for _, f := range manifest.Files {
 		fileIndex[f.Path] = f
@@ -712,6 +939,11 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 				return nil, err
 			}
 		} else if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
+			return nil, err
+		}
+	}
+	if t.Scope == SkillsScopeGlobal {
+		if err := cleanupLegacyGlobalAdapter(t, opts, res); err != nil {
 			return nil, err
 		}
 	}
@@ -941,10 +1173,7 @@ func RemoveSkills(opts SkillsOptions) (*SkillsResult, error) {
 		}
 	}
 
-	manifestPath, err := SkillsManifestPath(t.Scope, t.ProjectRoot)
-	if err != nil {
-		return nil, err
-	}
+	manifestPath := skillsManifestPathForTargets(t)
 	manifest, exists, err := LoadSkillsManifest(manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("读取技能清单失败: %w", err)
@@ -1088,10 +1317,7 @@ func removeSkillsExtraForTarget(extraRoot, sharedRoot string, force, dryRun bool
 
 // skillManifestAbs 把清单键解析成绝对路径，并拒绝跳出 scope 基准的路径。
 func skillManifestAbs(t *SkillsTargets, key string) (string, error) {
-	base, err := SkillsManifestBase(t.Scope, t.ProjectRoot)
-	if err != nil {
-		return "", err
-	}
+	base := skillsManifestBaseForTargets(t)
 	if err := ValidateManagedRelativePath(key); err != nil {
 		return "", err
 	}
@@ -1130,10 +1356,7 @@ func StatusSkills(opts SkillsOptions) (*SkillsResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifestPath, err := SkillsManifestPath(t.Scope, t.ProjectRoot)
-	if err != nil {
-		return nil, err
-	}
+	manifestPath := skillsManifestPathForTargets(t)
 	manifest, exists, err := LoadSkillsManifest(manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("读取技能清单失败: %w", err)
@@ -1380,47 +1603,31 @@ func duplicateSkillsWarning(projectRoot string) []string {
 	if err != nil || !projectOK || projectManifest.Scope != SkillsScopeProject {
 		return nil
 	}
-	globalRoot, gerr := skillsGlobalRoot()
-	if gerr != nil {
-		return nil
-	}
-	globalManifest, globalOK, gerr := LoadSkillsManifest(filepath.Join(globalRoot, GlobalSkillsManifestName))
-	if gerr != nil || !globalOK {
-		return nil
-	}
 	projectNames := manifestSkillNames(projectManifest, SharedSkillDir)
-	globalNames := manifestSkillNames(globalManifest, "")
-	var dup []string
-	for _, name := range projectNames {
-		if slices.Contains(globalNames, name) {
-			dup = append(dup, name)
+	var warnings []string
+	for _, adapter := range SkillsAdapters {
+		globalRoot, gerr := skillsGlobalRootForAdapter(adapter)
+		if gerr != nil {
+			continue
+		}
+		globalManifest, globalOK, gerr := LoadSkillsManifest(filepath.Join(globalRoot, GlobalSkillsManifestName))
+		if gerr != nil || !globalOK {
+			continue
+		}
+		globalNames := manifestSkillNames(globalManifest, "")
+		var dup []string
+		for _, name := range projectNames {
+			if slices.Contains(globalNames, name) {
+				dup = append(dup, name)
+			}
+		}
+		if len(dup) > 0 {
+			warnings = append(warnings, fmt.Sprintf(
+				"adapter %s 的同一技能同时装在 global（%s）与 project 两处：%s（宿主可能看到重复技能；用 skills migrate 统一切换）",
+				adapter, globalRoot, strings.Join(dup, ", ")))
 		}
 	}
-	if len(dup) == 0 {
-		return nil
-	}
-	return []string{fmt.Sprintf("同一技能同时装在 global 与 project 两处：%s（宿主可能看到重复技能；用 skills migrate 统一切换）",
-		strings.Join(dup, ", "))}
-}
-
-// globalSkillsWarning 在 project scope 安装前检查全局受管技能。
-//
-// project 安装会新建项目清单，此时 duplicateSkillsWarning 还看不到它；必须
-// 直接读全局清单，否则「global 与 project 同时存在」这条设计约束会静默通过。
-func globalSkillsWarning(adapter string) []string {
-	globalRoot, err := skillsGlobalRoot()
-	if err != nil {
-		return nil
-	}
-	globalManifest, ok, err := LoadSkillsManifest(filepath.Join(globalRoot, GlobalSkillsManifestName))
-	if err != nil || !ok || len(globalManifest.Files) == 0 {
-		return nil
-	}
-	return []string{fmt.Sprintf(
-		"全局受管技能已存在（%s）；project scope 会与全局副本并存，宿主可能看到重复技能。"+
-			"先运行 `specrune skills remove --adapter %s --scope global` 再装 project；"+
-			"`specrune skills migrate` 是整机切换，会删除全局共享技能，其他项目也会失去它们。",
-		globalRoot, adapter)}
+	return warnings
 }
 
 // ProjectSkillsRemoval 描述 uninstall / ablate 要处理的项目受管技能路径。

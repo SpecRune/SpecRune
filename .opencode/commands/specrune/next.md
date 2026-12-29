@@ -8,10 +8,11 @@ Load the `specrune-next` skill and follow it — this file is only an entry poin
 project gate and commit boundaries live in the skill. If the host registers skills as
 commands, `/skill:specrune-next` reaches the same body.
 
-Read the skill from the shared skill root (project first, then global):
+Read the skill from the shared skill root (project first, then native global, then legacy global fallback):
 
 - Project: `.agents/skills/specrune-next/SKILL.md`
-- Global: `~/.agents/skills/specrune-next/SKILL.md`
+- Global: `~/.config/opencode/skills/specrune-next/SKILL.md`
+- Legacy global fallback: `~/.agents/skills/specrune-next/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter opencode` for the same scope as this install.

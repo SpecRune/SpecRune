@@ -44,12 +44,6 @@ func dryOpts(root string) SkillsOptions {
 	return opts
 }
 
-func forceOpts(root string) SkillsOptions {
-	opts := extraOpts(root)
-	opts.Force = true
-	return opts
-}
-
 func extraManifestPath(root string) string {
 	return filepath.Join(root, ".agents", "skills", GlobalSkillsManifestName)
 }
@@ -209,21 +203,6 @@ func readTestFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-func extraSkillExtra(t *testing.T, root string) SkillsExtra {
-	t.Helper()
-	manifest, ok, err := LoadSkillsManifest(extraManifestPath(root))
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for _, extra := range manifest.Extras {
-		if extra.Adapter == "dsh" {
-			return extra
-		}
-	}
-	t.Fatalf("技能清单应记录 dsh 额外落点，实际 %#v", manifest.Extras)
-	return SkillsExtra{}
-}
-
 func extraBaselineHash(extra SkillsExtra, rel string) string {
 	for _, f := range extra.Files {
 		if f.Path == rel {
@@ -231,17 +210,6 @@ func extraBaselineHash(extra SkillsExtra, rel string) string {
 		}
 	}
 	return ""
-}
-
-func installExtraCopy(t *testing.T, root string) {
-	t.Helper()
-	forceCopyFallback(t)
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if extra := extraSkillExtra(t, root); extra.Mode != SkillsModeCopy {
-		t.Fatalf("测试前提失败：额外落点应是复制回退，实际 %q", extra.Mode)
-	}
 }
 
 func copyAbs(root, rel string) string {
@@ -255,54 +223,6 @@ func sharedAbs(root, rel string) string {
 // ageSharedAndCopy 把共享根与副本里的同一个文件一起写成旧内容，并把两处
 // 清单哈希改成旧内容的哈希——即「本工具上次写的就是这份旧内容，之后 CLI
 // 升级、模板变了」的升级前状态。
-func ageSharedAndCopy(t *testing.T, root, rel, oldContent string) {
-	t.Helper()
-	for _, abs := range []string{sharedAbs(root, rel), copyAbs(root, rel)} {
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(abs, []byte(oldContent), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	oldHash := ComputeHash(oldContent)
-	manifestPath := extraManifestPath(root)
-	manifest, ok, err := LoadSkillsManifest(manifestPath)
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for i := range manifest.Files {
-		if manifest.Files[i].Path == rel {
-			manifest.Files[i].SHA256 = oldHash
-		}
-	}
-	for i := range manifest.Extras {
-		for j := range manifest.Extras[i].Files {
-			if manifest.Extras[i].Files[j].Path == rel {
-				manifest.Extras[i].Files[j].SHA256 = oldHash
-			}
-		}
-	}
-	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func dropExtraBaseline(t *testing.T, root string) {
-	t.Helper()
-	manifestPath := extraManifestPath(root)
-	manifest, ok, err := LoadSkillsManifest(manifestPath)
-	if err != nil || !ok {
-		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	for i := range manifest.Extras {
-		manifest.Extras[i].Files = nil
-	}
-	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestSkillsManifestExtraFilesRoundTrip：额外落点的逐文件基线是清单的新可选
 // 字段，不升 version；读写一轮不能把它弄丢，旧清单（没有该字段）照常可读。
 func TestSkillsManifestExtraFilesRoundTrip(t *testing.T) {
@@ -372,174 +292,10 @@ func mustJSONQuote(s string) string {
 
 // TestInstallSkillsRefreshesUnmodifiedCopyOnUpgrade：共享根升级后，副本里没被
 // 改过的文件刷新到与共享根一致，基线跟着更新；共享根新增的文件补进副本。
-func TestInstallSkillsRefreshesUnmodifiedCopyOnUpgrade(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	rel := "specrune-next/SKILL.md"
-	want := assetContent(t, "specrune-next", "SKILL.md")
-	ageSharedAndCopy(t, root, rel, "old managed skill body\n")
-	// 共享根里一个资产表之外的受管文件：模拟「新版多出来的文件」。
-	addedRel := "specrune-next/references/added.md"
-	added := "added by new version\n"
-	if err := os.MkdirAll(filepath.Dir(sharedAbs(root, addedRel)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(sharedAbs(root, addedRel), []byte(added), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != want {
-		t.Fatalf("未改动的副本文件应刷新到共享根当前内容，实际 %q", got)
-	}
-	if got := readTestFile(t, copyAbs(root, addedRel)); got != added {
-		t.Fatalf("共享根新增的文件应补进副本，实际 %q", got)
-	}
-	extra := extraSkillExtra(t, root)
-	if extra.Mode != SkillsModeCopy {
-		t.Fatalf("额外落点应仍是 copy，实际 %q", extra.Mode)
-	}
-	if got := extraBaselineHash(extra, rel); got != ComputeHash(want) {
-		t.Fatalf("逐文件基线应更新为刷新后的内容哈希，实际 %s（期望 %s）", got, ComputeHash(want))
-	}
-	if got := extraBaselineHash(extra, addedRel); got != ComputeHash(added) {
-		t.Fatalf("补进副本的文件应进入逐文件基线，实际 %q", got)
-	}
-	if !containsSamePath(res.Updated, filepath.Dir(copyAbs(root, rel))) {
-		t.Fatalf("被刷新的副本目录应计入 updated，实际 %v", res.Updated)
-	}
-	if !containsSamePath(res.Refreshed, copyAbs(root, rel)) || !containsSamePath(res.Refreshed, copyAbs(root, addedRel)) {
-		t.Fatalf("逐文件刷新结果应报告副本文件，实际 %v", res.Refreshed)
-	}
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "已改动的副本") || strings.Contains(w, "--force 才重建") {
-			t.Fatalf("未改动的副本不该再报「已改动的副本」：实际 %v", res.Warnings)
-		}
-	}
-	if _, valid, detail := InspectSkillInstall(
-		sharedAbs(root, "specrune-next"),
-		filepath.Join(copyDir(root), "specrune-next")); !valid {
-		t.Fatalf("刷新后副本应与共享根一致: %s", detail)
-	}
-
-	again, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(again.Updated) != 0 || len(again.Refreshed) != 0 {
-		t.Fatalf("刷新后的二次安装应幂等，实际 updated=%v refreshed=%v", again.Updated, again.Refreshed)
-	}
-}
-
 // TestInstallSkillsKeepsUserModifiedCopyFile：用户改过的副本文件保留并在告警
 // 里点名，同一技能里其它没改的文件照常刷新。
-func TestInstallSkillsKeepsUserModifiedCopyFile(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	multiFile, editedRel := "", ""
-	for _, s := range assets.Skills() {
-		if s.Rel != "SKILL.md" && multiFile == "" {
-			multiFile, editedRel = s.Name, s.Rel
-		}
-	}
-	if multiFile == "" {
-		t.Fatal("测试前提失败：资产里应有带 references 的技能")
-	}
-	editedRel = multiFile + "/" + editedRel
-	untouchedRel := multiFile + "/SKILL.md"
-	wantUntouched := assetContent(t, multiFile, "SKILL.md")
-
-	ageSharedAndCopy(t, root, untouchedRel, "old managed skill body\n")
-	if err := os.WriteFile(copyAbs(root, editedRel), []byte("user edit\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, editedRel)); got != "user edit\n" {
-		t.Fatalf("用户改过的副本文件不得被覆盖，实际 %q", got)
-	}
-	if got := readTestFile(t, copyAbs(root, untouchedRel)); got != wantUntouched {
-		t.Fatalf("同一技能里未改动的文件应刷新，实际 %q", got)
-	}
-	found := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, editedRel) && strings.Contains(w, "--force") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("保留用户改动必须在告警里点名该文件并提示 --force，实际 %v", res.Warnings)
-	}
-	if !containsSamePath(res.Kept, filepath.Join(copyDir(root), multiFile)) {
-		t.Fatalf("有文件被保留的副本目录应计入 kept，实际 %v", res.Kept)
-	}
-	// 被改的文件保留原基线：下次运行仍能认出它被改过，而不是当成用户新增。
-	extra := extraSkillExtra(t, root)
-	if got := extraBaselineHash(extra, editedRel); got != ComputeHash(assetContent(t, multiFile, strings.TrimPrefix(editedRel, multiFile+"/"))) {
-		t.Fatalf("被改动的文件应保留原基线，实际 %q", got)
-	}
-}
-
 // TestInstallSkillsKeepsUserAddedAndDeletedCopyFiles：用户新增的文件不动，用户
 // 删掉的文件不复活。
-func TestInstallSkillsKeepsUserAddedAndDeletedCopyFiles(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	addedAbs := copyAbs(root, "specrune-meta/notes.md")
-	if err := os.WriteFile(addedAbs, []byte("mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	deletedRel := "specrune-meta/SKILL.md"
-	if err := os.Remove(copyAbs(root, deletedRel)); err != nil {
-		t.Fatal(err)
-	}
-	ageSharedAndCopy(t, root, "specrune-meta/"+firstReferenceRel(t, "specrune-meta"), "old managed skill body\n")
-
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, addedAbs); got != "mine\n" {
-		t.Fatalf("用户新增的文件不得被改动，实际 %q", got)
-	}
-	if _, err := os.Stat(copyAbs(root, deletedRel)); !os.IsNotExist(err) {
-		t.Fatalf("用户删掉的副本文件不得复活: %v", err)
-	}
-	found := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, deletedRel) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("用户删掉的文件应告警，实际 %v", res.Warnings)
-	}
-	extra := extraSkillExtra(t, root)
-	if extraBaselineHash(extra, "specrune-meta/notes.md") != "" {
-		t.Fatalf("用户新增的文件不该进入逐文件基线：实际 %#v", extra.Files)
-	}
-}
-
-func firstReferenceRel(t *testing.T, skill string) string {
-	t.Helper()
-	for _, s := range assets.Skills() {
-		if s.Name == skill && s.Rel != "SKILL.md" {
-			return s.Rel
-		}
-	}
-	t.Fatalf("测试前提失败：%s 没有 SKILL.md 之外的文件", skill)
-	return ""
-}
-
 // upgradeSharedOnly 只把共享根里的文件升级成新内容并同步主清单哈希——即
 // update 写完共享根、额外落点副本还没轮到的那一刻。
 func upgradeSharedOnly(t *testing.T, root, rel, newContent string) {
@@ -574,65 +330,6 @@ func containsSamePath(list []string, abs string) bool {
 // TestInstallSkillsBootstrapsLegacyManifestBaseline：v0.13.0 形态的清单没有逐
 // 文件基线。副本等于「覆盖之前的共享根内容」时，用它作一次性证据完成刷新
 // 并写入基线；副本连旧共享根都对不上时没有证据，保留并提示 --force。
-func TestInstallSkillsBootstrapsLegacyManifestBaseline(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-	dropExtraBaseline(t, root)
-
-	rel := "specrune-next/SKILL.md"
-	want := assetContent(t, "specrune-next", "SKILL.md")
-	ageSharedAndCopy(t, root, rel, "old managed skill body\n")
-
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != want {
-		t.Fatalf("旧清单经一次性证据引导后应刷新副本，实际 %q", got)
-	}
-	extra := extraSkillExtra(t, root)
-	if got := extraBaselineHash(extra, rel); got != ComputeHash(want) {
-		t.Fatalf("引导刷新后应写入逐文件基线（刷新后的内容哈希），实际 %#v", extra.Files)
-	}
-
-	// 副本落后于共享根好几个版本、清单又没有基线：覆盖前的共享根内容证明
-	// 不了「副本没被改过」，只能保留并给出 --force 出路。
-	installExtraCopy(t, root)
-	dropExtraBaseline(t, root)
-	rel = "specrune-review/SKILL.md"
-	if err := os.WriteFile(copyAbs(root, rel), []byte("two versions ago\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ageSharedAndCopy(t, root, rel, "one version ago\n")
-	if err := os.WriteFile(copyAbs(root, rel), []byte("two versions ago\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != "two versions ago\n" {
-		t.Fatalf("拿不到证据的副本文件不得被覆盖，实际 %q", got)
-	}
-	joined := strings.Join(res.Warnings, "\n")
-	if !strings.Contains(joined, rel) || !strings.Contains(joined, "skills install --force") {
-		t.Fatalf("拿不到证据时应点名该文件并提示 skills install --force，实际 %v", res.Warnings)
-	}
-
-	// 覆盖前的共享根文件是个空文件：空内容也是证据——证据看的是快照里
-	// 有没有这个文件，不能因为内容为空就当成拿不到。
-	installExtraCopy(t, root)
-	dropExtraBaseline(t, root)
-	rel = "specrune-review/SKILL.md"
-	want = assetContent(t, "specrune-review", "SKILL.md")
-	ageSharedAndCopy(t, root, rel, "")
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != want {
-		t.Fatalf("旧共享根内容为空文件时仍应凭快照刷新副本，实际 %q", got)
-	}
-}
-
 // TestInstallSkillExtraKeepsCopyWithoutEvidence：没有基线、也拿不到覆盖前的
 // 共享根内容时，副本整体保留并提示 --force，绝不凭「内容不一样」就覆盖。
 func TestInstallSkillExtraKeepsCopyWithoutEvidence(t *testing.T) {
@@ -669,172 +366,13 @@ func TestInstallSkillExtraKeepsCopyWithoutEvidence(t *testing.T) {
 
 // TestInstallSkillsCopyRefreshResumesAfterInterruption：刷新逐文件原子写；
 // 写到一半失败后重跑必须收敛到同一结果。
-func TestInstallSkillsCopyRefreshResumesAfterInterruption(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	skill := "specrune-meta"
-	for _, s := range assets.Skills() {
-		if s.Name != skill {
-			continue
-		}
-		ageSharedAndCopy(t, root, skill+"/"+s.Rel, "old managed skill body\n")
-	}
-	if len(extraSkillExtra(t, root).Files) == 0 {
-		t.Fatal("测试前提失败：复制形态落点应有逐文件基线")
-	}
-
-	old := skillExtraWriteFile
-	t.Cleanup(func() { skillExtraWriteFile = old })
-	writes := 0
-	skillExtraWriteFile = func(path string, data []byte, perm os.FileMode) error {
-		writes++
-		if writes == 2 {
-			return errors.New("simulated crash")
-		}
-		return WriteFileAtomic(path, data, perm)
-	}
-	if _, err := InstallSkills(extraOpts(root)); err == nil {
-		t.Fatal("写入失败时 install 应报错，而不是把半截刷新报告成成功")
-	}
-	if writes < 2 {
-		t.Fatalf("测试前提失败：应至少尝试写入两个文件，实际 %d", writes)
-	}
-
-	skillExtraWriteFile = old
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	extra := extraSkillExtra(t, root)
-	for _, s := range assets.Skills() {
-		if s.Name != skill {
-			continue
-		}
-		rel := skill + "/" + s.Rel
-		if got := readTestFile(t, copyAbs(root, rel)); got != s.Content {
-			t.Fatalf("中断后重跑应把副本收敛到共享根内容：%s 实际 %q", rel, got)
-		}
-		if got := extraBaselineHash(extra, rel); got != ComputeHash(s.Content) {
-			t.Fatalf("中断后重跑应把基线收敛到刷新后的哈希：%s 实际 %s", rel, got)
-		}
-	}
-	if len(res.Refreshed) == 0 {
-		t.Fatal("重跑应报告补完刷新的副本文件")
-	}
-	again, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(again.Updated) != 0 || len(again.Refreshed) != 0 {
-		t.Fatalf("收敛后的再次安装应幂等，实际 updated=%v refreshed=%v", again.Updated, again.Refreshed)
-	}
-}
-
 // TestInstallSkillsCopyRefreshTreatsCRLFAsUnmodified：git 把副本换成 CRLF 后
 // 内容哈希仍等于基线，判定逻辑内容未改，照常刷新。
-func TestInstallSkillsCopyRefreshTreatsCRLFAsUnmodified(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	rel := "specrune-next/SKILL.md"
-	want := assetContent(t, "specrune-next", "SKILL.md")
-	ageSharedAndCopy(t, root, rel, "old managed skill body\n")
-	if err := os.WriteFile(copyAbs(root, rel), []byte("old managed skill body\r\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != want {
-		t.Fatalf("只换了行尾的副本应视为未改动并刷新，实际 %q", got)
-	}
-}
-
 // TestInstallSkillsDryRunReportsCopyRefreshWithoutWriting：dry-run 只列计划，
 // 副本与清单一个字节都不动。
-func TestInstallSkillsDryRunReportsCopyRefreshWithoutWriting(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	rel := "specrune-next/SKILL.md"
-	ageSharedAndCopy(t, root, rel, "old managed skill body\n")
-	upgradeSharedOnly(t, root, rel, assetContent(t, "specrune-next", "SKILL.md"))
-	manifestPath := extraManifestPath(root)
-	before, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sharedBefore := readTestFile(t, sharedAbs(root, rel))
-
-	res, err := InstallSkills(dryOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.DryRun || !containsSamePath(res.Refreshed, copyAbs(root, rel)) {
-		t.Fatalf("dry-run 应在计划里列出将刷新的副本文件，实际 dryRun=%v refreshed=%v", res.DryRun, res.Refreshed)
-	}
-	if got := readTestFile(t, copyAbs(root, rel)); got != "old managed skill body\n" {
-		t.Fatalf("dry-run 不得改写副本，实际 %q", got)
-	}
-	if got := readTestFile(t, sharedAbs(root, rel)); got != sharedBefore {
-		t.Fatalf("dry-run 不得改写共享根，实际 %q", got)
-	}
-	after, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Fatalf("dry-run 不得改写技能清单：\n前 %s\n后 %s", before, after)
-	}
-}
-
 // TestInspectSkillInstallSeparatesBehindFromModified：同样是「副本与共享根不一
 // 致」，文件仍等于基线只是落后时要给出刷新出路，被改过才叫漂移；doctor 的
 // 告警沿用这个区分。
-func TestInspectSkillInstallSeparatesBehindFromModified(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	rel := "specrune-next/SKILL.md"
-	ageSharedAndCopy(t, root, rel, "old managed skill body\n")
-	upgradeSharedOnly(t, root, rel, assetContent(t, "specrune-next", "SKILL.md"))
-	shared := sharedAbs(root, "specrune-next")
-	target := filepath.Join(copyDir(root), "specrune-next")
-	baseline := extraSkillExtra(t, root).Files
-
-	if _, valid, behind, detail := InspectSkillInstallWithBaseline(shared, target, skillExtraFilesFor(baseline, "specrune-next")); valid || !behind ||
-		!strings.Contains(detail, "落后") || strings.Contains(detail, "副本漂移") {
-		t.Fatalf("未改动、只是落后的副本应报「落后」: valid=%v behind=%v detail=%s", valid, behind, detail)
-	}
-	var res DoctorResult
-	doctorInstalledSkills(root, &res)
-	if len(res.Errors) > 0 {
-		t.Fatalf("落后不该是 error: %v", res.Errors)
-	}
-	if !containsIn(res.Warnings, "落后") {
-		t.Fatalf("doctor 应把落后副本报成 warning 并指出刷新出路，实际 %v", res.Warnings)
-	}
-
-	// 刷新之后不再报；改过的文件仍是「副本漂移」。
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	res = DoctorResult{}
-	doctorInstalledSkills(root, &res)
-	if containsIn(res.Warnings, "specrune-next") {
-		t.Fatalf("刷新后 doctor 不该再对这个副本报警告: %v", res.Warnings)
-	}
-	if err := os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("custom"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, valid, behind, detail := InspectSkillInstallWithBaseline(shared, target, skillExtraFilesFor(extraSkillExtra(t, root).Files, "specrune-next")); valid || behind ||
-		strings.Contains(detail, "落后") || !strings.Contains(detail, "副本漂移") {
-		t.Fatalf("被改过的副本应报漂移而不是落后: valid=%v behind=%v detail=%s", valid, behind, detail)
-	}
-}
-
 func writeSkillFile(t *testing.T, abs, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -860,16 +398,6 @@ func loadProjectManifest(t *testing.T, root string) *SkillsManifest {
 		t.Fatalf("技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	return manifest
-}
-
-func setSkillFileHash(files []SkillsManifestFile, path, hash string) []SkillsManifestFile {
-	for i := range files {
-		if files[i].Path == path {
-			files[i].SHA256 = hash
-			return files
-		}
-	}
-	return append(files, SkillsManifestFile{Path: path, SHA256: hash})
 }
 
 // TestRefreshSkillCopyKeepsFileUpstreamStoppedDistributing：判定表第 6 行——
@@ -955,68 +483,9 @@ func TestRefreshSkillCopyKeepsBaselineWhenSymlinkGuardHits(t *testing.T) {
 // TestInstallSkillsKeepsDeletedSkillDirWithoutBaseline：没有逐文件基线的清单
 // （旧清单，或链接形态——它从不记文件）下，技能目录不在同样按用户删除处理：
 // 不补回，告警，--force 才重建。
-func TestInstallSkillsKeepsDeletedSkillDirWithoutBaseline(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-	dropExtraBaseline(t, root)
-
-	deleted := copyAbs(root, "specrune-next")
-	if err := os.RemoveAll(deleted); err != nil {
-		t.Fatal(err)
-	}
-	for _, dryRun := range []bool{true, false} {
-		dryRunOpts := extraOpts(root)
-		dryRunOpts.DryRun = dryRun
-		res, err := InstallSkills(dryRunOpts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Lstat(deleted); !os.IsNotExist(err) {
-			t.Fatalf("没有基线也不得复活被删的技能目录（dryRun=%v）: %v", dryRun, err)
-		}
-		joined := strings.Join(res.Warnings, "\n")
-		if !strings.Contains(joined, "specrune-next") || !strings.Contains(joined, "技能目录已被删除") {
-			t.Fatalf("应告警点名被删的技能目录（dryRun=%v），实际 %v", dryRun, res.Warnings)
-		}
-	}
-	if _, err := InstallSkills(forceOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(deleted, "SKILL.md")); err != nil {
-		t.Fatalf("--force 应重建被删的技能目录: %v", err)
-	}
-}
-
 // TestInstallSkillsCreatesLandingDirForSkillCreatedThisRun：共享根里某技能是本次
 // 新建的（上一版没有这个技能），额外落点里就要新建它的目录——哪怕旧基线里
 // 碰巧还有它的文件。
-func TestInstallSkillsCreatesLandingDirForSkillCreatedThisRun(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	skill := "specrune-next"
-	for _, abs := range []string{sharedAbs(root, skill), copyAbs(root, skill)} {
-		if err := os.RemoveAll(abs); err != nil {
-			t.Fatal(err)
-		}
-	}
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(copyAbs(root, skill+"/SKILL.md")); err != nil {
-		t.Fatalf("本次在共享根新建的技能应落到额外落点: %v", err)
-	}
-	if !containsSamePath(res.Created, copyAbs(root, skill)) {
-		t.Fatalf("新建的落点技能目录应计入 created，实际 %v", res.Created)
-	}
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "技能目录已被删除") {
-			t.Fatalf("本次新增的技能不该报「已被删除」: %v", res.Warnings)
-		}
-	}
-}
-
 // TestRefreshProjectSkillExtrasCreatesLandingDirOnlyForSkillsAddedThisRun：update
 // 侧同一条规则——只有本次在共享根新建的技能才在额外落点里新建目录；其余缺失
 // 的技能目录（含链接形态下被用户删掉的链接）按用户删除处理。
@@ -1058,39 +527,6 @@ func TestRefreshProjectSkillExtrasCreatesLandingDirOnlyForSkillsAddedThisRun(t *
 
 // TestInstallSkillsDoesNotResurrectDeletedSkillDir：走完整的 skills install——
 // 不带 --force 不复活被删的技能目录，清单保留它的基线；--force 才重建。
-func TestInstallSkillsDoesNotResurrectDeletedSkillDir(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	skill := "specrune-next"
-	deleted := copyAbs(root, skill)
-	if err := os.RemoveAll(deleted); err != nil {
-		t.Fatal(err)
-	}
-	res, err := InstallSkills(extraOpts(root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(deleted); !os.IsNotExist(err) {
-		t.Fatalf("不带 --force 的 skills install 不得复活被删的技能目录: %v", err)
-	}
-	joined := strings.Join(res.Warnings, "\n")
-	if !strings.Contains(joined, skill) || !strings.Contains(joined, "技能目录已被删除") {
-		t.Fatalf("应告警点名被删的技能目录，实际 %v", res.Warnings)
-	}
-	if got := extraBaselineHash(extraSkillExtra(t, root), skill+"/SKILL.md"); got != ComputeHash(assetContent(t, skill, "SKILL.md")) {
-		t.Fatalf("被删技能的基线应原样留在清单里，实际 %q", got)
-	}
-
-	force := forceOpts(root)
-	if _, err := InstallSkills(force); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(deleted, "SKILL.md")); err != nil {
-		t.Fatalf("--force 应重建被删的技能目录: %v", err)
-	}
-}
-
 // TestRefreshProjectSkillExtrasJudgesByDiskNotManifestMode：清单的 mode 只是
 // 上次的汇总，刷新与否看磁盘。mixed 落点里以复制回退落下的技能同样要刷；
 // 更早清单没有 mode、以及清单说链接而磁盘是副本的情况也一样。
@@ -1248,100 +684,6 @@ func TestBootstrapBaselineSurvivesFailedFirstRefresh(t *testing.T) {
 
 // TestInstallSkillsGlobalScopeRefreshesCopies：复制回退的副本在 global scope
 // 同样随 skills install 刷新（update 不动全局落点，这条路是唯一的出路）。
-func TestInstallSkillsGlobalScopeRefreshesCopies(t *testing.T) {
-	home := skillsTestHome(t)
-	forceCopyFallback(t)
-	opts := extraOpts(home)
-	if _, err := InstallSkills(opts); err != nil {
-		t.Fatal(err)
-	}
-	manifestPath, err := SkillsManifestPath(SkillsScopeGlobal, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, ok, err := LoadSkillsManifest(manifestPath)
-	if err != nil || !ok {
-		t.Fatalf("全局技能清单应存在: ok=%v err=%v", ok, err)
-	}
-	if len(manifest.Extras) != 1 || manifest.Extras[0].Mode != SkillsModeCopy || len(manifest.Extras[0].Files) == 0 {
-		t.Fatalf("dsh 全局带额外落点时应是带基线的复制形态，实际 %#v", manifest.Extras)
-	}
-
-	rel := "specrune-next/SKILL.md"
-	want := assetContent(t, "specrune-next", "SKILL.md")
-	sharedPath := filepath.Join(home, ".agents", "skills", "specrune-next", "SKILL.md")
-	copyPath := filepath.Join(copyDir(home), "specrune-next", "SKILL.md")
-	writeSkillFile(t, sharedPath, "old managed skill body\n")
-	writeSkillFile(t, copyPath, "old managed skill body\n")
-	oldHash := ComputeHash("old managed skill body\n")
-	manifest.Files = setSkillFileHash(manifest.Files, rel, oldHash)
-	manifest.Extras[0].Files = setSkillFileHash(manifest.Extras[0].Files, rel, oldHash)
-	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := InstallSkills(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readTestFile(t, copyPath); got != want {
-		t.Fatalf("global scope 的 skills install 应刷新未改动的副本，实际 %q", got)
-	}
-	if !containsSamePath(res.Refreshed, copyPath) {
-		t.Fatalf("应报告刷新的副本文件，实际 %v", res.Refreshed)
-	}
-}
-
 // TestInspectSkillInstallNamesDriftAndBehindSeparately：同一个副本既有被改
 // 的文件、又落后于共享根（含缺上游新增的文件）时，doctor / status 要分开
 // 点名，并说明刷新只补落后部分。
-func TestInspectSkillInstallNamesDriftAndBehindSeparately(t *testing.T) {
-	root := skillsTestHome(t)
-	installExtraCopy(t, root)
-
-	skill := "specrune-meta"
-	shared := sharedAbs(root, skill)
-	target := copyAbs(root, skill)
-	inspect := func() (bool, bool, string) {
-		_, valid, behind, detail := InspectSkillInstallWithBaseline(shared, target, skillExtraFilesFor(extraSkillExtra(t, root).Files, skill))
-		return valid, behind, detail
-	}
-
-	// 只是缺上游新增的文件：落后，不是漂移。
-	addedRel := "references/brand-new.md"
-	writeSkillFile(t, filepath.Join(shared, filepath.FromSlash(addedRel)), "new upstream file\n")
-	if valid, behind, detail := inspect(); valid || !behind || strings.Contains(detail, "副本漂移") ||
-		!strings.Contains(detail, "落后") || !strings.Contains(detail, addedRel) {
-		t.Fatalf("只缺上游新增文件的副本应报「落后」: valid=%v behind=%v detail=%s", valid, behind, detail)
-	}
-	var res DoctorResult
-	doctorInstalledSkills(root, &res)
-	if len(res.Errors) > 0 || !containsIn(res.Warnings, "落后") || containsIn(res.Warnings, "不可用") {
-		t.Fatalf("doctor 应把落后报成不带「不可用」的 warning，实际 errors=%v warnings=%v", res.Errors, res.Warnings)
-	}
-
-	// 再改一个文件：漂移与落后并存，分开点名。
-	writeSkillFile(t, filepath.Join(target, "SKILL.md"), "custom\n")
-	valid, behind, detail := inspect()
-	for _, want := range []string{"副本漂移", "改 SKILL.md", "落后", addedRel, "只刷新"} {
-		if valid || behind || !strings.Contains(detail, want) {
-			t.Fatalf("漂移与落后并存时应分开点名（缺 %q）: valid=%v behind=%v detail=%s", want, valid, behind, detail)
-		}
-	}
-	res = DoctorResult{}
-	doctorInstalledSkills(root, &res)
-	if len(res.Errors) > 0 || !containsIn(res.Warnings, "副本漂移") || !containsIn(res.Warnings, "落后") {
-		t.Fatalf("doctor 应同时报出漂移与落后，实际 errors=%v warnings=%v", res.Errors, res.Warnings)
-	}
-
-	// 刷新只补落后部分：新文件补进，被改的文件原样保留。
-	if _, err := InstallSkills(extraOpts(root)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(addedRel))); err != nil {
-		t.Fatalf("落后部分应被补进: %v", err)
-	}
-	if got := readTestFile(t, filepath.Join(target, "SKILL.md")); got != "custom\n" {
-		t.Fatalf("被改动的文件不得被刷新覆盖，实际 %q", got)
-	}
-}

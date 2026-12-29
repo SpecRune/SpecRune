@@ -61,3 +61,19 @@ test("插件源与宿主资产都在包里", () => {
   const commands = readdirSync(join(PKG_ROOT, "commands")).filter((n) => n.endsWith(".md"));
   assert.deepEqual(commands.sort(), ["finish-work.md", "next.md", "start.md"]);
 });
+
+test("OpenCode 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
+  for (const rel of [
+    "agents/specrune-check.md",
+    "agents/specrune-implement.md",
+    "commands/start.md",
+    "commands/next.md",
+    "commands/finish-work.md",
+  ]) {
+    const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+    assert.match(text, /~\/\.agents\/skills/, `${rel} 应保留旧全局兜底`);
+    assert.match(text, /legacy global fallback/i, `${rel} 应标明兜底优先级`);
+  }
+  const plugin = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
+  assert.match(plugin, /~\/\.agents\/skills\/<name>\/SKILL\.md.*legacy global fallback/);
+});

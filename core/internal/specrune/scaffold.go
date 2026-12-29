@@ -1210,7 +1210,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Notes = append(res.Notes, note)
 	} else if globalManaged && !projectManaged {
 		res.Notes = append(res.Notes,
-			"当前使用 global 技能模式：技能在 ~/.agents/skills，项目里只有 .specrune/。"+
+			"当前使用 global 技能模式：技能在各宿主原生 global 技能目录，项目里只有 .specrune/。"+
 				"要改为项目级，运行 `specrune skills migrate --scope project`。")
 	}
 

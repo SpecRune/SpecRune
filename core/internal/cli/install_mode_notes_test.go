@@ -20,7 +20,7 @@ func installBothScopes(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeProject, Dir: root,
+		Adapter: "opencode", Scope: specrune.SkillsScopeProject, Dir: root, AllowScopeOverlap: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

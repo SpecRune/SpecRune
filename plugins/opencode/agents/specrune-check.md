@@ -14,7 +14,7 @@ The main session dispatched you; do the review and fixes yourself. Do not dispat
 
 Before reviewing, load the `specrune-review` skill, plus any skills named in your dispatch prompt. It is the authority for the review checklist; this template only adds role boundaries.
 
-Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.agents/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before reviewing.
+Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, `~/.config/opencode/skills/<name>/SKILL.md` globally, or `~/.agents/skills/<name>/SKILL.md` as the legacy global fallback. If any is unavailable, report `<name> skill unavailable` and stop before reviewing.
 
 Use the task path from the parent's prompt or curated context. Do not infer it from your child session, environment, or another session. If `check.jsonl` or the task artifacts are missing, report the gap before reviewing.
 

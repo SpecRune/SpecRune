@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { skillPaths } from "../plugin.js";
+import { roleSkillInstruction, skillPaths } from "../plugin.js";
 import { specruneSpawnPlan } from "../locate.js";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -384,41 +384,72 @@ test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲�
   assert.ok(!skill.includes("Print the objective and wait"), "不该回到「固定先等确认」");
 });
 
-test("skillPaths：项目在前、全局在后，顺序固定", () => {
+test("skillPaths：项目原生/共享在前、用户原生/旧共享兜底，顺序固定", () => {
   const project = resolve("/tmp/some-project");
   const paths = skillPaths(project, "specrune-next");
-  assert.equal(paths.length, 2);
-  assert.ok(paths[0].endsWith(join(".agents", "skills", "specrune-next", "SKILL.md")));
-  assert.ok(paths[0].includes("some-project"), "第一档应是项目根");
-  assert.ok(paths[1].includes(".agents"), "第二档应是全局 ~/.agents/skills");
-  assert.notEqual(paths[0], paths[1], "两档不能是同一条路径");
+  assert.equal(paths.length, 4);
+  assert.ok(paths[0].endsWith(join(".dsh", "skills", "specrune-next", "SKILL.md")));
+  assert.ok(paths[0].includes("some-project"), "第一档应是项目 .dsh/skills");
+  assert.ok(paths[1].endsWith(join(".agents", "skills", "specrune-next", "SKILL.md")));
+  assert.ok(paths[2].endsWith(join("skills", "specrune-next", "SKILL.md")));
+  assert.ok(paths[3].includes(".agents"), "最后一档应是旧全局 ~/.agents/skills 兜底");
 });
 
-test("skillPaths 命中：项目无 .agents 时，全局档仍能命中（假 HOME）", () => {
+test("roleSkillInstruction：DSH 原生全局与旧全局兜底都进入角色提示", () => {
+  const fake = resolve("/tmp/specrune-role-dsh-home");
+  const saved = process.env.DSH_HOME;
+  process.env.DSH_HOME = fake;
+  try {
+    const text = roleSkillInstruction("check");
+    assert.ok(text.includes(join(fake, "skills", "<name>", "SKILL.md")), "应使用 DSH_HOME 指向原生目录");
+    assert.ok(
+      text.includes(join(homedir(), ".agents", "skills", "<name>", "SKILL.md")),
+      "应保留旧全局 .agents/skills 作为兜底",
+    );
+    assert.match(text, /legacy global fallback/);
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+test("DSH 角色模板：原生全局支持 DSH_HOME 并保留旧全局兜底", () => {
+  for (const rel of ["agents/specrune-check.md", "agents/specrune-implement.md"]) {
+    const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+    assert.match(text, /\$DSH_HOME\/skills\/<name>\/SKILL\.md/, `${rel} 应使用 DSH_HOME`);
+    assert.match(text, /\$DSH_HOME.*~\/\.agents\/skills\/<name>\/SKILL\.md.*legacy global fallback/, `${rel} 应保留旧全局兜底`);
+  }
+});
+
+test("skillPaths 命中：项目无技能时，DSH 原生全局档仍能命中（假 HOME）", () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "specrune-skill-home-"));
   const project = mkdtempSync(join(tmpdir(), "specrune-skill-proj-"));
-  const globalSkill = join(fakeHome, ".agents", "skills", "specrune-next", "SKILL.md");
+  const globalSkill = join(fakeHome, ".dsh", "skills", "specrune-next", "SKILL.md");
   mkdirSync(dirname(globalSkill), { recursive: true });
   writeFileSync(globalSkill, "---\nname: specrune-next\n---\n--- body ---\n正文\n");
 
   const prevHome = process.env.HOME;
   const prevProfile = process.env.USERPROFILE;
+  const prevDshHome = process.env.DSH_HOME;
   process.env.HOME = fakeHome;
   process.env.USERPROFILE = fakeHome;
+  process.env.DSH_HOME = join(fakeHome, ".dsh");
   try {
     assert.ok(!existsSync(join(project, ".agents", "skills", "specrune-next", "SKILL.md")));
     const hit = skillPaths(project, "specrune-next").find((p) => existsSync(p));
-    assert.equal(hit, globalSkill, "项目无 .agents 时必须命中全局档");
+    assert.equal(hit, globalSkill, "项目无技能时必须命中 DSH 原生全局档");
   } finally {
     process.env.HOME = prevHome;
     process.env.USERPROFILE = prevProfile;
+    if (prevDshHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prevDshHome;
   }
 });
 
 test("skillPaths 命中：项目与全局都有时，项目版胜（项目优先）", () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "specrune-skill-home2-"));
   const project = mkdtempSync(join(tmpdir(), "specrune-skill-proj2-"));
-  const globalSkill = join(fakeHome, ".agents", "skills", "specrune-next", "SKILL.md");
+  const globalSkill = join(fakeHome, ".dsh", "skills", "specrune-next", "SKILL.md");
   const projectSkill = join(project, ".agents", "skills", "specrune-next", "SKILL.md");
   mkdirSync(dirname(globalSkill), { recursive: true });
   mkdirSync(dirname(projectSkill), { recursive: true });
@@ -427,14 +458,18 @@ test("skillPaths 命中：项目与全局都有时，项目版胜（项目优先
 
   const prevHome = process.env.HOME;
   const prevProfile = process.env.USERPROFILE;
+  const prevDshHome = process.env.DSH_HOME;
   process.env.HOME = fakeHome;
   process.env.USERPROFILE = fakeHome;
+  process.env.DSH_HOME = join(fakeHome, ".dsh");
   try {
     const hit = skillPaths(project, "specrune-next").find((p) => existsSync(p));
     assert.equal(hit, projectSkill, "两处都有时项目版应胜出");
   } finally {
     process.env.HOME = prevHome;
     process.env.USERPROFILE = prevProfile;
+    if (prevDshHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prevDshHome;
   }
 });
 

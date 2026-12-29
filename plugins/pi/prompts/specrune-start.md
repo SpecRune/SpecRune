@@ -7,10 +7,11 @@ description: Bootstrap or resume a SpecRune session — load context, route the 
 Load the `specrune-next` skill and follow it. If the host registers skills as
 commands, `/skill:specrune-next` reaches the same body.
 
-Read the skill from the shared skill root (project first, then global):
+Read the skill from the shared skill root (project first, then native global, then legacy global fallback):
 
 - Project: `.agents/skills/specrune-next/SKILL.md`
-- Global: `~/.agents/skills/specrune-next/SKILL.md`
+- Global: `~/.pi/agent/skills/specrune-next/SKILL.md`
+- Legacy global fallback: `~/.agents/skills/specrune-next/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter pi` for the same scope as this install.

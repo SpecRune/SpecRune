@@ -70,3 +70,17 @@ test("Pi 原生与项目技能同源，显式入口由用户调用", () => {
   assert.match(text, /specrune-pi-goal/);
   assert.equal(readFileSync(resolve(PKG_ROOT, "../../.pi", rel), "utf8"), text);
 });
+
+test("Pi 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
+  for (const rel of [
+    "agents/specrune-check.md",
+    "agents/specrune-implement.md",
+    "prompts/specrune-start.md",
+    "prompts/specrune-next.md",
+    "prompts/specrune-finish-work.md",
+  ]) {
+    const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+    assert.match(text, /~\/\.agents\/skills/, `${rel} 应保留旧全局兜底`);
+    assert.match(text, /legacy global fallback/i, `${rel} 应标明兜底优先级`);
+  }
+});

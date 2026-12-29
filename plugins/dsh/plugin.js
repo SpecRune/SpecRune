@@ -319,15 +319,18 @@ async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
 // 值必须与 Go 侧 context.go 的 InjectionSentinel 逐字一致。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
-// 命令 handler 找技能正文的两处落点：项目共享根，然后全局根。
-// 全局根不能省。DSH 的共享技能写在 `~/.agents/skills`，而 `specrune init` 出来的
-// 项目没有 `.agents/`——少了这档，/specrune-next 这类共享技能在 DSH 唯一的安装
-// 形态下找不到正文。
+// 命令 handler 按 DSH 发现顺序找技能正文：项目 .dsh/skills、项目共享 .agents/skills、
+// 用户 DSH 原生 skills，最后是旧用户 .agents/skills 兼容兜底。
 // 插件自带的 DSH 专属技能（`plugins/<host>/skills/`）不在这里：它们没有斜杠命令，
 // 由 apply 内的 ctx.skills.register 交给宿主技能注册表。
 // 导出给回归测试直接断言顺序。
 export const skillPaths = (root, skill) => {
-  const paths = [join(root, ".agents", "skills", skill, "SKILL.md")];
+  const paths = [
+    join(root, ".dsh", "skills", skill, "SKILL.md"),
+    join(root, ".agents", "skills", skill, "SKILL.md"),
+  ];
+  const dsh = dshHome();
+  if (dsh) paths.push(join(dsh, "skills", skill, "SKILL.md"));
   const home = homedir();
   if (home) paths.push(join(home, ".agents", "skills", skill, "SKILL.md"));
   return paths;
@@ -450,10 +453,14 @@ function readAgentBody(role) {
 
 /** 派发时兜底的角色技能加载指令。
  * research 没有角色技能，返回空串。 */
-function roleSkillInstruction(role) {
+export function roleSkillInstruction(role) {
   const skill = role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
   if (!skill) return "";
-  return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
+  const dsh = dshHome();
+  const native = dsh ? join(dsh, "skills", "<name>", "SKILL.md") : "$DSH_HOME/skills/<name>/SKILL.md";
+  const home = homedir();
+  const legacy = home ? join(home, ".agents", "skills", "<name>", "SKILL.md") : "~/.agents/skills/<name>/SKILL.md";
+  return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project), \`${native}\` (DSH global), or \`${legacy}\` (legacy global fallback) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
 }
 
 /** 角色正文 = 技能加载兜底 + 代理定义正文。两者都缺时返回空串。 */
@@ -993,7 +1000,7 @@ export function apply(ctx, config) {
   // /specrune-next → 正文注入 → 模型按路由表行动。
   //
   // 与技能手势不冲突：命令先拦截该行，手势只在未命中命令时兜底。正文的查找顺序见
-  // readSkillBody——项目 .agents/skills 优先，全局 ~/.agents/skills 兜底。
+// readSkillBody——项目 .dsh/.agents 优先，用户 DSH 原生目录优先，旧 ~/.agents 兜底。
   //
   // 已知代价：followup 是宿主内部 API，绕过附件准入链——本命令只投纯文本正文，无可准入
   // 内容；宿主升级若改此 API，症状是命令返回成功但模型无反应。
@@ -1015,7 +1022,7 @@ export function apply(ctx, config) {
     },
   ];
 
-  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，两处都没有返回 null。 */
+  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，找不到返回 null。 */
   const readSkillBody = (root, skill) => {
     const file = skillPaths(root, skill).find((path) => existsSync(path));
     if (file === undefined) return null;
@@ -1044,7 +1051,7 @@ export function apply(ctx, config) {
                   root === undefined
                     ? `specrune: /${cmd.name} 需要 SpecRune 项目——` +
                       `会话目录 ${cwd ?? "(未知)"} 向上找不到 .specrune/workflow.md。`
-                    : `specrune: /${cmd.name} 找不到技能正文——两处都不存在或缺 frontmatter：` +
+                    : `specrune: /${cmd.name} 找不到技能正文——所有候选路径都不存在或缺 frontmatter：` +
                       skillPaths(root, cmd.skill || cmd.name).join("、"),
               };
             }
