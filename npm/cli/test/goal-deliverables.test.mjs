@@ -58,13 +58,15 @@ test("证据、问题和修复依据按字面保留路径内空格与括号", ()
   assert.equal(Object.hasOwn(red, "locations"), false);
   assert.ok(red.text.includes(" · " + location + "\n"));
   const failure = "TestGuide expected sample at guide.md:1";
-  const note = proof => fixes({ F1: { change: "add example", proof } }, ["F1"], 1, [failure], files);
+  const note = (proof, change = "add example") => fixes({ F1: { change, proof } }, ["F1"], 1, [failure], files);
   assert.ok(note(location + " " + failure).includes("Proof: " + location + " " + failure));
   for (const bad of [path + ":0", path + ":3", path + ":02", path + ":1-2", path + ":2:4", location.replace("  ", " "), "Guide.md:2", "../" + location]) {
     assert.throws(() => supportedClaim(bad + " text", files));
     assert.throws(() => note(bad + " " + failure));
   }
   assert.throws(() => note(location + " TestGuide fake output"), /验证失败行/);
+  assert.throws(() => note(location + " " + failure + "\nadd example"), /单行证据/);
+  assert.throws(() => note(location + " " + failure, "add\nexample"), /单行证据/);
 });
 
 test("交付映射只取验收项明确点名的完整可写路径，保留出现顺序", () => {

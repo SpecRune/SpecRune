@@ -12,11 +12,14 @@ import { readWindow } from "./workflow-receipts/read.mjs";
 const entry = fileURLToPath(new URL("../../../plugins/pi/bin/specrune-pi-goal.mjs", import.meta.url));
 const key = "pi_fixture";
 const read = path => readFileSync(path, "utf8");
+const proof = "result.txt:1 TestResult expected OK but found NO";
 const answers = [
   { writes: [{ path: "result.txt", text: "NO" }] },
   { verdict: "red", verified: {}, findings: [{ location: "result.txt:1", evidence: "NO", reason: "Expected OK" }] },
   { writes: [{ path: "result.txt", text: "OK" }],
-    fixes: { F1: { change: "corrected output", proof: "result.txt:1 TestResult expected OK, got NO" } } },
+    fixes: { F1: { change: "corrected output", proof: proof + " (changed to OK)" } } },
+  { writes: [{ path: "result.txt", text: "OK" }],
+    fixes: { F1: { change: "corrected output", proof } } },
   { verdict: "green", findings: [], verified: { F1: "TestResult passes with OK" }, acceptance: { AC1: "result.txt:1 Output is OK" } },
 ];
 
@@ -47,7 +50,7 @@ function project(t, replies = answers) {
   for (const role of ["implement", "check"]) sr("task", "add-context", taskRef, role, ".specrune/spec/backend/index.md", "Fixture");
   sr("task", "start", taskRef);
   writeFileSync(join(root, "check.mjs"), 'import fs from "node:fs"; if(fs.readFileSync("result.txt","utf8") !== "OK") ' +
-    '{console.error("TestResult expected OK, got NO");process.exit(1)}' +
+    '{console.error("TestResult expected OK but found NO");process.exit(1)}' +
     'fs.appendFileSync(process.env.HOME + "/calls.checks", "OK\\n");');
   run("git", "add", "--", "check.mjs");
   run("git", "commit", "-qm", "fixture");
@@ -57,7 +60,8 @@ const fs = require("node:fs");
 const log = process.env.HOME + "/calls";
 const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
 const prompt = fs.readFileSync(0, "utf8").trimEnd().split("\n");
-const { action } = JSON.parse(prompt.pop());
+const { action, failingLog } = JSON.parse(prompt.pop());
+if (action === "fix") fs.writeFileSync(log + ".failure", failingLog);
 fs.appendFileSync(log, action + "\n");
 fs.writeFileSync(log + "." + action, prompt.join("\n"));
 console.log(JSON.stringify(${JSON.stringify(replies)}[calls.length]));
@@ -126,7 +130,7 @@ test("真实 CLI 预览解析跨行禁令，拒绝通过管道授权", posix, t 
 const pty = {
   skip: !["darwin", "linux"].includes(process.platform) && "需要 macOS 或 Linux 的 script 伪终端",
 };
-test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并归档一次", pty, async t => {
+test("终端拒绝不执行，红灯后引用夹带说明会暂停，改用原文接续复审、提交并归档一次", pty, async t => {
   const p = project(t);
   const { root, log, task, run, command, options } = p;
   const status = () => JSON.parse(run(...command("status")));
@@ -140,20 +144,35 @@ test("终端拒绝不执行，授权后红灯暂停、接续复审、提交并�
   const prompt = read(log + ".review");
   assert.match(prompt, /one 1-based line number per location.*never a range/);
   assert.match(prompt, /multiple locations.*array of separate evidence strings/);
-  assert.equal(read(join(root, "result.txt")), "NO");
-  assert.match(read(join(task, "review.md")), /Verdict: red/);
-  await terminal(p, command("resume", "--run", paused.run, ...options), true);
+  const before = fileSnapshot(join(root, "result.txt"));
+  const red = read(join(task, "review.md"));
+  assert.equal(before.text, "NO");
+  assert.match(red, /Verdict: red/);
+  const resume = command("resume", "--run", paused.run, ...options);
+  assert.match(await terminal(p, resume, true, 1), /修复依据与实际验证失败行不一致.*未应用提议/);
+  const fix = read(log + ".fix");
+  assert.match(fix, /For each proof, concatenate the actual file:line, one space, and one exact line copied verbatim from failingLog\. Nothing else\./);
+  assert.match(fix, /For example, if that line is "TestResult expected OK, got NO", proof is "result\.txt:1 TestResult expected OK, got NO"\./);
+  assert.match(fix, /Keep proof and change each on one line\. Put all explanations in change\./);
+  assert.equal(read(log + ".failure"), "TestResult expected OK but found NO");
+  assert.doesNotMatch(read(log + ".implement") + prompt, /For each proof, concatenate/);
+  assert.deepEqual(fileSnapshot(join(root, "result.txt")), before);
+  assert.equal(read(join(task, "review.md")), red);
+  assert.equal(run("git", "rev-list", "--count", "HEAD"), "1");
+  assert.equal(status().next, "fix");
+  await terminal(p, resume, true);
   const done = status();
   const window = readWindow(root, first, p.env);
   assert.deepEqual(window, readWindow(root, undefined, p.env));
   assert.deepEqual(window.events.filter(e => e.kind === "review").map(e => e.verdict), ["red", "green"]);
   assert.deepEqual([done.run, done.reason, done.next], [paused.run, "done", "done"]);
-  assert.equal(read(log), "implement\nreview\nfix\nreview\n");
+  assert.equal(read(log), "implement\nreview\nfix\nfix\nreview\n");
+  assert.equal(read(log + ".checks"), "OK\nOK\n");
   assert.equal(run("git", "show", "HEAD:result.txt"), "OK");
   assert.equal(run("git", "rev-list", "--count", "HEAD"), "2");
   assert.equal(run("git", "diff", "--cached", "--name-only"), "");
   assert.equal(readdirSync(join(root, ".specrune/sessions")).filter(name => name.endsWith(".md")).length, 1);
-  assert.match(archivedReview(task), /Verdict: red[\s\S]*Proof:[\s\S]*Verdict: green/);
+  assert.match(archivedReview(task), /Verdict: red[\s\S]*Proof: result\.txt:1 TestResult expected OK but found NO\n[\s\S]*Verdict: green/);
 });
 
 function fileSnapshot(path) {
