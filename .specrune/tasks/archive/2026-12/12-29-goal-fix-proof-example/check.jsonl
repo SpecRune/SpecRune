@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"四端共用前台、独立复审、未应用提议恢复与证据边界。"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"用真实前台提示与生产检查做正反回归，隔离临时项目。"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"Node 测试和提交前完整门禁。"}

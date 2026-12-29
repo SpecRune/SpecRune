@@ -1,0 +1,31 @@
+{
+  "id": "goal-fix-proof-example",
+  "name": "goal-fix-proof-example",
+  "title": "Goal 修复时逐字引用验证失败行",
+  "description": "在四端共用的修复提示中示范如何引用验证原文并分开解释，保留严格校验，用 Node 回归和 DeepSeek 实测验收",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": "feature/specrune-goal-workflow",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "e3eb3bf9e9c36a96458d4174b080b00044b1b469",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "同一个 fix 提示的格式示例和行为回归共同验证现有证据约束，仅需一个任务。",
+  "relatedFiles": [
+    "npm/cli/lib/goal-work.mjs",
+    "npm/cli/test/goal-deliverables.test.mjs",
+    "npm/cli/test/goal-e2e.test.mjs"
+  ],
+  "notes": "",
+  "meta": {}
+}
