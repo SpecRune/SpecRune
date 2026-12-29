@@ -62,11 +62,16 @@ func TestMigrateSkillsGlobalToProject(t *testing.T) {
 	if got := countSkillDirs(t, filepath.Join(root, ".agents", "skills")); got != skillAssetCount() {
 		t.Fatalf("项目共享根技能数 = %d，期望 %d", got, skillAssetCount())
 	}
-	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", GlobalSkillsManifestName)); !os.IsNotExist(err) {
-		t.Fatal("迁移完成后全局清单应删除")
-	}
-	if got := countSkillDirs(t, filepath.Join(home, ".agents", "skills")); got != 0 {
-		t.Fatalf("全局共享根应清空，仍有 %d 个技能", got)
+	for _, root := range []string{
+		filepath.Join(home, ".config", "opencode", "skills"),
+		filepath.Join(home, ".pi", "agent", "skills"),
+	} {
+		if _, err := os.Stat(filepath.Join(root, GlobalSkillsManifestName)); !os.IsNotExist(err) {
+			t.Fatalf("迁移完成后全局清单应删除: %s", root)
+		}
+		if got := countSkillDirs(t, root); got != 0 {
+			t.Fatalf("全局原生根应清空: %s 仍有 %d 个技能", root, got)
+		}
 	}
 }
 
@@ -84,7 +89,7 @@ func TestMigrateSkillsProjectToGlobal(t *testing.T) {
 	if res.Scope != SkillsScopeGlobal {
 		t.Fatalf("scope = %q，期望 global", res.Scope)
 	}
-	if got := countSkillDirs(t, filepath.Join(home, ".agents", "skills")); got != skillAssetCount() {
+	if got := countSkillDirs(t, filepath.Join(home, ".config", "opencode", "skills")); got != skillAssetCount() {
 		t.Fatalf("全局共享根技能数 = %d，期望 %d", got, skillAssetCount())
 	}
 	if _, err := os.Stat(ProjectSkillsManifestPath(root)); !os.IsNotExist(err) {
@@ -115,7 +120,7 @@ func TestMigrateSkillsDryRunWritesNothing(t *testing.T) {
 	if _, err := os.Stat(ProjectSkillsManifestPath(root)); !os.IsNotExist(err) {
 		t.Fatal("dry-run 不得写项目清单")
 	}
-	if got := countSkillDirs(t, filepath.Join(home, ".agents", "skills")); got != skillAssetCount() {
+	if got := countSkillDirs(t, filepath.Join(home, ".config", "opencode", "skills")); got != skillAssetCount() {
 		t.Fatalf("dry-run 不得删除源技能，实际剩余 %d", got)
 	}
 }
@@ -217,18 +222,20 @@ func TestMigrateSkillsRequiresSourceManifest(t *testing.T) {
 	}
 }
 
-func TestMigrateSkillsRefusesDSHProjectTarget(t *testing.T) {
+func TestMigrateSkillsDSHGlobalToProject(t *testing.T) {
 	home := skillsTestHome(t)
 	root := skillsTestProject(t)
 	t.Setenv("DSH_HOME", filepath.Join(home, "dsh"))
 	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeProject, Dir: root})
-	if err == nil || !strings.Contains(err.Error(), "不支持 project scope") {
-		t.Fatalf("DSH 不能迁移到 project，实际 %v", err)
+	if _, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeProject, Dir: root}); err != nil {
+		t.Fatalf("DSH 应可迁移到 project: %v", err)
 	}
-	if _, serr := os.Stat(filepath.Join(home, ".agents", "skills", GlobalSkillsManifestName)); serr != nil {
-		t.Fatal("拒绝迁移时不得删除源清单")
+	if got := countSkillDirs(t, filepath.Join(root, ".agents", "skills")); got != skillAssetCount() {
+		t.Fatalf("项目技能数 = %d，期望 %d", got, skillAssetCount())
+	}
+	if _, serr := os.Stat(filepath.Join(home, "dsh", "skills", GlobalSkillsManifestName)); !os.IsNotExist(serr) {
+		t.Fatal("迁移完成后 DSH 原生全局清单应删除")
 	}
 }

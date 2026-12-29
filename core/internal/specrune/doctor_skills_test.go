@@ -1,7 +1,6 @@
 package specrune
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +20,7 @@ func isolateDoctorHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 }
 
 // assetSkillMD 取权威源里一个真实技能的 SKILL.md 正文：正常形态不手造，
@@ -216,10 +216,10 @@ func TestDoctorInstalledSkillsGlobalScopeAndDuplicate(t *testing.T) {
 	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeGlobal}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root, AllowScopeOverlap: true}); err != nil {
 		t.Fatal(err)
 	}
-	globalRoot := filepath.Join(home, ".agents", "skills")
+	globalRoot := filepath.Join(home, ".config", "opencode", "skills")
 	if err := os.Remove(filepath.Join(globalRoot, "specrune-next", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -235,40 +235,10 @@ func TestDoctorInstalledSkillsGlobalScopeAndDuplicate(t *testing.T) {
 	if !containsIn(res.Warnings, "specrune-review/SKILL.md: 副本哈希漂移") {
 		t.Fatalf("全局清单哈希漂移应报 warning，实际 warnings=%v", res.Warnings)
 	}
-	if !containsIn(res.Warnings, "同时装在 global 与 project") {
+	if !containsIn(res.Warnings, "同时装在 global") {
 		t.Fatalf("两 scope 同名技能应告警，实际 warnings=%v", res.Warnings)
 	}
 }
 
 // TestDoctorInstalledSkillsCopyDriftAndDanglingLink 锁住额外落点的两种失效：
 // 副本漂移是 warning（可能是用户定制），链接目标失效是 error（宿主看不到技能）。
-func TestDoctorInstalledSkillsCopyDriftAndDanglingLink(t *testing.T) {
-	home := skillsTestHome(t)
-	root := skillsTestProject(t)
-
-	old := skillSymlink
-	t.Cleanup(func() { skillSymlink = old })
-	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
-	extraRoot := filepath.Join(home, ".dsh", "skills")
-	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, SkillsDir: extraRoot}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(extraRoot, "specrune-next", "SKILL.md"), []byte("custom"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	linkTarget := filepath.Join(extraRoot, "specrune-board")
-	if err := os.RemoveAll(linkTarget); err != nil {
-		t.Fatal(err)
-	}
-	linkCreated := os.Symlink(filepath.Join(root, "missing-location"), linkTarget) == nil
-
-	var res DoctorResult
-	doctorInstalledSkills(root, &res)
-	if !containsIn(res.Warnings, "副本漂移") {
-		t.Fatalf("副本漂移应报 warning，实际 warnings=%v", res.Warnings)
-	}
-	if linkCreated && !containsIn(res.Errors, "链接目标已失效") {
-		t.Fatalf("失效链接应报 error，实际 errors=%v", res.Errors)
-	}
-}

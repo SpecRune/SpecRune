@@ -232,16 +232,16 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            对已初始化项目重跑时先给一屏预览（改一项就输序号），
                            回车即按屏上值执行
   安装模式（同一宿主二选一，避免每轮重复注入）:
-    project（宿主安装器新装默认） 技能落 <项目>/.agents/skills，插件与技能都在项目内
-    global（-g）    技能落 ~/.agents/skills，项目里只有 .specrune/
-    opencode/pi/codex 的插件和技能都支持两种范围，dsh 仅 global
+    project（宿主安装器新装默认） 技能统一落 <项目>/.agents/skills，插件与技能都在项目内
+    global（-g）    技能落各宿主原生用户目录，项目里只有 .specrune/
+    opencode/pi/codex 的插件和技能都支持两种范围，dsh 插件仅 global、技能支持两种
     <adapter> 是宿主适配器（opencode/pi/codex/dsh），不是 OS
     （skills --adapter 四个都收；npx 宿主安装器只有前三个）
     Windows: npx specrune-opencode install --scope project
     （specrune-windows-* 是平台二进制包，不是安装器）
   skills install --adapter <adapter> [--scope global|project]
                  [--dir <路径>] [--dry-run] [--force] [--json]
-                           安装跨宿主共享技能（全局默认 ~/.agents/skills）
+                           安装技能（project 共享 .agents/skills；global 按宿主原生目录）
   skills remove --adapter <adapter> [--scope global|project] [--json]
                            移除该 adapter 的受管技能
   skills status --adapter <adapter> [--scope global|project] [--json]

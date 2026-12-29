@@ -28,7 +28,7 @@ npx specrune-opencode install --developer 你的名字
 
 不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
 
-global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skills/`）：
+global 模式用 `-g`，装一次所有项目共用（技能在 OpenCode 原生 `~/.config/opencode/skills/`）：
 
 ```bash
 npx specrune-opencode install -g
@@ -50,19 +50,19 @@ npx specrune-opencode install -g
 
 ### 安装模式与四宿主矩阵
 
-同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 插件只支持 global，但技能支持 project。
 
 | 适配器 | npm 包 | global | project |
 |---|---|---|---|
 | `opencode` | `specrune-opencode` | ✓ | ✓ |
 | `pi` | `specrune-pi` | ✓ | ✓ |
 | `codex` | `specrune-codex` | ✓ | ✓ |
-| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+| `dsh` | `specrune-dsh-host` | ✓ | ✓（技能） |
 
 本适配器是 `opencode`，两种 scope 都支持：
 
 - **project**（默认）：`.specrune/`、`.agents/skills/` 与 `.opencode/` 都在项目内。
-- **global**（`-g`）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`。
+- **global**（`-g`）：项目里只有 `.specrune/`，技能在 `~/.config/opencode/skills/`。
 
 Windows 完整示例（PowerShell）：
 

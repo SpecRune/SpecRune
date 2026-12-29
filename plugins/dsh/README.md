@@ -25,8 +25,8 @@ profile，不需要全局安装或手工下载。直接从源码目录 `npm pack
 `specrune`，也支持 `SPECRUNE_BIN` / `SPECRUNE_BIN_APP` 显式覆盖。
 
 插件激活时自动调用该 CLI 执行 `specrune skills install --adapter dsh --scope global`
-（传入 `--skills-dir <DSH_HOME>/skills`），把共享技能写入 `~/.agents/skills/` 并链接到
-`<DSH_HOME>/skills/`；已存在且被用户改过的文件由 CLI 保留并告警。安装失败只记告警，
+（传入 `--skills-dir <DSH_HOME>/skills`），把共享技能写入 DSH 原生目录
+`<DSH_HOME>/skills/`；旧 `~/.agents/skills/` 安装由 CLI 按 adapter 迁移。已存在且被用户改过的文件由 CLI 保留并告警。安装失败只记告警，
 不阻断插件启动。需要关闭自动安装时，在插件配置里设 `autoInstallSkills: false`。
 
 ## 更新与卸载
@@ -70,8 +70,8 @@ global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` �
 覆盖它——这正是「项目可覆盖」的期望语义。
 
 `specrune-start` / `specrune-next` / `specrune-finish-work` 三个斜杠命令与
-`specrune-before-dev` / `specrune-review` 等共享技能按项目/全局技能路径
-（`.agents/skills/`、`~/.agents/skills/`）工作；插件激活时由随包 CLI 自动安装
+`specrune-before-dev` / `specrune-review` 等共享技能按项目共享 `.agents/skills/`、
+全局原生 `~/.dsh/skills/` 工作；插件激活时由随包 CLI 自动安装
 （见「安装」），也可手动运行 `specrune skills install --adapter dsh` 排查或刷新。
 
 ## 平台矩阵

@@ -19,6 +19,7 @@ func skillsTestHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	return home
 }
 
@@ -45,10 +46,10 @@ func TestResolveSkillsTargetsMatrix(t *testing.T) {
 		wantWarning string
 	}{
 		{
-			name:       "opencode global 只写共享根",
+			name:       "opencode global 写原生目录",
 			opts:       SkillsOptions{Adapter: "opencode", Scope: SkillsScopeGlobal, Dir: project},
 			wantScope:  SkillsScopeGlobal,
-			wantShared: filepath.Join(home, ".agents", "skills"),
+			wantShared: filepath.Join(home, ".config", "opencode", "skills"),
 		},
 		{
 			name:       "pi project 只写项目共享根",
@@ -57,23 +58,26 @@ func TestResolveSkillsTargetsMatrix(t *testing.T) {
 			wantShared: filepath.Join(project, ".agents", "skills"),
 		},
 		{
-			name:       "dsh project 纠正为 global",
+			name:       "dsh project 写项目共享根",
 			opts:       SkillsOptions{Adapter: "dsh", Scope: SkillsScopeProject, Dir: project, SkillsDir: filepath.Join(project, "dsh-skills")},
-			wantScope:  SkillsScopeGlobal,
-			wantShared: filepath.Join(home, ".agents", "skills"),
-			wantExtras: []string{filepath.Join(project, "dsh-skills")},
-			// 纠正必须可见，不能静默改变用户意图。
-			wantWarning: "dsh 不支持 project",
+			wantScope:  SkillsScopeProject,
+			wantShared: filepath.Join(project, ".agents", "skills"),
 		},
 		{
 			name:       "dsh 默认 DSH_HOME/skills",
 			opts:       SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, Dir: project},
 			wantScope:  SkillsScopeGlobal,
+			wantShared: filepath.Join(home, ".dsh", "skills"),
+		},
+		{
+			name:       "codex global 仍是共享根",
+			opts:       SkillsOptions{Adapter: "codex", Scope: SkillsScopeGlobal, Dir: project},
+			wantScope:  SkillsScopeGlobal,
 			wantShared: filepath.Join(home, ".agents", "skills"),
 		},
 	}
 	t.Setenv("DSH_HOME", filepath.Join(home, "dsh-home"))
-	cases[3].wantExtras = []string{filepath.Join(home, "dsh-home", "skills")}
+	cases[3].wantShared = filepath.Join(home, "dsh-home", "skills")
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -105,6 +109,63 @@ func TestResolveSkillsTargetsMatrix(t *testing.T) {
 				if !found {
 					t.Fatalf("warnings 应包含 %q，实际 %v", tc.wantWarning, got.Warnings)
 				}
+			}
+		})
+	}
+}
+
+func TestInstallSkillsMigratesLegacyGlobalToNative(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		adapters   []string
+		wantLegacy bool
+	}{
+		{name: "仅 DSH 拥有时清理旧文件", adapters: []string{"dsh"}, wantLegacy: false},
+		{name: "Codex 仍拥有时保留旧文件", adapters: []string{"codex", "dsh"}, wantLegacy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := skillsTestHome(t)
+			legacyRoot := filepath.Join(home, ".agents", "skills")
+			content := assetContent(t, "specrune-next", "SKILL.md")
+			legacyFile := filepath.Join(legacyRoot, "specrune-next", "SKILL.md")
+			if err := os.MkdirAll(filepath.Dir(legacyFile), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(legacyFile, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			legacyManifest := &SkillsManifest{
+				Version:  SkillsManifestVersion,
+				Scope:    SkillsScopeGlobal,
+				Adapters: tc.adapters,
+				Files: []SkillsManifestFile{{
+					Path: "specrune-next/SKILL.md", SHA256: ComputeHash(content),
+				}},
+			}
+			if err := SaveSkillsManifest(filepath.Join(legacyRoot, GlobalSkillsManifestName), legacyManifest); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal}); err != nil {
+				t.Fatal(err)
+			}
+			native := filepath.Join(home, ".dsh", "skills")
+			if _, err := os.Stat(filepath.Join(native, "specrune-next", "SKILL.md")); err != nil {
+				t.Fatalf("原生目录应写入技能: %v", err)
+			}
+			_, statErr := os.Stat(legacyFile)
+			if tc.wantLegacy && statErr != nil {
+				t.Fatalf("Codex 仍拥有旧文件，不应删除: %v", statErr)
+			}
+			if !tc.wantLegacy && !os.IsNotExist(statErr) {
+				t.Fatalf("DSH 是最后一个 owner，应删除旧文件: %v", statErr)
+			}
+			if tc.wantLegacy {
+				manifest, ok, err := LoadSkillsManifest(filepath.Join(legacyRoot, GlobalSkillsManifestName))
+				if err != nil || !ok || !slices.Equal(manifest.Adapters, []string{"codex"}) {
+					t.Fatalf("旧清单应只留下 codex: ok=%v err=%v manifest=%#v", ok, err, manifest)
+				}
+			} else if _, err := os.Stat(filepath.Join(legacyRoot, GlobalSkillsManifestName)); !os.IsNotExist(err) {
+				t.Fatalf("最后一个 owner 迁移后旧清单应删除: %v", err)
 			}
 		})
 	}

@@ -11,7 +11,7 @@ commands, `/skill:specrune-finish-work` reaches the same body.
 Read the skill from the shared skill root (project first, then global):
 
 - Project: `.agents/skills/specrune-finish-work/SKILL.md`
-- Global: `~/.agents/skills/specrune-finish-work/SKILL.md`
+- Global: `~/.config/opencode/skills/specrune-finish-work/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter opencode` for the same scope as this install.

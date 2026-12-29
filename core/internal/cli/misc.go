@@ -301,8 +301,8 @@ npx specrune-codex help。项目级安装缺 .specrune/ 时会自动初始化。
 
 两种安装模式（同一宿主二选一，避免每轮重复注入）：
   project（Codex 使用 --scope project） 技能落 <项目>/.agents/skills；插件与技能都在项目内
-  global（用 -g；skills 子命令仍默认 global） 技能落 ~/.agents/skills；项目里只有 .specrune/
-  opencode / pi / codex 的插件和技能都支持两种范围，dsh 仅 global。
+  global（用 -g；skills 子命令仍默认 global） 技能落各宿主原生用户目录；项目里只有 .specrune/
+  opencode / pi / codex 的插件和技能都支持两种范围，dsh 插件仅 global、技能支持两种。
   （skills --adapter 四个都收；npx 宿主安装器只有前三个，DSH 走 Plugins 页）
   切换范围时先卸载原范围的插件。例如 Codex 从项目级切到全局，可在项目根依次运行
     npx specrune-codex uninstall --scope project
