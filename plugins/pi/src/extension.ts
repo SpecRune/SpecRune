@@ -971,6 +971,7 @@ function dispatchBrief(tool: string | undefined): string {
   const logistics = [
     "Split an oversized investigation into smaller questions, one research dispatch each; they may run in parallel.",
     "Before each research dispatch, run `specrune dispatch <slug>` to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to. Without a bound task, pass `--task <ref>` instead.",
+    "Use a fan-out read-only check for large non-inline changes only when the host can truly run two sub-agents concurrently: dispatch one requirements lens and one engineering lens against the same frozen diff and round, assign every existing open/fixed finding to exactly one lens, and tell both they must not edit files or write review.md. Otherwise use one check; never run parallel implement or writable checks on the same task.",
     "Name any main-session skill the sub-agent needs in the prompt; the role skill is loaded by its role definition.",
     "When the dispatch comes back failed or timed out, read whatever artifacts it produced and relay the outcome as it is; an unfinished check is never a pass.",
   ];

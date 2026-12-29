@@ -101,3 +101,10 @@ test("Codex 技能区分用户终端、Persistent 与原生 Goal 的许可边界
   }
   assert.doesNotMatch(skill, /scripts\/specrune-goal|\$GUARD/);
 });
+
+test("check 角色模板带 fan-out 只读 lens 边界", () => {
+  const text = readFileSync(join(PKG_ROOT, "agents", "specrune-check.toml"), "utf8").toLowerCase();
+  for (const needle of ["fan-out read-only", "requirements", "engineering", "read-only", "lenscandidate: green|red", "frozen diff", "never edit any file", "single-check mode"]) {
+    assert.ok(text.includes(needle), `specrune-check.toml 缺 ${needle}`);
+  }
+});

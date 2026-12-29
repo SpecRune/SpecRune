@@ -413,6 +413,13 @@ test("roleSkillInstruction：DSH 原生全局与旧全局兜底都进入角色�
   }
 });
 
+test("check 角色模板带 fan-out 只读 lens 边界", () => {
+  const text = readFileSync(join(PKG_ROOT, "agents", "specrune-check.md"), "utf8").toLowerCase();
+  for (const needle of ["fan-out read-only", "requirements", "engineering", "read-only", "lenscandidate: green|red", "frozen diff", "never edit any file", "single-check mode"]) {
+    assert.ok(text.includes(needle), `specrune-check.md 缺 ${needle}`);
+  }
+});
+
 test("DSH 角色模板：原生全局支持 DSH_HOME 并保留旧全局兜底", () => {
   for (const rel of ["agents/specrune-check.md", "agents/specrune-implement.md"]) {
     const text = readFileSync(join(PKG_ROOT, rel), "utf8");

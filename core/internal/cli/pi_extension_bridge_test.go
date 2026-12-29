@@ -220,6 +220,11 @@ func TestPiExtensionHasNoSubagentTransport(t *testing.T) {
 		`.pi/agents/specrune-implement.md", "implement"`,
 		`.pi/agents/specrune-check.md", "check"`,
 		`.pi/agents/specrune-research.md", "research"`,
+		"fan-out read-only check",
+		"one requirements lens and one engineering lens",
+		"same frozen diff and round",
+		"assign every existing open/fixed finding to exactly one lens",
+		"never run parallel implement or writable checks on the same task",
 		// 无 sections 的老宿主走整体替换分支；这条分支丢了，派发纪律在这类宿主上整段消失。
 		"systemPrompt:",
 	} {
