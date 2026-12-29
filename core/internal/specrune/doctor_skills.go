@@ -98,22 +98,22 @@ func doctorInstalledSkills(repoRoot string, res *DoctorResult) {
 		doctorSkillsManifest(repoRoot, projectManifest, SharedSkillDir, res)
 	}
 
-	globalRoot, gerr := skillsGlobalRoot()
-	var globalManifest *SkillsManifest
-	if gerr == nil {
+	managedGlobalRoots := map[string]bool{}
+	for _, adapter := range SkillsAdapters {
+		globalRoot, gerr := skillsGlobalRootForAdapter(adapter)
+		if gerr != nil {
+			continue
+		}
 		globalManifestPath := filepath.Join(globalRoot, GlobalSkillsManifestName)
 		manifest, ok, merr := LoadSkillsManifest(globalManifestPath)
 		if merr != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: 读取失败: %v", manifestDisplayPath(repoRoot, globalManifestPath), merr))
 		} else if ok {
-			globalManifest = manifest
+			managedGlobalRoots[filepath.Clean(globalRoot)] = true
 			if len(manifest.Files) > 0 {
 				res.SkillsScopes = append(res.SkillsScopes, SkillsScopeGlobal)
 			}
 			doctorSkillsManifest(globalRoot, manifest, "", res)
-			// 全局共享根的 frontmatter 同样决定宿主能否发现技能；只校验清单认领的
-			// 技能名，避免把用户放在 ~/.agents/skills 里的自有技能也算进来。
-			// 用绝对路径作前缀，doctor 输出能直接区分全局与项目文件。
 			auth := skillFrontmatterAuthorities()
 			globalPrefix := skillRelPrefix(globalRoot)
 			for _, name := range manifestSkillNames(manifest, "") {
@@ -123,7 +123,7 @@ func doctorInstalledSkills(repoRoot string, res *DoctorResult) {
 	}
 
 	res.Warnings = append(res.Warnings, duplicateSkillsWarning(repoRoot)...)
-	doctorPrivateSkillRoots(projectManifest, globalManifest, res)
+	doctorPrivateSkillRoots(projectManifest, managedGlobalRoots, res)
 	doctorLegacyBootstrapCopies(repoRoot, res)
 }
 
@@ -277,17 +277,13 @@ func doctorSkillsManifest(baseDir string, manifest *SkillsManifest, relPrefix st
 // doctorPrivateSkillRoots 报告宿主私有技能目录里的同名旧副本。
 //
 // 这些目录不归 CLI 管，只告警、绝不自动删；清单里的额外落点不算私有目录。
-func doctorPrivateSkillRoots(projectManifest, globalManifest *SkillsManifest, res *DoctorResult) {
+func doctorPrivateSkillRoots(projectManifest *SkillsManifest, managed map[string]bool, res *DoctorResult) {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
 		return
 	}
-	managed := map[string]bool{}
-	for _, m := range []*SkillsManifest{projectManifest, globalManifest} {
-		if m == nil {
-			continue
-		}
-		for _, ex := range m.Extras {
+	if projectManifest != nil {
+		for _, ex := range projectManifest.Extras {
 			managed[filepath.Clean(ex.Root)] = true
 		}
 	}
