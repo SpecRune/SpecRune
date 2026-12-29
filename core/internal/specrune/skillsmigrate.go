@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // skillsmigrate.go 实现 `specrune skills migrate`：把受管技能从一个 scope
@@ -27,10 +26,13 @@ func ManagedSkillsScopes(projectRoot string) (projectManaged, globalManaged bool
 		ok && manifest.Scope == SkillsScopeProject && len(manifest.Files) > 0 {
 		projectManaged = true
 	}
-	if root, err := skillsGlobalRoot(); err == nil {
-		if manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName)); err == nil &&
-			ok && manifest.Scope == SkillsScopeGlobal && len(manifest.Files) > 0 {
-			globalManaged = true
+	for _, adapter := range SkillsAdapters {
+		if root, err := skillsGlobalRootForAdapter(adapter); err == nil {
+			if manifest, ok, err := LoadSkillsManifest(filepath.Join(root, GlobalSkillsManifestName)); err == nil &&
+				ok && manifest.Scope == SkillsScopeGlobal && len(manifest.Files) > 0 {
+				globalManaged = true
+				break
+			}
 		}
 	}
 	return projectManaged, globalManaged
@@ -40,206 +42,6 @@ func ManagedSkillsScopes(projectRoot string) (projectManaged, globalManaged bool
 //
 // opts.Scope 是**目标** scope（默认 global，与 install 一致）；源 scope 是
 // 另一侧。没有源清单时返回「没有可迁移的受管技能」，不做任何写入。
-func MigrateSkills(opts SkillsOptions) (*SkillsResult, error) {
-	targetScope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if targetScope == "" {
-		targetScope = SkillsScopeGlobal
-	}
-	if targetScope != SkillsScopeGlobal && targetScope != SkillsScopeProject {
-		return nil, fmt.Errorf("未知的 --scope %q（可选：%s / %s）", opts.Scope, SkillsScopeGlobal, SkillsScopeProject)
-	}
-
-	projectRoot := strings.TrimSpace(opts.Dir)
-	if projectRoot == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, err
-		}
-		projectRoot = cwd
-	}
-	projectRoot, err := filepath.Abs(projectRoot)
-	if err != nil {
-		return nil, err
-	}
-	projectRoot = NormalizeRepoRoot(projectRoot)
-
-	sourceScope := SkillsScopeProject
-	if targetScope == SkillsScopeProject {
-		sourceScope = SkillsScopeGlobal
-	}
-
-	sourceManifestPath, err := SkillsManifestPath(sourceScope, projectRoot)
-	if err != nil {
-		return nil, err
-	}
-	source, exists, err := LoadSkillsManifest(sourceManifestPath)
-	if err != nil {
-		return nil, fmt.Errorf("读取源技能清单失败: %w", err)
-	}
-	if !exists || len(source.Files) == 0 {
-		// 二次执行幂等：同方向重跑时源清单已被上一次迁移清空，目标已经受管。
-		// 这不是错误——报告「无需迁移」并保持成功退出，脚本可以安全重试；
-		// 只有两侧都没有受管技能时才说明用户没有可搬的东西。
-		targetManifestPath, terr := SkillsManifestPath(targetScope, projectRoot)
-		if terr != nil {
-			return nil, terr
-		}
-		targetManifest, targetOK, merr := LoadSkillsManifest(targetManifestPath)
-		if merr != nil {
-			return nil, fmt.Errorf("读取目标技能清单失败: %w", merr)
-		}
-		if targetOK && len(targetManifest.Files) > 0 &&
-			(targetManifest.Scope == "" || targetManifest.Scope == targetScope) {
-			var sharedRoot string
-			if targetScope == SkillsScopeGlobal {
-				root, rerr := skillsGlobalRoot()
-				if rerr != nil {
-					return nil, rerr
-				}
-				sharedRoot = root
-			} else {
-				sharedRoot = filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir))
-			}
-			return &SkillsResult{
-				Adapter:    "all",
-				Scope:      targetScope,
-				SharedRoot: sharedRoot,
-				ExtraRoots: append([]SkillsExtra{}, targetManifest.Extras...),
-				Created:    []string{},
-				Updated:    []string{},
-				Skipped:    []string{},
-				Removed:    []string{},
-				Moved:      []string{},
-				Kept:       []string{},
-				Warnings: []string{fmt.Sprintf(
-					"没有可迁移的受管技能：%s scope 的清单不存在或不含技能；目标 %s scope 已受管（%d 个文件），无需迁移。",
-					sourceScope, targetScope, len(targetManifest.Files))},
-				DryRun: opts.DryRun,
-			}, nil
-		}
-		return nil, fmt.Errorf("没有可迁移的受管技能：%s scope 的清单不存在或不含技能（%s）。",
-			sourceScope, sourceManifestPath)
-	}
-	if source.Scope != "" && source.Scope != sourceScope {
-		return nil, fmt.Errorf("%s 的 scope=%q 与源 scope %q 不一致", sourceManifestPath, source.Scope, sourceScope)
-	}
-
-	// 目标落点由源清单里的 adapter 决定。migrate 没有 --adapter，搬的是整份
-	// 清单；只搬某一个 adapter 用 install/remove。
-	adapters := append([]string(nil), source.Adapters...)
-	if len(adapters) == 0 {
-		for _, extra := range source.Extras {
-			adapters = append(adapters, extra.Adapter)
-		}
-		adapters = sortedUniqueStrings(nil, adapters...)
-	}
-	if len(adapters) == 0 {
-		return nil, fmt.Errorf("源技能清单没有 adapter 记录，无法确定目标落点：%s。"+
-			"先运行 `specrune skills install --adapter <adapter> --scope %s` 重新登记。",
-			sourceManifestPath, sourceScope)
-	}
-
-	targetSharedRoot := ""
-	var targetExtras []SkillsExtra
-	for _, adapter := range adapters {
-		targets, terr := ResolveSkillsTargets(SkillsOptions{
-			Adapter:   adapter,
-			Scope:     targetScope,
-			Dir:       projectRoot,
-			SkillsDir: opts.SkillsDir,
-		})
-		if terr != nil {
-			return nil, terr
-		}
-		if targets.Scope != targetScope {
-			return nil, fmt.Errorf("adapter %s 不支持 %s scope（会纠正为 %s），无法整机迁移。"+
-				"先运行 `specrune skills remove --adapter %s --scope %s`，再迁移其余宿主。",
-				adapter, targetScope, targets.Scope, adapter, sourceScope)
-		}
-		if targetSharedRoot == "" {
-			targetSharedRoot = targets.SharedRoot
-		} else if !sameSkillsPath(targetSharedRoot, targets.SharedRoot) {
-			return nil, fmt.Errorf("adapter %s 的目标共享根 %s 与其它 adapter 的 %s 不一致",
-				adapter, targets.SharedRoot, targetSharedRoot)
-		}
-		for _, extra := range targets.ExtraRoots {
-			dup := false
-			for _, existing := range targetExtras {
-				if sameSkillsPath(existing.Root, extra.Root) {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				targetExtras = append(targetExtras, extra)
-			}
-		}
-	}
-
-	if targetScope == SkillsScopeProject {
-		if err := ensureProjectSkillsRoot(projectRoot); err != nil {
-			return nil, err
-		}
-	}
-
-	res := &SkillsResult{
-		Adapter:    "all",
-		Scope:      targetScope,
-		SharedRoot: targetSharedRoot,
-		ExtraRoots: append([]SkillsExtra{}, targetExtras...),
-		Created:    []string{},
-		Updated:    []string{},
-		Skipped:    []string{},
-		Removed:    []string{},
-		Moved:      []string{},
-		Kept:       []string{},
-		Warnings:   []string{},
-		DryRun:     opts.DryRun,
-	}
-
-	// 先写目标：源清单在目标写入成功之前绝不动。
-	for _, adapter := range adapters {
-		installed, ierr := InstallSkills(SkillsOptions{
-			Adapter:   adapter,
-			Scope:     targetScope,
-			Dir:       projectRoot,
-			SkillsDir: opts.SkillsDir,
-			DryRun:    opts.DryRun,
-			Force:     opts.Force,
-		})
-		if ierr != nil {
-			return nil, fmt.Errorf("写入目标 scope 失败（源技能未删除）: %w", ierr)
-		}
-		res.Created = append(res.Created, installed.Created...)
-		res.Updated = append(res.Updated, installed.Updated...)
-		res.Skipped = append(res.Skipped, installed.Skipped...)
-		for _, warning := range installed.Warnings {
-			// 迁移时项目清单尚未建立，install 会提示「全局受管技能已存在」；
-			// 那正是本次要搬走的源，重复告警只会让用户以为迁移失败了。
-			if targetScope == SkillsScopeProject && strings.Contains(warning, "全局受管技能已存在") {
-				continue
-			}
-			res.Warnings = append(res.Warnings, warning)
-		}
-		for _, installedExtra := range installed.ExtraRoots {
-			for i := range res.ExtraRoots {
-				if sameSkillsPath(res.ExtraRoots[i].Root, installedExtra.Root) {
-					res.ExtraRoots[i].Mode = installedExtra.Mode
-				}
-			}
-		}
-	}
-
-	moved, kept, warnings, err := removeSourceSkillsForMigration(sourceScope, projectRoot, sourceManifestPath, source, opts.Force, opts.DryRun)
-	if err != nil {
-		return nil, err
-	}
-	res.Moved = append(res.Moved, moved...)
-	res.Kept = append(res.Kept, kept...)
-	res.Warnings = append(res.Warnings, warnings...)
-	return res, nil
-}
-
 // removeSourceSkillsForMigration 删除源清单里哈希匹配的文件与额外落点。
 //
 // 返回的 moved / kept 是源侧绝对路径：moved 表示已（或在 dry-run 下将）删除，
