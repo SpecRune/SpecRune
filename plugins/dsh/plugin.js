@@ -453,10 +453,14 @@ function readAgentBody(role) {
 
 /** 派发时兜底的角色技能加载指令。
  * research 没有角色技能，返回空串。 */
-function roleSkillInstruction(role) {
+export function roleSkillInstruction(role) {
   const skill = role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
   if (!skill) return "";
-    return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.dsh/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
+  const dsh = dshHome();
+  const native = dsh ? join(dsh, "skills", "<name>", "SKILL.md") : "$DSH_HOME/skills/<name>/SKILL.md";
+  const home = homedir();
+  const legacy = home ? join(home, ".agents", "skills", "<name>", "SKILL.md") : "~/.agents/skills/<name>/SKILL.md";
+  return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project), \`${native}\` (DSH global), or \`${legacy}\` (legacy global fallback) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
 }
 
 /** 角色正文 = 技能加载兜底 + 代理定义正文。两者都缺时返回空串。 */
@@ -1018,7 +1022,7 @@ export function apply(ctx, config) {
     },
   ];
 
-  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，两处都没有返回 null。 */
+  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，找不到返回 null。 */
   const readSkillBody = (root, skill) => {
     const file = skillPaths(root, skill).find((path) => existsSync(path));
     if (file === undefined) return null;
@@ -1047,7 +1051,7 @@ export function apply(ctx, config) {
                   root === undefined
                     ? `specrune: /${cmd.name} 需要 SpecRune 项目——` +
                       `会话目录 ${cwd ?? "(未知)"} 向上找不到 .specrune/workflow.md。`
-                    : `specrune: /${cmd.name} 找不到技能正文——两处都不存在或缺 frontmatter：` +
+                    : `specrune: /${cmd.name} 找不到技能正文——所有候选路径都不存在或缺 frontmatter：` +
                       skillPaths(root, cmd.skill || cmd.name).join("、"),
               };
             }

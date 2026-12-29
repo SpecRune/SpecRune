@@ -35,9 +35,7 @@ files exist), leaving every other key to the user.
 | `commands/specrune/{start,next,finish-work}.md` | slash commands → `/specrune/start` etc. |
 | `plugins/specrune.ts` | plugin: session identity and hook wiring; auto-loaded by path |
 
-Skills are deliberately not installed under `.opencode/skills/`: OpenCode v2
-discovers the shared `.agents/skills/` layer. A same-ID skill there would shadow
-skill updates silently.
+OpenCode uses `~/.config/opencode/skills/` globally and `.agents/skills/` for projects; `.opencode/skills/` stays empty.
 
 ## Codex — global `~/.codex/` or project `.codex/`
 
@@ -64,16 +62,16 @@ The installer writes `~/.dsh/specrune/` (host bridge + agent definitions) and
 the managed block in `~/.dsh/profiles/<profile>/cordis.patch.yml`. It does not
 write project files.
 
-## Shared — `.agents/`
+## Skill roots
 
-| Path | Role |
-|------|------|
-| `.agents/skills/` (project) or `~/.agents/skills/` (global) | Shared skills discovered by Pi, OpenCode v2 and Codex. Check the manifest before changing any skill. |
+- Project: `.agents/skills/` (Pi, OpenCode v2, DSH, Codex)
+- Codex global: `~/.agents/skills/` (legacy shared fallback)
+- Pi global: `~/.pi/agent/skills/`
+- OpenCode global: `~/.config/opencode/skills/`
+- DSH global: `<DSH_HOME>/skills/` (default `~/.dsh/skills/`)
 
 ## Manifest coupling
 
-The CLI manifest (`.specrune/.template-hashes.json`) records core assets.
-Skill ownership lives in `.specrune/.state/skills.json` (project) or
-`~/.agents/skills/.specrune-managed.json` (global). Host plugin files are tracked by each
-installer's own state (`specrune-install.json` or
-`.specrune/.state/plugins/<host>.json`), never by the CLI.
+Core assets: `.specrune/.template-hashes.json`. Skills: `.specrune/.state/skills.json`
+(project) or `<global root>/.specrune-managed.json` (Codex: `~/.agents/skills/.specrune-managed.json`).
+Host plugin state: `specrune-install.json` or `.specrune/.state/plugins/<host>.json`.
