@@ -72,3 +72,10 @@ test("Pi 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
     assert.match(text, /legacy global fallback/i, `${rel} 应标明兜底优先级`);
   }
 });
+
+test("check 角色模板带 fan-out 只读 lens 边界", () => {
+  const text = readFileSync(join(PKG_ROOT, "agents", "specrune-check.md"), "utf8").toLowerCase();
+  for (const needle of ["fan-out read-only", "requirements", "engineering", "read-only", "lenscandidate: green|red", "frozen diff", "never edit any file", "single-check mode"]) {
+    assert.ok(text.includes(needle), `specrune-check.md 缺 ${needle}`);
+  }
+});

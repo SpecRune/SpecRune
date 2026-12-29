@@ -260,6 +260,22 @@ func TestPhase2ReviewLoopContract(t *testing.T) {
 				"rejected",
 				"deferred",
 				"Proof:",
+				"fan-out",
+				"requirements",
+				"engineering",
+				"frozen diff",
+				"read-only",
+				"LensCandidate: green|red",
+				"sole writer",
+				"single-check",
+				"concurrently",
+				"assign every existing open/fixed finding to exactly one lead lens",
+				"invalidates the round",
+				"discard the results",
+				"never rescue it with a same-round single check",
+				"missing, failed, timed-out or partial lens",
+				"retry the missing lens",
+				"fall back to one full single check",
 			} {
 				if !containsFold(review, must) {
 					t.Errorf("步骤 %s 正文缺 %q（review 闭环失守）：\n%s", spec.review, must, review)
@@ -285,6 +301,37 @@ func TestPhase2ReviewLoopContract(t *testing.T) {
 				}
 			}
 		})
+	}
+	root := filepath.Join("..", "..", "..")
+	raw, err := os.ReadFile(filepath.Join(root, ".specrune", "spec", "phase2-review.md"))
+	if err != nil {
+		t.Fatalf("读 phase2-review 规范失败: %v", err)
+	}
+	phase2 := string(raw)
+	for _, want := range []string{
+		"R8 并行只读 fan-out check",
+		"`requirements`",
+		"`engineering`",
+		"冻结 diff",
+		"只读",
+		"LensCandidate: green|red",
+		"唯一写",
+		"直接走单 check",
+		"不把两个视角顺序跑一遍冒充并行",
+		"该轮无效",
+		"不得在同轮改派单 check",
+		"不能判绿",
+		"重试缺失视角",
+		"改派单 check 完成本轮",
+	} {
+		if !strings.Contains(phase2, want) {
+			t.Errorf("phase2-review 规范缺并行只读 check 契约 %q", want)
+		}
+	}
+	for _, stale := range []string{"双轴并行", "Spec/Standards"} {
+		if strings.Contains(phase2, stale) {
+			t.Errorf("phase2-review 规范仍保留旧双轴非目标文案 %q", stale)
+		}
 	}
 }
 

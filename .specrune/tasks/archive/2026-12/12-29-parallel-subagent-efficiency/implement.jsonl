@@ -1,0 +1,3 @@
+{"file":".specrune/spec/phase2-review.md","reason":"审查轮次、账本、Candidate/Verdict 与并行只读 check 的权威契约。"}
+{"file":".specrune/spec/subagents.md","reason":"子代理派发归宿主、check 子代理账本边界与宿主接入约束。"}
+{"file":".specrune/spec/subagent-dispatch.md","reason":"子代理派发流程、角色技能加载与并发归宿主的既有裁决。"}
