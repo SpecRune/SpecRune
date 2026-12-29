@@ -1,0 +1,10 @@
+{"file":".specrune/spec/core/directory-structure.md","reason":"唯一 Go 模块、入口和导入方向"}
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"命令路由、错误和 JSON 输出"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"锁、原子写入和迁移边界"}
+{"file":".specrune/spec/codex-host.md","reason":"保持宿主安装、信任与事务，改为主 CLI 承接原生 Guard"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"保留会话、流程、恢复和独立复审约束"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"统一平台产物和安装路径，移除独立构建例外"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"隔离下游测试和真实流程"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"静态检查、门禁和交付条件"}
+{"file":".specrune/spec/scope.md","reason":"既有宿主和平台范围"}
+{"file":".specrune/spec/skills-commands.md","reason":"配合上游 #228 与 #229 核实全局原生目录、项目共享目录、旧安装冲突与隔离测试"}
