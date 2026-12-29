@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { skillPaths } from "../plugin.js";
+import { roleSkillInstruction, skillPaths } from "../plugin.js";
 import { specruneSpawnPlan } from "../locate.js";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -392,6 +392,32 @@ test("skillPaths：项目原生/共享在前、用户原生/旧共享兜底，�
   assert.ok(paths[1].endsWith(join(".agents", "skills", "specrune-next", "SKILL.md")));
   assert.ok(paths[2].endsWith(join("skills", "specrune-next", "SKILL.md")));
   assert.ok(paths[3].includes(".agents"), "最后一档应是旧全局 ~/.agents/skills 兜底");
+});
+
+test("roleSkillInstruction：DSH 原生全局与旧全局兜底都进入角色提示", () => {
+  const fake = resolve("/tmp/specrune-role-dsh-home");
+  const saved = process.env.DSH_HOME;
+  process.env.DSH_HOME = fake;
+  try {
+    const text = roleSkillInstruction("check");
+    assert.ok(text.includes(join(fake, "skills", "<name>", "SKILL.md")), "应使用 DSH_HOME 指向原生目录");
+    assert.ok(
+      text.includes(join(homedir(), ".agents", "skills", "<name>", "SKILL.md")),
+      "应保留旧全局 .agents/skills 作为兜底",
+    );
+    assert.match(text, /legacy global fallback/);
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = saved;
+  }
+});
+
+test("DSH 角色模板：原生全局支持 DSH_HOME 并保留旧全局兜底", () => {
+  for (const rel of ["agents/specrune-check.md", "agents/specrune-implement.md"]) {
+    const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+    assert.match(text, /\$DSH_HOME\/skills\/<name>\/SKILL\.md/, `${rel} 应使用 DSH_HOME`);
+    assert.match(text, /\$DSH_HOME.*~\/\.agents\/skills\/<name>\/SKILL\.md.*legacy global fallback/, `${rel} 应保留旧全局兜底`);
+  }
 });
 
 test("skillPaths 命中：项目无技能时，DSH 原生全局档仍能命中（假 HOME）", () => {
