@@ -58,3 +58,17 @@ test("扩展、代理与 prompts 都在包里", () => {
   const prompts = readdirSync(join(PKG_ROOT, "prompts")).filter((n) => n.endsWith(".md"));
   assert.deepEqual(prompts.sort(), ["finish-work.md", "next.md", "start.md"]);
 });
+
+test("Pi 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
+  for (const rel of [
+    "agents/specrune-check.md",
+    "agents/specrune-implement.md",
+    "prompts/start.md",
+    "prompts/next.md",
+    "prompts/finish-work.md",
+  ]) {
+    const text = readFileSync(join(PKG_ROOT, rel), "utf8");
+    assert.match(text, /~\/\.agents\/skills/, `${rel} 应保留旧全局兜底`);
+    assert.match(text, /legacy global fallback/i, `${rel} 应标明兜底优先级`);
+  }
+});

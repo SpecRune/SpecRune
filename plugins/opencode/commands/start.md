@@ -10,10 +10,11 @@ commands, `/skill:specrune-next` reaches the same body.
 
 `/specrune/start` and `/specrune/next` are the same entry point: both load `specrune-next`.
 
-Read the skill from the shared skill root (project first, then global):
+Read the skill from the shared skill root (project first, then native global, then legacy global fallback):
 
 - Project: `.agents/skills/specrune-next/SKILL.md`
 - Global: `~/.config/opencode/skills/specrune-next/SKILL.md`
+- Legacy global fallback: `~/.agents/skills/specrune-next/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter opencode` for the same scope as this install.

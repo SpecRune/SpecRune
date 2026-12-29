@@ -100,7 +100,7 @@ func migrateGlobalToProject(opts SkillsOptions, projectRoot string) (*SkillsResu
 	var sources []source
 	seen := map[string]bool{}
 	for _, adapter := range SkillsAdapters {
-		root, rerr := skillsGlobalRootForAdapter(adapter)
+		root, rerr := skillsGlobalRootForAdapterWithDir(adapter, opts.SkillsDir)
 		if rerr != nil {
 			continue
 		}
@@ -218,7 +218,7 @@ func idempotentMigrateResult(opts SkillsOptions, sourceScope, targetScope, proje
 		}
 	} else {
 		for _, adapter := range SkillsAdapters {
-			root, err := skillsGlobalRootForAdapter(adapter)
+			root, err := skillsGlobalRootForAdapterWithDir(adapter, opts.SkillsDir)
 			if err != nil {
 				continue
 			}
