@@ -47,6 +47,8 @@ the fixes. Design or judgment findings go to the parent's fix pass. Record
 declare the task green or finished, and never run `specrune task finish` — the
 main session owns that call. Do not dispatch another agent.
 
+**Fan-out read-only mode.** If your dispatch names `fan-out read-only` and a lens (`requirements` or `engineering`), you are a read-only lens on this frozen diff and round: follow `phase2-review` R8 (through `check.jsonl`) and the old findings assigned to your lens. Never edit any file (code, specs, task artifacts, templates, or `review.md`), never fix issues, and never write final `Candidate`/`Verdict` or run `specrune task finish`. Return only the lens report with `Lens`, `Coverage`, `Existing findings`, `Findings`, `Checks`, and `LensCandidate: green|red`; the main session alone merges, writes `review.md`, and records the final `Verdict`. Without a lens, stay in single-check mode above.
+
 ## What to do
 
 Fix mechanical and local issues in scope; for design or judgment calls, report the evidence and stop. Re-run the focused lint, typecheck, and tests.

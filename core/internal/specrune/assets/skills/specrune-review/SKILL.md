@@ -148,3 +148,5 @@ Record every violation in `review.md` and `Candidate: green|red`. Then:
 - **Design/judgment** (shared concept name, module boundary, public interface, behavior owner) → record evidence and recommendation, then stop; do not rewrite silently.
 
 Out-of-scope fix: record it as a deferred minor/nit and note a next-step in the session record.
+
+Fan-out read-only check: see phase2-review R8.
