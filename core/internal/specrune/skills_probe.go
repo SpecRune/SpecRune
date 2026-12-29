@@ -37,8 +37,10 @@ func InstalledSkillsAdapters(projectRoot string) []string {
 	}
 
 	collect(ProjectSkillsManifestPath(projectRoot))
-	if root, err := skillsGlobalRoot(); err == nil {
-		collect(filepath.Join(root, GlobalSkillsManifestName))
+	for _, adapter := range SkillsAdapters {
+		if root, err := skillsGlobalRootForAdapter(adapter); err == nil {
+			collect(filepath.Join(root, GlobalSkillsManifestName))
+		}
 	}
 	sort.Strings(out)
 	return out

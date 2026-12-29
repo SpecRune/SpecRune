@@ -19,6 +19,7 @@ func isolateSkillsHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	return home
 }
 
@@ -74,7 +75,7 @@ func TestSkillsInstallGlobalKeepsProjectClean(t *testing.T) {
 	if res.Scope != specrune.SkillsScopeGlobal {
 		t.Fatalf("scope = %q，期望 global", res.Scope)
 	}
-	globalRoot := filepath.Join(home, ".agents", "skills")
+	globalRoot := filepath.Join(home, ".config", "opencode", "skills")
 	if !samePathForTest(res.SharedRoot, globalRoot) {
 		t.Fatalf("sharedRoot = %q，期望 %q", res.SharedRoot, globalRoot)
 	}
@@ -124,32 +125,25 @@ func TestSkillsInstallProjectKeepsGlobalClean(t *testing.T) {
 	}
 }
 
-func TestSkillsDshExtraModeIsSymlinkOrCopy(t *testing.T) {
+func TestSkillsDshGlobalUsesNativeRoot(t *testing.T) {
 	app, _ := newSkillsApp(t)
 	home := isolateSkillsHome(t)
 	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "dsh", "--scope", "global", "--json")
-	if len(res.ExtraRoots) != 1 {
-		t.Fatalf("dsh 应有一个额外落点，实际 %#v", res.ExtraRoots)
-	}
-	mode := res.ExtraRoots[0].Mode
-	if mode != specrune.SkillsModeSymlink && mode != specrune.SkillsModeCopy {
-		t.Fatalf("dsh 额外落点 mode = %q，期望 symlink 或 copy", mode)
+	if len(res.ExtraRoots) != 0 {
+		t.Fatalf("dsh 不应再有额外落点，实际 %#v", res.ExtraRoots)
 	}
 	target := filepath.Join(home, ".dsh", "skills", "specrune-next")
 	info, err := os.Lstat(target)
 	if err != nil {
-		t.Fatalf("额外落点应存在: %v", err)
+		t.Fatalf("DSH 原生技能目录应存在: %v", err)
 	}
-	if mode == specrune.SkillsModeSymlink && info.Mode()&os.ModeSymlink == 0 {
-		t.Fatalf("清单记 symlink，但 %s 不是链接", target)
-	}
-	if mode == specrune.SkillsModeCopy && !info.IsDir() {
-		t.Fatalf("清单记 copy，但 %s 不是目录", target)
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("DSH 原生落点应是真实目录: %s", target)
 	}
 	status := runSkillsJSON(t, app, "skills", "status", "--adapter", "dsh", "--scope", "global", "--json")
-	if len(status.ExtraRoots) != 1 || status.ExtraRoots[0].Mode != mode {
-		t.Fatalf("status 应报告 mode=%q，实际 %#v", mode, status.ExtraRoots)
+	if len(status.ExtraRoots) != 0 {
+		t.Fatalf("status 不应报告额外落点，实际 %#v", status.ExtraRoots)
 	}
 }
 
@@ -189,7 +183,7 @@ func TestAblateDoesNotTouchGlobalSkills(t *testing.T) {
 	home := isolateSkillsHome(t)
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
 	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeGlobal,
+		Adapter: "codex", Scope: specrune.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
@@ -269,7 +263,7 @@ func TestSkillsStatusReportsModeAndMissing(t *testing.T) {
 	}
 }
 
-func TestSkillsDSHProjectCorrectedToGlobal(t *testing.T) {
+func TestSkillsDSHProjectUsesSharedRoot(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
@@ -277,20 +271,14 @@ func TestSkillsDSHProjectCorrectedToGlobal(t *testing.T) {
 	}
 	skillsDir := t.TempDir()
 	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "dsh", "--scope", "project", "--dir", root, "--skills-dir", skillsDir, "--json")
-	if res.Scope != specrune.SkillsScopeGlobal {
-		t.Fatalf("dsh project 应纠正为 global，实际 %q", res.Scope)
+	if res.Scope != specrune.SkillsScopeProject {
+		t.Fatalf("dsh project 应保持 project，实际 %q", res.Scope)
 	}
-	found := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "dsh 不支持 project") {
-			found = true
-		}
+	if !samePathForTest(res.SharedRoot, filepath.Join(root, ".agents", "skills")) {
+		t.Fatalf("DSH 项目共享根 = %q", res.SharedRoot)
 	}
-	if !found {
-		t.Fatalf("应提示 scope 已纠正，实际 warnings=%v", res.Warnings)
-	}
-	if _, err := os.Stat(filepath.Join(skillsDir, "specrune-next")); err != nil {
-		t.Fatalf("DSH 额外落点应存在: %v", err)
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills", "specrune-next", "SKILL.md")); err != nil {
+		t.Fatalf("DSH 项目技能应存在: %v", err)
 	}
 }
 
@@ -299,7 +287,7 @@ func TestUninstallDoesNotTouchGlobalSkills(t *testing.T) {
 	home := isolateSkillsHome(t)
 	app.Cwd = root
 	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeGlobal,
+		Adapter: "codex", Scope: specrune.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
@@ -397,10 +385,7 @@ func TestUpdateRefreshesProjectSkillManifest(t *testing.T) {
 	t.Fatalf("update 后清单缺少 %s", rel)
 }
 
-// TestSkillsInstallProjectWarnsWhenGlobalManaged 锁住设计里的模式互斥提示：
-// project 安装会新建项目清单，此时 duplicateSkillsWarning 还看不到它，必须
-// 直接读全局清单告警。
-func TestSkillsInstallProjectWarnsWhenGlobalManaged(t *testing.T) {
+func TestSkillsInstallProjectRefusesWhenGlobalManaged(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
@@ -412,15 +397,12 @@ func TestSkillsInstallProjectWarnsWhenGlobalManaged(t *testing.T) {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
 
-	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json")
-	found := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "全局受管技能已存在") {
-			found = true
-		}
+	code := app.Run([]string{"skills", "install", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json"})
+	if code != 1 {
+		t.Fatalf("project 安装应因全局重叠失败，退出码 = %d", code)
 	}
-	if !found {
-		t.Fatalf("project 安装应提示全局受管技能已存在，实际 warnings=%v", res.Warnings)
+	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "只启用一种 scope") {
+		t.Fatalf("错误应说明 scope 互斥，实际 stderr=%s", app.Stderr.(*strings.Builder).String())
 	}
 }
 
@@ -533,7 +515,7 @@ func TestSkillsMigrateDryRunPreservesSource(t *testing.T) {
 	if !res.DryRun || len(res.Moved) == 0 {
 		t.Fatalf("dry-run 应报告计划，实际 dryRun=%v moved=%d", res.DryRun, len(res.Moved))
 	}
-	if _, err := os.Stat(filepath.Join(home, ".agents", "skills", "specrune-next", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, ".config", "opencode", "skills", "specrune-next", "SKILL.md")); err != nil {
 		t.Fatal("dry-run 不得删除源技能")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {

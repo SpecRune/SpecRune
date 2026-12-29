@@ -573,7 +573,7 @@ const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 // Task 工具创建；这里在子代理的 system 段补一条，旧模板或用户自定义模板也能生效。
 // 主会话不会看到它（parentID 判定为子代理才注入）。
 const SUBAGENT_SKILL_INSTRUCTION =
-  "Before acting, load your SpecRune role skill: `specrune-before-dev` for the implement role, `specrune-review` for the check role. Also load any skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read `.agents/skills/<name>/SKILL.md` (project) or `~/.agents/skills/<name>/SKILL.md` (global) for each. If any is unavailable, report `<name> skill unavailable` and stop. Research may ignore the role-skill sentence.";
+  "Before acting, load your SpecRune role skill: `specrune-before-dev` for the implement role, `specrune-review` for the check role. Also load any skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read `.agents/skills/<name>/SKILL.md` (project) or `~/.config/opencode/skills/<name>/SKILL.md` (global) for each. If any is unavailable, report `<name> skill unavailable` and stop. Research may ignore the role-skill sentence.";
 
 // 易变段**不做**逐轮去重，且这是刻意的——不要照抄 pi 侧的 `lastTurn`。
 //
