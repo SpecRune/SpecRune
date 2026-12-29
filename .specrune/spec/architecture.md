@@ -42,7 +42,7 @@
 
 ### 预算分档在桥这一侧统一 {#bridge-budget-tiers}
 
-分档数字沿用 req:injection-chain#budget-tier-contract：`session.context` 800ms，其余方法 200ms。变的是生效点：档位表只存在于 Go 侧；TS 侧不再自带 deadline 常数，只保留「等不到响应就降级」的超时兜底（此前 Pi 的 `session.context` 对所有方法用单一 200ms 常数而每轮静默超时，现两宿主同吃 800ms 档）。
+方法时限遵循 req:injection-chain#budget-tier-contract，只在 Go 桥维护。各宿主保留进程无响应时的兜底。普通注入可在超时时降级，已授权的 Goal 操作则必须停止并核对进度，不能把已写入的记录当成本次执行许可（req:guides/agent-plugin-contract#goal-guard）。
 
 超时形态随进程形态改写：**不设任何读 deadline**；取消落在两处——桥侧按方法查表判定耗时，超预算即结束服务（进程退出才是真取消，不做 context 竞速假装取消）；宿主侧兜底到期即杀子进程。桥只给写一帧响应设尽力而为的 deadline（不支持 deadline 的管道句柄静默跳过，正确性不依赖它）。**超预算回专用退出码 3**：宿主见码 3 判本轮 `reason="budget"`——不告警、不计熔断、不杀树（req:core/ipc-protocol#frame-loop）；否则正常降级会被计入熔断、规范注入白掉 30 秒。失败原因必须落到宿主日志且直写 stderr 不走异步队列（超预算那次进程立刻退出，异步行来不及落盘）。per-call 没有可重起的实例，下一轮自然是新进程；不在坏流上继续读。
 

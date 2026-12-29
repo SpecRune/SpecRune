@@ -130,6 +130,128 @@ test("真实 CLI 预览解析跨行禁令，拒绝通过管道授权", posix, t 
 const pty = {
   skip: !["darwin", "linux"].includes(process.platform) && "需要 macOS 或 Linux 的 script 伪终端",
 };
+
+// 真正落盘后丢弃指定帧。记录后续请求，防止把只读核对变成重复执行或补记。
+function loseReply(p, target, progress) {
+  const proxy = join(p.env.HOME, "bridge");
+  const log = p.log + "." + target;
+  writeFileSync(proxy, `#!/usr/bin/env node
+const fs = require("node:fs"), args = process.argv.slice(2);
+const input = args[0] === "hook-serve" && fs.readFileSync(0);
+const { method, params } = input ? JSON.parse(input.toString().split("\\r\\n\\r\\n")[1]) : {};
+const name = method === "goal.guard" ? [params.command, params.action].filter(Boolean).join("-") : method;
+const log = process.env.TRACE;
+if (name && fs.existsSync(log)) {
+  fs.appendFileSync(log, name + "\\n");
+  if (process.env.TARGET === "revoke" && fs.existsSync(fs.readFileSync(process.env.HOME + "/calls", "utf8"))) {
+    fs.appendFileSync(log, "turn-still-active\\n");
+  }
+}
+const r = require("node:child_process").spawnSync(process.env.REAL_CLI, args, input ? { input } : { stdio: "inherit" });
+if (!r.status && name === process.env.TARGET) {
+  fs.writeFileSync(log, "", { flag: "wx" });
+  console.error("private-diagnostic");
+  process.exit(Number(process.env.LOST_STATUS || 3));
+}
+if (name === "status" && fs.existsSync(log) && process.env.PROGRESS) {
+  const frame = JSON.parse(r.stdout.toString().split("\\r\\n\\r\\n")[1]);
+  Object.assign(frame.decision, JSON.parse(process.env.PROGRESS));
+  const body = JSON.stringify(frame);
+  process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+} else if (r.stdout) process.stdout.write(r.stdout);
+process.exit(r.status ?? 1);
+`, { mode: 0o755 });
+  return { ...p, env: { ...p.env, SPECRUNE_BIN: proxy, REAL_CLI: p.env.SPECRUNE_BIN, TRACE: log, TARGET: target,
+    PROGRESS: JSON.stringify(progress) } };
+}
+
+test("查询超时不递归，其他方法退出 3 不触发守卫诊断", posix, t => {
+  const p = project(t);
+  for (const target of ["status", "session.context"]) {
+    const { env, root } = loseReply(p, target);
+    const [cmd, ...args] = p.command("status");
+    assert.throws(() => execFileSync(cmd, args, { env, cwd: root, stdio: "pipe", timeout: 60_000 }), error => {
+      assert.equal(error.status, 1);
+      assert.equal(error.stdout.length, 0);
+      const message = String(error.stderr);
+      assert.match(message, target === "status" ? /守卫超时.*核查/ : /本地命令未成功/);
+      assert.doesNotMatch(message, /private-diagnostic|resume/);
+      return true;
+    });
+    assert.equal(read(env.TRACE), "");
+  }
+});
+
+test("守卫超时核对遇到异常步骤或轮次时仅提示核查", pty, async t => {
+  const p = project(t, [
+    { writes: [{ path: "result.txt", text: "OK" }] },
+    { verdict: "green", findings: [], verified: {}, acceptance: { AC1: "result.txt:1 Output is OK" } },
+  ]);
+  const { run, command, options, log } = p;
+  const scope = options.slice(0, -3);
+  const started = await terminal(loseReply(p, "confirm-implement", { step: "99.99" }), command("run", ...scope), true, 1);
+  const { run: id } = JSON.parse(run(...command("status")));
+  const ended = await terminal(loseReply(p, "confirm-review", { round: -1 }), command("resume", "--run", id, ...scope), true, 1);
+  const messages = [started, ended].map(output => output.match(/守卫超时.*/)?.[0]).join("\n");
+  assert.doesNotMatch(messages, /可恢复|已完成授权范围/);
+  assert.equal(messages.match(/人工核查/g)?.length, 2);
+  assert.equal(read(log + ".confirm-implement"), "status\n");
+  assert.equal(read(log + ".confirm-review"), "status\n");
+});
+
+test("守卫超时只查询原运行，暂停修复可接续，归档确认后不重放", pty, async t => {
+  const p = project(t);
+  const { run, command, options, log } = p;
+  const paused = await terminal(loseReply(p, "pause-fix"), command("run", ...options), true, 1);
+  assert.match(paused, /守卫超时.*resume/);
+  assert.doesNotMatch(paused, /private-diagnostic|本地命令未成功/);
+  assert.equal(read(log + ".pause-fix"), "status\n");
+  const { run: id } = JSON.parse(run(...command("status")));
+  const done = await terminal(loseReply(p, "confirm-archive"), command("resume", "--run", id, ...options), true, 1);
+  assert.match(done, /守卫超时.*已完成授权范围/);
+  assert.doesNotMatch(done, /private-diagnostic|"reason":"done"/);
+  assert.equal(read(log + ".confirm-archive"), "status\n");
+  assert.equal(read(log), "implement\nreview\nfix\nfix\nreview\n");
+  assert.equal(run("git", "rev-list", "--count", "HEAD"), "2");
+  assert.match(archivedReview(p.task), /Verdict: green/);
+  assert.equal(JSON.parse(run(...command("status"))).reason, "done");
+});
+
+test("提交许可丢失时只提示核查，不重做操作", pty, async t => {
+  const p = project(t, [
+    { writes: [{ path: "result.txt", text: "OK" }] },
+    { verdict: "green", findings: [], verified: {}, acceptance: { AC1: "result.txt:1 Output is OK" } },
+  ]);
+  const result = await terminal(loseReply(p, "begin-commit"), p.command("run", ...p.options), true, 1);
+  assert.match(result, /守卫超时.*核查/);
+  assert.doesNotMatch(result, /private-diagnostic|resume/);
+  assert.equal(read(p.log + ".begin-commit"), "status\n");
+  assert.equal(p.run("git", "rev-list", "--count", "HEAD"), "1");
+  assert.equal(JSON.parse(p.run(...p.command("status"))).pending, "commit");
+});
+
+for (const [signals, code] of [["SIGINT", 3], ["SIGTERM SIGINT", 3], ["SIGTERM", 2]]) {
+  test("信号撤权只发一次，停止在途模型后仅核对超时：" + signals, pty, async t => {
+    const p = project(t);
+    const lost = loseReply(p, "revoke");
+    lost.env.LOST_STATUS = String(code);
+    // 模型进程记录临时工作目录，前台须等它退出并清理后再查守卫。
+    writeFileSync(join(p.env.HOME, "pi"), `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.readFileSync(0);
+fs.writeFileSync(process.env.HOME + "/calls", process.cwd(), { flag: "wx" });
+for (const signal of "${signals}".split(" ")) process.kill(process.ppid, signal);
+setTimeout(() => process.exit(1), 10000);
+`);
+    const result = await terminal(lost, p.command("run", ...p.options), true, 1);
+    assert.equal(read(lost.env.TRACE), code === 3 ? "status\n" : "");
+    assert.match(result, code === 3 ? /守卫超时.*已撤权/ : /撤权结果未知[\s\S]*已停止/);
+    assert.doesNotMatch(result, /private-diagnostic|resume/);
+    assert.equal(JSON.parse(p.run(...p.command("status"))).reason, "revoked");
+    assert.ok(!existsSync(join(p.root, "result.txt")));
+  });
+}
+
 test("终端拒绝不执行，红灯后引用夹带说明会暂停，改用原文接续复审、提交并归档一次", pty, async t => {
   const p = project(t);
   const { root, log, task, run, command, options } = p;

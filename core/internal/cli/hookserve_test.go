@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"specrune/internal/ipc"
@@ -290,7 +291,10 @@ func TestHookServeBudgetTier(t *testing.T) {
 		want   time.Duration
 	}{
 		{"session.context", 800 * time.Millisecond},
+		{"goal.guard", 800 * time.Millisecond},
 		{"workflow.state", 200 * time.Millisecond},
+		{"workflow.record", 200 * time.Millisecond},
+		{"workflow.read", 200 * time.Millisecond},
 		{"never.heard.of.it", 200 * time.Millisecond},
 	} {
 		if got := hookServeBudget(tc.method); got != tc.want {
@@ -345,24 +349,29 @@ func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 	}
 }
 
-// TestHookServeBudgetServesSlowContext 钉住「超 200ms 的上下文构建仍被送达」。
-//
-// 用 300ms 的假派发模拟一次慢构建：它在 200ms 档下必然被判超预算，在 800ms 档
-// 下必须正常应答。方法名走真实档位表，所以把 session.context 改回 200ms 会让
-// 这条断言变红。
-func TestHookServeBudgetServesSlowContext(t *testing.T) {
-	app := &App{}
-	slow := func(string, json.RawMessage, *hookResponse) error {
-		time.Sleep(300 * time.Millisecond)
-		return nil
-	}
-
-	if got := app.serveHookRequest(&hookRequest{Method: "session.context"}, &hookResponse{}, slow); !got.served {
-		t.Error("session.context 的 800ms 档必须容得下 300ms 的构建——送不出去等于每轮静默超时")
-	}
-	if got := app.serveHookRequest(&hookRequest{Method: "workflow.state"}, &hookResponse{}, slow); got.served {
-		t.Error("workflow.state 是 200ms 档，300ms 的派发应被判超预算")
-	}
+func TestHookServeBudgetSlowDispatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		app := &App{}
+		for _, tc := range []struct {
+			method string
+			delay  time.Duration
+			served bool
+		}{
+			{"session.context", 300 * time.Millisecond, true},
+			{"workflow.state", 300 * time.Millisecond, false},
+			{"goal.guard", 240 * time.Millisecond, true},
+			{"goal.guard", 900 * time.Millisecond, false},
+		} {
+			slow := func(string, json.RawMessage, *hookResponse) error {
+				time.Sleep(tc.delay)
+				return nil
+			}
+			got := app.serveHookRequest(&hookRequest{Method: tc.method}, &hookResponse{}, slow)
+			if got.served != tc.served {
+				t.Errorf("%s 耗时 %v 时应答 = %t，期望 %t", tc.method, tc.delay, got.served, tc.served)
+			}
+		}
+	})
 }
 
 func TestHookServeBudgetMissExitsWithDedicatedCode(t *testing.T) {
@@ -396,11 +405,8 @@ func TestHookServeBudgetMissExitsWithDedicatedCode(t *testing.T) {
 	if !ok {
 		t.Fatalf("超预算应返回 silentExit，实际 %T: %v", err, err)
 	}
-	if code.code != hookServeBudgetMissExitCode {
-		t.Fatalf("超预算退出码应为 %d，实际 %d——宿主靠它区分「主动放弃」与「崩了」，混用就会误熔断", hookServeBudgetMissExitCode, code.code)
-	}
-	if hookServeBudgetMissExitCode == 0 || hookServeBudgetMissExitCode == 1 || hookServeBudgetMissExitCode == 2 {
-		t.Fatalf("退出码 %d 已被「无响应/通用错误/用法错误」占用", hookServeBudgetMissExitCode)
+	if code.code != 3 {
+		t.Fatalf("宿主依赖超预算退出码 3，实际 %d", code.code)
 	}
 	if out.Len() != 0 {
 		t.Fatalf("超预算不得写任何响应字节，实际 %d 字节", out.Len())

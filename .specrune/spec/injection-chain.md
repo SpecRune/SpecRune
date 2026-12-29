@@ -33,7 +33,7 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 
 1. **前缀逐字节稳定**：注入 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 从 byte 0 失效。稳定内容写进宿主的结构化 prompt 段（宿主按段名 diff 只追补 delta；返回整个 systemPrompt 是重手段，只作宿主无 sections 时的退化），易变状态（git / 任务进度 / 计数 / 时间戳 / 自动升级提示，req:upgrade-contract#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此拆成 stable 与 volatile 两档。
 2. **注入幂等**：注入块用哨兵包裹，重复注入可被识别去重并在 compaction 后依然存活；主会话的两条注入同样以哨兵起头。
-3. **逐轮现开进程，超时必须真正终止 I/O**：每次调用现开 `specrune hook-serve`，经 stdio 帧管道一次往返后退出（req:architecture#injection-bridge-percall）；超时不得只靠 context + 协程竞速——桥超时后必须结束当前子进程，宿主侧杀掉未响应子进程并降级，不能在坏流上继续读。预算按方法分档——`session.context` 800ms、其余 200ms（req:injection-chain#budget-tier-contract）——因为构建上下文每次要跑 git，用 200ms 会每轮静默丢失稳定段与易变段。
+3. **逐轮现开进程，超时必须真正终止 I/O**。每次调用现开 `specrune hook-serve`，经 stdio 帧管道一次往返后退出（req:architecture#injection-bridge-percall）。超时不得只靠 context 与协程竞速。桥超时后必须结束当前子进程，宿主侧杀掉未响应子进程并降级，不能在坏流上继续读。各方法的时限见 req:injection-chain#budget-tier-contract。
 4. **DSH 是第三座桥上宿主**，分档 deadline 与熔断复用同一套桥实现；其坑在易变段：必须注册 text 回调 + 进程内 per-session 缓存（宿主每次请求准入前会重读 provider 文本，静态 text 加 waterfall 覆写会被空串刷掉，面包屑因此到不了模型；`plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势差别）。
 5. **不污染用户可见输入**：禁止改写 bash 命令传递上下文标识，改用扩展侧内存键与核心侧会话表。
 6. **单实现**：上下文编译只存在于 Go 一处，TS 侧不含业务逻辑。
@@ -66,7 +66,7 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 
 ### 契约 {#budget-tier-contract}
 
-**预算按方法分档**，依据是「这个方法要付多少钱」：`session.context` 800ms（实测 372ms 串行 / 317ms 并发的 2 倍余量）；其余纯读盘方法 200ms（不跑 git，短到子进程卡死也不拖慢调用）。800ms 仍远小于「推理循环不可阻塞」可接受的量级。
+**预算按方法分档**。`session.context` 要采集 Git 状态，`goal.guard` 要在锁内同步保存授权进度，各自使用 800ms。其余方法仍为 200ms。守卫超时可能发生在状态写入之后，前台须按 req:guides/agent-plugin-contract#goal-guard 核对结果。来源为 `12-29-goal-guard-timeout`。
 
 生效点在桥这一侧（req:architecture#bridge-budget-tiers）：档位表只有 Go 侧一份，TS 侧不再自带 deadline 常数、只保留「等不到响应就降级」的兜底（此前 Pi 对所有方法用单一 200ms 常数，`session.context` 从未吃到 800ms 档）。
 

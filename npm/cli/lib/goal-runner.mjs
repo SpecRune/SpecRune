@@ -1,7 +1,7 @@
 // 只有显式调用的前台命令会加载此模块。授权与执行均不依赖消息内容或观察回执。
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bridge, consent, digest, InvalidProposal, requireThat } from "./goal-control.mjs";
+import { bridge, consent, digest, GuardTimeout, InvalidProposal, requireThat } from "./goal-control.mjs";
 import { cleanTarget, closing, confirmDeliverables, deliveryContext, git, materials, snapshot, work } from "./goal-work.mjs";
 import { checkProfile, configuration, limit, maxRounds, options, resumeOptions, selection } from "./goal-plan.mjs";
 
@@ -9,6 +9,7 @@ export { options };
 const exhausted = `已达 ${maxRounds} 轮评审上限，保留未结问题和账本。请查看 review.md 并人工核查`;
 const noAssertion = "验证返回 1，未能确认可用的失败断言行。文件已保留，请人工核查验证输出和工作树";
 const cannotMatch = record => record?.lastCheck?.code === 1 && !record.failure && !record.needsAssertion;
+const endpoint = grants => grants.findLast(g => g === "review" || closing(g));
 
 function readyChild(api, parent, taskRef) {
   const family = api.cli("task", "next", ".specrune/tasks/" + parent);
@@ -86,7 +87,7 @@ function guardMessage(reason) {
 function expect(d, reason, run) {
   requireThat(d.reason === reason && (!run || d.run === run), guardMessage(d.reason));
   if (reason !== "consent") {
-    requireThat(/^[A-Za-z0-9_-]{10,80}$/.test(d.run) && Number.isSafeInteger(d.revision) && d.revision > 0,
+    requireThat(typeof d.run === "string" && /^[A-Za-z0-9_-]{10,80}$/.test(d.run) && Number.isSafeInteger(d.revision) && d.revision > 0,
       "缺少运行身份");
   }
   return d;
@@ -228,22 +229,25 @@ function report(d, record, recovery, opts, compatibilityIssue) {
   if (reason === "changed") console.error("原绑定或计划已变化，请保留现场并核对原任务");
   if (reason === "revoked") console.error(pending ? "已撤权，仍有待核实的操作" : "已撤权");
   if (recovery) {
-    const hint = {
-      resume: !record?.selection ? "旧检查点请用完整原参数核对恢复条件。若缺少交付文件依据，请人工核查" : "核对原文件、验证命令和权限后可恢复",
-      reconcile: "有待确认结果，恢复时先核对检查点，不重发原操作",
-      "add-assertion": "首次验证失败。确认输出后用 resume 补充 --assertion，已保存的修改不会重做",
-      "retry-checks": "尚未派发复审。请核实验证环境和成功行，恢复后须连续验证通过两次",
-      recheck: "请核实原验证环境。再次恢复将先重跑原验证",
-      inspect: cannotMatch(record) ? noAssertion :
-        record && !record.selection && (closing(next) || pending === "review")
-          ? "旧检查点未保存文件清单。请核实 review.md 和交付文件，再用完整原参数核对原范围。缺少交付依据时请人工处理" :
-        next === "fix" && round >= maxRounds ? exhausted : "结果或证据不足，请先核实工作树和评审记录",
-      "extend-rounds": "已达评审上限，确需继续时显式提高 --rounds",
-    };
-    console.error(compatibilityIssue ?? hint[recovery], "运行号", run);
+    console.error(compatibilityIssue ?? recoveryMessage(recovery, record, d), "运行号", run);
     const usage = recovery !== "inspect" && resumeHint(d, record, opts);
     if (usage) console.error(usage);
   }
+}
+
+function recoveryMessage(hint, record, { next, pending, round }) {
+  return {
+    resume: !record?.selection ? "旧检查点请用完整原参数核对恢复条件。若缺少交付文件依据，请人工核查" : "核对原文件、验证命令和权限后可恢复",
+    reconcile: "有待确认结果，恢复时先核对检查点，不重发原操作",
+    "add-assertion": "首次验证失败。确认输出后用 resume 补充 --assertion，已保存的修改不会重做",
+    "retry-checks": "尚未派发复审。请核实验证环境和成功行，恢复后须连续验证通过两次",
+    recheck: "请核实原验证环境。再次恢复将先重跑原验证",
+    inspect: cannotMatch(record) ? noAssertion :
+      record && !record.selection && (closing(next) || pending === "review")
+        ? "旧检查点未保存文件清单。请核实 review.md 和交付文件，再用完整原参数核对原范围。缺少交付依据时请人工处理" :
+      next === "fix" && round >= maxRounds ? exhausted : "结果或证据不足，请先核实工作树和评审记录",
+    "extend-rounds": "已达评审上限，确需继续时显式提高 --rounds",
+  }[hint];
 }
 
 // 评审可引用可写、测试和只读文件。旧 CLI 可能写入后才发现无法解析账本。
@@ -268,9 +272,9 @@ function checkCapabilities(state, opts, capabilities) {
   requireThat(!issue, issue);
 }
 
-function status(state, opts, api) {
+function checkedStatus(state, opts, api) {
   if (state.reason === "active") expect(state, "active", opts.run);
-  else if (state.reason !== "done") return report(state);
+  else if (state.reason !== "done") return {};
   let record;
   try { record = readCheckpoint(state).data; } catch { /* 即使宿主检查点损坏也应能查询和撤权 */ }
   let hint = recovery(state, record);
@@ -292,7 +296,47 @@ function status(state, opts, api) {
       }
     } catch { hint = "inspect"; }
   }
-  report(state, record, issue ? "inspect" : hint, opts, issue);
+  return { record, hint: issue ? "inspect" : hint, issue };
+}
+
+// 核对只用于 stderr 提示。没有拿到许可就不能执行，也不能把查询结果当成确认回执。
+function timeoutHint(api, opts, { command, request, previous }) {
+  const inspect = "请保留现场并人工核查，勿重发操作";
+  const { run, revision, action, operation, step } = request;
+  if (command === "authorize") return "未取得运行号。" + inspect;
+  if (!run || command === "status") return inspect;
+  try {
+    const state = api.guard("status", { run });
+    if (state.run !== run || !Number.isSafeInteger(state.revision) || state.revision <= 0) return inspect;
+    const { round = 0 } = state;
+    if (!Number.isSafeInteger(round) || round < 0 || round > maxRounds) return inspect;
+    if (command === "revoke" && state.reason === "revoked" && state.next === "revoked") return guardHints.revoked;
+    // 未收到 begin 的首次许可时，无法凭待确认状态判断操作结果。
+    if (!previous || previous.run !== run || previous.revision !== revision || previous.pending !== action ||
+        previous.operation !== operation || previous.step !== step) return inspect;
+    const pending = state.pending === action && state.operation === operation && state.revision === revision;
+    const advanced = state.pending === undefined && state.operation === undefined && state.revision === revision + 1;
+    if (!pending && !advanced) return inspect;
+    const { round: prior = 0 } = previous;
+    const confirmed = advanced && command === "confirm";
+    if (!Number.isSafeInteger(prior) || prior < 0 || round !== prior + Number(confirmed && action === "review")) return inspect;
+    if (state.reason === "active") {
+      // 跨步骤后的新编号只能由核心解释，原许可没有独立依据核实它。
+      if (confirmed && action !== "recheck") return "请用 status 人工核查新步骤和工作树，保留现场，勿重发操作";
+      if (state.step !== step || state.next !== previous.next ||
+          (action === "recheck" ? !closing(state.next) : state.next !== action)) return inspect;
+    }
+    const { record, hint, issue } = checkedStatus(state, opts, api);
+    const grants = record?.selection?.grants;
+    if (!Array.isArray(grants) || record.completed?.operation !== operation || record.completed.action !== action ||
+        record.completed.step !== step || record.paused !== (command === "pause")) return inspect;
+    if (state.reason === "done" && state.next === "done" && state.step === undefined && confirmed &&
+        round > 0 && action === endpoint(grants) && !record.open.ids.length) {
+      return "已完成授权范围，请核对结果，不要重复提交或归档";
+    }
+    if (!hint || !grants.includes(state.next) || hint === "inspect") return issue ?? inspect;
+    return recoveryMessage(hint, record, state) + "（" + hint + "）";
+  } catch { return inspect; }
 }
 
 export function recovery(state, record) {
@@ -323,13 +367,18 @@ function observeResult(api, { paused, completed }) {
   }
 }
 
-function acknowledge(api, run, record) {
+function acknowledge(api, previous, record) {
+  const { run } = previous;
   const { paused, completed } = record;
   const command = paused ? "pause" : "confirm";
   let decision;
   try {
     decision = api.guard(command, { run, ...completed, stopAtLimit: paused ? undefined : true });
   } catch (error) {
+    if (error instanceof GuardTimeout) {
+      error.previous = previous;
+      throw error;
+    }
     // 许可终点没有下一次 resume。只在守卫已明确确认同一运行的下一修订为 done 时补回执。
     // 保留原错误，不据观察继续调度或重试 confirm。
     if (!paused && ["review", "commit", "finish"].includes(completed.action)) {
@@ -346,9 +395,8 @@ function acknowledge(api, run, record) {
   return state;
 }
 
-async function drive(adapter, opts) {
+async function drive(adapter, opts, api) {
   const { root, key, taskRef, mode } = opts;
-  const api = bridge(adapter.binary, root, key, taskRef);
   const { guard } = api;
   let run = opts.run;
   if (mode === "cancel") return revoke(api, run);
@@ -357,7 +405,8 @@ async function drive(adapter, opts) {
   if (mode === "status") {
     requireThat((!run && state.reason === "idle") || (state.run && (!run || state.run === run)),
       guardMessage(state.reason));
-    return status(state, opts, api);
+    const { record, hint, issue } = checkedStatus(state, opts, api);
+    return report(state, record, hint, opts, issue);
   }
   expect(state, mode === "resume" ? "active" : "consent", run);
   if (mode === "resume") run = state.run;
@@ -387,7 +436,7 @@ async function drive(adapter, opts) {
     deliverables: contexts?.deliverables, checks: opts.checks, run,
     reconcile: state.pending, next: state.next, step: state.step, steps: opts.steps,
     previousRounds: record.rounds !== opts.rounds ? record.rounds : undefined,
-    endpoint: grants.findLast(g => ["review", "commit", "finish", "archive"].includes(g)), scope: state.scope, initial,
+    endpoint: endpoint(grants), scope: state.scope, initial,
     notice: contexts?.deliveryError ? contexts.deliveryError.message + "。本次仅核实已执行的操作，不申请新许可。" :
       (contexts?.criteria.length === 0 ? "未识别到标准验收清单，独立复审将依据任务正文，无法逐项核对。请先检查 PRD。\n" : "") +
       (!opts.assertion ? "未设 --assertion。首次验证返回 1 时会保留改动，有可用失败行时可补充标识，否则请人工核查。\n" : "") +
@@ -411,7 +460,7 @@ async function drive(adapter, opts) {
     saveCheckpoint(state, scope, record);
   } else if (state.pending) {
     requireThat(!record.ledger || record.ledger === ledgerDigest(taskRef), "检查点后的评审记录有变动");
-    state = acknowledge(api, run, record);
+    state = acknowledge(api, state, record);
   } else if (saved.signature.includes(":") && record.completed?.revision + 1 === state.revision) {
     // 守卫已确认或暂停，但应答可能丢失。仅在用户确认恢复后补同一操作的幂等回执，
     // 否则旧评审未闭合会挡住下一轮的观察。查询不写回执，未决操作只能走上面的核对。
@@ -423,13 +472,17 @@ async function drive(adapter, opts) {
     checkCapabilities(state, opts, confirmedCapabilities);
     if (!closing(state.next)) checkResumeReview(state, opts, contexts, record);
   }
-  let stopped = false;
+  let stopped = false, revokeTimeout;
   function cancel() {
+    if (stopped) return;
     stopped = true;
-    try { revoke(api, run); } catch { console.error("撤权结果未知，请按原运行号核实"); }
+    try { revoke(api, run); } catch (error) {
+      if (error instanceof GuardTimeout) revokeTimeout = error;
+      else console.error("撤权结果未知，请按原运行号核实");
+    }
   }
-  process.once("SIGINT", cancel);
-  process.once("SIGTERM", cancel);
+  process.on("SIGINT", cancel);
+  process.on("SIGTERM", cancel);
   try {
     // 同一进程刚复审过的结果仍然有效。恢复到收尾时，先独占复验，不能消费提交许可。
     let mustCheck = mode === "resume" && closing(state.next);
@@ -489,7 +542,7 @@ async function drive(adapter, opts) {
       record.paused = Boolean(invalid);
       record.ledger = action === "archive" ? undefined : ledgerDigest(taskRef);
       saveCheckpoint(state, scope, record);
-      state = acknowledge(api, run, record);
+      state = acknowledge(api, state, record);
       report(state, record);
       if (mustCheck) {
         mustCheck = false;
@@ -511,6 +564,9 @@ async function drive(adapter, opts) {
       budget(state, opts, record);
       console.error("已达本次步数上限。在原绑定查看 status 后用 resume --current 接续，也可提供原参数和 --run", run);
     }
+  } catch (error) {
+    // 信号处理只记下超时。等在途进程退出后，再由前台统一核对撤权结果。
+    throw revokeTimeout ?? error;
   } finally {
     process.removeListener("SIGINT", cancel);
     process.removeListener("SIGTERM", cancel);
@@ -530,7 +586,7 @@ export function budget(state, opts, record) {
 }
 
 export async function runGoal(adapter) {
-  let opts;
+  let opts, api;
   try {
     const args = process.argv.slice(2);
     if (!args.length || ["--help", "-h"].includes(args[0])) {
@@ -563,13 +619,18 @@ export async function runGoal(adapter) {
     }
     const binary = adapter.binary || process.env.SPECRUNE_BIN || "specrune";
     opts = options(adapter.host, args, binary);
-    await drive({ ...adapter, binary }, opts);
+    api = bridge(binary, opts.root, opts.key, opts.taskRef);
+    await drive({ ...adapter, binary }, opts, api);
   } catch (error) {
-    const reason = error instanceof SyntaxError ? "响应或文件格式无效" :
+    const timeout = error instanceof GuardTimeout;
+    const reason = timeout ? error.message + "。" + timeoutHint(api, opts, error) :
+      error instanceof SyntaxError ? "响应或文件格式无效" :
       error.cmd || error.output ? "本地命令未成功，请核对任务绑定、Git 状态与 CLI 版本" : error.message.split("\n")[0];
     console.error("SpecRune Goal 停止", reason);
     if (opts && ["run", "resume"].includes(opts.mode)) {
-      console.error("检查进度", "specrune-" + adapter.host + "-goal status --context-key " + opts.key + " --task " + opts.taskRef);
+      const run = timeout && error.request.run;
+      console.error("检查进度", "specrune-" + adapter.host + "-goal status --context-key " + opts.key + " --task " + opts.taskRef +
+        (run ? " --run " + run : ""));
     }
     process.exitCode = 1;
   }

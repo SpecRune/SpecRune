@@ -143,9 +143,11 @@ func (a *App) hookServeHelp() {
 // 预算只能有一个来源，TS 侧不自带 deadline 常数。依据是「这个方法要付多少钱」：
 //   - session.context 要跑 BuildSessionContext（git status / for-each-ref / log），
 //     净成本约 372ms（req:injection-chain#budget-tier-background）。
+//   - goal.guard 在锁内同步保存授权进度，慢写可能超过默认时限。
 //   - 其余方法只做小范围文件操作；工作流记录的锁等待另有上限。
 var hookServeBudgets = map[string]time.Duration{
 	"session.context": 800 * time.Millisecond,
+	"goal.guard":      800 * time.Millisecond,
 }
 
 const hookServeDefaultBudget = 200 * time.Millisecond

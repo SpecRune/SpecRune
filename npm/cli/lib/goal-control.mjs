@@ -109,6 +109,14 @@ export function criteriaFromCLI(run, prd) {
   return reply.criteria;
 }
 
+export class GuardTimeout extends Error {
+  constructor(command, request) {
+    super("守卫超时");
+    this.command = command;
+    this.request = request;
+  }
+}
+
 export function bridge(binary, repoRoot, contextKey, taskRef) {
   const execute = client(binary, repoRoot);
   const flags = ["--repo", repoRoot, "--context-key", contextKey, "--json"];
@@ -133,7 +141,14 @@ export function bridge(binary, repoRoot, contextKey, taskRef) {
   }
   const capabilities = readCapabilities();
   function guard(command, fields = {}) {
-    const { decision: d } = rpc("goal.guard", { taskRef, command, ...fields });
+    let d;
+    try {
+      d = rpc("goal.guard", { taskRef, command, ...fields }).decision;
+    } catch (error) {
+      // 只有守卫的预算退出或进程超时才触发进度核对，不能混入其他子命令的失败。
+      if (error.status === 3 || error.code === "ETIMEDOUT") throw new GuardTimeout(command, fields);
+      throw error;
+    }
     requireThat(d && typeof d.reason === "string" && d.allow === (command === "begin" && d.reason === "reserved"),
       "守卫响应不完整");
     return d;
