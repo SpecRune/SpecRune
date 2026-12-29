@@ -584,6 +584,27 @@ verified.
 The check agent records ` + "`Candidate: green|red`" + ` for the round; the main session
 confirms it and records the final ` + "`Verdict: green|red`" + ` in ` + "`review.md`" + `.
 
+Fan-out read-only check: when the change is large, spans requirements/specs and
+engineering quality, the host can truly start two sub-agents concurrently, and
+dispatch is not inline, in the same round dispatch two fresh specrune-check
+sub-agents against one frozen diff and round: one lens requirements, one lens
+engineering. Before dispatch, assign every existing open/fixed finding to
+exactly one lead lens. Give both the task path, round, diff baseline, lens and
+read-only instruction. Both lenses are strictly read-only, return only their lens report
+and LensCandidate: green|red, and never write review.md, edit files, or write
+final Candidate/Verdict. The main session waits for both, checks coverage and
+that the diff did not change, then is the sole writer of review.md: it merges
+duplicates, records Mode: fan-out (requirements, engineering) with two lens
+candidates, and only then records Candidate and Verdict. A missing, failed,
+timed-out or partial lens makes the round ineligible for green: retry the
+missing lens or fall back to one full single check for that round, or record
+red and rerun. An edited file or changed diff invalidates the round: record
+red, discard the results, and start a new fresh round once the worktree is
+stable; never rescue it with a same-round single check. Small or single-dimension changes,
+inline checks, and hosts that cannot start the two sub-agents concurrently keep
+the single-check path above; never run two lenses sequentially and call it
+parallel.
+
 Never ask the user: after activation the loop runs to green. Three red rounds
 are a **strategy checkpoint**, not a handoff — if round 3 is still red, stop
 repeating the same approach: re-read ` + "`prd.md`" + `, the specs and the ledger, load

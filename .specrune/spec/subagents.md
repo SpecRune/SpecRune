@@ -24,7 +24,7 @@
 
 载体是 prompt 稳定段独立 sections 键 `specrune-dispatch`（与上下文段并列不合并：派发纪律与仓库上下文各自成段、互不连坐；宿主无 sections 时并入整段 system prompt——但拿不到宿主原 prompt 时只投消息不做整体替换，否则会清掉宿主指令）。**无论桥是否可用都必须注入**——派发指引不依赖二进制在场，它失效时子代理仍会自己去编译上下文并如实报缺口。
 
-内容（语义以 req:subagent-dispatch#subagent-dispatch 为准，措辞可随载体不同）：角色映射与任务前缀；research 触发线；拆大调查、可并行；research 派发前落 dispatch slip（无绑定任务时用 `--task <ref>`，报告证据卡回指它）；传任务号不贴文件内容；点名主会话技能；宿主回报失败或超时时读产物、如实转述，未完成的检查不得说成通过。固定角色集的角色定义前缀要同时给出项目安装与全局安装两处路径（只写前者在全局安装下指向空文件）。
+内容（语义以 req:subagent-dispatch#subagent-dispatch 为准，措辞可随载体不同）：角色映射与任务前缀；research 触发线；拆大调查、可并行；大改动且宿主支持并发时可用 fan-out 只读 check（两个 lens 并发，不能并发或小改动/inline 则单 check），同任务多 implement 与可写多 check 仍禁止；research 派发前落 dispatch slip（无绑定任务时用 `--task <ref>`，报告证据卡回指它）；传任务号不贴文件内容；点名主会话技能；宿主回报失败或超时时读产物、如实转述，未完成的检查不得说成通过。固定角色集的角色定义前缀要同时给出项目安装与全局安装两处路径（只写前者在全局安装下指向空文件）。
 
 验证：go test ./internal/cli（指引正文与 sections 键文本断言）。
 
@@ -86,7 +86,9 @@ DSH 集成是标准组合包：经插件管理器装进 profile 的 node_modules
 
 ## check 子代理的 review 轮次与账本边界 {#check-review-round-boundary}
 
-check 子代理只做**一轮** fresh 复审，循环由主会话驱动并自动跑到底（不再把账本交给用户）；账本格式、状态机、green 条件与策略检查点见 req:phase2-review#phase2-review-contract。
+check 子代理只做**一轮** fresh 复审，循环由主会话驱动并自动跑到底（不再把账本交给用户）；账本格式、状态机、green 条件与策略检查点见 req:phase2-review#phase2-review-contract。派发与并发归宿主工具：同任务多 implement、可写多 check 并发仍禁止，只有同一冻结 diff 上的两个只读 check 视角可并发。
+
+**单 check 模式**（默认，派发未点名 lens）：
 
 - 先逐条验证 `open` / `fixed` 旧 finding，再找新问题；同一问题沿用原 id，旧 finding 由 fresh check 关闭。
 - 新 finding 写入 `review.md`；角色不能写时返回主会话落账。
@@ -94,6 +96,12 @@ check 子代理只做**一轮** fresh 复审，循环由主会话驱动并自动
 - 改过代码/规范/任务工件的一轮不能判绿（写 `review.md` 不算），确认修好的标 `verified`——修复改变了运行时行为的 blocker/major 还要核对修复方留下的 `Proof:` 行（先红或变异，见 req:phase2-review#phase2-review-contract R7），check 只读证据不重做变异；修不完整的标 `reopened`。
 - 只报 `Candidate: green|red`：不写最终 `Verdict`、不宣布任务 green/finished、不运行 `specrune task finish`；主会话确认候选并负责收尾。
 
-四宿主模板与安装副本都必须带这段边界；specrune-review 技能是账本格式与 green 判定的权威。
+**fan-out 只读模式**（派发点名 `fan-out read-only` 与 lens `requirements` 或 `engineering`）：
+
+- 按 `phase2-review` R8 的视角职责工作（经 `check.jsonl` 读取），只复验主会话分配给本视角的旧 finding；`engineering` 默认执行检查命令，`requirements` 仅必要时运行针对性的只读命令。
+- 严格只读：不改源码、测试、规范、任务工件、模板或 `review.md`，不执行任何修复；只返回含 `Lens`、`Coverage`、`Existing findings`、`Findings`、`Checks` 与 `LensCandidate: green|red` 的视角报告。
+- 不写最终 `Candidate` / `Verdict`，不宣布 green/finished，不运行 `specrune task finish`，不互相派发；冻结 diff 变化、覆盖缺口、缺上下文或写文件时不得报 green，由主会话唯一写账本、合并冲突并裁决。
+
+四宿主模板与安装副本都必须带这段边界；`specrune-review` 技能保留单 check 的账本格式、候选与 green 规则，fan-out 的视角职责、报告与判定权威在 `phase2-review` R8。
 
 验证：go test ./internal/specrune（`TestReviewSkillSupportsCheckSubagent`）。
