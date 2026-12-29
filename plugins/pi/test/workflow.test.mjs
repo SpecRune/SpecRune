@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,7 +11,9 @@ const extension = new URL("../src/extension.ts", import.meta.url);
 
 // 与 bridge_parity.mjs 一样，SPECRUNE_BIN 指向 Node，让扩展在实际项目根运行 node hook-serve。
 const bridge = String.raw`
-const { appendFileSync, readFileSync } = require("node:fs");
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+// POSIX 入口直接链接到 Node，argv0 保留实际启动的链接路径。
+if (process.argv0 === require("node:path").resolve("bin", "specrune")) writeFileSync("used-path", "path");
 let buf = Buffer.alloc(0);
 process.stdin.on("data", chunk => {
   buf = Buffer.concat([buf, chunk]);
@@ -190,7 +192,7 @@ test("Pi 工作流回执", { skip: !ts && "加载 TS 需 Node ≥ 22.6 开启 --
       await s.settle();
       assert.deepEqual(s.records().map(r => r.kind), ["active", "begin", "end", "stop"]);
 
-      // 用 PATH 垫片留下标记，区分同样返回成功的显式覆盖、PATH 和受管路径。
+      // 用 PATH 入口留下标记，区分同样返回成功的显式覆盖、PATH 和受管路径。
       const bin = join(root, "bin");
       mkdirSync(bin);
       const used = join(root, "used-path");
@@ -198,7 +200,7 @@ test("Pi 工作流回执", { skip: !ts && "加载 TS 需 Node ≥ 22.6 开启 --
       if (process.platform === "win32") {
         writeFileSync(join(bin, "specrune.cmd"), `@echo off\r\necho path>used-path\r\n"${process.execPath}" %*\r\n`);
       } else {
-        writeFileSync(join(bin, "specrune"), `#!/bin/sh\necho path >used-path\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+        symlinkSync(process.execPath, join(bin, "specrune"));
       }
       process.env.PATH = bin;
       process.env.SPECRUNE_BIN = process.execPath;
@@ -240,7 +242,7 @@ test("Pi 工作流回执", { skip: !ts && "加载 TS 需 Node ≥ 22.6 开启 --
         const bin = join(base, pkg, "bin", cliBinaryName(process.platform));
         mkdirSync(dirname(bin), { recursive: true });
         if (process.platform === "win32") copyFileSync(process.execPath, bin);
-        else writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+        else symlinkSync(process.execPath, bin);
 
         const native = join(home, "native.ts");
         const managed = join(root, ".pi", EXTENSION_REL);
