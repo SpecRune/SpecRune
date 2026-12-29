@@ -1,0 +1,29 @@
+{
+  "id": "pi-workflow-test-entry",
+  "name": "pi-workflow-test-entry",
+  "title": "稳定 Pi 工作流测试的模拟 CLI 入口",
+  "description": "避免 POSIX 临时脚本慢启动造成 Pi 上下文和回执用例误报。保留产品代码、所有时限和断言。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "52mzd",
+  "assignee": "52mzd",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-30",
+  "branch": "feature/specrune-goal-workflow",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "0c1fd4740754d696837fe37741fe2ea4e62e5f20",
+  "pr_url": "https://github.com/SpecRune/SpecRune/pull/224",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "仅一个 Pi 测试文件，两处临时 CLI 使用相同的 Node 模拟程序及断言，适合同一轮验证。",
+  "relatedFiles": [
+    "plugins/pi/test/workflow.test.mjs"
+  ],
+  "notes": "",
+  "meta": {}
+}
