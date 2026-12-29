@@ -41,6 +41,12 @@ func TestProjectInstallRefusesLegacyGlobalOwner(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "只启用一种 scope") {
 		t.Fatalf("旧全局清单仍拥有 pi 时应拒绝 project，实际 %v", err)
 	}
+	if !strings.Contains(err.Error(), "skills migrate --scope project") || strings.Contains(err.Error(), "skills remove") {
+		t.Fatalf("旧全局布局应提示可执行的 migrate 路径，实际 %v", err)
+	}
+	if _, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeProject, Dir: project}); err != nil {
+		t.Fatalf("提示的 migrate 应能解除冲突: %v", err)
+	}
 }
 
 func TestProjectInstallRefusesDshCustomGlobal(t *testing.T) {
@@ -51,6 +57,15 @@ func TestProjectInstallRefusesDshCustomGlobal(t *testing.T) {
 	_, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeProject, Dir: project, SkillsDir: custom})
 	if err == nil || !strings.Contains(err.Error(), "只启用一种 scope") {
 		t.Fatalf("DSH 自定义全局根仍拥有技能时应拒绝 project，实际 %v", err)
+	}
+	if !strings.Contains(err.Error(), "--skills-dir") {
+		t.Fatalf("DSH 自定义目录冲突提示应带 --skills-dir，实际 %v", err)
+	}
+	if _, err := RemoveSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, Dir: project, SkillsDir: custom}); err != nil {
+		t.Fatalf("提示的 remove 应能解除冲突: %v", err)
+	}
+	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeProject, Dir: project, SkillsDir: custom}); err != nil {
+		t.Fatalf("移除自定义全局技能后 project 应可安装: %v", err)
 	}
 }
 
@@ -127,6 +142,34 @@ func TestMigrateGlobalToProjectLegacyOwner(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(legacyRoot, GlobalSkillsManifestName)); !os.IsNotExist(err) {
 		t.Fatalf("旧全局清单应删除，实际 %v", err)
+	}
+}
+
+func TestMigrateGlobalToProjectDshCustomDir(t *testing.T) {
+	skillsTestHome(t)
+	custom := filepath.Join(t.TempDir(), "custom-dsh")
+	project := skillsTestProject(t)
+	if _, err := InstallSkills(SkillsOptions{Adapter: "dsh", Scope: SkillsScopeGlobal, SkillsDir: custom}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeProject, Dir: project, SkillsDir: custom}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, ok, err := LoadSkillsManifest(ProjectSkillsManifestPath(project))
+	if err != nil || !ok {
+		t.Fatalf("项目清单应存在: ok=%v err=%v", ok, err)
+	}
+	if len(manifest.Adapters) != 1 || manifest.Adapters[0] != "dsh" {
+		t.Fatalf("项目清单应迁入 dsh，实际 %#v", manifest.Adapters)
+	}
+	if _, err := os.Stat(filepath.Join(custom, GlobalSkillsManifestName)); !os.IsNotExist(err) {
+		t.Fatalf("迁移完成后自定义全局清单应删除，实际 %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(custom, "specrune-next", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatalf("迁移完成后自定义全局技能应删除，实际 %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, SharedSkillDir, "specrune-next", "SKILL.md")); err != nil {
+		t.Fatalf("项目应写入 dsh 技能: %v", err)
 	}
 }
 
