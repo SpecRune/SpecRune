@@ -1,7 +1,6 @@
 # SpecRune 构建任务（go-task / task）。
 #
-# 核心 CLI 在 core/ 内构建，OUT 相对该目录。Codex Goal 在自己的 Go 模块内构建，
-# 由 npm stage 写入插件产物，不改变核心 CLI 的六个平台包。
+# 所有 Go 代码在 core/ 内构建，OUT 相对该目录。
 # 版本号唯一来源是 git tag（git describe --tags，见 vars.VERSION），
 # 构建时经 -ldflags 注入 main.version（见 core/cmd/specrune/main.go）。
 version: '3'
@@ -55,7 +54,7 @@ tasks:
       - node npm/stage.mjs --tag {{.VERSION}}
 
   goal:test:cli:
-    # 两个进程测试共用本次源码的 CLI，不读取用户安装，也不替换常规构建产物。
+    # 终端、npm 启动器和宿主测试共用本次源码的 CLI，不读取用户安装，也不替换常规构建产物。
     internal: true
     run: once
     cmds:
@@ -67,17 +66,7 @@ tasks:
     cmds:
       - task: goal:test:cli
       - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" node --test npm/cli/test/goal-e2e.test.mjs
-      - node --test npm/cli/test/workflow-receipts.test.mjs npm/cli/test/goal.test.mjs npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs npm/cli/test/goal-deliverables.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
-
-  codex:goal:test:
-    desc: 检查独立的 Codex Goal 模块并生成当前平台的测试程序
-    platforms: [darwin/arm64, darwin/amd64, linux/arm64, linux/amd64]
-    dir: plugins/codex
-    cmds:
-      - go -C goal-runtime vet ./...
-      - task: goal:test:cli
-      - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" go -C goal-runtime test -count=1 ./...
-      - node build-goal.mjs
+      - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" node --test npm/cli/test/workflow-receipts.test.mjs npm/cli/test/goal.test.mjs npm/cli/test/goal-resume.test.mjs npm/cli/test/goal-reliable.test.mjs npm/cli/test/goal-deliverables.test.mjs npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs npm/cli/test/plugin-exports.test.mjs
 
   plugins:test:
     desc: 插件包测试（OpenCode / Pi / DSH / Codex 安装器 e2e 与状态文件）
@@ -90,8 +79,8 @@ tasks:
       # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs plugins/dsh/test/bridge-timeout-count.test.mjs plugins/dsh/test/hook-bridge.test.mjs
-      - task: codex:goal:test
-      - node --test plugins/codex/test/goal-install.test.mjs plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
+      - task: goal:test:cli
+      - SPECRUNE_TEST_BIN="{{.ROOT_DIR}}/bin/goal-test/specrune{{exeExt}}" node --test plugins/codex/test/goal-install.test.mjs plugins/codex/test/goal-upgrade.test.mjs plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
 
   lint:
     desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）

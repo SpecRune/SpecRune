@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -449,21 +450,11 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
     assert.equal(fs.existsSync(path.join(dshDir, removed)), false, `DSH 产物不应保留 ${removed}`);
   }
   const codexDir = path.join(outDir, "specrune-codex");
-  const targets = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
-  const native = path.join(codexDir, "native");
-  assert.deepEqual(fs.readdirSync(native).sort(), targets);
-  for (const platform of targets) {
-    const exe = path.join(native, platform, "specrune-goal");
-    const stat = fs.statSync(exe);
-    assert.ok(stat.isFile() && stat.size > 0, `缺少 Goal 程序 ${platform}`);
-    if (!isWindows) assert.notEqual(stat.mode & 0o111, 0);
-    if (platform === process.platform + "-" + process.arch) {
-      const result = spawnSync(exe, ["--version"], { encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout.trim(), "specrune-goal 1.2.3");
-    }
+  const codex = readJson(path.join(codexDir, "package.json"));
+  for (const entry of ["native", "goal-runtime", "build-goal.mjs", "goal/specrune-goal/scripts"]) {
+    assert.ok(!codex.files.includes(entry), `Codex 包不应声明 ${entry}`);
+    assert.equal(fs.existsSync(path.join(codexDir, entry)), false, `Codex 包不应携带 ${entry}`);
   }
-  assert.equal(fs.existsSync(path.join(codexDir, "goal-runtime")), false);
   assert.deepEqual(
     fs.readFileSync(path.join(codexDir, "assets", "specrune.svg")),
     fs.readFileSync(path.join(dshDir, "icon.svg")),
@@ -640,6 +631,98 @@ test("启动器透传参数、继承 stdio、注入 SPECRUNE_LAUNCHER", launcher
   const payload = JSON.parse(result.stdout.trim());
   assert.deepEqual(payload.argv, ["alpha", "--beta=1", "带空格 的值"]);
   assert.equal(payload.launcher, "npm");
+});
+
+const goalTests = {
+  skip: !["darwin", "linux"].includes(process.platform) && "原生 Goal 使用 POSIX 目录锁",
+};
+
+function makeGoalLauncherTree(t) {
+  const tree = makeLauncherTree(t, { withBinary: false });
+  fs.chmodSync(launcherPath(tree), 0o755);
+  const cli = path.join(tree.root, "node_modules", currentTarget.package, currentTarget.binary);
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  if (process.env.SPECRUNE_TEST_BIN) fs.copyFileSync(process.env.SPECRUNE_TEST_BIN, cli);
+  else {
+    const build = spawnSync("go", ["build", "-o", cli, "./cmd/specrune"], {
+      cwd: path.join(npmDir, "..", "core"), encoding: "utf8",
+    });
+    assert.equal(build.status, 0, build.stderr);
+  }
+  return { ...tree, cli };
+}
+
+for (const source of ["npm", "native"]) {
+  test(`bundle --cli 导出的 Goal Hook 只识别选定的 ${source} 入口和常规命令`, goalTests, (t) => {
+    const tree = makeGoalLauncherTree(t);
+    const root = fs.realpathSync(tree.root);
+    const selected = path.join(tree.root, "selected tool");
+    const other = path.join(tree.root, "other", "selected tool");
+    fs.symlinkSync(source === "npm" ? launcherPath(tree) : tree.cli, selected);
+    fs.mkdirSync(path.dirname(other));
+    fs.symlinkSync(process.execPath, other);
+    const out = path.join(root, "bundle");
+    const options = {
+      cwd: root, encoding: "utf8", timeout: 10_000,
+      env: { PATH: path.dirname(process.execPath), HOME: root, USERPROFILE: root, SPECRUNE_NO_UPDATE: "1", SPECRUNE_BIN: other },
+    };
+    const bin = path.join(npmDir, "..", "plugins/codex/bin/specrune-codex.mjs");
+    const exported = spawnSync(process.execPath, [bin, "bundle", "--out", out, "--cli", selected], options);
+    assert.equal(exported.status, 0, exported.stderr);
+    const hook = readJson(path.join(out, "hooks/hooks.json")).hooks.PreToolUse[0].hooks[0].command;
+    const session = "test-thread";
+    const digest = createHash("sha256").update(session).digest("hex");
+    const receipt = path.join(root, ".specrune/.runtime/codex-goal", digest + ".json");
+    fs.mkdirSync(path.dirname(receipt), { recursive: true });
+    writeJson(receipt, { phase: "running", contextKey: "codex_" + session });
+    for (const [command, deny] of [
+      [`"${selected}" task finish`, true],
+      [`"${selected}" task archive --help`, false],
+      [`"${other}" task finish`, false],
+      ["specrune task finish", true],
+      [`"${launcherPath(tree)}" task finish`, true],
+      [`"${tree.cli}" task finish`, true],
+    ]) {
+      const input = JSON.stringify({
+        hook_event_name: "PreToolUse", tool_name: "Bash", cwd: root, session_id: session, tool_input: { command },
+      });
+      const result = spawnSync("/bin/sh", ["-c", hook], { ...options, input });
+      assert.equal(result.status, 0, result.stderr);
+      if (!deny) assert.equal(result.stdout, "", command);
+      else {
+        const decision = JSON.parse(result.stdout || "{}").hookSpecificOutput;
+        assert.equal(decision?.permissionDecision, "deny", command);
+        if (source === "npm") assert.ok(decision.permissionDecisionReason.includes(fs.realpathSync(tree.cli)));
+      }
+    }
+  });
+}
+
+test("npm 启动器只给安装锁传递目录，退出后安装器继续持锁", goalTests, (t) => {
+  const tree = makeGoalLauncherTree(t);
+  const { cli } = tree;
+  const lock = (bin, fd, ...args) => spawnSync(bin, [...args, "goal", "_install-lock"], {
+    cwd: tree.root, encoding: "utf8", timeout: 10_000,
+    env: { PATH: process.env.PATH, HOME: tree.root, SPECRUNE_NO_UPDATE: "1" },
+    stdio: ["ignore", "pipe", "pipe", fd],
+  });
+  const missing = runLauncher(tree, ["goal", "_install-lock"], { HOME: tree.root, SPECRUNE_NO_UPDATE: "1" });
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, "");
+  assert.match(missing.stderr, /安装锁/);
+  assert.doesNotMatch(missing.stderr, /\n\s+at /);
+  const owner = fs.openSync(tree.root, "r");
+  const other = fs.openSync(tree.root, "r");
+  t.after(() => fs.closeSync(other));
+  try {
+    const viaNpm = lock(process.execPath, owner, launcherPath(tree));
+    assert.equal(viaNpm.status, 0, viaNpm.stderr);
+    assert.equal(viaNpm.stdout.trim(), "locked");
+    assert.equal(lock(cli, other).status, 1, "真实 CLI 必须与 npm 入口互斥");
+  } finally {
+    fs.closeSync(owner);
+  }
+  assert.equal(lock(cli, other).status, 0, "安装器关闭目录后必须释放锁");
 });
 
 test("启动器逐字透传退出码", launcherTests, (t) => {

@@ -64,7 +64,7 @@
 5. Pi 扩展（Pi 原生包或受管的项目与全局入口）：会话开场提示、逐轮注入（稳定内容进 system prompt、逐轮变化走 message 保前缀缓存；派发指引进独立段）、给 bash 带会话标识；**不注册任何模型工具**，CLI 调用全部异步（禁止同步调子进程）。
 6. 子代理派发（implement / check / research）走宿主派发工具，识别与降级正确（探不到就明说、不幻觉工具），子代理按角色定义自行编译上下文，子会话内闸门生效。
 7. ~~只读控制台 / 只读 API~~ — 已废弃并整体删除，本仓库零网络服务面（编号保留）。
-8. **多平台宿主适配** — CLI 核心平台无关，只保留会话身份识别（环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询；Pi / OpenCode / DSH / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件按范围写入宿主目录；两宿主改由同一座 `hook-serve` stdio 桥承载逐轮注入（req:architecture#injection-bridge-process-shape）。
+8. **多平台宿主适配** — 任务规则由主 CLI 提供。Pi、OpenCode、DSH 和 Codex 的插件负责宿主接入、代理定义和安装。Pi 和 OpenCode 经 `hook-serve` stdio 桥注入上下文（req:architecture#injection-bridge-process-shape）。Codex 会话事件和原生 Goal 也使用主 CLI，见 req:codex-host#codex-native-plugin。
 9. **`mem` 跨平台历史会话检索** — 读各宿主本地会话记录（JSONL / SQLite），提供 list / search（加权讨论广度优先、同广度密度破平，req:mem-search-scoring#mem-search-scoring）/ context / extract / projects；SQLite 宿主经内嵌 Node 脚本（`node:sqlite`，需 Node 22.13+）读取，Node 不可用告警跳过且不影响 JSONL 宿主；核心不链接 SQLite 驱动。
 10. ~~多 Agent channel 运行时~~ — 已移除（编号保留）。
 11. **生命周期管理** — `update`（三向合并：用户改过的文件逐个询问；交互选项覆盖/跳过/生成 .new 副本并可全部生效，批处理走 dry-run/force/skip-all/create-new；路径迁移默认纳入计划，重命名/删除类逐项询问，选项先备份再执行（默认）/直接执行/跳过；只剩迁移冲突时必须明确提示需手工处理且版本戳照常推进）、`uninstall`（移除全部写入文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原）。共享纪律：交互式确认、先备份再写、dry-run 真的不写。

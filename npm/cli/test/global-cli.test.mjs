@@ -268,6 +268,30 @@ test("ensureGlobalCli：够新就直接用，不碰 npm", (t) => {
   assert.equal(h.warnCount(), 0);
 });
 
+test("ensureGlobalCli：仅将实际补装或升级交给宿主先检查，可以阻止 npm 写入", (t) => {
+  const bin = writeBin(t, tempDir(t), "specrune");
+  for (const current of [undefined, bin]) {
+    const env = cleanEnv(t, { SPECRUNE_BIN: current });
+    const spawnSync = fakeSpawn({ "--version": () => ({ status: 0, stdout: "0.9.0\n" }) });
+    const { ctx } = makeCtx({ env, spawnSync, tty: true });
+    const checked = [];
+    ctx.beforeGlobalCliChange = (path) => {
+      checked.push(path);
+      throw Error("宿主拒绝");
+    };
+    assert.throws(() => ensureGlobalCli("1.0.0", ctx), /宿主拒绝/);
+    assert.deepEqual(checked, [current]);
+    assert.equal(spawnSync.calls.some(({ args }) => args[0] === "install"), false);
+  }
+  for (const [required, dryRun, CI] of [["0.9.0"], ["1.0.0", true], ["1.0.0", false, "1"]]) {
+    const env = cleanEnv(t, { SPECRUNE_BIN: bin, CI });
+    const spawnSync = fakeSpawn({ "--version": () => ({ status: 0, stdout: "0.9.0\n" }) });
+    const { ctx } = makeCtx({ env, spawnSync, tty: true, dryRun });
+    ctx.beforeGlobalCliChange = () => assert.fail("只读探测不应触发宿主检查");
+    assert.equal(ensureGlobalCli(required, ctx).path, bin);
+  }
+});
+
 test("ensureGlobalCli：已装更高版本不降级", (t) => {
   const bin = writeBin(t, tempDir(t), "specrune");
   const spawnSync = fakeSpawn({ "--version": () => ({ status: 0, stdout: "2.0.0\n", stderr: "" }) });

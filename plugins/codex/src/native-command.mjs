@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { configView } from "./native-config.mjs";
 import { codexPlugin, pluginId } from "./native-plugin.mjs";
+import { supportsGoal } from "./bundle.mjs";
+import { defaultHooks, hookCommandForBinary } from "./session-hooks.mjs";
 
 export const pluginUsage = `specrune-codex plugin — 管理当前用户的原生 Hooks 和受支持平台上的 Goal
   specrune-codex plugin install   [--dry-run]
@@ -103,7 +105,7 @@ function readGoalReceipt(file) {
 
 export function checkActiveGoal(root, locks) {
   // 首次 pin 尚未创建回执目录。先锁工作树根，再与既有运行时及其子进程共享目录锁。
-  // 只有显式预览传 null。直接调用底层 adapter 也不能跳过互斥。
+  // 只读预览和首次补装 CLI 前的预检传 null。直接调用底层 adapter 也不能跳过互斥。
   if (locks === undefined) throw Error("缺少 Goal 工作树锁，请通过 Codex 安装器执行");
   locks?.acquire(root);
   let dir = root;
@@ -127,10 +129,11 @@ export function checkActiveGoal(root, locks) {
   }
 }
 
-// 识别现行 Go 与旧 Python 处理器。具体归属仍由项目清单精确校验。
+// 识别 CLI 和旧版处理器以防重复注入。具体归属仍由项目清单精确校验。
 export function isGoalHookCommand(command) {
   return typeof command === "string" &&
-    /(?:^|[/\\])skills[/\\]specrune-goal[/\\]scripts[/\\](?:hook\.py|specrune-goal)\b/.test(command);
+    (/(?:^|[/\\])skills[/\\]specrune-goal[/\\]scripts[/\\](?:hook\.py|specrune-goal)\b/.test(command) ||
+      /(?:^|\s)(?:specrune|\/\S+|"(?:\\.|[^"\\])+"|'[^']+')\s+goal\s+hook\b/.test(command));
 }
 
 // 文件模式遇到语法错误时保留原文并告警。语法合法但有歧义的文件必须阻止写入。
@@ -170,9 +173,10 @@ export function checkHookSources({
       for (const group of groups) {
         if (!Array.isArray(group?.hooks)) continue;
         for (const entry of group.hooks) {
-          if (/\bcodex-hook\b/.test(entry?.command) && !(dir === root && ownsFileHook?.(entry, event, group)))
+          const goal = isGoalHookCommand(entry?.command);
+          if (!goal && /\bcodex-hook\b/.test(entry?.command) && !(dir === root && ownsFileHook?.(entry, event, group)))
             throw Error("已有 codex-hook，请先处理以免重复注入。配置文件 " + path);
-          if (isGoalHookCommand(entry?.command) && !(allowProjectGoal && dir === root && event === "PreToolUse"))
+          if (goal && !(allowProjectGoal && dir === root && event === "PreToolUse"))
             throw Error("已有 Goal Hook，请先处理以免重复注入。配置文件 " + path);
         }
       }
@@ -207,7 +211,7 @@ export function nativeEnvironment(env) {
   return { ...env, PATH: dirs.join(delimiter) };
 }
 
-export function nativeHooks({ root, version, cli, env, defaultHooks, hookCommandForBinary }) {
+export function nativeHooks({ root, version, cli, env }) {
   const codex = codexExecutable(env.PATH.split(delimiter).filter(Boolean));
   const hooks = cli && isAbsolute(cli) && executable(cli)
     ? JSON.parse(defaultHooks(hookCommandForBinary(cli)))
@@ -226,7 +230,7 @@ export function nativeHooks({ root, version, cli, env, defaultHooks, hookCommand
   };
 }
 
-export function pluginCommand(args, { core, locks, version, defaultHooks, hookCommandForBinary, sameRoot }) {
+export function pluginCommand(args, { core, locks, version, sameRoot }) {
   const [verb, flag] = args;
   if (args.length === 1 && ["-h", "--help"].includes(verb)) {
     console.log(pluginUsage);
@@ -241,14 +245,16 @@ export function pluginCommand(args, { core, locks, version, defaultHooks, hookCo
     return 2;
   }
   const root = userRoot();
+  const env = nativeEnvironment(process.env);
+  const locate = () => core.resolveGlobalCli({ env, exists: executable })?.path;
+  const cli = verb !== "status" && !flag && supportsGoal()
+    ? locks.select(env, locate)
+    : verb === "uninstall" ? undefined : locate();
   if (verb !== "status") checkVisibleGoals(process.cwd(), flag ? null : locks);
   if (verb === "install") {
     checkHookSources({ root, cwd: process.cwd(), sameRoot });
   }
-  const env = nativeEnvironment(process.env);
-  const cli =
-    verb === "uninstall" ? undefined : core.resolveGlobalCli({ env, exists: executable })?.path;
-  const plugin = nativeHooks({ root, version, cli, env, defaultHooks, hookCommandForBinary });
+  const plugin = nativeHooks({ root, version, cli: verb === "uninstall" ? undefined : cli, env });
   const { installed, incomplete, path, goal } = plugin;
   if (verb === "status") {
     if (flag === "--json") console.log(JSON.stringify({ pluginId, installed, incomplete, path, goal }));
@@ -268,7 +274,7 @@ export function pluginCommand(args, { core, locks, version, defaultHooks, hookCo
     );
     console.log(goal.supported
       ? "包含 specrune-goal 技能和 Bash PreToolUse。"
-      : "当前平台没有 Goal 原生程序，仅安装三个会话事件。");
+      : "当前平台不支持原生 Goal，仅安装三个会话事件。");
     console.log("请在 Codex /hooks 中核对并信任这些事件，再新开会话。其他项目如有旧版注册，请先清理。");
   }
   return 0;

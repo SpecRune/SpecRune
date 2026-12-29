@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cliCommand, defaultHooks, goalHook, hookCommandForBinary } from "./session-hooks.mjs";
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const usage = "specrune-codex bundle --out <新目录> [--cli <specrune 绝对路径>]";
@@ -18,20 +19,26 @@ export const manifestFile = ".codex-plugin/plugin.json";
 export const hooksFile = "hooks/hooks.json";
 export const iconFile = "assets/specrune.svg";
 const skill = "skills/specrune-goal/";
-export const executable = skill + "scripts/specrune-goal";
-export const goalFiles = [skill + "SKILL.md", skill + "agents/openai.yaml", executable];
+export const goalFiles = [skill + "SKILL.md", skill + "agents/openai.yaml"];
 
-export function goalBinaryPath({ platform, arch } = process) {
-  if (!["darwin", "linux"].includes(platform) || !["arm64", "x64"].includes(arch)) return null;
-  return join(pkg, "native", platform + "-" + arch, "specrune-goal");
+export function supportsGoal({ platform, arch } = process) {
+  return ["darwin", "linux"].includes(platform) && ["arm64", "x64"].includes(arch);
+}
+
+export function goalSkill(cli, namespaced = false) {
+  const source = readFileSync(join(pkg, "goal/specrune-goal/SKILL.md"), "utf8");
+  const body = namespaced ? source.replaceAll("$specrune-goal", "$specrune:specrune-goal") : source;
+  const command = cliCommand(cli);
+  // 路径包含反引号时，保留 Markdown 代码范围和 shell 所需的转义。
+  const fence = command.includes("`") ? "``" : "`";
+  return body.replace(/`specrune ([^`\n]+)`/g, (_, args) => fence + command + " " + args + fence);
 }
 
 export function pluginFile(data, mode = 0o600) {
   return { data: Buffer.isBuffer(data) ? data : Buffer.from(data), mode };
 }
 
-export function pluginFiles(version, template, host = process) {
-  const binary = goalBinaryPath(host);
+export function pluginFiles(version, template, cli, host = process) {
   const icon = "./" + iconFile;
   const hooks = { ...template.hooks };
   const manifest = {
@@ -48,26 +55,16 @@ export function pluginFiles(version, template, host = process) {
     },
   };
   const files = { [iconFile]: pluginFile(readFileSync(join(pkg, iconFile))) };
-  if (binary) {
+  if (supportsGoal(host)) {
     const source = join(pkg, "goal/specrune-goal");
-    const instructions = readFileSync(join(source, "SKILL.md"), "utf8");
-    const info = lstatSync(binary, { throwIfNoEntry: false });
-    if (!info?.isFile() || !info.size)
-      throw Error("缺少 Goal 原生程序，请重新安装完整的 specrune-codex 包：" + binary);
-    files[skill + "SKILL.md"] = pluginFile(
-      instructions.replaceAll("$specrune-goal", "$specrune:specrune-goal"),
-    );
+    files[skill + "SKILL.md"] = pluginFile(goalSkill(cli, true));
     files[skill + "agents/openai.yaml"] = pluginFile(readFileSync(join(source, "agents/openai.yaml")));
-    files[executable] = pluginFile(readFileSync(binary), 0o755);
     manifest.skills = "./skills/";
     manifest.interface.shortDescription = "规划、评审和归档已授权的 SpecRune 任务";
     manifest.interface.category = "Productivity";
     manifest.interface.developerName = "SpecRune";
     manifest.description = "SpecRune 会话上下文、工作流与单任务 Goal";
-    hooks.PreToolUse = [{
-      matcher: "Bash",
-      hooks: [{ type: "command", command: '"${PLUGIN_ROOT}/' + executable + '" hook', timeout: 5 }],
-    }];
+    hooks.PreToolUse = [{ matcher: "Bash", hooks: [goalHook(cli)] }];
   }
   return {
     [manifestFile]: pluginFile(JSON.stringify(manifest, null, 2) + "\n"),
@@ -89,16 +86,8 @@ export function exportBundle(out, cli) {
   if (lstatSync(out, { throwIfNoEntry: false })) throw new Error("输出路径已存在 " + out);
   if (cli && (!isAbsolute(cli) || /[\r\n]/.test(cli))) throw new Error("需要本机 CLI 绝对路径");
   const { version } = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
-  const hooks = JSON.parse(readFileSync(join(pkg, "hooks.json"), "utf8"));
-  if (cli) {
-    const quoted = '"' + cli.replace(/["$\\\x60]/g, "\\$&") + '"';
-    for (const groups of Object.values(hooks.hooks)) {
-      for (const group of groups) for (const entry of group.hooks) {
-        if (entry.command === "specrune codex-hook") entry.command = quoted + " codex-hook";
-      }
-    }
-  }
-  const files = pluginFiles(version, hooks);
+  const hooks = JSON.parse(defaultHooks(hookCommandForBinary(cli)));
+  const files = pluginFiles(version, hooks, cli);
   const temp = mkdtempSync(join(dirname(out), ".specrune-bundle-"));
   try {
     writeTree(temp, files);

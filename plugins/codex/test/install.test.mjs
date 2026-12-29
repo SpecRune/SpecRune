@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
-  cpSync,
+  copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -22,10 +23,12 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildGoal } from "../build-goal.mjs";
+import { copyPackage, posixGoal, supported, testCli } from "./shared-cli.mjs";
 import { shim as codexShim } from "./fake-codex.mjs";
+import { prepareHostGoal } from "../src/goal-install.mjs";
+import { GoalLocks } from "../src/goal-lock.mjs";
 
 import {
   HOOK_COMMAND,
@@ -66,37 +69,7 @@ function projectDir(prefix) {
   return dir;
 }
 
-// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。
-// 所有 e2e 都从隔离副本启动，仓库里有没有装依赖都不影响断言。
-function copyPackage(dir) {
-  cpSync(PKG_ROOT, dir, {
-    recursive: true,
-    filter: (src) => !/^(?:node_modules|test|goal-runtime|native)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
-  });
-  return dir;
-}
-
-// 共享安装核心的仓库内唯一出处。插件包发布时 stage 把它复制成包内
-// lib/installer-core.mjs；仓库源码里没有这份副本，隔离副本必须自己补上，
-// 否则安装器会正确地报「插件包不完整」。
-const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
-
-function provideInstallerCore(pkgDir) {
-  const dir = join(pkgDir, "lib");
-  mkdirSync(dir, { recursive: true });
-  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的出处），
-  // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
-  for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
-    cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
-  }
-}
-
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));
-provideInstallerCore(INSTALLER_ROOT);
-const target = process.platform + "-" + process.arch;
-const supported = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].includes(target);
-const posixGoal = { skip: !supported && "Goal does not ship a binary for this target" };
-if (supported) buildGoal(INSTALLER_ROOT, PKG_VERSION, [target]);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
 
 // 不注入的话，干净的 CI runner 上这些用例全红，而开发机上全绿——同一个文件两种
@@ -133,6 +106,9 @@ function run(args, opts = {}) {
   const env = {
     ...process.env,
     SPECRUNE_BIN: "",
+    SPECRUNE_REPO: "",
+    SPECRUNE_NO_UPDATE: "1",
+    SPECRUNE_AUTO_UPDATE: "0",
     HOME: home,
     USERPROFILE: home,
     CODEX_HOME: "",
@@ -237,7 +213,10 @@ process.exit(Number(process.env.SPECRUNE_FAKE_CLI_EXIT || 0));
     return cmd;
   }
   const shim = join(dir, "specrune");
-  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, "utf8");
+  // 只替身化 init、技能和版本。目录 fd 3 与 Hook 走主 CLI 的实际命令。
+  const quote = (file) => "'" + file.replaceAll("'", "'\"'\"'") + "'";
+  const goal = supported ? `if [ "$1" = goal ]; then exec ${quote(testCli())} "$@"; fi\n` : "";
+  writeFileSync(shim, `#!/bin/sh\n${goal}exec ${quote(process.execPath)} ${quote(script)} "$@"\n`, "utf8");
   chmodSync(shim, 0o755);
   return shim;
 }
@@ -390,10 +369,9 @@ test("全新项目安装：落 agents、hooks 与状态，不写全局配置", (
   }
   const hooks = readJson(join(project, ".codex", "hooks.json"));
   if (supported) {
-    const path = join(realpathSync(project), ".codex/skills/specrune-goal/scripts/specrune-goal");
     assert.deepEqual(hooks.hooks.PreToolUse, [{
       matcher: "Bash",
-      hooks: [{ type: "command", command: "'" + path + "' hook", timeout: 5 }],
+      hooks: [{ type: "command", command: JSON.stringify(DEFAULT_CLI) + " goal hook", timeout: 5 }],
     }]);
     delete hooks.hooks.PreToolUse;
   }
@@ -688,7 +666,7 @@ test("全新裸命令使用原生插件和全局资产，预览、重装、修�
   if (supported) {
     assert.equal(cached.hooks.PreToolUse.length, 1);
     assert.equal(cached.hooks.PreToolUse[0].matcher, "Bash");
-    assert.match(cached.hooks.PreToolUse[0].hooks[0].command, /specrune-goal" hook$/);
+    assert.equal(cached.hooks.PreToolUse[0].hooks[0].command, JSON.stringify(DEFAULT_CLI) + " goal hook");
     delete cached.hooks.PreToolUse;
   }
   assert.deepEqual(cached, JSON.parse(defaultHooks(expectedHookCommandFor(DEFAULT_CLI))));
@@ -700,7 +678,7 @@ test("全新裸命令使用原生插件和全局资产，预览、重装、修�
   assert.equal(active.hooks.incomplete, false);
   assert.equal(active.skills.scope, "global");
   if (supported) {
-    assert.deepEqual(active.goal, { supported: true, installed: true, hook: true, runtime: "go" });
+    assert.deepEqual(active.goal, { supported: true, installed: true, hook: true, runtime: "cli" });
   }
 
   invoke(["install"]);
@@ -1082,18 +1060,26 @@ test("项目旧副本清理保留用户根下的同名二进制", () => {
   assert.equal(readFileSync(binary, "utf8"), "user CLI");
 });
 
-test("项目旧副本清理预览和实际卸载只删除旧二进制并回收空目录", () => {
+test("项目旧副本清理预览和实际卸载只删除清单登记且摘要匹配的旧二进制并回收空目录", () => {
   const cwd = projectDir("specrune-codex-old-bin-");
   const root = join(cwd, ".codex");
   const binary = join(root, bundledRel());
-  write(binary, "legacy CLI");
+  const manifest = join(cwd, ".specrune/.state/plugins/codex.json");
+  const bytes = Buffer.from([0xff, 0x0d, 0x0a, 0x00]);
+  write(binary, bytes);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  write(manifest, JSON.stringify({ protocol: 1, version: "0.8.0", files: [{ path: bundledRel(), sha256 }] }));
   const args = ["uninstall", "--scope", "project"];
   const preview = run([...args, "--dry-run"], { cwd });
   assert.equal(preview.status, 0, preview.stderr);
-  assert.ok(preview.stdout.includes(binary), preview.stdout);
-  assert.ok(existsSync(binary));
+  assert.ok(preview.stdout.includes("  - " + bundledRel() + "\n"), preview.stdout);
+  assert.deepEqual(readFileSync(binary), bytes);
+  assert.ok(existsSync(manifest));
   const un = run(args, { cwd });
   assert.equal(un.status, 0, un.stderr);
+  assert.ok(un.stdout.includes("  - " + bundledRel() + "\n"), un.stdout);
+  assert.ok(!existsSync(manifest));
+  assert.ok(!existsSync(binary));
   assert.ok(!existsSync(join(root, "specrune")));
 });
 
@@ -1447,16 +1433,23 @@ test("卸载用状态里的 cliPath 擦除全局 CLI 命令，用户组保留", 
   assert.equal(kept.hooks.SessionStart[0].hooks[0].command, "echo start");
 });
 
-test("SPECRUNE_BIN 指向读不到的文件：安装继续，但告警回显该路径", () => {
+test("SPECRUNE_BIN 指向目录时回显该路径，原生 Goal 平台不写入任何文件", () => {
   const project = projectDir("specrune-codex-broken-");
   // 目录存在但不是可读文件：定位只验存在性，读版本会失败。这时不能假装没事
   // ——回显用户填的路径，他才看得出是 SPECRUNE_BIN 指错了。
   const broken = tempDir("specrune-codex-broken-bin-");
   const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: broken } });
-  // 读不到 CLI 时技能那一步必然 spawn 失败，所以退出码非 0；这里要钉的是
+  if (supported) {
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /Goal 工作树锁/);
+    assert.ok(res.stderr.includes(broken));
+    assert.ok(!existsSync(join(project, ".codex")));
+    return;
+  }
+  // 无法执行 CLI 时技能那一步必然 spawn 失败，所以退出码非 0；这里要钉的是
   // 「CLI 告警回显了用户填的路径」，别让技能失败掩盖它。
   const out = res.stdout + res.stderr;
-  assert.ok(out.includes(`解析到的 specrune CLI 读不到（${broken}`), out);
+  assert.ok(out.includes(`解析到的 specrune CLI 无法执行（${broken}`), out);
   assert.match(out, /安装未完成：技能未安装/);
 });
 
@@ -1477,10 +1470,16 @@ test("机器上没有任何 CLI 且非交互：安装失败并给出安装命令
   );
 });
 
-test("SPECRUNE_BIN 指向不存在的文件：告警回显路径并改用下一档", () => {
+test("SPECRUNE_BIN 指向不存在的文件时，原生 Goal 不能静默改用 PATH 里的另一份 CLI", () => {
   const project = projectDir("specrune-codex-badbin-");
   const missing = join(tempDir("specrune-codex-badbin-src-"), "nope");
   const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: missing } });
+  if (supported) {
+    assert.equal(res.status, 1);
+    assert.ok(res.stderr.includes(missing));
+    assert.ok(!existsSync(join(project, ".codex")));
+    return;
+  }
   assert.equal(res.status, 0, res.stderr);
   assert.ok(res.stderr.includes(missing), "告警必须回显用户给的路径");
   assert.match(res.stderr, /SPECRUNE_BIN 指向的路径不存在/);
@@ -1506,7 +1505,10 @@ test("重装时换了另一份 CLI：旧绝对命令被替换，不追加", () =
   for (const [event, groups] of Object.entries(doc.hooks)) {
     if (event === "PreToolUse") {
       assert.equal(groups.length, 1);
-      assert.match(groups[0].hooks[0].command, /specrune-goal\/scripts\/specrune-goal' hook$/);
+      assert.equal(groups[0].hooks[0].command, JSON.stringify(DEFAULT_CLI) + " goal hook");
+      const skill = readFileSync(join(root, "skills/specrune-goal/SKILL.md"), "utf8");
+      assert.ok(skill.includes(JSON.stringify(DEFAULT_CLI) + " goal pin"));
+      assert.ok(!skill.includes(first));
       continue;
     }
     for (const group of groups) {
@@ -1598,7 +1600,7 @@ test("mergeHooks / scrubHooks 识别 .codex/specrune/bin 下的绝对命令", ()
 test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错误", () => {
   const root = tempDir("specrune-codex-broken-pkg-");
   // 不补 lib/installer-core.mjs：模拟被裁掉文件的破损插件包。
-  const pkgDir = copyPackage(join(root, "node_modules", "specrune-codex"));
+  const pkgDir = copyPackage(join(root, "node_modules", "specrune-codex"), false);
   const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-codex.mjs"), "status"], {
     encoding: "utf8",
     cwd: root,
@@ -1728,17 +1730,18 @@ test("宿主一键安装、查询、补回缺失的 Goal、卸载，保留用户
   assert.match(invoke("install"), /specrune-goal: created/);
   assert.equal(readJson(hooks).hooks.PreToolUse.length, 2);
   const status = () => JSON.parse(invoke("status", "--json")).goal;
-  assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime: "go" });
+  assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime: "cli" });
   assert.match(invoke("status"), /specrune-goal: 已安装，PreToolUse 已挂载/);
   const before = readFileSync(hooks, "utf8");
-  unlinkSync(join(skill, "scripts/specrune-goal"));
+  unlinkSync(join(skill, "SKILL.md"));
   const doc = readJson(hooks);
   doc.hooks.PreToolUse.pop();
   write(hooks, JSON.stringify(doc));
-  assert.deepEqual(status(), { installed: false, hook: false, supported: true, runtime: "go" });
+  assert.deepEqual(status(), { installed: false, hook: false, supported: true, runtime: "cli" });
   assert.match(invoke("install"), /specrune-goal: updated/);
   assert.equal(readFileSync(hooks, "utf8"), before);
-  assert.ok(existsSync(join(skill, "scripts/specrune-goal")));
+  assert.ok(existsSync(join(skill, "SKILL.md")));
+  assert.ok(!existsSync(join(skill, "scripts")));
   assert.match(invoke("uninstall", "--dry-run"), /specrune-goal: removed/);
   assert.ok(existsSync(join(skill, "SKILL.md")));
   assert.equal(readFileSync(hooks, "utf8"), before);
@@ -1766,14 +1769,14 @@ test("升级接管已单装的 Goal，旧清单不丢失，宿主卸载不留重
     assert.match(result.stdout, new RegExp("specrune-goal: " + action));
     assert.equal(readJson(hooks).hooks.PreToolUse.length, 1);
     assert.equal(readJson(hooks).hooks.SessionStart.length, 1);
-    assert.equal(readFileSync(file, "utf8"), readFileSync(join(PKG_ROOT, "goal/specrune-goal/SKILL.md"), "utf8"));
+    assert.ok(readFileSync(file, "utf8").includes(JSON.stringify(DEFAULT_CLI) + " goal pin"));
   }
   assert.equal(run(["uninstall", "--dir", root]).status, 0);
   assert.ok(!existsSync(hooks));
   assert.ok(!existsSync(skill));
 });
 
-test("活动 Goal 或脚本漂移时，在删除宿主与共享技能之前停止，包括 --force", posixGoal, () => {
+test("活动 Goal 或技能漂移时，在删除宿主与共享技能之前停止，包括 --force", posixGoal, () => {
   const root = projectDir("codex-goal-preflight-");
   const skill = join(root, ".codex/skills/specrune-goal");
   const agent = join(root, ".codex/agents/specrune-check.toml");
@@ -1790,7 +1793,7 @@ test("活动 Goal 或脚本漂移时，在删除宿主与共享技能之前停�
     assert.match(attempt.stderr, /仍有活动/);
   }
   write(receipt, JSON.stringify({ phase: "released" }));
-  write(join(skill, "scripts/specrune-goal"), "local changes");
+  write(join(skill, "SKILL.md"), "local changes");
   const attempt = run(["uninstall", "--dir", root, "--force"], { env });
   assert.equal(attempt.status, 1);
   assert.match(attempt.stderr, /保留已修改/);
@@ -1800,22 +1803,21 @@ test("活动 Goal 或脚本漂移时，在删除宿主与共享技能之前停�
   assert.equal(cliCalls(log).filter(([cmd]) => cmd === "skills").length, 0);
 });
 
-test("PATH 没有 Python 或 Go 时仍能安装、运行原生程序并卸载", posixGoal, () => {
+test("PATH 没有 Python 或 Go 时仍能安装、运行主 CLI 的 Goal Hook 并卸载", posixGoal, () => {
   const root = projectDir("codex-host-no-python-");
-  const env = { PATH: dirname(fakeSkillsCli(tempDir("codex-no-python-"))) };
+  const binary = fakeSkillsCli(tempDir("codex-no-python-"));
+  const env = { PATH: dirname(binary) };
   const hooks = join(root, ".codex/hooks.json");
   const skill = join(root, ".codex/skills/specrune-goal");
   const result = run(["install", "--dir", root], { env });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(existsSync(join(root, ".codex/agents/specrune-check.toml")));
-  const binary = join(skill, "scripts/specrune-goal");
-  const version = spawnSync(binary, ["--version"], { cwd: root, env, encoding: "utf8" });
-  assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), "specrune-goal " + PKG_VERSION);
-  assert.equal(statSync(binary).mode & 0o777, 0o755);
-  assert.deepEqual(readdirSync(join(skill, "scripts")), ["specrune-goal"]);
+  assert.ok(!existsSync(join(skill, "scripts")));
   const installed = readJson(hooks).hooks.PreToolUse[0].hooks[0];
-  assert.equal(installed.command, "'" + realpathSync(binary) + "' hook");
+  assert.equal(installed.command, JSON.stringify(binary) + " goal hook");
+  const hook = spawnSync("/bin/sh", ["-c", installed.command], { cwd: root, env, input: "{}", encoding: "utf8" });
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.equal(hook.stdout, "");
   assert.equal(readJson(hooks).hooks.SessionStart.length, 1);
   assert.equal(readJson(hooks).hooks.PreToolUse.length, 1);
   assert.equal(run(["uninstall", "--dir", root], { env }).status, 0);
@@ -1872,30 +1874,33 @@ test("卸载只清理由宿主填充的钩子，原有空事件保持原样", po
 test("状态独立报告 Goal 文件漂移和实际挂载的处理器", posixGoal, () => {
   const root = projectDir("codex-goal-status-");
   assert.equal(run(["install", "--dir", root]).status, 0);
-  write(join(root, ".codex/skills/specrune-goal/scripts/specrune-goal"), "modified");
+  write(join(root, ".codex/skills/specrune-goal/SKILL.md"), "modified");
   const status = JSON.parse(run(["status", "--json", "--dir", root]).stdout);
-  assert.match(status.goal.error, /scripts\/specrune-goal/);
+  assert.match(status.goal.error, /specrune-goal\/SKILL.md/);
   assert.equal(status.goal.installed, false);
   assert.equal(status.goal.hook, true);
 });
 
 // 以旧版真实的清单格式生成测试项目，不要求开发机保留已移除的运行时代码。
-function legacyPythonGoal() {
-  const root = realpathSync(projectDir("codex-goal-python-"));
+function legacyGoal(version = 1) {
+  const root = realpathSync(projectDir("codex-goal-legacy-"));
   const dir = join(root, ".codex/skills/specrune-goal");
   const hooks = join(root, ".codex/hooks.json");
   const manifest = join(dir, ".install.json");
   const files = {};
-  const scripts = ["guard.py", "hook.py", "service.py", "isolation.py"];
+  const scripts = version === 1 ? ["guard.py", "hook.py", "service.py", "isolation.py"] : ["specrune-goal"];
   for (const name of ["SKILL.md", "agents/openai.yaml", ...scripts.map((name) => "scripts/" + name)]) {
     const data = "managed " + name;
     write(join(dir, name), data);
     files[name] = createHash("sha256").update(data).digest("hex");
   }
   write(manifest, JSON.stringify({
-    version: 1, files, original: { file: true, hooks: true, event: true },
+    version, files, original: { file: true, hooks: true, event: true },
   }));
-  const old = { type: "command", timeout: 5, command: "python3 -B '" + join(dir, "scripts/hook.py") + "'" };
+  if (version === 2) chmodSync(join(dir, "scripts/specrune-goal"), 0o755);
+  const command = version === 1 ? "python3 -B '" + join(dir, "scripts/hook.py") + "'"
+    : "'" + join(dir, "scripts/specrune-goal") + "' hook";
+  const old = { type: "command", timeout: 5, command };
   const user = { type: "command", timeout: 1, command: "echo user" };
   const group = { matcher: "Bash", custom: "keep", hooks: [user, old] };
   write(hooks, JSON.stringify({ hooks: { PreToolUse: [group] } }));
@@ -1903,39 +1908,95 @@ function legacyPythonGoal() {
   return { root, dir, hooks, manifest, group, scripts };
 }
 
-test("v1 升级到 Go 只移除受管 Python 脚本，原位替换处理器，重复安装不重复挂载", posixGoal, () => {
-  const { root, dir, hooks, group, manifest } = legacyPythonGoal();
-  const env = { PATH: dirname(fakeSkillsCli(tempDir("codex-migrate-no-python-"))) };
-  const status = () => JSON.parse(run(["status", "--dir", root, "--json"], { env }).stdout).goal;
-  assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime: "python" });
-  const preview = run(["install", "--dry-run", "--dir", root], { env });
-  assert.equal(preview.status, 0, preview.stderr);
-  assert.match(preview.stdout, /specrune-goal: updated/);
-  assert.deepEqual(readJson(hooks).hooks.PreToolUse, [group]);
-  assert.equal(readJson(manifest).version, 1);
-  group.hooks[1].command = "'" + join(dir, "scripts/specrune-goal") + "' hook";
-  for (const action of ["updated", "unchanged"]) {
-    const out = run(["install", "--dir", root], { env });
-    assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, new RegExp("specrune-goal: " + action));
-    assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime: "go" });
+for (const [version, runtime] of [[1, "python"], [2, "go"]]) {
+  test(`v${version} 升级只移除旧清单受管文件，原位替换处理器，重复安装不重复挂载`, posixGoal, () => {
+    const { root, dir, hooks, group, manifest } = legacyGoal(version);
+    const cli = fakeSkillsCli(tempDir("codex-migrate-no-python-"));
+    const env = { PATH: dirname(cli) };
+    const status = () => JSON.parse(run(["status", "--dir", root, "--json"], { env }).stdout).goal;
+    assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime });
+    const preview = run(["install", "--dry-run", "--dir", root], { env });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.match(preview.stdout, /specrune-goal: updated/);
     assert.deepEqual(readJson(hooks).hooks.PreToolUse, [group]);
-    assert.deepEqual(readdirSync(join(dir, "scripts")).sort(), ["specrune-goal", "user.py"]);
-    assert.equal(readJson(manifest).version, 2);
-    assert.deepEqual(Object.keys(readJson(manifest).files).sort(), [
-      "SKILL.md", "agents/openai.yaml", "scripts/specrune-goal",
-    ]);
+    assert.equal(readJson(manifest).version, version);
+    group.hooks[1].command = JSON.stringify(cli) + " goal hook";
+    for (const action of ["updated", "unchanged"]) {
+      const out = run(["install", "--dir", root], { env });
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, new RegExp("specrune-goal: " + action));
+      assert.deepEqual(status(), { installed: true, hook: true, supported: true, runtime: "cli" });
+      assert.deepEqual(readJson(hooks).hooks.PreToolUse, [group]);
+      assert.deepEqual(readdirSync(join(dir, "scripts")), ["user.py"]);
+      assert.equal(readJson(manifest).version, 3);
+      assert.equal(readJson(manifest).cliPath, cli);
+      assert.deepEqual(Object.keys(readJson(manifest).files).sort(), [
+        "SKILL.md", "agents/openai.yaml",
+      ]);
+    }
+    assert.equal(run(["uninstall", "--dir", root], { env }).status, 0);
+    group.hooks.pop();
+    assert.deepEqual(readJson(hooks), { hooks: { PreToolUse: [group] } });
+    assert.deepEqual(readdirSync(join(dir, "scripts")), ["user.py"]);
+    assert.equal(readFileSync(join(dir, "scripts/user.py"), "utf8"), "user file");
+  });
+
+  test(`v${version} 单装可直接卸载，篡改的脚本或程序使升级和卸载停止`, posixGoal, () => {
+    const { root, dir, hooks, scripts, group } = legacyGoal(version);
+    const file = join(dir, "scripts", scripts[0]);
+    const original = readFileSync(file);
+    const raw = readFileSync(hooks);
+    write(file, "user changes");
+    for (const action of ["install", "uninstall"]) {
+      const attempt = run(["goal", action, "--dir", root]);
+      assert.equal(attempt.status, 1);
+      assert.match(attempt.stderr, /保留已修改/);
+      assert.deepEqual(readFileSync(hooks), raw);
+      assert.equal(readFileSync(file, "utf8"), "user changes");
+    }
+    writeFileSync(file, original);
+    const result = run(["goal", "uninstall", "--dir", root]);
+    assert.equal(result.status, 0, result.stderr);
+    group.hooks.pop();
+    assert.deepEqual(readJson(hooks), { hooks: { PreToolUse: [group] } });
+    assert.deepEqual(readdirSync(join(dir, "scripts")), ["user.py"]);
+  });
+}
+
+test("v2 切换处理器后遇清单并发编辑，持锁回滚技能、处理器和旧程序，保留编辑", posixGoal, () => {
+  const { root, dir, hooks, manifest } = legacyGoal(2);
+  const binary = join(dir, "scripts/specrune-goal");
+  chmodSync(binary, 0o751);
+  const files = [hooks, binary, join(dir, "SKILL.md"), join(dir, "agents/openai.yaml")];
+  const snapshot = () => files.map((file) => readFileSync(file));
+  const before = snapshot();
+  const locks = new GoalLocks();
+  const other = new GoalLocks();
+  try {
+    const cli = locks.select({}, testCli);
+    other.select({}, testCli);
+    const plan = prepareHostGoal({
+      targets: { projectRoot: root }, goalLocks: locks, bundledBinary: cli,
+      platform: process.platform, arch: process.arch,
+    }, "install");
+    assert.throws(() => other.acquire(root), /工作树锁/);
+    write(manifest, "concurrent edit");
+    assert.throws(() => plan.commit(), /安装期间文件变化/);
+    assert.deepEqual(snapshot(), before);
+    assert.equal(statSync(binary).mode & 0o777, 0o751);
+    assert.equal(readFileSync(manifest, "utf8"), "concurrent edit");
+    assert.throws(() => other.acquire(root), /工作树锁/);
+    locks.close();
+    other.acquire(root);
+  } finally {
+    locks.close();
+    other.close();
   }
-  assert.equal(run(["uninstall", "--dir", root], { env }).status, 0);
-  group.hooks.pop();
-  assert.deepEqual(readJson(hooks), { hooks: { PreToolUse: [group] } });
-  assert.deepEqual(readdirSync(join(dir, "scripts")), ["user.py"]);
-  assert.equal(readFileSync(join(dir, "scripts/user.py"), "utf8"), "user file");
 });
 
 test("v1 升级拒绝修改过的脚本、处理器、未受管的原生文件和运行中的任务", posixGoal, () => {
   for (const mode of ["edited", "hook", "unmanaged", "active"]) {
-    const { root, dir, hooks, manifest, group, scripts } = legacyPythonGoal();
+    const { root, dir, hooks, manifest, group, scripts } = legacyGoal();
     const binary = join(dir, "scripts/specrune-goal");
     if (mode === "edited") write(join(dir, "scripts/service.py"), "user changes");
     if (mode === "hook") {
@@ -2033,8 +2094,12 @@ test("独立 Goal 只接受项目清单和模板能核实的会话 Hook，并保
   const source = fakeSkillsCli(tempDir("codex cli with spaces-"));
   const installed = run(["install", "--dir", root], { env: { SPECRUNE_BIN: source } });
   assert.equal(installed.status, 0, installed.stderr);
-  const goal = (action) => run(["goal", action, "--dir", root]);
+  const goal = (action) => run(["goal", action, "--dir", root], { env: { SPECRUNE_BIN: source } });
   assert.equal(goal("uninstall").status, 0);
+  const mismatch = run(["goal", "install", "--dir", root]);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /另一份 CLI/);
+  assert.ok(!existsSync(skill));
   const doc = readJson(hooks);
   const manifest = readJson(state);
   doc.hooks.SessionStart[0].hooks.push({ type: "command", command: "echo user" });
@@ -2076,7 +2141,6 @@ for (const action of ["install", "uninstall"]) {
   test(`跨项目沿用全局清单时，${action} 同时检查调用目录和 --dir 的 Goal 锁与回执`, posixGoal, () => {
     const { cwd, invoke, status, skills } = nativeHost();
     const other = projectDir("codex-goal-other-");
-    const binary = join(INSTALLER_ROOT, "native", target, "specrune-goal");
     invoke(["install", "-g"]);
     const original = status();
     const calls = skills();
@@ -2084,7 +2148,7 @@ for (const action of ["install", "uninstall"]) {
     for (const project of [other, cwd]) {
       const fd = openSync(project, "r");
       try {
-        const owner = spawnSync(binary, ["_install-lock"], { stdio: ["ignore", "pipe", "pipe", fd] });
+        const owner = spawnSync(testCli(), ["goal", "_install-lock"], { stdio: ["ignore", "pipe", "pipe", fd] });
         assert.equal(owner.status, 0, String(owner.stderr));
         assert.match(invoke(args, 1), /Goal 工作树锁/);
       } finally {
@@ -2099,5 +2163,504 @@ for (const action of ["install", "uninstall"]) {
     assert.deepEqual(status(), original);
     invoke(args);
     assert.equal(status().installed, action === "install");
+  });
+}
+
+for (const action of ["install", "uninstall"]) {
+  for (const [route, name] of [
+    ["目录链接与 ..", "tool"], ["链接目标已删除", "tool"],
+    ["变量展开", "$USER_CLI"], ["反引号展开", "`printf other`"],
+  ]) {
+    test(`${action} 保留同组用户 codex-hook（${route}）`, posixGoal, () => {
+      const cwd = projectDir("codex-own-hook-");
+      const home = tempDir("codex-own-cli-");
+      const cli = join(home, "a", name);
+      mkdirSync(dirname(cli));
+      symlinkSync(testCli(), cli);
+      const options = { cwd, home, env: { SPECRUNE_BIN: cli, USER_CLI: "other" } };
+      const installed = run(["install", "--scope", "project"], options);
+      assert.equal(installed.status, 0, installed.stderr);
+      const path = join(cwd, ".codex/hooks.json");
+      const doc = readJson(path);
+      let user = join(home, "a/other");
+      let command = '"' + cli + '" codex-hook';
+      if (name === "tool") {
+        user = join(home, "b/tool");
+        mkdirSync(join(home, "b/dir"), { recursive: true });
+        symlinkSync(join(home, "b/dir"), join(home, "a/mount"));
+        command = '"' + join(home, "a/mount") + '/../tool" codex-hook';
+      }
+      writeFileSync(user, "#!/bin/sh\necho user-program\n", { mode: 0o700 });
+      const executed = spawnSync("/bin/sh", ["-c", command], { cwd, env: options.env, encoding: "utf8" });
+      assert.equal(executed.stdout, "user-program\n", executed.stderr);
+      if (route === "链接目标已删除") unlinkSync(user);
+      const entry = { type: "command", command, timeout: 17 };
+      doc.hooks.SessionStart[0].hooks.push(entry);
+      const raw = JSON.stringify(doc);
+      write(path, raw);
+      const result = run([action, "--scope", "project"], options);
+      assert.equal(existsSync(path), true, "不得删除含用户 Hook 的文件");
+      if (action === "install") {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /已有 codex-hook/);
+        assert.equal(readFileSync(path, "utf8"), raw);
+      } else {
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(readJson(path).hooks, { SessionStart: [{ hooks: [entry] }] });
+      }
+    });
+  }
+}
+
+test("旧二进制目录中的其他用户命令不归安装器，保留旧版 CLI 命令兼容", () => {
+  const root = join(tempDir("codex-hook-legacy-"), ".codex");
+  const legacy = join(root, "specrune/bin");
+  for (const file of ["specrune", "specrune.exe", "specrune-old"]) {
+    assert.equal(isOurHookCommand(expectedHookCommandFor(join(legacy, file)), root), true);
+  }
+  assert.equal(isOurHookCommand(expectedHookCommandFor(join(legacy, "user-tool")), root), false);
+  const cli = process.platform === "win32" ? "C:\\Tools\\specrune.cmd" : "/opt/tools/specrune";
+  assert.equal(isOurHookCommand(cli + " codex-hook", "", [cli]), true);
+  if (process.platform === "win32") {
+    assert.equal(isOurHookCommand('"c:/tools/specrune.cmd" codex-hook', "", [cli]), true);
+  } else {
+    for (const path of ["/cli/$BIN", "/cli/`echo tool`", "/cli/*", "/cli/one two"]) {
+      assert.equal(isOurHookCommand(path + " codex-hook", "", [path]), false);
+    }
+  }
+});
+
+for (const mode of ["project", "file", "plugin"]) {
+  test(`${mode} 使用可执行但不可读的 CLI，Hook、技能、清单与展示路径一致`, posixGoal, () => {
+    const { root, cwd, env, invoke } = nativeHost();
+    const project = mode === "project";
+    const plugin = mode === "plugin";
+    const cli = join(dirname(root), "execute only");
+    copyFileSync(testCli(), cli);
+    chmodSync(cli, 0o111);
+    env.SPECRUNE_BIN = cli;
+    // root 可绕过文件读权限。让安装器读此文件时稳定返回 EACCES，保留真实执行与加锁。
+    const guard = join(dirname(root), "deny-read.cjs");
+    write(guard, `const fs = require("node:fs");
+const read = fs.readFileSync;
+fs.readFileSync = (file, ...args) => {
+  if (file === process.env.SPECRUNE_BIN) {
+    fs.appendFileSync(file + ".reads", "read\\n");
+    throw Object.assign(Error("EACCES"), { code: "EACCES" });
+  }
+  return read(file, ...args);
+};
+require("node:module").syncBuiltinESMExports();
+`);
+    env.NODE_OPTIONS = "--require " + JSON.stringify(guard);
+    if (project) write(join(cwd, ".specrune/workflow.md"), "# workflow");
+    const scope = project ? ["--scope", "project"] : ["-g"];
+    const install = ["install", ...scope, ...(project ? [] : ["--hooks", mode])];
+    const host = project ? join(cwd, ".codex") : plugin ? join(root, "specrune-marketplace/plugins/specrune") : root;
+    const hooks = join(host, plugin ? "hooks/hooks.json" : "hooks.json");
+    const manifest = project ? join(cwd, ".specrune/.state/plugins/codex.json") : join(root, "specrune-install.json");
+    const preview = invoke([...install, "--dry-run"]);
+    assert.equal(existsSync(manifest), false);
+    const summary = invoke(install);
+    assert.equal(readJson(manifest).cliPath, cli);
+    const command = expectedHookCommandFor(cli);
+    for (const text of [preview, summary]) {
+      assert.ok(text.includes("hook 命令: " + command), text);
+      assert.ok(text.includes("CLI: global（" + cli + "）"), text);
+      assert.doesNotMatch(text, /PATH 回退/);
+    }
+    const events = readJson(hooks).hooks;
+    for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"])
+      assert.equal(events[event][0].hooks[0].command, command);
+    if (mode !== "file") {
+      assert.equal(events.PreToolUse[0].hooks[0].command, JSON.stringify(cli) + " goal hook");
+      const skill = join(host, "skills/specrune-goal");
+      assert.ok(readFileSync(join(skill, "SKILL.md"), "utf8").includes(JSON.stringify(cli) + " goal status"));
+      if (project) {
+        assert.equal(readJson(join(skill, ".install.json")).cliPath, cli);
+        invoke(["goal", "install"]);
+      }
+    }
+    const status = JSON.parse(invoke(["status", ...scope, "--json"]));
+    assert.equal(status.cliPath, cli);
+    assert.equal(status.hooks.command, command);
+    invoke(install);
+    assert.deepEqual(readJson(hooks).hooks, events);
+    invoke(["uninstall", ...scope]);
+    assert.equal(existsSync(manifest), false);
+    assert.equal(existsSync(cli + ".reads"), false);
+  });
+}
+
+test("取得工作树锁后 CLI 已失去执行权限，写入项目宿主前停止", posixGoal, () => {
+  const cwd = projectDir("codex-cli-mode-");
+  const cli = join(tempDir("codex-cli-mode-bin-"), "specrune");
+  write(cli, `#!/bin/sh
+if [ "$1" = goal ] && [ "$2" = _install-lock ]; then /bin/chmod 600 "$0" || exit 1; fi
+exec "$REAL_CLI" "$@"
+`);
+  chmodSync(cli, 0o700);
+  const result = run(["install", "--scope", "project"], { cwd, env: { SPECRUNE_BIN: cli, REAL_CLI: testCli() } });
+  assert.equal(result.status, 1, result.stdout);
+  assert.equal(existsSync(join(cwd, ".codex")), false, "不得留下无法执行的 Hook");
+  assert.equal(existsSync(join(cwd, ".specrune/.state/plugins/codex.json")), false);
+  assert.match(result.stderr, /执行.*CLI/);
+});
+
+for (const [issue, damage] of [
+  ["项目禁用", null],
+  ["JSON 截断", () => '{"hooks":'],
+  ["hooks 非对象", () => '{"hooks":[]}'],
+  ["PreToolUse 非数组", (hooks) => JSON.stringify({ hooks: { ...hooks, PreToolUse: {} } })],
+  ["PreToolUse 分组缺失 hooks", (hooks) =>
+    JSON.stringify({ hooks: { ...hooks, PreToolUse: [...hooks.PreToolUse, { matcher: "other" }] } })],
+  ...["SessionStart", "UserPromptSubmit", "SubagentStart"].map((event) =>
+    [event + " 非数组", (hooks) => JSON.stringify({ hooks: { ...hooks, [event]: {} } })]),
+]) {
+  test(`已有 Goal 时拒绝部分重装（${issue}），修复后同步切换 CLI`, posixGoal, () => {
+    const cwd = projectDir("codex-reinstall-");
+    const home = tempDir("codex-reinstall-home-");
+    const args = ["install", "--scope", "project", "--force"];
+    const installed = run(args, { cwd, home });
+    assert.equal(installed.status, 0, installed.stderr);
+    const root = join(cwd, ".codex");
+    const manifest = join(cwd, ".specrune/.state/plugins/codex.json");
+    const skill = join(root, "skills/specrune-goal");
+    const goal = join(skill, ".install.json");
+    const file = join(root, "hooks.json");
+    const agent = join(root, "agents/specrune-check.toml");
+    const disabled = join(cwd, ".specrune-disabled");
+    const config = join(root, "config.toml");
+    const doc = readJson(file);
+    const user = { type: "command", command: "echo user", timeout: 17 };
+    doc.hooks.PreToolUse[0].hooks.push(user);
+    write(file, damage ? damage(doc.hooks) : JSON.stringify(doc));
+    if (!damage) write(disabled, "keep");
+    write(config, "# keep\n");
+    write(agent, "# --force 不能提前覆盖此文件\n");
+    const files = [manifest, goal, file, agent, config, join(skill, "SKILL.md"), join(skill, "agents/openai.yaml")];
+    if (!damage) files.push(disabled);
+    const snapshot = () => files.map((path) => readFileSync(path, "utf8"));
+    const before = snapshot();
+    const cli = fakeSkillsCli(home);
+    const log = join(home, "calls.log");
+    const options = { cwd, home, env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log } };
+    for (const flags of [[], ["--dry-run"]]) {
+      const refused = run([...args, ...flags], options);
+      assert.equal(refused.status, 1, refused.stdout);
+      assert.match(refused.stderr, damage ? /hooks\.json/ : /禁用/);
+      assert.deepEqual(snapshot(), before);
+      assert.equal(cliCalls(log).some(([cmd]) => cmd === "skills"), false);
+    }
+    if (!damage) unlinkSync(disabled);
+    write(file, JSON.stringify(doc));
+    const restored = run(args, options);
+    assert.equal(restored.status, 0, restored.stderr);
+    assert.equal(readJson(manifest).cliPath, cli);
+    assert.equal(readJson(goal).cliPath, cli);
+    const events = readJson(file).hooks;
+    for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"])
+      assert.equal(events[event][0].hooks[0].command, expectedHookCommandFor(cli));
+    assert.equal(events.PreToolUse[0].hooks[0].command, JSON.stringify(cli) + " goal hook");
+    assert.deepEqual(events.PreToolUse[0].hooks[1], user);
+    assert.ok(readFileSync(join(skill, "SKILL.md"), "utf8").includes(JSON.stringify(cli) + " goal status"));
+    assert.equal(readFileSync(config, "utf8"), "# keep\n");
+  });
+}
+
+for (const version of [1, 2]) {
+  test(`升级 v${version} Goal 前检查会话 Hook，无法合并时保留旧程序和清单`, posixGoal, () => {
+    const { root, dir, hooks, manifest, scripts } = legacyGoal(version);
+    const doc = readJson(hooks);
+    doc.hooks.SubagentStart = {};
+    write(hooks, JSON.stringify(doc));
+    const files = [manifest, hooks, join(dir, "SKILL.md"), ...scripts.map((name) => join(dir, "scripts", name))];
+    const snapshot = () => files.map((path) => readFileSync(path, "utf8"));
+    const before = snapshot();
+    const result = run(["install", "--scope", "project", "--force"], { cwd: root });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /SubagentStart/);
+    assert.deepEqual(snapshot(), before);
+    assert.equal(existsSync(join(root, ".codex/agents")), false);
+    assert.equal(existsSync(join(root, ".specrune/.state/plugins/codex.json")), false);
+  });
+}
+
+test("不支持 Goal 的平台仅在没有安装记录时跳过组件", () => {
+  const warnings = [];
+  const { root, manifest, hooks } = legacyGoal(2);
+  const prepare = (projectRoot) => prepareHostGoal({
+    targets: { projectRoot }, goalLocks: null, dryRun: true, platform: "win32", arch: "x64",
+    warn: (message) => warnings.push(message),
+  }, "install");
+  const before = [readFileSync(manifest), readFileSync(hooks)];
+  assert.throws(() => prepare(root), /不支持.*Goal/);
+  assert.deepEqual([readFileSync(manifest), readFileSync(hooks)], before);
+  assert.equal(prepare(projectDir("codex-no-goal-")), null);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /不支持.*Goal/);
+});
+
+test("禁用项目中没有 Goal 安装记录时保留会话 Hook 安装", posixGoal, () => {
+  const cwd = projectDir("codex-no-goal-disabled-");
+  const marker = join(cwd, ".specrune-disabled");
+  write(marker, "keep");
+  const result = run(["install", "--scope", "project"], { cwd });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(marker, "utf8"), "keep");
+  assert.equal(existsSync(join(cwd, ".codex/skills/specrune-goal")), false);
+  assert.deepEqual(readJson(join(cwd, ".codex/hooks.json")), JSON.parse(defaultHooks(expectedHookCommandFor(DEFAULT_CLI))));
+});
+
+function bundledProject(name = "specrune") {
+  const cwd = projectDir("codex bundled-");
+  const home = tempDir("codex-shared-");
+  const root = join(cwd, ".codex");
+  const manifest = join(cwd, ".specrune/.state/plugins/codex.json");
+  const hooks = join(root, "hooks.json");
+  const rel = "specrune/bin/" + name;
+  const binary = join(root, rel);
+  mkdirSync(dirname(binary), { recursive: true });
+  copyFileSync(DEFAULT_CLI, binary);
+  const agent = "agents/specrune-check.toml";
+  write(join(root, agent), "# old agent");
+  const files = [agent, rel].map((path) => ({
+    path, sha256: createHash("sha256").update(readFileSync(join(root, path))).digest("hex"),
+  }));
+  // 旧版以宿主根为基准记账，没有 cliPath。三个会话命令直接引用副本。
+  write(manifest, JSON.stringify({ protocol: 1, version: "0.8.0", files }));
+  const doc = JSON.parse(defaultHooks(expectedHookCommandFor(binary)));
+  doc.hooks.SessionStart[0].hooks.push({ type: "command", command: "echo user" });
+  write(hooks, JSON.stringify(doc));
+  return { cwd, home, root, binary, manifest, hooks };
+}
+
+for (const route of ["直接路径", "文件链接", "目录链接", "旧 Windows 文件名", "PATH"]) {
+  for (const force of [false, true]) {
+    test(`拒绝清理选定 CLI 依赖的旧项目副本（${route}，${force ? "手改后 --force" : "原摘要"}）`, posixGoal, () => {
+      const { cwd, home, root, binary, manifest, hooks } = bundledProject(
+        route === "旧 Windows 文件名" ? "specrune.exe" : "specrune",
+      );
+      if (force) write(binary, readFileSync(binary, "utf8") + "# updated\n");
+      const env = { SPECRUNE_BIN: binary, SPECRUNE_FAKE_CLI_LOG: join(home, "calls.log") };
+      if (route === "文件链接") {
+        env.SPECRUNE_BIN = join(home, "shared cli");
+        symlinkSync(binary, env.SPECRUNE_BIN);
+      } else if (route === "目录链接") {
+        symlinkSync(dirname(binary), join(home, "bin"));
+        env.SPECRUNE_BIN = join(home, "bin/specrune");
+      } else if (route === "PATH") {
+        env.SPECRUNE_BIN = "";
+        env.PATH = dirname(binary);
+      }
+      const snapshot = () => [binary, hooks, manifest, join(root, "agents/specrune-check.toml")].map(
+        (path) => readFileSync(path),
+      );
+      const before = snapshot();
+      const args = ["install", "--scope", "project", ...(force ? ["--force"] : [])];
+      const preview = run([...args, "--dry-run"], { cwd, home, env });
+      const install = run(args, { cwd, home, env });
+      assert.equal(existsSync(binary), true, "不得删除本次选定的 CLI");
+      assert.deepEqual(snapshot(), before);
+      assert.equal(existsSync(join(root, "skills")), false);
+      assert.deepEqual(readdirSync(join(root, "agents")), ["specrune-check.toml"]);
+      assert.equal(cliCalls(env.SPECRUNE_FAKE_CLI_LOG).some(([cmd]) => cmd === "skills"), false);
+      for (const result of [preview, install]) {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /独立.*CLI/);
+        assert.ok(result.stderr.includes(binary), result.stderr);
+      }
+    });
+  }
+}
+
+for (const mode of ["外部同名 CLI", "独立硬链接", "清单未登记", "手改未强制"]) {
+  test(`允许升级时使用不会被清理的 CLI（${mode}）`, posixGoal, () => {
+    const { cwd, home, root, binary, manifest, hooks } = bundledProject();
+    const args = ["install", "--scope", "project"];
+    let cli = binary;
+    if (mode === "外部同名 CLI") {
+      const refused = run(args, { cwd, home, env: { SPECRUNE_BIN: binary } });
+      assert.equal(refused.status, 1, refused.stdout);
+      assert.match(refused.stderr, /独立.*CLI/);
+      cli = DEFAULT_CLI;
+    }
+    if (mode === "独立硬链接") {
+      cli = join(home, "specrune");
+      linkSync(binary, cli);
+    }
+    if (mode === "清单未登记") {
+      const state = readJson(manifest);
+      state.files.pop();
+      write(manifest, JSON.stringify(state));
+    }
+    if (mode === "手改未强制") write(binary, readFileSync(binary, "utf8") + "# updated\n");
+    const options = { cwd, home, env: { SPECRUNE_BIN: cli } };
+    const preview = run([...args, "--dry-run"], options);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.ok(existsSync(binary));
+    const installed = run(args, options);
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.equal(existsSync(binary), cli === binary);
+    assert.ok(existsSync(cli));
+    assert.equal(readJson(manifest).cliPath, cli);
+    const skill = join(root, "skills/specrune-goal");
+    assert.equal(readJson(join(skill, ".install.json")).cliPath, cli);
+    assert.ok(readFileSync(join(skill, "SKILL.md"), "utf8").includes(JSON.stringify(cli) + " goal status"));
+    const events = readJson(hooks).hooks;
+    assert.equal(events.SessionStart[0].hooks[1].command, "echo user");
+    for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"])
+      assert.equal(events[event][0].hooks[0].command, expectedHookCommandFor(cli));
+    assert.equal(events.PreToolUse[0].hooks[0].command, JSON.stringify(cli) + " goal hook");
+  });
+}
+
+test("使用另一项目的旧 CLI 时只检查本次安装目标的清理计划", posixGoal, () => {
+  const { cwd, home, binary, manifest } = bundledProject();
+  const other = projectDir("codex-independent-");
+  const before = readFileSync(manifest);
+  const result = run(["install", "--scope", "project", "--dir", other], {
+    cwd, home, env: { SPECRUNE_BIN: binary },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readJson(join(other, ".specrune/.state/plugins/codex.json")).cliPath, binary);
+  assert.deepEqual(readFileSync(manifest), before);
+  assert.ok(existsSync(binary));
+});
+
+function assertCliPreserved(options, binary, force) {
+  const before = readFileSync(binary);
+  const args = ["uninstall", "--scope", "project", ...(force ? ["--force"] : [])];
+  const preview = run([...args, "--dry-run"], options);
+  assert.deepEqual(readFileSync(binary), before);
+  const actual = run(args, options);
+  assert.equal(existsSync(binary), true, "无清单依据不能删除同名程序");
+  assert.deepEqual(readFileSync(binary), before);
+  for (const result of [preview, actual]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(!result.stdout.includes(binary), result.stdout);
+    assert.ok(!result.stdout.includes("  - " + bundledRel() + "\n"), result.stdout);
+  }
+  return actual;
+}
+
+for (const force of [false, true]) {
+  for (const mode of ["无清单", "清单损坏", "清单未登记", "正常卸载后放回同名程序"]) {
+    test(`卸载保留无归属依据的旧程序（${mode}，${force ? "--force" : "普通"}）`, () => {
+      const { cwd, home, binary, manifest } = bundledProject(bundledName());
+      const options = { cwd, home };
+      if (mode === "无清单") unlinkSync(manifest);
+      if (mode === "清单损坏") write(manifest, '{"files":[');
+      if (mode === "清单未登记") {
+        const install = run(["install", "--scope", "project"], options);
+        assert.equal(install.status, 0, install.stderr);
+        assert.ok(!readJson(manifest).files.some((entry) => entry.path === bundledRel()));
+      }
+      if (mode === "正常卸载后放回同名程序") {
+        const removed = run(["uninstall", "--scope", "project"], options);
+        assert.equal(removed.status, 0, removed.stderr);
+        assert.equal(existsSync(binary), false);
+        assert.equal(existsSync(manifest), false);
+      }
+      write(binary, "user program");
+      assertCliPreserved(options, binary, force);
+      assertCliPreserved(options, binary, force);
+    });
+  }
+}
+
+for (const mode of ["直接卸载", "使用外部 CLI 升级", "使用原位置的 CLI 升级"]) {
+  test(`卸载保留手改旧程序，重复卸载也不删除（${mode}）`, posixGoal, () => {
+    const { cwd, home, binary, manifest } = bundledProject();
+    write(binary, readFileSync(binary, "utf8") + "# updated\n");
+    const options = { cwd, home, env: { SPECRUNE_BIN: mode === "使用原位置的 CLI 升级" ? binary : DEFAULT_CLI } };
+    if (mode !== "直接卸载") {
+      const installed = run(["install", "--scope", "project"], options);
+      assert.equal(installed.status, 0, installed.stderr);
+      assert.match(installed.stderr, /旧版本文件已被修改/);
+      assert.ok(!readJson(manifest).files.some((entry) => entry.path === bundledRel()));
+    }
+    const first = assertCliPreserved(options, binary, false);
+    if (mode === "直接卸载") assert.match(first.stderr, /内容已被修改，未删除/);
+    assert.equal(existsSync(manifest), false);
+    assertCliPreserved(options, binary, false);
+    assertCliPreserved(options, binary, true);
+  });
+}
+
+test("强制卸载仍删除清单明确登记的手改旧程序，保留同目录用户文件", () => {
+  const { cwd, home, binary, manifest } = bundledProject(bundledName());
+  const custom = join(dirname(binary), "custom");
+  write(custom, "keep");
+  write(binary, "updated");
+  const args = ["uninstall", "--scope", "project", "--force"];
+  for (const flags of [["--dry-run"], []]) {
+    const result = run([...args, ...flags], { cwd, home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("  - " + bundledRel() + "\n"), result.stdout);
+    assert.equal(existsSync(binary), flags.length > 0);
+    assert.equal(existsSync(manifest), flags.length > 0);
+    assert.equal(readFileSync(custom, "utf8"), "keep");
+  }
+});
+
+for (const action of ["install", "uninstall"]) {
+  for (const [name, issue, change] of [
+    ["specrune", "缺摘要", (file) => { delete file.sha256; }],
+    ["specrune.exe", "缺摘要", (file) => { delete file.sha256; }],
+    ["specrune", "短摘要", (file) => { file.sha256 = "bad"; }],
+    ["specrune.exe", "截短摘要", (file) => { file.sha256 = file.sha256.slice(1); }],
+    ["specrune", "空摘要", (file) => { file.sha256 = null; }],
+    ["specrune.exe", "摘要数组", (file) => { file.sha256 = [file.sha256]; }],
+    ["specrune", "非十六进制", (file) => { file.sha256 = "x".repeat(64); }],
+    ["specrune.exe", "非规范路径", (file) => { file.path = "./" + file.path; delete file.sha256; }],
+    ["specrune", "路径含上级目录", (file) => { file.path = "agents/../" + file.path; }],
+    ["specrune.exe", "重复登记", (file, files) => files.push({ path: file.path })],
+    ["specrune", "摘要冲突", (file, files) => files.push({ ...file, sha256: "0".repeat(64) })],
+    ["specrune", "重复摘要字段", (file) => { file.sha256 = "0".repeat(64); }],
+  ]) {
+    test(`${action} --force 拒绝损坏的旧 CLI 登记（${name}，${issue}）`, () => {
+      const { cwd, home, root, manifest, binary, hooks } = bundledProject(name);
+      const state = readJson(manifest);
+      change(state.files.at(-1), state.files);
+      const raw = JSON.stringify(state);
+      write(manifest, issue === "重复摘要字段" ? raw.replace(/"sha256":"0{64}"/, '"sha\\u003256":null,$&') : raw);
+      write(binary, "user CLI");
+      const log = join(home, "calls.log");
+      const options = { cwd, home, env: { SPECRUNE_FAKE_CLI_LOG: log } };
+      const snapshot = () => [manifest, binary, hooks, join(root, "agents/specrune-check.toml")].map(
+        (path) => readFileSync(path),
+      );
+      const before = snapshot();
+      const args = [action, "--scope", "project", "--force"];
+      const preview = run([...args, "--dry-run"], options);
+      const actual = run(args, options);
+      assert.equal(existsSync(binary), true, "损坏的登记不能授权删除旧 CLI");
+      assert.deepEqual(snapshot(), before);
+      assert.equal(existsSync(join(root, "skills")), false);
+      assert.equal(cliCalls(log).some(([cmd]) => cmd === "skills"), false);
+      for (const result of [preview, actual]) {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /核对/);
+        assert.ok(result.stderr.includes(manifest), result.stderr);
+        assert.ok(!result.stdout.includes("specrune/bin/" + name));
+      }
+    });
+  }
+}
+
+for (const name of ["specrune", "specrune.exe"]) {
+  test(`强制升级仍清理合法登记但内容已变的旧 CLI（${name}）`, () => {
+    const { cwd, home, binary, manifest } = bundledProject(name);
+    write(binary, "updated");
+    const args = ["install", "--scope", "project", "--force"];
+    const preview = run([...args, "--dry-run"], { cwd, home });
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.ok(preview.stdout.includes(binary), preview.stdout);
+    assert.equal(readFileSync(binary, "utf8"), "updated");
+    const actual = run(args, { cwd, home });
+    assert.equal(actual.status, 0, actual.stderr);
+    assert.equal(existsSync(binary), false);
+    assert.equal(readJson(manifest).cliPath, DEFAULT_CLI);
   });
 }

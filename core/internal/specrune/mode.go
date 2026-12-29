@@ -47,3 +47,25 @@ func TrackerModeChecked(repoRoot string) (string, error) {
 func IsOnlineTracker(repoRoot string) bool {
 	return TrackerMode(repoRoot) == tracker.ModeOnline
 }
+
+// RemoteStateHint 在归档时判断远端是否还开着，返回一条提醒（空串 = 不用提）。
+//
+// 只读本地记的 tracker_remote_state，不联网：归档是本地收尾动作，抓不到远端也不该变慢。
+// 「还开着」的判据交给 tracker.IsOpenState：三平台词表不一（GitHub open、GitLab opened、
+// Azure 的 New/Active/…），在这里写死两个值会让 GitLab 与 Azure 上永远不提醒。
+func RemoteStateHint(t *TaskInfo) string {
+	if t == nil {
+		return ""
+	}
+	// 有 PR 就靠它关：PR body 里的 Closes 在合并时关 issue，再推一次是重复动作。
+	// 收尾发生在合并之前（req:task-lifecycle#wrapup-rides-the-pr），此刻远端必然
+	// 还开着——提醒只会让人以为漏了一步。
+	if ref, _ := t.Meta()["pr_ref"].(string); strings.TrimSpace(ref) != "" {
+		return ""
+	}
+	state, _ := t.Meta()["tracker_remote_state"].(string)
+	if !tracker.IsOpenState(state) {
+		return ""
+	}
+	return "远端 issue 仍是 " + state + "：收尾请跑 specrune task tracker push " + t.DirName
+}

@@ -8,7 +8,7 @@
 
 四个宿主包各带独立的 `specrune-<host>-goal` 终端入口和专属技能。stage 向三个安装器复制前台驱动模块，DSH 通过精确版本的 CLI 依赖读取同一套模块。来源为 `12-27-goal-hosts`。
 
-`specrune-codex` 随包提供 Codex 专属 Goal 技能。stage 从独立 Go 模块构建 macOS 和 Linux 的 x64、arm64 程序，忽略开发机已有的 native 目录。用户无需运行额外的安装脚本。
+`specrune-codex` 提供 Codex 专属 Goal 技能。守卫随主 CLI 的平台包提供，插件不另带原生程序。stage 只组装已有产物，不调用额外编译器。
 
 验证：node --test npm/stage.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/npx-bootstrap.test.mjs。
 
@@ -22,7 +22,9 @@
 
 启动器解析平台包并原样转发参数、退出码和信号，注入 `SPECRUNE_LAUNCHER=npm` 让升级识别安装渠道。经 npx 运行时，只读入口不触发引导；其余命令在缺少稳定全局安装时按规则提示或补装（仅交互非 CI），结果只写 stderr，`--json` stdout 保持纯 JSON。启动器仍执行手头副本，不重复执行刚补装的全局副本。缺平台包或版本不一致退出 1 并给出可操作错误，不打印堆栈。
 
-验证：node --test npm/cli/test/launcher.test.mjs。
+Codex Goal 的子命令帮助、状态查询、内部 Hook 与安装锁均不得触发 npx 安装。用户可能只想查看收尾命令的用法，此时更新共享程序会改变正在运行的任务环境。安装器在整个变更期间持有目录描述符，只有取锁命令需要启动器转交它，避免中间进程退出后安装与运行失去互斥。见 req:codex-host#codex-native-plugin。
+
+验证：node --test npm/cli/test/launcher.test.mjs npm/stage.test.mjs。
 
 ## 打包 {#stage-contract}
 

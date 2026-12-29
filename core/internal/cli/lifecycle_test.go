@@ -127,6 +127,7 @@ func TestUpdateDetectsUserModification(t *testing.T) {
 
 func TestUpdateRespectsUserDeletion(t *testing.T) {
 	root, app := initProject(t)
+	isolateSkillsHome(t)
 	seedProjectSkills(t, root)
 	rel := filepath.Join(".agents", "skills", "specrune-review", "SKILL.md")
 	if err := os.Remove(filepath.Join(root, rel)); err != nil {
@@ -189,6 +190,7 @@ func TestUninstallDryRunDoesNothing(t *testing.T) {
 
 func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	root, app := initProject(t)
+	isolateSkillsHome(t)
 	seedProjectSkills(t, root)
 	var out strings.Builder
 	app.Stdout = &out
@@ -214,6 +216,7 @@ func TestUninstallRemovesSharedSkills(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
+	isolateSkillsHome(t)
 	seedProjectSkills(t, root)
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	t.Setenv(envAllowDirtyUninstall, "1")
@@ -241,6 +244,7 @@ func TestUninstallRefusesWithoutManifest(t *testing.T) {
 
 func TestAblateRestoreRoundTrip(t *testing.T) {
 	root, app := initProject(t)
+	isolateSkillsHome(t)
 	seedProjectSkills(t, root)
 	stateRoot := t.TempDir()
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", stateRoot)
@@ -733,6 +737,7 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 // 旧 bootstrap 目录与新的 setup 目录同时存在时，只删旧目录，目标内容不动。
 func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
 	root, app := initProject(t)
+	isolateSkillsHome(t)
 	seedProjectSkills(t, root)
 	if err := specrune.WriteInstalledVersion(root, "0.8.3"); err != nil {
 		t.Fatal(err)

@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"slices"
-	"unicode/utf8"
 
 	"specrune/internal/specrune"
 )
@@ -31,16 +29,15 @@ func (a *App) taskGoalInput(args []string) error {
 			return usagef("task goal-input 只接受 --stdin 和 --json")
 		}
 	}
-	const limit = 4 << 20
 	if a.Stdin == nil {
 		return fmt.Errorf("缺少文档输入")
 	}
-	raw, err := io.ReadAll(io.LimitReader(a.Stdin, limit+1))
+	raw, err := io.ReadAll(io.LimitReader(a.Stdin, specrune.GoalInputLimit+1))
 	if err != nil {
 		return fmt.Errorf("读取文档失败: %w", err)
 	}
-	if len(raw) > limit || len(bytes.TrimSpace(raw)) == 0 || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
-		return fmt.Errorf("需要不超过 4 MiB 的非空 UTF-8 文档，不得包含 NUL")
+	if err := specrune.ValidateGoalInput(raw); err != nil {
+		return err
 	}
 	text := string(raw)
 	out := map[string]any{"version": 1, "kind": kind, "digest": fmt.Sprintf("%x", sha256.Sum256(raw))}

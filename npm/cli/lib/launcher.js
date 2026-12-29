@@ -90,6 +90,13 @@ function wantsDryRun(argv) {
   return false;
 }
 
+// cmdGoal 只接受带单个 ref 的写操作。按此形态引导，让 Go 自行解析各式帮助和用法错误。
+function wantsGoalBootstrap(argv) {
+  if (!["pin", "finish", "archive", "release", "recover"].includes(argv[1])) return false;
+  if (argv.length === 3) return /^-+ref=./.test(argv[2]);
+  return argv.length === 4 && /^-+ref$/.test(argv[2]) && !argv[3].startsWith("-");
+}
+
 function fail(message, stderr = process.stderr) {
   stderr.write(`specrune: ${message}\n`);
   process.exitCode = 1;
@@ -158,10 +165,22 @@ function reRaise(signal) {
 }
 
 function run(binPath, args, env = injectLauncherEnv(process.env), spawnImpl = spawn) {
-  const child = spawnImpl(binPath, args, {
-    stdio: "inherit",
-    env,
-  });
+  // 仅安装锁需要继承安装器打开的目录。关闭最后一个副本才会释放锁。
+  const goalAction = args.length === 2 && args[0] === "goal" ? args[1] : undefined;
+  const passLock = process.platform !== "win32" && goalAction === "_install-lock";
+  let child;
+  try {
+    child = spawnImpl(binPath, args, {
+      // Hook 还需要识别用户直接调用的入口，包括指向启动器的自定义链接。
+      argv0: goalAction === "hook" ? process.argv[1] : undefined,
+      stdio: passLock ? ["inherit", "inherit", "inherit", 3] : "inherit",
+      env,
+    });
+  } catch (error) {
+    // 未经安装器直接调用时，Node 可能在创建子进程前就拒绝无效的 fd 3。
+    if (passLock && error.code === "EBADF") return fail("无法取得 Goal 安装锁，请由安装器传入工作树目录描述符 3。");
+    throw error;
+  }
 
   for (const signal of FORWARDED_SIGNALS) {
     process.on(signal, () => {
@@ -261,7 +280,8 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   const binPath = path.join(packageRoot, target.binary);
   ensureExecutable(binPath);
   const childEnv = injectLauncherEnv(env);
-  if (argv.length > 0 && !INFO_ONLY_ARGS.has(argv[0])) {
+  const skipGoalBootstrap = argv[0] === "goal" && !wantsGoalBootstrap(argv);
+  if (argv.length > 0 && !INFO_ONLY_ARGS.has(argv[0]) && !skipGoalBootstrap) {
     let result;
     try {
       result = await bootstrapStableCopy({ name: packageName, version: launcherVersion }, deps, env, {

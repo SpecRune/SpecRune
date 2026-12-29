@@ -3,29 +3,19 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync,
   unlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { copyPackage, posixGoal as posix, supported, testCli } from "./shared-cli.mjs";
 
-import { buildGoal } from "../build-goal.mjs";
-
-const source = fileURLToPath(new URL("../", import.meta.url));
 const pkg = mkdtempSync(join(tmpdir(), "codex-goal-pkg-"));
 after(() => rmSync(pkg, { recursive: true, force: true }));
 const bin = join(pkg, "bin", "specrune-codex.mjs");
 const content = (file) => readFileSync(file, "utf8");
 const parse = (file) => JSON.parse(content(file));
-const target = process.platform + "-" + process.arch;
-const supported = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"].includes(target);
-if (supported) {
-  for (const entry of ["package.json", "bin", "src", "goal", "assets", "agents", "hooks.json"]) {
-    cpSync(join(source, entry), join(pkg, entry), { recursive: true });
-  }
-  buildGoal(pkg, parse(join(pkg, "package.json")).version, [target]);
-}
+if (supported) copyPackage(pkg);
 
 function write(path, data) {
   mkdirSync(dirname(path), { recursive: true });
@@ -36,6 +26,8 @@ function project(t) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "codex-goal-")));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const root = join(tmp, "示例 ' $HOME $(printf BAD)");
+  const cli = join(tmp, 'CLI & \\ " \' $HOME $(printf BAD) `printf BAD` $&');
+  symlinkSync(testCli(), cli);
   const home = join(tmp, "home");
   const codex = join(root, ".codex");
   const skill = join(codex, "skills/specrune-goal");
@@ -46,21 +38,19 @@ function project(t) {
   const invoke = (action, expected = 0) => {
     const args = [bin, "goal", action, "--dir", root];
     const result = spawnSync(process.execPath, args, {
-      cwd: tmp, env: { HOME: home, USERPROFILE: home, PATH: "" }, encoding: "utf8",
+      cwd: tmp, env: { HOME: home, USERPROFILE: home, PATH: "", SPECRUNE_BIN: cli }, encoding: "utf8",
     });
     assert.equal(result.status, expected, result.stderr || result.stdout);
     assert.equal(existsSync(join(home, ".codex")), false);
     return result.stdout;
   };
-  return { root, home, codex, skill, hooks, workflow, invoke };
+  return { root, home, codex, skill, hooks, workflow, invoke, cli };
 }
 
-const posix = { skip: !supported && "Goal does not ship a binary for this target" };
-
-test("市场包包含 SpecRune 羽翼图标、原有 Hook 和独立 Go 组件，已有目录不覆盖", posix, (t) => {
-  const { root } = project(t);
+test("市场包的四个 Hook 和技能都使用显式 CLI，路径含 shell 特殊字符，已有目录不覆盖", posix, (t) => {
+  const { root, cli } = project(t);
   const out = join(root, "plugin");
-  const args = [bin, "bundle", "--out", out, "--cli", "/path with spaces/specrune"];
+  const args = [bin, "bundle", "--out", out, "--cli", cli];
   const result = spawnSync(process.execPath, args, { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const manifest = parse(join(out, ".codex-plugin/plugin.json"));
@@ -70,38 +60,83 @@ test("市场包包含 SpecRune 羽翼图标、原有 Hook 和独立 Go 组件，
   assert.equal(manifest.interface.brandColor, "#242943");
   assert.equal(existsSync(join(out, "assets/moon-phase.svg")), false);
   assert.equal(content(join(out, manifest.interface.logo)), content(join(pkg, "assets/specrune.svg")));
-  assert.match(content(join(out, "skills/specrune-goal/SKILL.md")), /\$specrune:specrune-goal/);
+  const skill = content(join(out, "skills/specrune-goal/SKILL.md"));
+  assert.match(skill, /\$specrune:specrune-goal/);
+  assert.ok(!existsSync(join(out, "skills/specrune-goal/scripts")));
   const { hooks } = parse(join(out, "hooks/hooks.json"));
-  for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"]) {
-    assert.equal(hooks[event][0].hooks[0].command, '"/path with spaces/specrune" codex-hook');
+  const prefix = hooks.SessionStart[0].hooks[0].command.slice(0, -" codex-hook".length);
+  for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart", "PreToolUse"]) {
+    const command = hooks[event][0].hooks[0].command;
+    assert.equal(command, prefix + (event === "PreToolUse" ? " goal hook" : " codex-hook"));
+    const hook = spawnSync("/bin/sh", ["-c", command], {
+      encoding: "utf8", input: "{}", env: { PATH: "", SPECRUNE_BIN: "/wrong/cli" }, cwd: root,
+    });
+    assert.equal(hook.status, 0, hook.stderr);
+    assert.equal(hook.stdout, "");
   }
-  const cmd = hooks.PreToolUse[0].hooks[0].command;
-  const hook = spawnSync("/bin/sh", ["-c", cmd], {
-    encoding: "utf8", input: "{}", env: { PLUGIN_ROOT: out, PATH: "" }, cwd: root,
-  });
-  assert.equal(hook.status, 0, hook.stderr);
-  assert.equal(hook.stdout, "");
+  for (const verb of ["pin", "status", "finish", "archive", "release", "recover"])
+    assert.ok(skill.includes(prefix + " goal " + verb + ' --ref "$REF"'));
+  assert.ok(skill.includes(prefix + " task current --json"));
+  assert.ok(skill.includes(prefix + " context --mode phase"));
   assert.notEqual(spawnSync(process.execPath, args).status, 0);
   assert.deepEqual(parse(join(out, ".codex-plugin/plugin.json")), manifest);
 });
 
+test("bundle --cli 允许目标稍后安装，四个事件和技能保留目录链接与 .. 的实际指向", posix, (t) => {
+  const { root } = project(t);
+  const out = join(root, "plugin");
+  const mount = join(root, "a/mount");
+  const cli = mount + "/../tool";
+  const result = spawnSync(process.execPath, [bin, "bundle", "--out", out, "--cli", cli], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+
+  // 导出后才创建两个程序。按文件系统查找应运行 b/tool，按字符串消去 mount/.. 会运行 a/tool。
+  mkdirSync(join(root, "b/dir"), { recursive: true });
+  mkdirSync(dirname(mount));
+  symlinkSync(join(root, "b/dir"), mount);
+  writeFileSync(join(root, "a/tool"), "#!/bin/sh\necho other\n", { mode: 0o700 });
+  writeFileSync(join(root, "b/tool"), "#!/bin/sh\necho selected\n", { mode: 0o700 });
+  const selected = spawnSync(cli, [], { encoding: "utf8" });
+  assert.equal(selected.stdout, "selected\n", selected.stderr);
+  const { hooks } = parse(join(out, "hooks/hooks.json"));
+  const outputs = ["SessionStart", "UserPromptSubmit", "SubagentStart", "PreToolUse"].map((event) => {
+    const command = hooks[event][0].hooks[0].command;
+    const run = spawnSync("/bin/sh", ["-c", command], { cwd: root, encoding: "utf8", env: { PATH: "" } });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  });
+  assert.deepEqual(outputs, Array(4).fill(selected.stdout));
+  const prefix = hooks.PreToolUse[0].hooks[0].command.slice(0, -" goal hook".length);
+  assert.ok(content(join(out, "skills/specrune-goal/SKILL.md")).includes(prefix + ' goal status --ref "$REF"'));
+});
+
+test("未指定 --cli 时导出的四个事件和技能统一通过 PATH 启动 specrune", posix, (t) => {
+  const { root } = project(t);
+  const out = join(root, "plugin");
+  const result = spawnSync(process.execPath, [bin, "bundle", "--out", out], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const { hooks } = parse(join(out, "hooks/hooks.json"));
+  assert.equal(hooks.PreToolUse[0].hooks[0].command, "specrune goal hook");
+  for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart"])
+    assert.equal(hooks[event][0].hooks[0].command, "specrune codex-hook");
+  assert.match(content(join(out, "skills/specrune-goal/SKILL.md")), /specrune goal pin --ref/);
+});
+
 test("兼容旧版单独安装入口，安装幂等，引用 shell 特殊字符的路径，卸载保留共享技能", posix, (t) => {
   assert.ok(parse(join(pkg, "package.json")).files.includes("goal/specrune-goal"));
-  const { root, skill, hooks, invoke } = project(t);
+  const { root, skill, hooks, invoke, cli } = project(t);
   const shared = join(root, ".agents/skills/specrune-goal/SKILL.md");
   write(shared, "DSH");
   assert.match(invoke("install"), /\/hooks/);
-  for (const name of ["SKILL.md", "agents/openai.yaml"]) {
-    assert.equal(content(join(skill, name)), content(join(pkg, "goal/specrune-goal", name)));
-  }
-  const file = join(skill, "scripts/specrune-goal");
-  assert.deepEqual(readFileSync(file), readFileSync(join(pkg, "native", target, "specrune-goal")));
-  assert.equal(statSync(file).mode & 0o777, 0o755);
+  assert.equal(content(join(skill, "agents/openai.yaml")), content(join(pkg, "goal/specrune-goal/agents/openai.yaml")));
+  assert.equal(parse(join(skill, ".install.json")).cliPath, cli);
+  assert.ok(!existsSync(join(skill, "scripts")));
   const doc = parse(hooks);
   assert.deepEqual(Object.keys(doc.hooks), ["PreToolUse"]);
   const [group] = doc.hooks.PreToolUse;
   assert.equal(group.matcher, "Bash");
   const cmd = group.hooks[0].command;
+  assert.ok(content(join(skill, "SKILL.md")).includes(cmd.replace(/hook$/, 'status --ref "$REF"')));
   const session = "hook-test";
   const receipt = join(root, ".specrune/.runtime/codex-goal", createHash("sha256").update(session).digest("hex") + ".json");
   write(receipt, { contextKey: "codex_" + session, phase: "running" });
@@ -140,10 +175,12 @@ test("goal 不改用户事件及组属性，只清理自己的 handler 和清单
   doc.hooks.PreToolUse[1].hooks.push(user);
   write(hooks, doc);
   write(join(skill, "notes.txt"), "keep");
+  mkdirSync(join(skill, "scripts"));
   invoke("uninstall");
   seed.hooks.PreToolUse.push({ matcher: "Bash", hooks: [user], extra: "keep" });
   assert.deepEqual(parse(hooks), seed);
   assert.equal(content(join(skill, "notes.txt")), "keep");
+  assert.ok(existsSync(join(skill, "scripts")));
   assert.equal(existsSync(join(skill, "SKILL.md")), false);
 });
 
@@ -178,7 +215,7 @@ test("goal 升级、卸载保护用户修改和活动中的线程，释放后允
   const { root, hooks, skill, invoke } = project(t);
   invoke("install");
   const raw = content(hooks);
-  const file = join(skill, "scripts/specrune-goal");
+  const file = join(skill, "SKILL.md");
   const template = readFileSync(file);
   write(file, "modified");
   invoke("install", 1);
@@ -212,7 +249,6 @@ test("篡改清单路径和脚本目录符号链接不能越界删除", posix, (
   delete doc.files["../../hooks.json"];
   write(record, doc);
   const scripts = join(skill, "scripts");
-  rmSync(scripts, { recursive: true });
   symlinkSync(home, scripts);
   write(join(home, "specrune-goal"), "keep");
   invoke("uninstall", 1);
@@ -220,14 +256,38 @@ test("篡改清单路径和脚本目录符号链接不能越界删除", posix, (
   assert.equal(content(hooks), raw);
 });
 
-test("重复安装修复二进制执行位，未变化时避免改写", posix, (t) => {
+test("清单不完整、重复字段或 CLI 路径不明时，升级和卸载保留现场", posix, (t) => {
+  const { hooks, skill, invoke } = project(t);
+  invoke("install");
+  const manifest = join(skill, ".install.json");
+  const state = parse(manifest);
+  const files = [hooks, join(skill, "SKILL.md"), join(skill, "agents/openai.yaml")];
+  const before = files.map(content);
+  for (const invalid of [
+    "{",
+    '{"ver\\u0073ion":2,' + content(manifest).slice(1),
+    JSON.stringify({ ...state, cliPath: "../foreign" }),
+    JSON.stringify({ ...state, files: { "SKILL.md": state.files["SKILL.md"] } }),
+    JSON.stringify({ ...state, original: { ...state.original, file: "false" } }),
+  ]) {
+    write(manifest, invalid);
+    for (const action of ["install", "uninstall"]) {
+      invoke(action, 1);
+      assert.equal(content(manifest), invalid);
+      assert.deepEqual(files.map(content), before);
+    }
+  }
+});
+
+test("重复安装修复缺失的技能文件，未变化时避免改写", posix, (t) => {
   const { skill, invoke } = project(t);
   invoke("install");
-  const file = join(skill, "scripts/specrune-goal");
-  chmodSync(file, 0o644);
+  const file = join(skill, "SKILL.md");
+  const expected = content(file);
+  unlinkSync(file);
   invoke("install");
   const info = statSync(file);
-  assert.equal(info.mode & 0o777, 0o755);
+  assert.equal(content(file), expected);
   invoke("install");
   assert.equal(statSync(file).ino, info.ino);
 });
@@ -249,7 +309,7 @@ test("独立 Goal 安装与卸载拒绝 hooks.json 重复键，保留原文和�
       invoke(action, 1);
       assert.deepEqual(readFileSync(hooks), raw);
       assert.equal(content(manifest), installed);
-      assert.ok(existsSync(join(skill, "scripts/specrune-goal")));
+      assert.ok(existsSync(join(skill, "SKILL.md")));
     }
   }
 });

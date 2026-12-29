@@ -205,26 +205,39 @@ func (task workflowTask) stillCanceled(root string) bool {
 	return IsUnboundStatus(workflowTaskStatus(path)) && workflowFileVersion(path) == task.cancelVersion
 }
 
+// 会话归属与任务名称无关。新指针核对写入时的键，旧指针必须能按
+// 原名找到目录项，不能用大小写别名认领另一个会话。
+func readWorkflowPointer(path, key string) (map[string]any, error) {
+	raw, err := workflowBytes(path)
+	if err != nil {
+		return nil, err
+	}
+	var binding map[string]any
+	if sessionUnconfirmed(path, raw) || json.Unmarshal(raw, &binding) != nil || binding == nil {
+		return nil, errWorkflow
+	}
+	owner, stamped := binding[keyContextHash]
+	if stamped && owner != HashValue(key) || !stamped && workflowEntry(path, nil) == "" {
+		return nil, errWorkflow
+	}
+	return binding, nil
+}
+
 // 与原有会话和任务读者一样按精确键取值。结构体的 JSON 解码会将
 // CURRENT_TASK、STATUS 等扩展字段误当成 current_task、status。
 func workflowBinding(root, key, expected string) (workflowTask, error) {
 	path := SessionPath(root, key)
-	raw, err := workflowBytes(path)
+	binding, err := readWorkflowPointer(path, key)
 	fallback := false
 	if legacy, ok := strings.CutPrefix(key, "dsh_"); ok && os.IsNotExist(err) {
 		fallback = true
 		path = SessionPath(root, "dsh_session-"+legacy)
-		raw, err = workflowBytes(path)
+		binding, err = readWorkflowPointer(path, key)
 	}
 	if os.IsNotExist(err) && expected == "" {
 		return workflowTask{}, nil
 	}
-	var binding map[string]any
-	if err != nil || sessionUnconfirmed(path, raw) || json.Unmarshal(raw, &binding) != nil || binding == nil {
-		return workflowTask{}, errWorkflow
-	}
-	owner, stamped := binding[keyContextHash]
-	if stamped && owner != HashValue(key) || !stamped && workflowEntry(path, nil) == "" {
+	if err != nil {
 		return workflowTask{}, errWorkflow
 	}
 	ref := stringValue(binding[keyCurrentTask])

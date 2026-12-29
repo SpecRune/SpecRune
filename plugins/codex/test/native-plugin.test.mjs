@@ -19,22 +19,22 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { shim } from "./fake-codex.mjs";
 import { codexPlugin, pluginId } from "../src/native-plugin.mjs";
+import { posixGoal as posix, supported, testCli } from "./shared-cli.mjs";
 
 const real = process.env.WF_CODEX;
-const supported = ["darwin", "linux"].includes(process.platform) && ["arm64", "x64"].includes(process.arch);
-const posix = { skip: !supported && "当前平台无随包 Goal" };
 const binary = "skills/specrune-goal/scripts/specrune-goal";
-const goalHook = [{
-  matcher: "Bash",
-  hooks: [{ type: "command", command: '"${PLUGIN_ROOT}/' + binary + '" hook', timeout: 5 }],
-}];
+const skillFile = "skills/specrune-goal/SKILL.md";
 
 function fixture(run) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "specrune-codex-plugin-")));
   const root = join(dir, "Codex 家目录 & spaces");
   const config = join(root, "config.toml");
   const source = join(root, "specrune-marketplace");
-  const cli = join(dir, "bin", "specrune");
+  const cli = join(dir, "bin with spaces", "specrune");
+  if (supported) {
+    mkdirSync(dirname(cli));
+    symlinkSync(testCli(), cli);
+  }
   const version = "0.14.0";
   const cache = join(root, "plugins/cache/specrune-local/specrune", version);
   const hooks = JSON.parse(readFileSync(new URL("../hooks.json", import.meta.url), "utf8"));
@@ -59,7 +59,7 @@ function fixture(run) {
   const saved = homeKeys.map((key) => [key, process.env[key]]);
   try {
     for (const key of homeKeys) process.env[key] = dir;
-    return run({ dir, root, config, source, cache, get, script, hooks });
+    return run({ dir, root, config, source, cache, get, script, hooks, cli });
   } finally {
     for (const [key, value] of saved) {
       if (value === undefined) delete process.env[key];
@@ -113,7 +113,7 @@ test("拒绝外部市场配置、路径链接和未受管目录", () =>
   }));
 
 const userConfig = '[plugins."personal@elsewhere"]\nenabled = true\n';
-function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
+function lifecycle({ get, root, config, cache, source, hooks, script, cli }, codex) {
   if (!codex) write(script, shim);
   const options = codex ? { codex } : {};
   const plugin = () => get(options);
@@ -124,11 +124,14 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
   assert.equal(original.installed, true);
   assert.equal(original.incomplete, false);
   const expected = structuredClone(hooks);
-  if (supported) expected.hooks.PreToolUse = goalHook;
+  if (supported) expected.hooks.PreToolUse = [{
+    matcher: "Bash",
+    hooks: [{ type: "command", command: JSON.stringify(cli) + " goal hook", timeout: 5 }],
+  }];
   assert.deepEqual(JSON.parse(readFileSync(original.path)), expected);
   assert.equal(original.goal.hook, supported);
   assert.equal(original.goal.installed, supported);
-  assert.equal(original.goal.runtime, supported ? "go" : null);
+  assert.equal(original.goal.runtime, supported ? "cli" : null);
   assert.deepEqual(readdirSync(join(source, "plugins/specrune")).sort(), [
     ".codex-plugin",
     "assets",
@@ -145,12 +148,14 @@ function lifecycle({ get, root, config, cache, source, hooks, script }, codex) {
     if (supported) {
       assert.equal(manifest.skills, "./skills/");
       const skill = join(dir, "skills/specrune-goal");
-      assert.match(readFileSync(join(skill, "SKILL.md"), "utf8"), /\$specrune:specrune-goal/);
+      const instructions = readFileSync(join(skill, "SKILL.md"), "utf8");
+      assert.match(instructions, /\$specrune:specrune-goal/);
+      assert.ok(instructions.includes(JSON.stringify(cli) + ' goal pin --ref "$REF"'));
       assert.ok(existsSync(join(skill, "agents/openai.yaml")));
-      assert.ok(statSync(join(dir, binary)).mode & 0o100);
+      assert.ok(!existsSync(join(skill, "scripts")));
       const cmd = JSON.parse(readFileSync(join(dir, "hooks/hooks.json"))).hooks.PreToolUse[0].hooks[0].command;
       const result = spawnSync("/bin/sh", ["-c", cmd], {
-        cwd: dir, input: "{}", encoding: "utf8", env: { PATH: "", PLUGIN_ROOT: dir },
+        cwd: dir, input: "{}", encoding: "utf8", env: { PATH: "" },
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout, "");
@@ -261,26 +266,20 @@ test("无原生程序的平台保留三事件插件，带图标的旧清单可�
     assert.equal(get().installed, false);
   }));
 
-test("原生 Goal 文件和执行权限丢失可修复，篡改、链接和损坏的清单阻止接管", posix, () =>
+test("原生 Goal 技能丢失可修复，篡改、链接和损坏的清单阻止接管", posix, () =>
   fixture(({ get, source, cache, script }) => {
     write(script, shim);
     get().install();
     const owner = join(source, ".specrune.json");
     const managed = readFileSync(owner);
     const edit = JSON.parse(managed);
-    delete edit.hashes["plugins/specrune/" + binary];
+    delete edit.hashes["plugins/specrune/" + skillFile];
     write(owner, JSON.stringify(edit, null, 2) + "\n");
     assert.throws(() => get().install(), /清单已修改/);
     write(owner, managed);
     for (const dir of [join(source, "plugins/specrune"), cache]) {
-      const path = join(dir, binary);
+      const path = join(dir, skillFile);
       const expected = readFileSync(path);
-      chmodSync(path, 0o600);
-      assert.equal(get().incomplete, true);
-      assert.equal(get().goal.hook, false);
-      get().install();
-      assert.ok(statSync(path).mode & 0o100);
-      assert.equal(get().incomplete, false);
       const edited = Buffer.from(expected);
       edited[edited.length - 1] ^= 1;
       write(path, edited);
@@ -298,10 +297,52 @@ test("原生 Goal 文件和执行权限丢失可修复，篡改、链接和损�
     }
   }));
 
+function legacyGoal({ get, source, cache, script }) {
+  write(script, shim);
+  get().install();
+  const plugin = join(source, "plugins/specrune");
+  const record = join(source, ".specrune.json");
+  const owner = JSON.parse(readFileSync(record));
+  const hooks = JSON.parse(readFileSync(join(plugin, "hooks/hooks.json")));
+  hooks.hooks.PreToolUse[0].hooks[0].command = '"${PLUGIN_ROOT}/' + binary + '" hook';
+  for (const [name, data] of [
+    [binary, Buffer.from("old managed executable")],
+    [skillFile, "Old Goal skill"],
+    ["hooks/hooks.json", JSON.stringify(hooks, null, 2) + "\n"],
+  ]) {
+    owner.hashes["plugins/specrune/" + name] = createHash("sha256").update(data).digest("hex");
+    for (const dir of [plugin, cache]) write(join(dir, name), data);
+  }
+  write(record, JSON.stringify(owner, null, 2) + "\n");
+  assert.equal(get().goal.runtime, "go");
+  assert.equal(get().incomplete, true);
+  return plugin;
+}
+
+test("旧版原生插件可直接移除，也可升级为 CLI，保留源或缓存里改过的旧程序", posix, () => {
+  for (const action of ["install", "uninstall"]) {
+    fixture((ctx) => {
+      const { cache, get } = ctx;
+      const plugin = legacyGoal(ctx);
+      for (const dir of [plugin, cache]) {
+        const file = join(dir, binary);
+        const original = readFileSync(file);
+        write(file, "user edit");
+        assert.throws(() => get()[action](), /已修改/);
+        assert.equal(readFileSync(file, "utf8"), "user edit");
+        write(file, original);
+      }
+      get()[action]();
+      for (const dir of [plugin, cache]) assert.ok(!existsSync(join(dir, binary)));
+      assert.equal(get().incomplete, false);
+      assert.equal(get().goal.runtime, action === "install" ? "cli" : null);
+    });
+  }
+});
+
 test("原生插件升级失败后按原字节和权限恢复旧缓存", posix, () =>
   fixture(({ get, source, cache, root, script }) => {
-    write(script, shim);
-    get().install();
+    legacyGoal({ get, source, cache, script });
     const path = join(cache, binary);
     const old = readFileSync(path);
     const owner = readFileSync(join(source, ".specrune.json"));
@@ -311,7 +352,7 @@ test("原生插件升级失败后按原字节和权限恢复旧缓存", posix, (
     assert.deepEqual(readFileSync(path), old);
     assert.equal(statSync(path).mode & 0o777, 0o700);
     assert.deepEqual(readFileSync(join(source, ".specrune.json")), owner);
-    assert.equal(get().incomplete, false);
+    assert.equal(get().goal.runtime, "go");
   }));
 
 test("注册市场后缓存被并发编辑，不再更新插件或回退用户修改", posix, () =>
@@ -320,12 +361,12 @@ test("注册市场后缓存被并发编辑，不再更新插件或回退用户�
     get().install();
     const change = `
 if(cmd === 'marketplace' && key === 'add') {
-  fs.writeFileSync(join(cache,'0.14.0','${binary}'),'concurrent edit')
+  fs.writeFileSync(join(cache,'0.14.0','${skillFile}'),'concurrent edit')
 }
 `;
     write(script, shim.replace("console.log(JSON.stringify(out))", change + "console.log(JSON.stringify(out))"));
     assert.throws(() => get({ version: "0.19.1" }).install(), /缓存同时被修改/);
-    assert.equal(readFileSync(join(cache, binary), "utf8"), "concurrent edit");
+    assert.equal(readFileSync(join(cache, skillFile), "utf8"), "concurrent edit");
     assert.equal(existsSync(join(dirname(cache), "0.19.1")), false);
   }));
 

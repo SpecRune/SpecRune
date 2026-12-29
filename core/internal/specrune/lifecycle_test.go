@@ -216,6 +216,7 @@ func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
 // 哈希——用户改过的生成文件于是拿到一份「改动版基线」，后续 update 判成
 // auto-update 静默覆盖。认领必须只在磁盘内容与本次模板一致时发生。
 func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
+	skillsTestHome(t)
 	root := t.TempDir()
 	params := InitParams{Developer: "alice"}
 	if _, err := InitProject(root, params); err != nil {

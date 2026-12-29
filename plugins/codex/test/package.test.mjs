@@ -18,9 +18,10 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
   // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
-  for (const entry of ["lib", "agents", "assets", "goal/specrune-goal", "native", "hooks.json"]) {
+  for (const entry of ["lib", "agents", "assets", "goal/specrune-goal", "hooks.json"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
+  assert.ok(!pkg.files.includes("native"));
 });
 
 test("agents 是三个连字符 TOML，name 字段保持 Codex 子代理身份", () => {
@@ -95,4 +96,8 @@ test("Codex 技能区分用户终端、Persistent 与原生 Goal 的许可边界
   assert.match(skill, /goal-v1\.json[\s\S]+codex-goal\//);
   assert.match(skill, /\*\*Persistent\*\*[^\n]+Do not create a Goal/);
   assert.match(skill, /\*\*Goal\*\*[^\n]+get_goal[^\n]+create_goal/);
+  for (const verb of ["pin", "status", "finish", "archive", "release", "recover"]) {
+    assert.ok(skill.includes('specrune goal ' + verb + ' --ref "$REF"'));
+  }
+  assert.doesNotMatch(skill, /scripts\/specrune-goal|\$GUARD/);
 });

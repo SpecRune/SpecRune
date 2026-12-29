@@ -537,7 +537,9 @@ function missingCliMessage(version) {
 
 // installAndReprobe 装完必须验版本再说"成功"：重探到某个路径只证明探测链
 // 有东西，PATH / SPECRUNE_BIN 仍指向旧二进制时，不验版本就会打出假的"已安装"。
-function installAndReprobe(required, options, ctx) {
+function installAndReprobe(required, options, ctx, found) {
+  // 宿主可在首次安装或替换现有 CLI 之前检查运行中的任务。只读探测不触发。
+  ctx.beforeGlobalCliChange?.(found?.path);
   installGlobalCli(required, ctx);
   const retried = resolveGlobalCli(options);
   if (!retried) throw new Error(missingCliMessage(required));
@@ -606,7 +608,7 @@ export function ensureGlobalCli(requiredVersion, ctx) {
       staleCliWarning(required, found, current, ctx);
       return found;
     }
-    return installAndReprobe(required, options, ctx);
+    return installAndReprobe(required, options, ctx, found);
   }
 
   // 占位版本连"将会装什么"都不该报：那个版本号不存在于 npm 上。

@@ -21,7 +21,7 @@
 
 **可以先试预览。** 新版 `preview`、`status` 和未获同意的启动都不占用共享守卫。编译预览可保存上下文快照。用户在终端同意后才建立共享记录。同一工作树的共享记录与 Codex 专用守卫仍然互斥，包括旧版预览留下的记录。需要切换时另用一个工作树，保留原现场。请勿与其他驱动或编辑者同时写入。
 
-首次原生 `pin` 通过身份、任务和互斥检查后才发布原生目录与回执。若读取任务期间工作流或项目配置变了，先确认变化，再重新绑定。若首次绑定未成功且尚未登记，可以重新预览。不要删除或忽略旧目录，即使看起来是空的。
+首次原生 `pin` 通过身份、任务和互斥检查后才发布原生目录与回执。若读取任务期间工作流或项目配置变了，先确认变化，再重新绑定。若首次绑定未成功且尚未登记，可以重新预览。不要删除或忽略旧目录，即使看起来是空的。切到另一任务再切回也会使原授权失效。使用旧插件的项目请先按[升级步骤](../../plugins/codex/README.md#从旧插件升级)核实旧回执。
 
 ### 用当前任务开始
 
@@ -152,7 +152,7 @@ specrune-pi-goal cancel --current --context-key "$key" --run "$id"
 
 ## 让核心读取任务文档
 
-四个前台和 Codex 原生守卫需要与插件配套的 SpecRune CLI。在项目根目录可先对照一份 PRD 看看核心识别了什么。
+四个前台和 Codex 原生守卫需要与插件配套的 SpecRune CLI。四端前台通过 `task goal-input` 提交文档，Codex 原生守卫通过主 CLI 的 `specrune goal` 直接使用同一套判定规则。在项目根目录可先对照一份 PRD 看看核心识别了什么。
 
 ```sh
 specrune task goal-input criteria --stdin --json < ".specrune/tasks/<任务目录>/prd.md"
@@ -163,7 +163,7 @@ specrune task goal-input criteria --stdin --json < ".specrune/tasks/<任务目�
 | 类别 | 结果和用途 |
 | --- | --- |
 | `criteria` | `criteria` 按顺序返回验收正文，保留续行并忽略示例。没有标准清单时返回空数组，预览会提示无法逐项核对 |
-| `scope` | `scope` 是兼容 Codex 原生 v1 绑定的 PRD 摘要。原有无序清单的勾选状态可变，其他正文仍参与比较 |
+| `scope` | `scope` 是 Codex 原生守卫使用的 PRD 摘要，沿用旧版计算方式。原有无序清单的勾选状态可变，其他正文仍参与比较 |
 | `workflow` | `valid: true` 表示文档里的状态块和步骤引用通过检查。旧项目可以没有状态块 |
 | `review` | 只有 `approved: true` 表示有最终通过的裁决。仅有候选意见、遗留未决问题或过期裁决都会返回 `false` |
 
@@ -235,9 +235,9 @@ Verdict: green
 ```sh
 go -C core test -count=1 -run '^TestGoal' ./internal/specrune ./internal/cli
 task npm:test
-task codex:goal:test
+go -C core test -count=1 ./internal/goalguard
 ```
 
 - Go 核心验证清单、步骤、裁决、单步授权与回执。普通任务的拆分提示不依赖 Node。
 - Node 用隔离的临时项目、真实 CLI 与 Git 运行 Pi 前台，仅模拟模型回复。在 macOS 和 Linux 上用 `script` 的伪终端检查拒绝、同意、暂停后续跑、提交及归档。Windows 不运行需要 POSIX 进程组的前台。
-- Codex 的 Go 模块直接启动守卫与 CLI，覆盖首次绑定竞争、读取时文档改变、强制中断及恢复。支持的平台以 `Taskfile.yml` 为准。
+- Codex 原生守卫的 Go 测试在 macOS 和 Linux 上启动主 CLI，覆盖首次和重复绑定、会话锁争用、切换任务、文档变化、强制中断及恢复。

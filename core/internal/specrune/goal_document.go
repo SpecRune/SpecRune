@@ -1,11 +1,23 @@
 package specrune
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+// GoalInputLimit bounds both task goal-input and the native guard.
+const GoalInputLimit = 4 << 20
+
+func ValidateGoalInput(raw []byte) error {
+	if len(raw) > GoalInputLimit || len(bytes.TrimSpace(raw)) == 0 || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return fmt.Errorf("需要不超过 4 MiB 的非空 UTF-8 文档，不得包含 NUL")
+	}
+	return nil
+}
 
 // v1 回执绑定的是整篇 PRD。只允许原生清单标记的勾选状态变化，
 // 不能用验收项投影替代，或顺带改写缩进、换行和有序列表。

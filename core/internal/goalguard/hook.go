@@ -1,4 +1,4 @@
-package main
+package goalguard
 
 import (
 	"encoding/json"
@@ -14,9 +14,8 @@ const hookLimit = 1 << 20
 
 // Hook events and receipts have independent size limits. A missing or malformed
 // input must never interrupt unrelated tools or an unreserved session.
-func hookObject(r io.Reader) (v doc) {
-	b, err := io.ReadAll(io.LimitReader(r, hookLimit+1))
-	if err != nil || len(b) > hookLimit {
+func hookObject(b []byte) (v doc) {
+	if len(b) > hookLimit {
 		return nil
 	}
 	// The strict decoder rejects duplicate fields. Ambiguous session or
@@ -76,7 +75,12 @@ func hookActive(cwd, session string) bool {
 	if info, err := f.Stat(); err != nil || !os.SameFile(before, info) {
 		return false
 	}
-	record := hookObject(f)
+	// Files, unlike live events, must be checked through EOF.
+	raw, err := io.ReadAll(io.LimitReader(f, hookLimit+1))
+	if err != nil {
+		return false
+	}
+	record := hookObject(raw)
 	if str(record["contextKey"]) != "codex_"+session {
 		return false
 	}
@@ -89,14 +93,19 @@ func hookActive(cwd, session string) bool {
 
 var hookAssignment = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*=")
 
-func hookDirect(words []string) string {
+func hookDirect(words []string, exe, entry string) string {
 	for len(words) >= 3 {
 		name := filepath.Base(words[0])
-		if hookAssignment.MatchString(words[0]) || name == "env" || name == "command" || name == "exec" {
-			words = words[1:]
-			continue
+		if words[0] != exe && words[0] != entry {
+			if hookAssignment.MatchString(words[0]) || name == "env" || name == "command" || name == "exec" {
+				words = words[1:]
+				continue
+			}
+			if name != "specrune" && name != "specrune.exe" && name != "specrune.js" {
+				return ""
+			}
 		}
-		if (name != "specrune" && name != "specrune.exe" && name != "specrune.js") || words[1] != "task" {
+		if words[1] != "task" {
 			return ""
 		}
 		switch words[2] {
@@ -121,7 +130,7 @@ func hookDirect(words []string) string {
 
 // Inspect literal command positions only. Never expand variables, invoke a
 // shell, or treat pasted examples in a here-document as shell commands.
-func hookAction(command string) string {
+func hookAction(command, exe, entry string) string {
 	var words []string
 	var word strings.Builder
 	var quote byte
@@ -161,12 +170,12 @@ func hookAction(command string) string {
 		case c == '#' && !inWord:
 			end := strings.IndexByte(command[i:], '\n')
 			if end < 0 {
-				return hookDirect(words)
+				return hookDirect(words, exe, entry)
 			}
 			i += end - 1
 		case c == '<' && strings.HasPrefix(command[i:], "<<"):
 			flush()
-			return hookDirect(words)
+			return hookDirect(words, exe, entry)
 		case c == '<' || c == '>':
 			// Redirection operators delimit unquoted words even without spaces.
 			flush()
@@ -176,7 +185,7 @@ func hookAction(command string) string {
 			flush()
 		case strings.ContainsRune(";&|()\n", rune(c)):
 			flush()
-			if action := hookDirect(words); action != "" {
+			if action := hookDirect(words, exe, entry); action != "" {
 				return action
 			}
 			words = words[:0]
@@ -189,31 +198,33 @@ func hookAction(command string) string {
 		return ""
 	}
 	flush()
-	return hookDirect(words)
+	return hookDirect(words, exe, entry)
 }
 
-func runHook(r io.Reader, w io.Writer) {
-	event := hookObject(r)
+func RunHook(raw []byte, w io.Writer) {
+	event := hookObject(raw)
 	if str(event["hook_event_name"]) != "PreToolUse" || str(event["tool_name"]) != "Bash" {
 		return
 	}
 	session, cwd := str(event["session_id"]), str(event["cwd"])
 	tool, _ := event["tool_input"].(doc)
 	command := str(tool["command"])
-	if strings.TrimSpace(session) == "" || !filepath.IsAbs(cwd) || !strings.Contains(command, "specrune") {
-		return
-	}
-	action := hookAction(command)
-	if action == "" || !hookActive(cwd, session) {
+	if strings.TrimSpace(session) == "" || !filepath.IsAbs(cwd) || command == "" {
 		return
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
+	// The npm launcher supplies its invoked path in argv[0]. Only match it
+	// literally in the event. Keep using the executable for the status hint.
+	action := hookAction(command, exe, os.Args[0])
+	if action == "" || !hookActive(cwd, session) {
+		return
+	}
 	helper := "'" + strings.ReplaceAll(exe, "'", "'\"'\"'") + "'"
 	reason := fmt.Sprintf("SpecRune Goal is active in this thread. Direct task %s is blocked. "+
-		"Check %s status --ref <pinned-ref>. Use the same helper with finish or archive "+
+		"Check %s goal status --ref <pinned-ref>. Use goal finish or goal archive "+
 		"only after the required checks and authorization. Do not change the binding.", action, helper)
 	_ = json.NewEncoder(w).Encode(doc{"hookSpecificOutput": doc{
 		"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason,

@@ -573,7 +573,7 @@ func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hint := remoteStateHint(task)
+		hint := specrune.RemoteStateHint(task)
 		if c.want == "" {
 			if hint != "" {
 				t.Errorf("state=%q 不该提醒，得到 %q", c.state, hint)
@@ -608,7 +608,7 @@ func TestRemoteStateHintSilentWhenPRLinked(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 有 PR 就靠 PR body 的 Closes 关 issue；收尾又发生在合并之前，此时远端必然还开着。
-	if hint := remoteStateHint(task); hint != "" {
+	if hint := specrune.RemoteStateHint(task); hint != "" {
 		t.Errorf("有 pr_ref 时不该提醒 tracker push，得到 %q", hint)
 	}
 }

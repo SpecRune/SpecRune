@@ -127,6 +127,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdHookServe(rest)
 	case "import":
 		err = a.cmdImport(rest)
+	case "goal":
+		err = a.cmdGoal(rest)
 	case "codex-hook":
 		err = a.cmdCodexHook(rest)
 	case "packages":
@@ -269,6 +271,13 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   hook-serve               注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）
   codex-hook               Codex 原生事件适配：单事件 JSON 输入输出（内部）
+  goal pin --ref <任务>     在当前工作树绑定 Codex Goal
+  goal status [--ref <任务>] 核对当前线程的回执
+  goal release --ref <任务> 解除原生守卫
+  goal finish --ref <任务>  核对评审后完成任务
+  goal archive --ref <任务> 归档已完成的任务并核对提交
+  goal recover --ref <任务> 核实中断前的结果
+  goal hook                Codex Bash 前置检查（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check] [--fix] [--verbose]
                           列出规范文件（默认路径+标题，--verbose 看字节/密度）/

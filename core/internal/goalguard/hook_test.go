@@ -1,4 +1,4 @@
-package main
+package goalguard
 
 import (
 	"bytes"
@@ -15,6 +15,8 @@ import (
 func TestHookCommandPositions(t *testing.T) {
 	for _, tc := range []struct{ command, want string }{
 		{"specrune task finish --json", "finish"},
+		{"specrune goal status --ref demo && specrune task finish", "finish"},
+		{"'/path with spaces/specrune' goal finish --ref demo", ""},
 		{"specrune task finish>result.json", "finish"},
 		{"specrune task finish</dev/null", "finish"},
 		{"specrune task finish --help>help.txt", ""},
@@ -44,9 +46,14 @@ func TestHookCommandPositions(t *testing.T) {
 		{"cat <<'DOC'\nspecrune task finish\nDOC", ""},
 		{"'/path with spaces/specrune-goal' finish --ref demo", ""},
 		{"my-specrune task finish", ""},
+		{"'/custom/selected tool' task finish", "finish"},
+		{"env A=1 '/npm/selected tool' task archive demo", "archive"},
+		{"'/npm/selected tool' task finish --help", ""},
+		{"'/npm/other/selected tool' task finish", ""},
+		{"'/unrelated/selected tool' task finish", ""},
 		{"specrune task finish 'unterminated", ""},
 	} {
-		if got := hookAction(tc.command); got != tc.want {
+		if got := hookAction(tc.command, "/custom/selected tool", "/npm/selected tool"); got != tc.want {
 			t.Errorf("hookAction(%q) = %q, want %q", tc.command, got, tc.want)
 		}
 	}
@@ -85,7 +92,7 @@ func TestHookThreadScopeAndLimits(t *testing.T) {
 	checkReply := func(raw string, deny bool) {
 		t.Helper()
 		var out bytes.Buffer
-		runHook(strings.NewReader(raw), &out)
+		RunHook([]byte(raw), &out)
 		if !deny {
 			if out.Len() != 0 {
 				t.Fatalf("expected no output, got %q", out.String())
@@ -98,7 +105,7 @@ func TestHookThreadScopeAndLimits(t *testing.T) {
 		}
 		result := response["hookSpecificOutput"]
 		if result["hookEventName"] != "PreToolUse" || result["permissionDecision"] != "deny" ||
-			!strings.Contains(result["permissionDecisionReason"], "status --ref") ||
+			!strings.Contains(result["permissionDecisionReason"], " goal status --ref") ||
 			!strings.Contains(result["permissionDecisionReason"], "Direct task finish") {
 			t.Fatalf("unexpected decision: %v", result)
 		}
@@ -123,6 +130,8 @@ func TestHookThreadScopeAndLimits(t *testing.T) {
 	pin(padded)
 	checkReply(raw, true)
 	pin(padded + " ")
+	checkReply(raw, false)
+	pin(active + "{}")
 	checkReply(raw, false)
 	pin(active)
 	checkReply(strings.Replace(raw, `"session_id":`, `"session_id":"other","session_id":`, 1), false)

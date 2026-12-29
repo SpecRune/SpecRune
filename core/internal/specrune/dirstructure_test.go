@@ -16,9 +16,10 @@ import (
 // internalAllowedImports 是 core/internal 下包的允许边（自 → 它可依赖的包）。
 // ui 不反向依赖 cli：终端判定只有一份（ui.IsTerminal），cli 经 ui 调它，方向 cli→ui 在表里。
 var internalAllowedImports = map[string][]string{
-	"cli":       {"decisions", "fslock", "ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
+	"cli":       {"decisions", "fslock", "goalguard", "ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
 	"decisions": {"specrune"},
 	"fslock":    nil,
+	"goalguard": {"fslock", "specrune"},
 	"ipc":       {"specrune"},
 	"mem":       {"jscompat", "specrune"},
 	"specrune":  {"fslock", "jscompat", "tracker"},
@@ -95,6 +96,56 @@ func TestOnlyOneGoModule(t *testing.T) {
 		if strings.HasSuffix(e.Name(), ".go") {
 			t.Errorf("仓库根不得放 Go 文件（%s）：顶层目录不属于本 module", e.Name())
 		}
+	}
+}
+
+// go test ./... skips nested modules. Inspect the distribution sources too,
+// so adding a new plugin runtime cannot silently bypass the core checks.
+func TestOnlyOneGoEntrypoint(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	cli := filepath.Join(root, "core", "cmd", "specrune")
+	found := false
+	for _, tree := range []string{"core", "plugins", "npm"} {
+		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				switch entry.Name() {
+				case "node_modules", "vendor", "testdata":
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if entry.Name() == "go.mod" && path != filepath.Join(root, "core", "go.mod") {
+				t.Errorf("发现独立 Go 模块 %s", path)
+			}
+			if filepath.Ext(path) != ".go" {
+				return nil
+			}
+			if tree != "core" {
+				t.Errorf("Go 代码必须进入 core 模块: %s", path)
+				return nil
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+			if err != nil {
+				return err
+			}
+			if file.Name.Name == "main" {
+				if filepath.Dir(path) != cli {
+					t.Errorf("发现独立 Go 入口 %s", path)
+				} else {
+					found = true
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !found {
+		t.Fatal("缺少 core/cmd/specrune 入口")
 	}
 }
 

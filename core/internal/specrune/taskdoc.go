@@ -138,7 +138,7 @@ func ReadCachedBody(repoRoot, slug string) (*CachedBody, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return parseCachedBody(string(raw)), true
+	return ParseCachedBody(string(raw)), true
 }
 
 // WriteCachedBody 写正文缓存（含来源与指纹头）。
@@ -170,7 +170,8 @@ func RemoveCachedBody(repoRoot, slug string) error {
 	return nil
 }
 
-func parseCachedBody(raw string) *CachedBody {
+// ParseCachedBody also accepts bytes read from a verified task cache path.
+func ParseCachedBody(raw string) *CachedBody {
 	c := &CachedBody{}
 	norm := strings.ReplaceAll(raw, "\r\n", "\n")
 	rest, ok := strings.CutPrefix(norm, "---\n")

@@ -1,6 +1,6 @@
-// 独立 Goal 安装无需加载宿主安装核心，仍与宿主共用清单和命令模板。
+// 宿主、独立 Goal 安装与导出共用命令模板。
 import { readFileSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PKG_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -44,11 +44,21 @@ export function validAgentFiles(files) {
   );
 }
 
-// hookCommandForBinary 把「要执行的 CLI 路径」写成 hook 命令。空路径表示
-// 解析不到 CLI，保留裸命令回退 PATH。
+// JSON 字符串不能阻止 POSIX shell 展开 $ 或反引号。所有入口使用同一条命令。
+export function cliCommand(binary) {
+  if (!binary) return "specrune";
+  if (/[\0\r\n]/.test(binary)) throw Error("SpecRune CLI 路径不能包含换行或空字符");
+  // 导出时目标可以尚未安装。绝对路径中的目录链接和 .. 交给执行时的文件系统解析。
+  const path = isAbsolute(binary) ? binary : resolve(binary);
+  return process.platform === "win32" ? JSON.stringify(path) : '"' + path.replace(/["$\\\x60]/g, "\\$&") + '"';
+}
+
 export function hookCommandForBinary(binary) {
-  if (!binary) return HOOK_COMMAND;
-  return `${JSON.stringify(resolve(binary))} ${HOOK_SUBCOMMAND}`;
+  return `${cliCommand(binary)} ${HOOK_SUBCOMMAND}`;
+}
+
+export function goalHook(binary) {
+  return { type: "command", command: cliCommand(binary) + " goal hook", timeout: 5 };
 }
 
 // defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新

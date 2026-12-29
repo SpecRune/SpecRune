@@ -81,6 +81,62 @@ test("main：非 npx 运行不落全局、不打印，子进程环境只多 SPEC
   assert.equal(d.stderrText(), "");
 });
 
+test("main：原生 Goal Hook 和安装锁不触发 npx 安装，目录描述符只交给安装锁", async (t) => {
+  for (const action of ["hook", "_install-lock"]) {
+    const d = deps(t, { env: { npm_lifecycle_event: "npx" } });
+    await main(["goal", action], d);
+    await flushed();
+    assert.equal(d.stderrText(), "");
+    const { args, options } = d.spawn.calls[0];
+    assert.deepEqual(args, ["goal", action]);
+    assert.equal(options.argv0, action === "hook" ? process.argv[1] : undefined);
+    const passLock = action === "_install-lock" && process.platform !== "win32";
+    assert.deepEqual(options.stdio, passLock ? ["inherit", "inherit", "inherit", 3] : "inherit");
+  }
+});
+
+test("main：交互 npx 的 Goal 帮助、查询和内部命令不探测 npm，写命令仍引导安装", async (t) => {
+  const { isNpxRun, ensureGlobalPackage } = await import("../lib/installer-core.mjs");
+  const ref = ".specrune/tasks/help";
+  const check = async (args, write = false) => {
+    const calls = [];
+    const d = deps(t, {
+      env: { PATH: "", npm_lifecycle_event: "npx" },
+      loadCore: async () => ({
+        isNpxRun,
+        // 模拟发布版本和空 PATH。真实安装核心只调用下面的离线 npm。
+        ensureGlobalPackage: (spec, ctx) =>
+          ensureGlobalPackage({ ...spec, version: "1.2.3" }, { ...ctx, platform: "linux" }),
+      }),
+      spawnSync: (command, args) => {
+        calls.push([command, ...args]);
+        return { status: 1 };
+      },
+    });
+    await main(["goal", ...args], d);
+    await flushed();
+    const bootstrap = [["npm", "root", "-g"], ["npm", "install", "-g", "specrune@1.2.3"]];
+    assert.deepEqual(calls, write ? bootstrap : [], args.join(" "));
+    if (!write) assert.equal(d.stderrText(), "");
+    assert.deepEqual(d.spawn.calls[0].args, ["goal", ...args]);
+    assert.equal(d.spawn.calls[0].options.argv0, undefined);
+    assert.equal(d.spawn.calls[0].options.stdio, "inherit");
+  };
+  for (const args of [
+    [], ["--help"], ["help"], ["status"], ["status", "--ref", ref],
+    ["finish", "--help"], ["archive", "help"], ["pin", "-h"], ["release", "-help"],
+    ["recover", "--ref", ref, "--help"], ["pin", "--help=yes", "--ref", ref],
+    ["archive", "help", "--ref", ref], ["finish", "--ref=" + ref, "help"],
+    ["release", "--h=ON"], ["pin", "---help"], ["pin", "--ref", "--help"], ["archive", "-hh"], ["_stage"],
+  ]) await check(args);
+  for (const action of ["pin", "finish", "archive", "release", "recover"]) {
+    await check([action, "--ref", ref], true);
+    await check([action, "-ref=" + ref], true);
+  }
+  await check(["pin", "--ref=" + ref], true);
+  await check(["finish", "---ref", ref], true);
+});
+
 test("main：npx 运行先落全局，结果写进 stderr 与子进程 env", async (t) => {
   const seen = [];
   const d = deps(t, {

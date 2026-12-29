@@ -1,4 +1,6 @@
-package main
+//go:build darwin || linux
+
+package goalguard
 
 import (
 	"fmt"

@@ -9,18 +9,18 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { checkActiveGoal, checkHookSources, isGoalHookCommand, parseUniqueJSON } from "./native-command.mjs";
-import { PROTOCOL, STATE_REL, defaultHooks, hookCommandForBinary, validAgentFiles } from "./session-hooks.mjs";
-import { GoalLocks } from "./goal-lock.mjs";
-import { goalBinaryPath } from "./bundle.mjs";
+import { PROTOCOL, STATE_REL, defaultHooks, goalHook, hookCommandForBinary, validAgentFiles } from "./session-hooks.mjs";
+import { goalSkill, supportsGoal } from "./bundle.mjs";
 
 const SOURCE = fileURLToPath(new URL("../goal/specrune-goal/", import.meta.url));
 const BINARY = "scripts/specrune-goal";
 const USAGE = "specrune-codex goal install|uninstall [--dir <项目根>]";
-const FILES = ["SKILL.md", "agents/openai.yaml", BINARY];
-const LEGACY_FILES = [
-  "SKILL.md", "agents/openai.yaml",
+const FILES = ["SKILL.md", "agents/openai.yaml"];
+const PYTHON_FILES = [
+  ...FILES,
   "scripts/guard.py", "scripts/hook.py", "scripts/service.py", "scripts/isolation.py",
 ];
+const BINARY_FILES = [...FILES, BINARY];
 const isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const json = (value) => Buffer.from(JSON.stringify(value, null, 2) + "\n");
@@ -39,15 +39,32 @@ function read(path) {
   return readFileSync(path);
 }
 
-function handler(skill, legacy = false) {
-  const path = join(skill, legacy ? "scripts/hook.py" : BINARY).replaceAll("'", "'\"'\"'");
-  const command = legacy ? "python3 -B '" + path + "'" : "'" + path + "' hook";
+function installedHandler(skill, state) {
+  if (!state || state.version === 3) return goalHook(state?.cliPath);
+  const python = state.version === 1;
+  const path = join(skill, python ? "scripts/hook.py" : BINARY).replaceAll("'", "'\"'\"'");
+  const command = python ? "python3 -B '" + path + "'" : "'" + path + "' hook";
   return { type: "command", command, timeout: 5 };
+}
+
+function managedFiles(state, manifest) {
+  const files = state?.version === 1 ? PYTHON_FILES : state?.version === 2 ? BINARY_FILES : FILES;
+  const cli = state?.version === 3;
+  if (![1, 2, 3].includes(state?.version) ||
+      Object.keys(state).length !== (cli ? 4 : 3) ||
+      (cli && (typeof state.cliPath !== "string" || resolve(state.cliPath) !== state.cliPath)) ||
+      !isObject(state.original) || Object.keys(state.original).length !== 3 ||
+      !["file", "hooks", "event"].every((name) => typeof state.original[name] === "boolean") ||
+      !isObject(state.files) || Object.keys(state.files).length !== files.length ||
+      !files.every((name) => typeof state.files[name] === "string" && /^[a-f0-9]{64}$/.test(state.files[name]))) {
+    throw Error("Goal 安装记录无效，保留原文件，请先核对 " + manifest);
+  }
+  return files;
 }
 
 // 不能按整个 hooks.json 的哈希认领。项目清单记录本次安装实际使用的 CLI，
 // 与模板一起限定可共存的处理器。每个事件只允许一条，保留同组的用户命令。
-function projectSessionHooks(root) {
+function projectSessionHooks(root, cli) {
   const path = join(root, STATE_REL);
   for (const dir of [dirname(dirname(path)), dirname(path)]) stat(dir);
   const raw = read(path);
@@ -59,12 +76,14 @@ function projectSessionHooks(root) {
       !state.files?.length || !validAgentFiles(state.files)) {
     throw Error("无法确认 Codex 项目安装清单，请先检查 " + path);
   }
-  const template = JSON.parse(defaultHooks(hookCommandForBinary(state.cliPath)));
+  if (state.cliPath !== cli)
+    throw Error("项目清单中的 codex-hook 使用另一份 CLI，请先用选定的 CLI 重装项目宿主");
+  const template = JSON.parse(defaultHooks(hookCommandForBinary(cli)));
   return new Map(Object.entries(template.hooks));
 }
 
-function checkProjectSources(root, raw) {
-  const expected = projectSessionHooks(root);
+function checkProjectSources(root, raw, cli) {
+  const expected = projectSessionHooks(root, cli);
   checkHookSources({
     root: join(root, ".codex"),
     user: process.env.CODEX_HOME || join(homedir(), ".codex"),
@@ -83,7 +102,7 @@ function checkProjectSources(root, raw) {
 class InvalidHooks extends Error {}
 
 // 不按整个 hooks 文件认领。处理器若混入用户分组，按条目摘除并保留其余键。
-function hooksPlan(raw, skill, state, installing) {
+function hooksPlan(raw, skill, state, installing, cli) {
   const doc = raw?.toString().trim() ? parseUniqueJSON(raw) ?? {} : {};
   if (!isObject(doc) || (doc.hooks != null && !isObject(doc.hooks))) {
     throw new InvalidHooks("hooks.json 的 hooks 必须为对象");
@@ -94,8 +113,8 @@ function hooksPlan(raw, skill, state, installing) {
   doc.hooks ??= {};
   const groups = doc.hooks.PreToolUse;
   if (groups !== undefined && !Array.isArray(groups)) throw new InvalidHooks("PreToolUse 必须为数组");
-  const wanted = handler(skill);
-  const previous = handler(skill, state?.version === 1);
+  const wanted = goalHook(cli);
+  const previous = installedHandler(skill, state);
   const kept = [];
   let found = false;
   for (const group of groups ?? []) {
@@ -119,7 +138,7 @@ function hooksPlan(raw, skill, state, installing) {
       kept.push({ ...group, hooks: rest });
     }
   }
-  if (found === installing && (!installing || state?.version !== 1)) return { original, after: raw };
+  if (found === installing && (!installing || previous.command === wanted.command)) return { original, after: raw };
   if (installing && !found) kept.push({ matcher: "Bash", hooks: [wanted] });
   if (kept.length || original.event) doc.hooks.PreToolUse = kept;
   else delete doc.hooks.PreToolUse;
@@ -142,8 +161,8 @@ function replace(path, before, after, mode) {
   }
 }
 
-function needsChange([path, before, after, mode]) {
-  return !isDeepStrictEqual(before, after) || (mode !== undefined && (stat(path)?.mode & 0o777) !== mode);
+function needsChange([, before, after]) {
+  return !isDeepStrictEqual(before, after);
 }
 
 function apply(changes) {
@@ -168,7 +187,7 @@ function apply(changes) {
   }
 }
 
-function planGoal(root, installing, { dryRun, status, host } = {}) {
+function planGoal(root, installing, { dryRun, status, host, cli } = {}) {
   // 宿主已确认项目根与用户根不重叠。仅根目录允许链接，后续检查与写入固定在实际路径。
   const configRoot = join(root, ".codex");
   const codex = (host || status) && lstatSync(configRoot, { throwIfNoEntry: false })?.isSymbolicLink()
@@ -191,7 +210,7 @@ function planGoal(root, installing, { dryRun, status, host } = {}) {
     throw new Error("需要一个已启用且已初始化 SpecRune 的项目");
   }
   if (installing && stat(join(root, ".specrune-disabled"))) {
-    if (host) return null;
+    if (host && !stat(manifest)) return null;
     throw new Error("项目已禁用 SpecRune");
   }
   const old = read(manifest);
@@ -200,17 +219,28 @@ function planGoal(root, installing, { dryRun, status, host } = {}) {
     if (!host && !status && currentHooks?.toString().trim()) parseUniqueJSON(currentHooks);
     return null;
   }
-  const state = old === null ? null : JSON.parse(old);
-  if (stat(skill) && (![1, 2].includes(state?.version) || !isObject(state.files) || !isObject(state.original))) {
+  if (stat(skill) && old === null) {
     throw new Error("已有同名技能或安装记录无效，保留原文件 " + skill);
   }
-  if (installing && !host) checkProjectSources(root, currentHooks);
+  let state = null;
+  if (old !== null) {
+    try {
+      state = parseUniqueJSON(old, manifest);
+    } catch {
+      throw Error("Goal 安装记录无效或含重复字段，保留原文件，请先核对 " + manifest);
+    }
+  }
+  const managed = old === null ? FILES : managedFiles(state, manifest);
+  if (installing && !host) checkProjectSources(root, currentHooks, cli);
+  if (installing && !managed.includes(BINARY) && stat(join(skill, BINARY)))
+    throw Error("保留已修改或未受管的文件，请先核对 " + join(skill, BINARY));
   let hookPlan;
   try {
-    hookPlan = hooksPlan(currentHooks, skill, state, installing);
+    hookPlan = hooksPlan(currentHooks, skill, state, installing, cli);
   } catch (err) {
-    // 无法解析时沿用宿主的告警策略，不能把所有权冲突也降级成跳过。
+    // 首装和卸载保留宿主的告警策略。重装不能只更新会话 Hook 和宿主清单。
     if (host && (err instanceof SyntaxError || err instanceof InvalidHooks)) {
+      if (installing && old !== null) throw Error("无法更新已有 Goal，请先核对 " + hooks + "：" + err.message);
       host.warn("保留 specrune-goal 原文件，无法处理 hooks.json：" + err.message);
       return null;
     }
@@ -219,23 +249,14 @@ function planGoal(root, installing, { dryRun, status, host } = {}) {
   const { original, after } = hookPlan;
   if (status) {
     status.hook = !isDeepStrictEqual(currentHooks, after);
-    status.runtime = state.version === 1 ? "python" : "go";
+    status.runtime = state.version === 1 ? "python" : state.version === 2 ? "go" : "cli";
   }
   const files = {};
   const changes = [];
   const removed = [];
-  const managed = state?.version === 1 ? LEGACY_FILES : FILES;
-  if (state && Object.keys(state.files).some((name) => !managed.includes(name))) {
-    throw new Error("安装记录包含未知路径，保留原文件");
-  }
   let complete = true;
-  // v1 只清理原清单里有哈希凭证的脚本。新二进制生效、钩子切换后再移除旧脚本。
-  const entries = installing ? new Set([...FILES, ...Object.keys(state?.files ?? {})]) : managed;
-  for (const name of entries) {
-    if (!installing && !Object.hasOwn(state.files, name)) {
-      complete = false;
-      continue;
-    }
+  // 三代都包含两个技能文件。Hook 切换后才移除旧清单中经核实的脚本或程序。
+  for (const name of managed) {
     const path = join(skill, name);
     const existing = read(path);
     if (!existing) complete = false;
@@ -247,17 +268,17 @@ function planGoal(root, installing, { dryRun, status, host } = {}) {
       removed.push([path, existing, null]);
       continue;
     }
-    const source = name === BINARY ? goalBinaryPath(host ?? process) : join(SOURCE, name);
-    const target = read(source);
+    const source = join(SOURCE, name);
+    const target = name === "SKILL.md" ? Buffer.from(goalSkill(cli)) : read(source);
     if (!target?.length) throw new Error("插件缺少 " + source + "，请重新安装完整的 specrune-codex 包");
     files[name] = hash(target);
-    changes.push([path, existing, target, name === BINARY ? 0o755 : undefined]);
+    changes.push([path, existing, target]);
   }
   if (status) {
     status.installed = complete;
     return;
   }
-  const next = installing ? json({ version: 2, files, original }) : null;
+  const next = installing ? json({ version: 3, cliPath: cli, files, original }) : null;
   const record = [manifest, old, next];
   const changed = !isDeepStrictEqual(currentHooks, after) || needsChange(record) ||
     changes.some(needsChange) || removed.some(needsChange);
@@ -269,10 +290,10 @@ function planGoal(root, installing, { dryRun, status, host } = {}) {
       if (dryRun) return;
       const hookChange = [hooks, currentHooks, content === null ? null : Buffer.from(content)];
       apply([...changes, hookChange, ...removed, record]);
-      if (!installing) {
-        for (const dir of [join(skill, "scripts"), join(skill, "agents"), skill, skills]) {
-          if (stat(dir) && !readdirSync(dir).length) rmdirSync(dir);
-        }
+      const dirs = managed === FILES ? [] : [join(skill, "scripts")];
+      if (!installing) dirs.push(join(skill, "agents"), skill, skills);
+      for (const dir of dirs) {
+        if (stat(dir) && !readdirSync(dir).length) rmdirSync(dir);
       }
     },
   };
@@ -284,15 +305,17 @@ export function prepareHostGoal(ctx, command) {
   // 宿主还会动到评审技能和 agents。即使平台不支持、清单缺失或项目禁用也要先检查。
   checkActiveGoal(root, ctx.goalLocks);
   const installing = command === "install";
-  if (installing && !goalBinaryPath(ctx)) {
-    ctx.warn("当前平台暂无 specrune-goal 原生程序，本次跳过该组件。");
+  if (installing && !supportsGoal(ctx)) {
+    if (stat(join(root, ".codex/skills/specrune-goal/.install.json")))
+      throw Error("当前平台不支持原生 Goal，请在支持的平台重装已有 Goal 的项目。");
+    ctx.warn("当前平台不支持原生 Goal，本次跳过该组件。");
     return null;
   }
-  return planGoal(root, installing, { host: ctx, dryRun: ctx.dryRun });
+  return planGoal(root, installing, { host: ctx, dryRun: ctx.dryRun, cli: ctx.bundledBinary });
 }
 
 export function goalStatus(root, ctx) {
-  const status = { installed: false, hook: false, supported: Boolean(goalBinaryPath(ctx)), runtime: null };
+  const status = { installed: false, hook: false, supported: supportsGoal(ctx), runtime: null };
   try {
     if (statSync(root, { throwIfNoEntry: false })) {
       planGoal(realpathSync(root), false, { status });
@@ -303,7 +326,7 @@ export function goalStatus(root, ctx) {
   }
 }
 
-export function main(args) {
+export function goalCommand(args, { core, locks }) {
   if (["-h", "--help"].includes(args[0])) {
     console.log(USAGE);
     return 0;
@@ -314,16 +337,12 @@ export function main(args) {
     console.error(USAGE);
     return 2;
   }
-  if (action === "install" && !goalBinaryPath(process)) throw new Error("当前平台暂无 specrune-goal 原生程序");
+  if (action === "install" && !supportsGoal()) throw new Error("当前平台不支持原生 Goal");
   const root = realpathSync(dir ?? process.cwd());
-  const locks = new GoalLocks();
+  const cli = supportsGoal() ? locks.select(process.env, () => core.resolveGlobalCli()?.path) : undefined;
   const installing = action === "install";
-  try {
-    checkActiveGoal(root, locks);
-    planGoal(root, installing)?.commit();
-  } finally {
-    locks.close();
-  }
+  checkActiveGoal(root, locks);
+  planGoal(root, installing, { cli })?.commit();
   console.log(installing
     ? "已安装项目级 specrune-goal。请在 Codex /hooks 中审阅并信任项目 Hook。"
     : "已移除本项目受管的 specrune-goal 组件。");

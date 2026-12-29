@@ -32,6 +32,7 @@ var helpGroups = []struct {
 	list []string
 	run  func(*App, []string) error
 }{
+	{"goal", goalSubcommands, (*App).cmdGoal},
 	{"task", taskSubcommands, (*App).cmdTask},
 	{"mem", memSubcommands, (*App).cmdMem},
 	{"snapshot", snapshotSubcommands, (*App).cmdSnapshot},
@@ -46,7 +47,7 @@ var helpGroups = []struct {
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
-	"init", "context", "decide", "inject", "hook-serve", "codex-hook", "packages", "specs",
+	"init", "context", "decide", "inject", "hook-serve", "codex-hook", "goal", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "skills", "doctor", "dispatch", "workflow", "version", "help",
@@ -68,6 +69,7 @@ var rootSubcommandGroups = []struct {
 	group string
 	list  []string
 }{
+	{"goal", goalSubcommands},
 	{"task", taskSubcommands},
 	{"session", sessionSubcommandNames()},
 	{"mem", memSubcommands},
@@ -319,6 +321,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "decide", sub: "spec-conflict", tail: []string{"--left-file", "a.txt"}, want: []string{"specrune decide spec-conflict", "用途：", "宿主处理：", "decisions:"}},
 	{name: "decide", sub: "acceptance-verifiability", tail: []string{"--text-file", "x.txt"}, want: []string{"specrune decide acceptance-verifiability", "用途：", "宿主处理：", "decisions:"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
+	{name: "goal", want: []string{"specrune goal", "--ref", "hook"}},
 	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},
 	{name: "packages", want: []string{"specrune packages", "--json"}},

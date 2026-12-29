@@ -59,13 +59,17 @@ var errRuntimeLockUnsupported = errors.New("文件系统不支持内核锁")
 // 会话指针和可丢弃的观察窗口各用独立的锁。文件只用作锁，
 // 不向可能被替换的文件写持有者信息。
 func acquireRuntimeLock(path string, until time.Time) (*kernelLock, error) {
+	return acquireRuntimeLockWithFlags(path, until, 0)
+}
+
+func acquireRuntimeLockWithFlags(path string, until time.Time, flags int) (*kernelLock, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("锁路径不是普通文件: %s", path)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|flags, 0o600)
 	if err != nil {
 		return nil, err
 	}

@@ -143,19 +143,34 @@ func codexRoleSkillInstruction(role string) string {
 	)
 }
 
+// One complete object is sufficient even when the host keeps stdin open.
+// Goal also checks trailing bytes already read, without requesting more input.
+func decodeCodexHookObject(reader io.Reader, strict bool) ([]byte, error) {
+	decoder := json.NewDecoder(io.LimitReader(reader, codexHookInputLimit+1))
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, err
+	}
+	size := decoder.InputOffset()
+	if strict {
+		tail, err := io.ReadAll(decoder.Buffered())
+		if err != nil {
+			return nil, err
+		}
+		size += int64(len(tail))
+		raw = append(raw, tail...)
+	}
+	if size > codexHookInputLimit {
+		return nil, fmt.Errorf("codex hook 输入超过 1 MiB")
+	}
+	return raw, nil
+}
+
 func readCodexHookInput(reader io.Reader) (codexHookInput, error) {
-	// Decode one complete object without requiring EOF: some hosts keep stdin open.
 	// The worker owns its result; a late decode cannot race with the caller.
 	raw, err := waitCodexHook("stdin", codexHookInputBudget, func() (string, error) {
-		decoder := json.NewDecoder(io.LimitReader(reader, codexHookInputLimit+1))
-		var raw json.RawMessage
-		if err := decoder.Decode(&raw); err != nil {
-			return "", err
-		}
-		if decoder.InputOffset() > codexHookInputLimit {
-			return "", fmt.Errorf("codex hook 输入超过 1 MiB")
-		}
-		return string(raw), nil
+		raw, err := decodeCodexHookObject(reader, false)
+		return string(raw), err
 	})
 	if err != nil {
 		return codexHookInput{}, err
