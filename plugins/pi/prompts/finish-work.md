@@ -10,7 +10,7 @@ commands, `/skill:specrune-finish-work` reaches the same body.
 Read the skill from the shared skill root (project first, then global):
 
 - Project: `.agents/skills/specrune-finish-work/SKILL.md`
-- Global: `~/.agents/skills/specrune-finish-work/SKILL.md`
+- Global: `~/.pi/agent/skills/specrune-finish-work/SKILL.md`
 
 If none of these exists, stop and tell the user to run
 `specrune skills install --adapter pi` for the same scope as this install.

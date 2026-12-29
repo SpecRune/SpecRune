@@ -15,7 +15,7 @@ The main session dispatched you; do the review and fixes yourself. Report work b
 
 Before reviewing, load the `specrune-review` skill, plus any skills named in your dispatch prompt.
 
-Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.agents/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before reviewing.
+Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.pi/agent/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before reviewing.
 
 Use the task path from the parent's prompt. Do not infer it from your child session, environment, or another session.
 

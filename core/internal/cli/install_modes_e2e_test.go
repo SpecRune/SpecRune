@@ -76,7 +76,7 @@ func TestInstallModesE2EGlobalKeepsProjectClean(t *testing.T) {
 	runE2E(t, app, "init")
 	runE2E(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
 
-	if got := e2eCountSkills(t, filepath.Join(home, ".agents", "skills")); got != uniqueSkillNames() {
+	if got := e2eCountSkills(t, filepath.Join(home, ".config", "opencode", "skills")); got != uniqueSkillNames() {
 		t.Fatalf("全局共享根技能数 = %d，期望 %d", got, uniqueSkillNames())
 	}
 	for _, dir := range []string{".agents", ".opencode", ".pi", ".codex", ".dsh"} {
@@ -114,7 +114,7 @@ func TestInstallModesE2ESwitchBothDirections(t *testing.T) {
 	if got := e2eCountSkills(t, filepath.Join(root, ".agents", "skills")); got != uniqueSkillNames() {
 		t.Fatalf("切到 project 后项目技能数 = %d，期望 %d", got, uniqueSkillNames())
 	}
-	if got := e2eCountSkills(t, filepath.Join(home, ".agents", "skills")); got != 0 {
+	if got := e2eCountSkills(t, filepath.Join(home, ".config", "opencode", "skills")); got != 0 {
 		t.Fatalf("切到 project 后全局共享根应清空，仍有 %d", got)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); err != nil {
@@ -122,7 +122,7 @@ func TestInstallModesE2ESwitchBothDirections(t *testing.T) {
 	}
 
 	runE2E(t, app, "skills", "migrate", "--scope", "global", "--dir", root, "--json")
-	if got := e2eCountSkills(t, filepath.Join(home, ".agents", "skills")); got != uniqueSkillNames() {
+	if got := e2eCountSkills(t, filepath.Join(home, ".config", "opencode", "skills")); got != uniqueSkillNames() {
 		t.Fatalf("切回 global 后全局技能数 = %d，期望 %d", got, uniqueSkillNames())
 	}
 	if got := e2eCountSkills(t, filepath.Join(root, ".agents", "skills")); got != 0 {
@@ -133,7 +133,7 @@ func TestInstallModesE2ESwitchBothDirections(t *testing.T) {
 func TestInstallModesE2EUninstallOnlyProjectScope(t *testing.T) {
 	app, root, home := e2eApp(t)
 	runE2E(t, app, "init")
-	runE2E(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
+	runE2E(t, app, "skills", "install", "--adapter", "codex", "--scope", "global", "--json")
 	runE2E(t, app, "skills", "install", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json")
 
 	t.Setenv(envAllowDirtyUninstall, "1")
