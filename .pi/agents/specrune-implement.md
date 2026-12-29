@@ -15,7 +15,7 @@ The main session dispatched you; do the work yourself. Do not dispatch another i
 
 Before reading code or editing, load the `specrune-before-dev` skill, plus any skills named in your dispatch prompt.
 
-Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.pi/agent/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before editing.
+Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, `~/.pi/agent/skills/<name>/SKILL.md` globally, or `~/.agents/skills/<name>/SKILL.md` as the legacy global fallback. If any is unavailable, report `<name> skill unavailable` and stop before editing.
 
 ## Compile your curated context
 
