@@ -82,3 +82,10 @@ test("OpenCode 角色与命令提示保留旧全局 .agents/skills 兜底", () =
   const plugin = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
   assert.match(plugin, /~\/\.agents\/skills\/<name>\/SKILL\.md.*legacy global fallback/);
 });
+
+test("check 角色模板带 fan-out 只读 lens 边界", () => {
+  const text = readFileSync(join(PKG_ROOT, "agents", "specrune-check.md"), "utf8").toLowerCase();
+  for (const needle of ["fan-out read-only", "requirements", "engineering", "read-only", "lenscandidate: green|red", "frozen diff", "never edit any file", "single-check mode"]) {
+    assert.ok(text.includes(needle), `specrune-check.md 缺 ${needle}`);
+  }
+});

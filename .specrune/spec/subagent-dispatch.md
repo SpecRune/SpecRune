@@ -40,6 +40,12 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
   的报告 `.md`**（每个主题一个 `<slug>.md`）落任务 `research/` 目录，不建子目录、不把引用到的源码复制进任务
   目录——参考一律用证据卡 `sources[].path`（`file:line`）+ `revision` 经 `git show <rev>:<path>` 重放，报告
   再经 manifest 引用进入后续阶段。
+- **并行派发边界**：派发与并发归宿主工具；同任务多 implement、可写多 check 并发仍禁止，不加调度器、队列或文件锁。
+  仅 fan-out 只读 check 在非 inline、宿主能真正同时启动、改动足够大且跨需求/规范与工程质量维度时，由主会话在
+  同一轮并发派发两个 check（`requirements` / `engineering` lens），共享同一任务路径、轮次与冻结 diff 基线。
+  两个 lens 严格只读并只返回报告与 `LensCandidate: green|red`；主会话唯一写 `review.md` 与最终 `Verdict`，
+  负责完整性、冻结校验、合并与裁决（req:phase2-review#phase2-review-contract R8）。不能并发、小改动或 inline
+  直接回落单 check，不顺序跑两个 lens 冒充并行。
 - **不做派发参数校验**：参数面归宿主（两家 schema 不同：`task` 对 `prompt`、角色集合不同），扩展不复制一份；
   角色定义仍由 `.pi/agents/specrune-*.md` frontmatter 声明并收敛为三家交集的扁平标量
   （req:subagents#host-dispatch-agent-definition）。
