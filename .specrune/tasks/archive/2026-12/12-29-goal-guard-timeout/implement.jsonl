@@ -1,0 +1,7 @@
+{"file":".specrune/spec/architecture.md","reason":"单次调用与预算分档"}
+{"file":".specrune/spec/injection-chain.md","reason":"上下文和其他方法时限"}
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"退出码与响应帧"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"授权、确认及恢复规则"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"下游隔离与行为回归"}
+{"file":".specrune/spec/guides/logging-guidelines.md","reason":"诊断与输出脱敏"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"测试、静态检查和交付"}
