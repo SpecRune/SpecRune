@@ -285,9 +285,30 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 		"verified",
 		"rejected",
 		"deferred",
+		"Fan-out read-only check: see phase2-review R8.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("specrune-review 缺 check 子代理边界 %q", want)
+		}
+	}
+	root := filepath.Join("..", "..", "..")
+	for _, spec := range []struct {
+		rel  string
+		want []string
+	}{
+		{".specrune/spec/subagents.md", []string{"fan-out 只读模式", "requirements", "engineering", "LensCandidate: green|red", "只读", "同任务多 implement"}},
+		{".specrune/spec/subagent-dispatch.md", []string{"并行派发边界", "fan-out 只读 check", "requirements", "engineering", "LensCandidate: green|red", "直接回落单 check", "同任务多 implement"}},
+		{".specrune/spec/phase2-review.md", []string{"`requirements` 负责需求/验收逐项落地、范围纪律、`check.jsonl` 规范与平台\n  契约、spec sync 与决策提升", "`engineering` 负责代码质量、\n  lint/typecheck/聚焦测试、测试覆盖与强度", "同任务多 implement"}},
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(spec.rel)))
+		if err != nil {
+			t.Fatalf("读规范 %s 失败: %v", spec.rel, err)
+		}
+		flat := normWS(string(raw))
+		for _, want := range spec.want {
+			if !strings.Contains(flat, normWS(want)) {
+				t.Errorf("%s 缺并行只读 check 契约 %q", spec.rel, want)
+			}
 		}
 	}
 	for _, stale := range []string{"never declare green after editing files", "The round edited no files", "needs the user's agreement", "hands the ledger to the user"} {
@@ -315,6 +336,9 @@ func TestCheckAgentsCarryReviewLoopContract(t *testing.T) {
 		"only permitted write", "candidate: green|red",
 		"never record the final verdict", "never declare the task green or finished",
 		"never run specrune task finish", "main session owns that call",
+		"fan-out read-only", "requirements", "engineering", "frozen diff",
+		"read-only", "LensCandidate: green|red", "never edit any file",
+		"never write final", "main session alone merges", "single-check mode", "phase2-review r8",
 	}
 	check := func(label, body string) {
 		t.Helper()
