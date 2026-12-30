@@ -75,3 +75,23 @@ Step 1.1 uses the project route.
 		t.Fatalf("breadcrumb 不应回退到内置模板正文: %q", crumb)
 	}
 }
+
+func TestWorkflowStepBoundaries(t *testing.T) {
+	const first = "#### 9.2 原文\r\n正文\r\n\r\n"
+	const tab = "####\t2.0 制表符\n后文\n"
+	w := Workflow{Text: first + "   --- \r\n不属于步骤\n" +
+		"#### 9.2 重复\n#### 1.0 A\n" + tab + "\n#### 无编号\n" +
+		"#### 3.0 B\n### 子标题\n## 下一段\n#### 4.0 末尾"}
+	for id, want := range map[string]string{
+		"9.2": first,
+		"1.0": "#### 1.0 A\n" + tab,
+		"2.0": tab,
+		"3.0": "#### 3.0 B\n### 子标题\n",
+		"4.0": "#### 4.0 末尾\n",
+		"5.0": "",
+	} {
+		if got := w.Step(id); got != want {
+			t.Errorf("Step(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
