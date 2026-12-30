@@ -44,7 +44,7 @@ function checkRegistrations(config, path, allowSelf) {
 
 // Codex 加载到工作树根，嵌套的 .specrune/ 只决定任务目录。直接检查
 // .git 标记（含 worktree 文件），避免依赖执行时 PATH 中恰好有 git。
-function projectConfigs(start) {
+export function projectConfigs(start) {
   const dirs = [];
   let fallback = 0;
   for (let dir = start; ; dir = dirname(dir)) {
