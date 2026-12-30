@@ -1,11 +1,11 @@
 // 通用编排在包内 lib/installer-core.mjs；
-// 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
+// 这里只保留 Codex 的落点、子代理和专用技能、hooks.json 键级合并/擦除、
 // 双范围冲突检测与旧 agent 警告。
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkHookSources, nativeEnvironment, nativeHooks, pluginCommand, pluginUsage } from "./native-command.mjs";
+import { checkHookSources, nativeEnvironment, nativeHooks, pluginCommand, pluginUsage, projectConfigs } from "./native-command.mjs";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
 // 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
@@ -59,6 +59,7 @@ const REQUIRED_CORE_VERSION = 1;
 
 export const AGENTS_REL = "agents";
 export const HOOKS_REL = "hooks.json";
+const GOAL_SKILL_REL = "skills/specrune-goal/SKILL.md";
 
 // 与 CLI 的 codex-hook 命令逐字一致：它是合并幂等判据，也是卸载摘除判据——
 // hooks.json 里认领本工具条目的唯一标识。
@@ -90,13 +91,14 @@ const USAGE = `specrune-codex — 为项目或当前用户安装 SpecRune 的 Co
   --tracker-token-env <V>  读 token 的 env 变量名（缺省按平台）
   --tracker-base-url <URL>  自托管实例的 API base（缺省按平台）
   --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
-  --force                  install 覆盖已修改的 agents，不绕过重复注入检查，
+  --force                  install 覆盖已修改的子代理和专用技能，不绕过重复注入检查，
                            uninstall 连改过的文件一起删
   --json                   status 以机器可读 JSON 输出
   -h, --help               显示本帮助
 
 安装内容:
   <Codex 根>/agents/specrune-*.toml   implement / check / research 子代理
+  <Codex 根>/${GOAL_SKILL_REL}   Codex 专用技能
   specrune@specrune-local            全局默认插件，管理三条 Hooks，不写 hooks.json
   <Codex 根>/hooks.json               文件模式只增删本工具的 hook 条目
 
@@ -107,7 +109,7 @@ hooks.json 是混合所有权文件：用户自己的分组、事件与顶层键
 本工具的条目。两种范围都不复制 CLI 二进制，命令写为解析到的全局 CLI 绝对
 路径 + codex-hook；找不到时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON
 或结构不可控时不动并告警。项目状态写在 <项目根>/${STATE_REL}，
-全局状态写在 <Codex 根>/${GLOBAL_STATE_FILE}。技能随安装范围写入 .agents/skills/。
+全局状态写在 <Codex 根>/${GLOBAL_STATE_FILE}。共享技能随安装范围写入 .agents/skills/。
 ${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init
 --dir <项目根>；初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install
@@ -177,7 +179,10 @@ export function templateAgents() {
 //
 // 两种范围共用全局 CLI。只有旧版项目安装曾复制二进制。
 export function templateFiles() {
-  return templateAgents();
+  return [
+    ...templateAgents(),
+    { rel: GOAL_SKILL_REL, content: readFileSync(join(PKG_ROOT, GOAL_SKILL_REL), "utf8") },
+  ];
 }
 
 // hookCommandFor 是 hooks.json 里本工具的完整命令。路径加引号：项目目录可以
@@ -541,7 +546,11 @@ function sameRoot(a, b) {
 
 // 宿主根允许使用目录链接，但不能经由其中的链接写到其它安装范围。
 function checkConfigLinks({ root, statePath }) {
-  for (const path of [join(root, AGENTS_REL), join(root, HOOKS_REL), statePath]) {
+  const goal = join(root, GOAL_SKILL_REL);
+  for (const path of [
+    join(root, AGENTS_REL), join(root, HOOKS_REL), statePath,
+    join(root, "skills"), dirname(goal), goal,
+  ]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error(`Codex 配置是符号链接，请先检查 ${path}`);
     }
@@ -568,9 +577,9 @@ function checkGlobalTarget({ root, statePath }, ctx) {
   if (state.hookMode !== undefined && !["plugin", "file"].includes(state.hookMode)) {
     throw Error("无法确认 Codex Hooks 来源，请检查 " + statePath);
   }
-  const agents = new Set(templateAgents().map((file) => file.rel));
+  const allowed = new Set(templateFiles().map((file) => file.rel));
   const valid = state.files.every((file) =>
-    agents.has(file?.path) && /^[a-f0-9]{64}$/.test(file.sha256)
+    allowed.has(file?.path) && /^[a-f0-9]{64}$/.test(file.sha256)
   );
   if (state.host !== "codex" || state.protocol !== PROTOCOL || !valid) {
     throw new Error(`无法确认 Codex 全局安装清单，请先检查 ${statePath}`);
@@ -631,15 +640,15 @@ function resolveTargets(opts, ctx) {
     targets.hookMode = "file";
     checkProjectTarget(targets, ctx);
   }
+  // 沿用全局安装时，核心把指向项目的 --dir 移到 projectDir。若 --dir 是宿主根，仍从调用点检查。
+  const projectDir = opts.dirExplicit ? targets.projectRoot : opts.projectDir;
+  targets.projectStart = projectDir ? physicalRoot(projectDir) : ctx.cwd;
   if (opts.command === "install") {
-    // 显式项目路径可能位于另一个仓库。自动探测时保留调用点到根之间的所有层。
-    const projectDir = opts.dirExplicit ? targets.projectRoot : opts.projectDir;
-    const cwd = projectDir ? physicalRoot(projectDir) : ctx.cwd;
     const paths = ownedCliPaths(ctx.locateBinary(), loadState(targets.statePath).state);
     checkHookSources({
       root: targets.root,
       user: globalTargets(ctx).root,
-      cwd,
+      cwd: targets.projectStart,
       sameRoot,
       ownsFileHook: targets.hookMode === "file"
         ? (hook) => isOursCommand(hook, legacyRoot(targets), paths)
@@ -681,18 +690,27 @@ function ownedCliPaths(bundledBinary, state) {
   );
 }
 
+// 专用技能可能在工作树内任一可见层。优先报告实际冲突的目录，未命中时沿用项目根。
+function visibleProject({ projectStart, root }) {
+  const dirs = projectConfigs(projectStart);
+  const goal = dirs.find((dir) => existsSync(join(dir, GOAL_SKILL_REL)) && !sameRoot(dir, root));
+  if (goal) return projectTargets(dirname(goal));
+  const project = projectTargets(findProjectRoot(projectStart));
+  return dirs.includes(project.root) ? project : projectTargets(projectStart);
+}
+
 // 命令可能指向已升级或移动的 CLI，必须从另一范围自己的清单取旧路径。
 function detectOtherScope(targets, ctx) {
   const other = targets.scope === "project"
     ? globalTargets(ctx)
-    : projectTargets(findProjectRoot(ctx?.cwd || process.cwd()));
+    : visibleProject(targets);
   const { scope, root } = other;
   // 从 HOME 运行 -g 时，当前目录下的 .codex 就是用户目录本身。
   if (sameRoot(root, targets.root)) return { scope, root, found: [], installed: false };
   const bundledBinary = ctx?.locateBinary ? ctx.locateBinary() : locateBundledBinary();
   const ownedPaths = ownedCliPaths(bundledBinary, loadState(other.statePath).state);
   const found = [];
-  for (const file of templateAgents()) {
+  for (const file of templateFiles()) {
     try {
       if (existsSync(resolveWithin(root, file.rel))) found.push(file.rel);
     } catch {
@@ -711,8 +729,8 @@ function otherScopeError(other, opts, ctx) {
     : ctx.env.CODEX_HOME ? "全局 CODEX_HOME" : "全局 ~/.codex";
   return (
     `specrune-codex: 检测到${label} 已有 Codex 安装痕迹` +
-    `（${other.found.length} 个，位于 ${other.root}）；继续安装会重复定义子代理/hook。` +
-    `请先卸载: ${ctx.selfCommand()} uninstall --scope ${other.scope}；--force 只能忽略文件痕迹，不能重复注入 Hooks。\n`
+    `（${other.found.length} 个，位于 ${other.root}）。继续安装可能重复加载子代理、技能或 Hook。` +
+    "请先核对上述目录中的文件来源和安装范围。--force 只能忽略文件痕迹，不能重复注入 Hooks。\n"
   );
 }
 

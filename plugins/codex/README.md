@@ -1,6 +1,6 @@
 # specrune-codex
 
-首次安装默认通过 Codex 原生插件管理三个 Hooks，同时为当前用户安装共享技能和
+首次安装默认通过 Codex 原生插件管理三个 Hooks，同时为当前用户安装 `specrune-goal`、共享技能和
 implement / check / research 三个子代理。已有安装沿用原来的范围和 Hooks 来源。
 
 ## 全局安装
@@ -52,6 +52,22 @@ npx specrune-codex install --scope project --developer "你的名字"
 旧版会把 `-g` 纠正为项目安装。升级后如需继续操作项目文件，请显式传 `--scope project`，
 尤其是带有 `--dir <项目根>` 的脚本。
 
+## 在当前对话继续任务
+
+三种完整安装都提供 `$specrune-goal`。旧版用户可按原范围重跑 `install` 补装。
+在已启用 SpecRune 的项目里，先确认任务已在当前对话激活。保留你选好的模型和权限，按需告诉 Codex 想做到哪一步。
+
+> $specrune-goal 为当前任务创建原生 Goal，修复并复验到检查通过。只做本地修改，不提交或推送。
+
+> $specrune-goal 用已经开启的 Persistent 继续当前任务，按项目流程完成本地归档。
+
+只有明确要求创建原生 Goal 才会创建。已有相同目标时继续使用，其他未完成目标会保留。
+只用 Persistent 时请先在客户端开启。若客户端缺少相应能力，Codex 会说明本轮能做到哪一步。
+
+要暂停原生 Goal，可直接说“暂停当前 Goal”，再确认返回的状态。只打断一轮时，目标可能仍在运行。
+准备好后，在 Codex 中恢复原目标。每次续办都会核对工作树、绑定和任务目录。
+如果对话已切换任务或原目录被重建，先核实原任务再继续。技能不会自动换绑，也不会扩大交付权限。
+
 ## 只安装原生 Hooks 插件
 
 已有共享 CLI、技能和子代理并自行管理时，可单独管理当前用户的 `specrune@specrune-local`。
@@ -84,7 +100,7 @@ npx specrune-codex plugin uninstall
 
 ### 安装模式与四宿主矩阵
 
-同一宿主应选一种安装范围，避免重复注入和同名技能。下表 global / project 指**插件安装范围**。技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
+同一宿主应选一种安装范围，避免重复注入和同名技能。下表 global / project 指**插件安装范围**。共享技能随插件安装到相同范围，也可用 `specrune skills` 单独管理。DSH 的插件和技能都只支持 global。
 
 | 适配器 | npm 包 | global | project |
 |---|---|---|---|
@@ -95,12 +111,14 @@ npx specrune-codex plugin uninstall
 
 ## 文件位置
 
-| 范围 | Codex 根目录 | 技能目录 | 安装清单 |
+| 范围 | Codex 根目录 | 共享技能目录 | 安装清单 |
 |---|---|---|---|
 | project | `<项目>/.codex/` | `<项目>/.agents/skills/` | `<项目>/.specrune/.state/plugins/codex.json` |
 | global | `CODEX_HOME`，默认 `~/.codex/` | `~/.agents/skills/` | `<Codex 根>/specrune-install.json` |
 
-两个范围都在 Codex 根目录下写入 `agents/specrune-{implement,check,research}.toml`。
+两个范围都在 Codex 根目录下写入 `agents/specrune-{implement,check,research}.toml`
+和 `skills/specrune-goal/SKILL.md`。用 `status --json` 的 `files` 核对专用技能。
+同名文件有改动时，默认保留。另一范围仍有同名技能时，先核对来源再切换安装范围。
 修改 Codex 根目录不会改变共享技能目录。原生插件通过 Codex CLI 注册个人市场，源文件位于
 `<Codex 根>/specrune-marketplace`，不会再往根目录的 `hooks.json` 添加事件。
 `specrune-setup` 只能由用户显式调用（`agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`）。
@@ -149,9 +167,9 @@ specrune-codex --version
 - `status` 和 `uninstall` 按已有安装清单选择范围和 Hooks 来源。两处都有清单时需要显式指定范围，即使其中一份清单损坏也不会自动切换到另一处。
 - 项目级 `--dir` 指定项目根。省略时依次查找最近的 `.specrune/` 祖先、Git 工作树根、当前目录。
 - 全局 `--dir` 直接指定 Codex 根目录，可用相对路径，优先于 `CODEX_HOME`。环境变量须使用绝对路径。两者都不能指向文件系统根。自定义目录须与 Codex 实际使用的目录一致。
-- 文件模式允许 Codex 根目录是目录链接。原生插件要求使用真实目录。为避免跨范围操作，安装器遇到链接形式的 `agents/`、`hooks.json` 或安装清单时会停止并提示检查。
+- 文件模式允许 Codex 根目录是目录链接。原生插件要求使用真实目录。为避免跨范围操作，安装器遇到链接形式的 `agents/`、`hooks.json`、安装清单或专用技能路径中的链接时会停止并提示检查。
 - `--dry-run` 只打印计划，不写盘、不自动 init。
-- `--force` 允许安装时覆盖、卸载时删除已修改的受管子代理。
+- `--force` 允许安装时备份并覆盖、卸载时删除已修改的受管子代理或专用技能。
 - 自动初始化项目时，安装器将 `--tracker*` 传给 `specrune init`。online 需同时给出 `--tracker-type`、`--tracker-owner` 和 `--tracker-project`。
 - 手动升级时带版本号重跑安装命令，如 `npx specrune-codex@<版本> install -g`。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
@@ -176,4 +194,4 @@ hooks 与其它事件保留。已装新插件的项目（连字符 agents 或状
 npm test
 ```
 
-包内 agents 与 `hooks.json` 是 Codex 适配的权威副本；CLI 不再 embed 平台资产。
+包内 `agents/`、`skills/` 与 `hooks.json` 是 Codex 适配的权威副本。

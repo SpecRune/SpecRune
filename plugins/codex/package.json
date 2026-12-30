@@ -11,6 +11,7 @@
     "src",
     "lib",
     "agents",
+    "skills",
     "assets",
     "hooks.json",
     "README.md"
