@@ -49,6 +49,11 @@
 **避用**（`Avoid`）列出要禁用的拼法；写在哪、怎么写见
 `specrune-update-spec/references/code-spec-shape.md`。
 
+触发权在 agent，不在用户：阅读、实现或评审中一遇到漂移（同概念异名，或同词跨 seam
+两义）就记下来——主会话当场写块，子代理报告给主会话——不等用户点名，也不等收尾的
+spec 更新检查点。`before-dev` 用 `--terms` 对齐已有拼法，`review` 的命名漂移项记
+`Promote:` 候选，`update-spec` 与收尾步骤负责落块；只有一种拼法的词不建块。
+
 词表由 `specrune specs --terms` 派生（只读投影，与 `specs --check` 共用标题/锚点解析，
 围栏内的示例不计入）。它保证的是**随时可查**，不是**会被查**：机制防的是已列别名的再次
 使用，不负责发现新别名；`--terms` 读 `.specrune/spec/` 整棵树（含 `guides/`），
