@@ -333,7 +333,8 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "platforms", want: []string{"platforms", "-json"}},
 	{name: "doctor", want: []string{"specrune doctor", "--fix"}},
 	{name: "dispatch", want: []string{"specrune dispatch", "--task", "--codex", "激活"}},
-	{name: "workflow", tail: []string{"--list"}, want: []string{"workflow", "-list", "-template"}},
+	{name: "workflow", tail: []string{"--list"}, want: []string{"workflow", "-list", "-template", "describe --json"}},
+	{name: "workflow", sub: "describe", tail: []string{"--json"}, want: []string{"workflow describe --json", "--repo"}},
 }
 
 // TestEveryCommandShortCircuitsHelp：每条实现了 help 短路的命令，三个帮助

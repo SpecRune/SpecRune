@@ -275,6 +275,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                           校验规格内引用 / 自愈引用类腐化
   workflow [--list] [--template ID]
                            列出/切换 .specrune/workflow.md 模板（native / tdd）
+  workflow describe --json [--repo <路径>]
+                           按文档顺序读取项目工作流定义，不含任务进度
   workflow sync [--check] [--dry-run]
                            把模板里缺失的状态块追加到 workflow.md（幂等）
   import [<路径>]          迁移存量上游项目：备份后结构化搬迁（旧根
