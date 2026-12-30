@@ -22,7 +22,9 @@
 
 **工作区目录与脚本目录是上游遗留，import 后不再存在**：`import` 在 journal→记录转换完成后把两者整树删除（原件在全量备份里，`--restore` 回拷）；唯一例外是坏块导致源 journal 被保留时整个工作区保留不删并如实报告。`init` 与 `import` 都不再补建它们（req:sessions-memory#journal-to-session-conversion）。
 
-**两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针）。运行期只认 `.specrune` 根，不再识别旧根（req:engineering#metadata-root-rename）；旧树仅由 `import` 一次性识别并迁移。
+**两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针、工作流回执和临时报告）。运行期只认 `.specrune` 根，不再识别旧根（req:engineering#metadata-root-rename）；旧树仅由 `import` 一次性识别并迁移。
+
+**工作流回执**按工作树保存到 `.runtime/workflow-v1.json`。用跨进程锁和原子替换写入，最多保留 256 条、24 小时。会话指针的 `context_key_hash`、`workflow_task_hash` 和 `workflow_binding_id` 用于核对同一会话、任务目录和绑定，旧指针读取时不改写。遇到旧版遗留的待确认记录时，按指针版本排除受影响的绑定，读取不恢复或改写记录。窗口不保存原始会话键、工具参数或文件正文。见 req:core/ipc-protocol#workflow-receipts。
 
 **输出报告是 `.runtime/` 的一次性产物**：检索/列表类命令文本输出超过 4KB 时，全文原子写入 `.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json` 与 `--full` 绕过预算；`task list --all` 与 `specs --verbose` 是显式展开出口同样绕过。目录可整删、自动重建，不进受管清单，没有读取方依赖。
 
@@ -72,6 +74,7 @@
 | 键 | 说明 |
 |---|---|
 | `id` / `name` | 同为 slug，二者相同；读侧回退链 name → id → 目录名 |
+| `instance_id` | 仅 `task create --force` 原地覆盖已有目录时随任务原子写入的新实例号。普通新建和旧任务不要求此键。后续编辑保留它，强制覆盖即使在项目禁用或运行目录不可写时也不复用旧操作。 |
 | `title` / `description` | `description` 必填，纯空白视为空，缺失拒绝创建 |
 | `status` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract） |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | 上游字段占位 |
