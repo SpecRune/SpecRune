@@ -57,12 +57,6 @@ chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /
 
 独立二进制不包含 Node 启动器，同样通过 `specrune upgrade` 自更新。
 
-### 方式三：从源码构建
-
-```bash
-task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING.md
-```
-
 ### 选择安装范围：global 与 project
 
 两处同时启用会让宿主每轮注入两次，技能也会在两处同名出现，只选一种。
