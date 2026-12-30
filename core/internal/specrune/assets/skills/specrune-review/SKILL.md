@@ -25,7 +25,7 @@ If you are the dispatched `specrune-check` sub-agent:
 
 ## Dispatch note
 
-The main session may have loaded other skills. They are not inherited automatically: name the ones the sub-agent needs in the dispatch prompt. The sub-agent loads its role skill and those named skills.
+Other skills are not inherited: name the ones the sub-agent needs in the dispatch prompt; it loads its role skill and those named skills.
 
 ## Review rounds and the ledger
 
@@ -128,6 +128,8 @@ For each structured decision summary: promote only when the rule is cross-task, 
 **Test coverage** — new function → unit test; bug fix → regression test; changed behavior → updated tests.
 
 **Spec sync** — if the change taught something non-obvious, load `specrune-update-spec`.
+
+**Naming drift** — one concept two names, or one word two entities: record `Promote: <term> → <spec>#term-<word>`; never edit specs in a round.
 
 **Scope discipline** — no unrequired tidying, no speculative abstraction/extension point/fallback, no file the acceptance criteria omit, no caller-side workaround when behavior lives elsewhere.
 
