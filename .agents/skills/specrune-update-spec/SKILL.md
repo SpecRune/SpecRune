@@ -11,9 +11,6 @@ Promote what you learned — from debugging, implementing or discussion — into
 the project's specs while the insight is fresh. The workflow's scheduled
 spec-update step is only a checkpoint for what was already learned.
 
-Never scan or extract a whole design, write session/mem, or revisit an archived
-task; a failed write must not block finish/archive.
-
 ## Controlled promotion procedure
 
 When called from finish, process each structured summary independently. A review
@@ -28,8 +25,7 @@ round only records `Promote:` candidates in `review.md`; it does not write.
    flow only. Preserve the source task and add `取代：req:<file>#<slug>` when
    replacing a contract; turn the old block into a pointer when required.
 4. Never copy or filter the whole design, create ADR/decisions, write
-   session/mem, or revisit archived tasks. Report a failed write; do not block
-   finish/archive.
+   session/mem, or revisit archived tasks. Report a failed write; do not block finish/archive.
 
 ## What a spec may say
 
@@ -71,7 +67,7 @@ constraint. Shape: [references/code-spec-shape.md](references/code-spec-shape.md
      table, command shapes and stop rules in
      [references/recall.md](references/recall.md). Skip the search when the
      context is already in this turn, `prd.md`, recent `git log`, or open files,
-     or when a sub-agent's dispatch prompt already carries the curated manifests.
+     or in a dispatch prompt with curated manifests.
    - **Before adding a block, check for a retired block on the subject.** Extend
      the live block, or replace the retired block body with a pointer and put
      the new content in the live one — never open a third block.
@@ -120,9 +116,7 @@ is chosen by hand via `implement.jsonl` / `check.jsonl`.
 
 ## Out of scope
 
-One-off implementation details and typo-level changes are noise; project-wide
-rules found in one task's history should be promoted here; **decision process**
-stays in the session record or `design.md` with at most a pointer; **unfixed
-findings** become their own task or `task.json` `notes`; **self-reports of
-absence** ("not yet reviewed", "to be filled") are not contracts — say what you
-verified instead.
+One-off details and typo-level changes are noise; project-wide rules from one
+task's history belong here; **decision process** stays in the session record or
+`design.md`; **unfixed findings** become a task or `task.json` note;
+**self-reports of absence** are not contracts; say what you verified.
