@@ -650,10 +650,13 @@ duplicate section is worse than a missing one.
 
 The trigger is decidable: if a spec sentence that exists today would be wrong
 after this change (command/flag/output contract, field format or boundary,
-error semantics, injection/install behavior), you owe the update. For an
-internal refactor, test fix or wording change, skip it and record "no spec
-sentence goes stale" in the session record. Updating specs for a typo fix is
-noise that makes the real spec changes harder to find.
+error semantics, injection/install behavior), or the change revealed or
+introduced naming drift (one concept under two names, one word naming two
+entities across a boundary), you owe the update — a term block is written as
+soon as the drift surfaces, not deferred to the user. For an internal refactor,
+test fix or wording change, skip it and record "no spec sentence goes stale" in
+the session record. Updating specs for a typo fix is noise that makes the real
+spec changes harder to find.
 
 For structured decision summaries and ` + "`Promote:`" + ` candidates, promote only a
 cross-task, long-lived, verifiable, currently valid rule with a clear target,
