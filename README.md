@@ -17,13 +17,14 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| 规格驱动工作流 | `.specrune/spec/` 项目规范 + `.specrune/tasks/` 任务四件套（prd → design → implement → record），进度即真实状态 |
-| 自动上下文注入 | 宿主钩子/插件拉起注入桥，每轮注入开发者身份、git 状态、活跃任务与工作流阶段；快照可回放 |
-| 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
-| 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译 |
-| 技能与命令 | 11 个 `specrune-*` 技能、Pi / OpenCode / DSH 斜杠命令、DSH 无人值守驱动 |
-| 记忆与检索 | `session record` 记录会话，`mem search` 检索四家宿主的历史对话 |
-| 生命周期管理 | `update` 三向合并、`upgrade` 自更新、`uninstall`、`ablate` / `restore` |
+| 规格驱动工作流 | 需求先写成规范，实现对照清单推进，任务进度真实可见 |
+| 自动上下文注入 | agent 每轮都知道项目约定、当前任务与下一步，无需反复交代背景 |
+| 全程可回放 | 每轮注入与关键决策都有记录，可回查、可复现 |
+| 任务管理 | 任务有明确阶段与归属，复杂工作可拆分子任务 |
+| 子代理协作 | 实现、检查、调研各司其职，只拿到与当前工作相关的上下文 |
+| 技能与命令 | 直接说需求或使用斜杠命令，即可唤起完整工作流程 |
+| 记忆与检索 | 历史会话可检索，经验会沉淀回项目规范 |
+| 生命周期管理 | 安装、升级与卸载都有明确路径，项目规范与任务数据不被覆盖 |
 
 ## 1. 安装
 
@@ -48,7 +49,7 @@ flowchart TD
 | `opencode` | `specrune-opencode` | global / project | global / project | |
 | `pi` | `specrune-pi` | global / project | global / project | |
 | `codex` | `specrune-codex` | global / project | global / project | 默认经原生插件管理三个 Hooks；安装后在 Codex 的 `/hooks` 审阅并信任 |
-| `dsh` | `specrune-dsh-host` | 仅 global | global / project | 在 DSH 的 Plugins 页安装/更新/卸载，或 `dsh plugin --profile <profile> add specrune-dsh-host`；组合包自带 CLI 依赖并自动安装共享技能 |
+| `dsh` | `specrune-dsh-host` | 仅 global | global / project | 在 DSH 的 Plugins 页安装/更新/卸载；组合包自带依赖并自动安装共享技能 |
 
 ### 范围对照
 
@@ -63,7 +64,7 @@ Codex 切换安装方式前先[卸载原有安装](plugins/codex/README.md#切�
 
 ```mermaid
 flowchart TD
-    A[安装 CLI 与宿主插件] --> B[初始化 .specrune/]
+    A[安装 SpecRune 与宿主插件] --> B[初始化 .specrune/]
     B --> C[生成项目 spec]
     C --> D{本次改动值得建任务?}
     D -- 否 --> E[直接修改或回答]
