@@ -9,7 +9,7 @@
 
 ### 两种模式 {#skills-two-modes}
 
-`specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
+`specrune init` 只建 `.specrune/`，不安装技能。共享技能由 CLI 统一分发，宿主安装器调用
 `specrune skills`，技能与宿主遵循相同的 `--scope`。首次无参数安装时
 Codex 默认 global，OpenCode / Pi 默认 project，DSH 支持 global / project（插件自动安装用 global）。
 项目安装缺 `.specrune/workflow.md` 时会先自动调用
@@ -31,7 +31,8 @@ project 仍要求目标目录已初始化。
   默认拒绝并提示先 remove/migrate；`skills migrate` 内部允许先写目标后删源。
   `init` / `update` 检测到两处都有受管技能时只提示迁移，不自动搬。
 - global 安装不再跨宿主共享：DSH/Pi/OpenCode 只写自己的原生用户目录；Codex 的
-  `~/.agents/skills` 是它唯一的用户级原生目录。project 仍统一 `.agents/skills`。
+  `~/.agents/skills` 用于用户级共享技能。project 仍统一 `.agents/skills`。
+  Codex 专用技能由宿主安装器管理（req:codex-host#codex-scope-assets）。
 
 验证：go test ./internal/cli（两种模式落点与 project 前置断言）。
 
