@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ var (
 	// 平台标记：`[A, B, C]` / `[/A, B, C]`
 	platformMarkerRe = regexp.MustCompile(`^\[(/?)([A-Za-z][^\[\]]*)\]\s*$`)
 	// 步骤标题：`#### 1.0 Title`
-	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b.*$`)
+	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b(.*)$`)
 	// 带 `[required]` 标记的步骤标题。标记只在标题里（native 把它包在反引号里、
 	// tdd 裸写），所以判据是 `[required` 这个前缀而不是整个标记字面量。
 	requiredStepRe = regexp.MustCompile(`(?m)^####\s+(\d+)\.(\d+)\b[^\n]*\[required\b`)
@@ -133,34 +134,66 @@ func (w *Workflow) PhaseIndex() string {
 	return strings.TrimRight(section, "\n") + "\n"
 }
 
-// Step 返回 `#### X.X` 标题及其正文。
-//
-// 正文结束于下一个 `####` / `##` / 行首 `---`。
+// WorkflowDefinition 只描述文档中的步骤，不包含任务进度。
+type WorkflowDefinition struct {
+	Schema   int            `json:"schema"`
+	Revision string         `json:"revision"`
+	Steps    []WorkflowStep `json:"steps"`
+}
+
+type WorkflowStep struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Guide string `json:"guide"`
+}
+
+// Definition 按文档顺序列出全部步骤。摘要保留原始换行，不能用模板的 ComputeHash。
+func (w *Workflow) Definition() (WorkflowDefinition, error) {
+	if !utf8.ValidString(w.Text) {
+		return WorkflowDefinition{}, fmt.Errorf("workflow.md 不是有效的 UTF-8 文本，请检查文件编码")
+	}
+	lines := strings.Split(w.Text, "\n")
+	steps := []WorkflowStep{}
+	seen := make(map[string]bool)
+	for i, line := range lines {
+		m := stepHeadingRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		id := m[1]
+		if seen[id] {
+			return WorkflowDefinition{}, fmt.Errorf("workflow.md 第 %d 行的步骤编号 %s 重复，请使用唯一编号", i+1, id)
+		}
+		seen[id] = true
+		steps = append(steps, WorkflowStep{ID: id, Title: strings.TrimSpace(m[2]), Guide: stepGuide(lines[i:])})
+	}
+	return WorkflowDefinition{
+		Schema:   1,
+		Revision: fmt.Sprintf("%x", sha256.Sum256([]byte(w.Text))),
+		Steps:    steps,
+	}, nil
+}
+
+// Step 返回首个 `#### X.X` 标题及其正文。
 func (w *Workflow) Step(stepID string) string {
 	lines := strings.Split(w.Text, "\n")
-	start := -1
 	for i, line := range lines {
 		if m := stepHeadingRe.FindStringSubmatch(line); m != nil && m[1] == stepID {
-			start = i
+			return stepGuide(lines[i:])
+		}
+	}
+	return ""
+}
+
+// 标题识别允许制表符，但沿用 Step 的段落边界，只有带空格的标题会截断上一步。
+func stepGuide(lines []string) string {
+	for i, line := range lines[1:] {
+		if strings.HasPrefix(line, "#### ") || strings.HasPrefix(line, "## ") || strings.TrimSpace(line) == "---" {
+			lines = lines[:i+1]
 			break
 		}
 	}
-	if start < 0 {
-		return ""
-	}
-	end := len(lines)
-	for j := start + 1; j < len(lines); j++ {
-		line := lines[j]
-		if strings.HasPrefix(line, "#### ") || strings.HasPrefix(line, "## ") {
-			end = j
-			break
-		}
-		if strings.TrimSpace(line) == "---" {
-			end = j
-			break
-		}
-	}
-	return strings.TrimRight(strings.Join(lines[start:end], "\n"), "\n") + "\n"
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 }
 
 // StateBlockText 返回某个 `[workflow-state:STATUS]` 块的正文。
