@@ -149,10 +149,14 @@
 
 | 方法 | params | 响应字段 |
 |---|---|---|
-| `session.context` | `repoRoot` `mode` `contextKey` | `text` / `stable` / `volatile` / `status` |
+| `session.context` | `repoRoot` `mode` `contextKey` | `text` / `stable` / `volatile` / `status` / `workflowReceipts?` |
 | `workflow.state` | `repoRoot` `contextKey` `prompt` `role?` | `block` / `skipped` / `status` |
+| `workflow.read` | `repoRoot` `epoch?` `after?` | `window` |
+| `workflow.record` | `repoRoot` `contextKey` `kind` 和事件字段 | 确认帧，失败带 `error` |
 
-**响应字段**（每一帧，成功与错误都带）：
+可选回执的能力探测、项目边界和失败方向见 req:core/ipc-protocol#workflow-receipts。
+
+**响应字段**（按方法和结果出现）：
 
 | 字段 | 类型 | 出现条件 | 含义 |
 |---|---|---|---|
@@ -162,7 +166,9 @@
 | `stable` / `volatile` | string | `session.context` 的 `split` | 两段分列产物 |
 | `block` | string | `workflow.state` | 面包屑块 |
 | `skipped` | bool | 命中跳过关键字 | `true` 表示本轮不注入 |
-| `status` | string | 两个方法 | 状态标识 |
+| `status` | string | `session.context`、`workflow.state` | 状态标识 |
+| `workflowReceipts` | int | 支持回执的 `session.context` | 能力版本 1 |
+| `window` | object | `workflow.read` 成功 | 当前工作树的快照或增量 |
 | `error` | string | 失败 | 人类可读错误；没有 `id` 可回时整帧丢弃 |
 
 **错误语义**：
