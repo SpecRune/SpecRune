@@ -36,9 +36,30 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 
 ## method 表 {#method-table}
 
-桥只接受声明的两个 method：上下文获取和 workflow 状态；未知 method 带内报错、进程存活。所有响应含 `ID` 与 `Protocol`，`Protocol` 是宿主兼容判定唯一依据，不读产品版本。DTO 对跨包重复类型必须用类型别名指向 `specrune` 的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
+桥保留 `session.context` 与 `workflow.state`，并提供可选的 `workflow.read` 和 `workflow.record`。未知方法在帧内报错，进程存活。所有响应含 `ID` 与 `Protocol`。宿主核对协议与可选能力，不读产品版本。DTO 对跨包重复类型必须用类型别名指向 `specrune` 的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
 
 验证：go test ./internal/cli（method 表、未知 method 与 DTO 搬运断言）。
+
+## 工作流回执 {#workflow-receipts}
+
+协议 1 的 `session.context` 可返回 `workflowReceipts=1`。宿主仅在确认支持后上报。只读工具可直接请求 `workflow.read`，核对响应协议和 `window.schema=1`。遇到不支持、损坏或身份冲突时保留未知状态。
+
+- 两种方法的 `repoRoot` 只核对当前工作目录所属项目。不得跨越独立仓库、家目录或借用其他工作树。
+- 读取不写文件。首次请求取快照，之后带上相同工作树的 `epoch` 和上次 `seq` 作为 `after`。遇到 `reset` 整体替换，否则按序追加并丢弃 `first` 之前的记录。
+- 上报需显式 `contextKey`。只接受宿主观察到的活动、停止与操作起止。任务和时间由核心确定。同一操作的结束结果须对应原请求。失去绑定、停止或过期后不能追认成功。停止只结束该会话已有的活动或在途请求。强制覆盖后不接续原操作，普通规划编辑不切换任务身份。
+- 指南读取只代表查看。普通工具成功不表示评审通过。评审须另有同一操作开始后新增且可核对的账本结论。回执不授予修改、提交或归档权限。
+
+窗口包含 `schema`、`repo`、`worktree`、`epoch`、`first`、`seq`、`reset` 和按序排列的 `events`。最多保留 24 小时内的 256 项。活动有效期 90 秒，操作有效期 30 分钟。消费端以 `expiresAt` 判断过期，不能凭过期推断结果。
+
+| 上报的 `kind` | 除项目和会话外的字段 |
+| --- | --- |
+| `active`、`stop` | 无 |
+| `begin` | 每次操作新生成 32 位小写十六进制 `operation`。`action` 默认为 `tool`，可带项目中实际存在的 `step`。显式 `review` 必须带步骤 |
+| `end` | 原 `operation` 和 `outcome`，取值为 `succeeded`、`failed`、`canceled`、`revoked` 或 `unknown` |
+
+工具号按会话核对。对窗口内同一账本路径或同一任务代次，两个评审请求不得共用操作号。任务重建后仍可能收到写入原路径的迟到结论。
+
+验证：go test ./internal/cli ./internal/specrune -run Workflow（原方法兼容、身份、窗口和回执归属）。
 
 ## 微缓存与熔断数字在 TS 侧，不在 Go 侧 {#cache-breaker-numbers}
 
