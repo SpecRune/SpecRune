@@ -30,30 +30,15 @@
 ```mermaid
 flowchart TD
     A[开始安装] --> B{安装渠道}
-    B -- npm 推荐 --> C["npm i -g specrune<br/>Node >= 18；宿主插件 Node >= 20"]
-    B -- 独立二进制 --> D["GitHub Releases 下载平台文件<br/>校验 checksums.txt 后放入 PATH"]
+    B -- npm 推荐 --> C["全局安装 SpecRune CLI<br/>Node >= 18；宿主插件 Node >= 20"]
+    B -- 独立二进制 --> D["从 GitHub Releases 下载对应平台文件<br/>校验后放入 PATH"]
     C --> E{安装范围}
     D --> E
-    E -- project --> F["进入项目根目录<br/>npx specrune-adapter install --developer 名字<br/>自动初始化 .specrune/"]
-    E -- global --> G["npx specrune-adapter install -g<br/>进入项目后由 agent 初始化 .specrune/"]
+    E -- project --> F["在项目内安装宿主插件<br/>自动初始化 .specrune/"]
+    E -- global --> G["全局安装宿主插件<br/>进入项目后由 agent 初始化 .specrune/"]
     F --> H[打开宿主]
     G --> H
-    H --> I["升级：specrune upgrade"]
-```
-
-### 安装命令
-
-```bash
-# npm（推荐）
-npm i -g specrune
-specrune version
-
-# 独立二进制（Linux amd64 示例）
-VERSION=v0.20.0
-curl -fsSLO https://github.com/SpecRune/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
-curl -fsSLO https://github.com/SpecRune/SpecRune/releases/download/${VERSION}/checksums.txt
-sha256sum -c --ignore-missing checksums.txt
-chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /usr/local/bin/specrune
+    H --> I[升级：SpecRune 自更新]
 ```
 
 ### 四宿主矩阵
@@ -71,19 +56,6 @@ chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /
 |---|---|---|---|
 | **global**（`-g`，Codex 默认） | 一台机器多个项目共用，只给该宿主 | 各宿主原生目录：Codex `~/.agents/skills/`、Pi `~/.pi/agent/skills/`、OpenCode `~/.config/opencode/skills/`、DSH `<DSH_HOME>/skills/` | 只有 `.specrune/` |
 | **project**（OpenCode、Pi 默认） | 项目锁版本 / 跨宿主共享 | `<项目>/.agents/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
-
-```bash
-# project（以 OpenCode 为例）
-cd <项目>
-npx specrune-opencode install --developer 你的名字
-
-# global
-npx specrune-opencode install -g
-
-# 状态 / 卸载
-npx specrune-opencode status
-npx specrune-opencode uninstall
-```
 
 Codex 切换安装方式前先[卸载原有安装](plugins/codex/README.md#切换安装方式)。
 
