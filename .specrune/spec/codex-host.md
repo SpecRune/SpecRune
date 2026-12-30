@@ -35,7 +35,9 @@ CLI 已不再识别平台专属 init 旗标；旧 CLI 写下的文件需用户�
 
 Hook stdin 为 JSON 事件，`session_id` 为身份权威（不带环境覆盖语义）；缺身份、未知事件及无关子代理安静返回，不借用环境或其它会话任务。从进程工作目录向上查找项目；shell CLI 保留原生身份与显式 context-key 入口。`SessionStart` 与逐轮提示不要求模型逐命令传 context-key，普通 CLI 自动读取唯一的宿主身份。CLI 身份优先级：显式 `--context-key` → `SPECRUNE_CONTEXT_ID` → 原生身份；`SPECRUNE_CONTEXT_ID` 保留调用方显式覆盖语义（命令级注入必须压过继承的原生变量）。没有显式身份时按规范平台收集原生环境，平台内保留 session → conversation → transcript 优先层级，各平台最高可用层候选按最终 context-key 去重；不同原生身份产生明确冲突错误，提示清理继承环境或显式指定身份，不按变量顺序择一、不退回票据、不执行相关读写。唯一原生身份自动解析；无身份保持原有契约。环境覆盖值即便来自继承也按显式契约使用，因此不承诺自动识别任意嵌套宿主（启动内层宿主时应清理外层覆盖，或由内层执行桥重新注入）。平台的 env 桥同时导出其原生会话 id 与事件确定的权威 context-key，安全引用两个值、替换各自旧行并保留其它环境设置。此检查在 CLI 会话解析边界，Hook 的权威事件身份和插件显式身份不受环境冲突影响；不根据项目目录变量或进程名猜测嵌套宿主。已解析的 context-key 必须贯穿 packages 与上下文包范围筛选；底层不得重新读取环境选择活跃任务。`SubagentStart` 的事件身份仅用于父任务编译，不作为子代理自身 CLI 身份交付。
 
-输出使用 JSON 的 hookSpecificOutput（事件名 + 附加上下文）；诊断用 systemMessage，业务失败不阻断对话；独立成功内容与诊断可同时交付。三事件：`SessionStart` 仅交付角色中立的项目入口、规范/技能路径与按需查询命令（各来源同路，不扫 git/journal，不写会话快照，不指示已派出子代理再次派发）；`UserPromptSubmit` 仅查询本会话 workflow-state，按派发模式选择基础 / inline 文案，跳过关键字抑制本轮面包屑，不自动附完整易变上下文；`SubagentStart` 仅三种自有角色调用共享编译（implement/check 用当前任务与对应清单；research 可无任务，输出精简规范导航），交付头包含明确角色、任务及 included/truncated/dropped/warnings 状态，交付标记仅表示收到编译结果、不表示资料完整，截断/丢弃与快照警告必须进入正文。
+输出使用 JSON 的 hookSpecificOutput（事件名 + 附加上下文）；诊断用 systemMessage，业务失败不阻断对话；独立成功内容与诊断可同时交付。三事件：`SessionStart` 仅交付角色中立的项目入口、规范/技能路径与按需查询命令（各来源同路，不扫 git/journal，不写会话快照，不指示已派出子代理再次派发）；`UserPromptSubmit` 按本会话查询 workflow-state，在核对项目和事件身份后可记录一次活动，按派发模式选择基础 / inline 文案，跳过关键字抑制本轮面包屑，不自动附完整易变上下文；`SubagentStart` 仅三种自有角色调用共享编译（implement/check 用当前任务与对应清单；research 可无任务，输出精简规范导航），交付头包含明确角色、任务及 included/truncated/dropped/warnings 状态，交付标记仅表示收到编译结果、不表示资料完整，截断/丢弃与快照警告必须进入正文。
+
+仅用户提交能报告活动。启动、读取子代理资料和缺少有效身份的请求不报告活动。回执失败不能改变原有钩子输出。详见 req:guides/agent-plugin-contract#host-progress。
 
 验证：node --test plugins/codex/test/native-plugin.test.mjs；go test ./internal/cli ./internal/specrune（身份优先级、冲突报错与三事件断言）。
 
