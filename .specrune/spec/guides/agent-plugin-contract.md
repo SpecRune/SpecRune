@@ -151,7 +151,7 @@
 |---|---|---|
 | `session.context` | `repoRoot` `mode` `contextKey` | `text` / `stable` / `volatile` / `status` / `workflowReceipts?` |
 | `workflow.state` | `repoRoot` `contextKey` `prompt` `role?` | `block` / `skipped` / `status` |
-| `workflow.read` | `repoRoot` `epoch?` `after?` | `window` |
+| `workflow.read` | `repoRoot` `epoch?` `after?` `schema?` | `window`（默认 1，传 2 可核对工作流修订） |
 | `workflow.record` | `repoRoot` `contextKey` `kind` 和事件字段 | 确认帧，失败带 `error` |
 
 可选回执的能力探测、项目边界和失败方向见 req:core/ipc-protocol#workflow-receipts。

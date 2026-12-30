@@ -42,7 +42,7 @@ func (a *App) cmdContext(args []string) error {
 	}
 
 	step, wantJSON := flags.flag("step"), flags.boolFlag("json")
-	var recordGuide func()
+	var recordGuide func(*specrune.Workflow)
 	if mode == "phase" && step != "" && !wantJSON {
 		recordGuide = specrune.PrepareWorkflowGuide(root, contextKey, step)
 	}
@@ -84,7 +84,7 @@ func (a *App) cmdContext(args []string) error {
 	// 只记录实际存在的指南。缺失步骤沿用成功退出并给出提示的旧契约，
 	// --json 只渲染会话快照；二者都没有访问步骤正文。
 	if err == nil && res.Text != "" && recordGuide != nil {
-		recordGuide()
+		recordGuide(res.Workflow)
 	}
 	return err
 }
@@ -250,6 +250,7 @@ var sessionModes = []struct {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
 		}
 		if step != "" {
+			res.Workflow = w
 			res.Text = w.Step(step)
 		} else {
 			res.Text = w.PhaseIndex()

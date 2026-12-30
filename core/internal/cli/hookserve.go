@@ -123,7 +123,7 @@ func (a *App) hookServeHelp() {
   session.context   编译会话上下文，返回 text / stable / volatile / status
   workflow.state    返回当前阶段的注入块，返回 block / skipped / status
   workflow.record   记录宿主活动或工具回执（session.context 返回 workflowReceipts=1 时）
-  workflow.read     只读当前工作树的工作流窗口，返回 window（可带 epoch / after 增量读取）
+  workflow.read     只读当前工作树的工作流窗口，返回 window（可带 epoch / after 增量读取，schema=2 包含工作流修订）
 
 帧协议走 stdin/stdout，不是套接字：无常驻进程、无监听端口、无鉴权面
 （req:architecture#injection-bridge-process-shape）。请求参数自带 repoRoot/contextKey，所以本命令不认
@@ -249,17 +249,17 @@ type hookRequest struct {
 // Protocol 是每一帧都带的契约版本（含错误帧）：插件据此判断后端是否还在自己
 // 认识的协议内，而不是去比对产品版本——产品命令可以独立演进。
 type hookResponse struct {
-	ID               int                      `json:"id"`
-	Protocol         int                      `json:"protocol"`
-	Text             string                   `json:"text,omitempty"`
-	Stable           string                   `json:"stable,omitempty"`
-	Volatile         string                   `json:"volatile,omitempty"`
-	Block            string                   `json:"block,omitempty"`
-	Skipped          bool                     `json:"skipped,omitempty"`
-	Status           string                   `json:"status,omitempty"`
-	WorkflowReceipts int                      `json:"workflowReceipts,omitempty"`
-	Window           *specrune.WorkflowWindow `json:"window,omitempty"`
-	Error            string                   `json:"error,omitempty"`
+	ID               int                        `json:"id"`
+	Protocol         int                        `json:"protocol"`
+	Text             string                     `json:"text,omitempty"`
+	Stable           string                     `json:"stable,omitempty"`
+	Volatile         string                     `json:"volatile,omitempty"`
+	Block            string                     `json:"block,omitempty"`
+	Skipped          bool                       `json:"skipped,omitempty"`
+	Status           string                     `json:"status,omitempty"`
+	WorkflowReceipts int                        `json:"workflowReceipts,omitempty"`
+	Window           *specrune.WorkflowProgress `json:"window,omitempty"`
+	Error            string                     `json:"error,omitempty"`
 }
 
 func hookDispatchObserved(method string, params json.RawMessage, resp *hookResponse, observe func(hookStageDurations)) error {

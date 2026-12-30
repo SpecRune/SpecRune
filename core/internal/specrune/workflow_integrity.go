@@ -1,21 +1,49 @@
 package specrune
 
+// 窗口校验和在途保留使用同一组终止条件。无绑定请求可能恰好
+// 执行 task start，允许其在原作用域闭合。
+type workflowActivity struct {
+	ended   map[uint64]bool
+	stopped map[string]uint64
+	closed  map[string]uint64
+	current map[string]string
+}
+
+func newWorkflowActivity() workflowActivity {
+	return workflowActivity{map[uint64]bool{}, map[string]uint64{}, map[string]uint64{}, map[string]string{}}
+}
+
+func (a workflowActivity) observe(e WorkflowEvent) {
+	switch e.Kind {
+	case "cancel", "archive":
+		a.closed[e.Generation] = e.Seq
+	case "stop":
+		a.stopped[e.Session] = e.Seq
+	case "end", "review":
+		a.ended[e.BeginSeq] = true
+		if e.Outcome == "revoked" {
+			a.stopped[e.Session] = e.Seq
+		}
+	}
+	if e.Session != "" && (e.Kind != "end" || e.TaskRef != "") {
+		a.current[e.Session] = e.Run
+	}
+}
+
+func (a workflowActivity) open(e WorkflowEvent, seq uint64) bool {
+	run := a.current[e.Session]
+	return !a.ended[seq] && a.stopped[e.Session] < seq && a.closed[e.Generation] < seq &&
+		(e.TaskRef == "" || run == "" || run == e.Run)
+}
+
 // 只查仍然看得见的因果链。beginSeq 落在 first 之前表示原请求已裁掉，
 // 不能仅凭它缺席拒绝合法后缀，也不能放过仍可核对的矛盾。
 func (w *WorkflowWindow) validLinks() bool {
 	operations := map[[2]string]uint64{}
 	reviews := map[[2]string]uint64{}
-	ended := map[uint64]bool{}
-	stopped := map[string]uint64{}
-	closed := map[string]uint64{}
-	current := map[string]string{}
+	activity := newWorkflowActivity()
 	for i, e := range w.Events {
-		switch e.Kind {
-		case "cancel", "archive":
-			closed[e.Generation] = e.Seq
-		case "stop":
-			stopped[e.Session] = e.Seq
-		case "begin", "end", "review":
+		if e.Operation != "" {
 			req := e.BeginSeq
 			if e.Kind == "begin" {
 				req = e.Seq
@@ -38,11 +66,7 @@ func (w *WorkflowWindow) validLinks() bool {
 		switch e.Kind {
 		case "end":
 			n := e.BeginSeq
-			if n >= e.Seq || ended[n] || stopped[e.Session] >= n || closed[e.Generation] >= n {
-				return false
-			}
-			// 无绑定请求可能恰好执行 task start，允许其在原作用域闭合。
-			if run := current[e.Session]; e.TaskRef != "" && run != "" && run != e.Run {
+			if n >= e.Seq || !activity.open(e, n) {
 				return false
 			}
 			if n >= w.First {
@@ -50,10 +74,6 @@ func (w *WorkflowWindow) validLinks() bool {
 				if p.Kind != "begin" || !p.ExpiresAt.After(e.At) || !p.sameAttempt(e) {
 					return false
 				}
-			}
-			ended[n] = true
-			if e.Outcome == "revoked" {
-				stopped[e.Session] = e.Seq
 			}
 		case "review":
 			// 账本结论和成功的 end 总是同一次原子替换中的相邻事件。
@@ -66,11 +86,8 @@ func (w *WorkflowWindow) validLinks() bool {
 					return false
 				}
 			}
-			ended[e.BeginSeq] = true
 		}
-		if e.Session != "" && (e.Kind != "end" || e.TaskRef != "") {
-			current[e.Session] = e.Run
-		}
+		activity.observe(e)
 	}
 	return true
 }
