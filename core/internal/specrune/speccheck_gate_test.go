@@ -654,12 +654,13 @@ func TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource(t *testing.T) {
 func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 
-	var skill string
+	skills := map[string]string{}
 	for _, s := range assets.Skills() {
-		if s.Name == "specrune-update-spec" && s.Rel == "SKILL.md" {
-			skill = s.Content
+		if s.Rel == "SKILL.md" {
+			skills[s.Name] = s.Content
 		}
 	}
+	skill := skills["specrune-update-spec"]
 	if skill == "" {
 		t.Fatal("嵌入源缺 specrune-update-spec/SKILL.md——锚点失效，闸门必须失败而非跳过")
 	}
@@ -667,6 +668,16 @@ func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
 	for _, want := range []string{"session log --grep", "取代："} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("update-spec 技能源缺 %q——纪律与规范脱节（req:write-time-conflict#write-time-contract）", want)
+		}
+	}
+	// 术语块的触发权在 agent：使用中（读规范、评审）就要对齐与记录，不靠用户点名。
+	for _, tc := range []struct{ name, want string }{
+		{"specrune-before-dev", "specs --terms"},
+		{"specrune-before-dev", "{#term-<word>}"},
+		{"specrune-review", "Naming drift"},
+	} {
+		if !strings.Contains(skills[tc.name], tc.want) {
+			t.Errorf("%s 技能源缺 %q——术语块触发未落到使用时的技能入口（req:write-time-conflict#naming-drift）", tc.name, tc.want)
 		}
 	}
 
