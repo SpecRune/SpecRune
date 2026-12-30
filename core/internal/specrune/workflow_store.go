@@ -24,6 +24,11 @@ const (
 // 评审只暂存旧账本的长度和摘要，不把正文或摘要交给读者。
 type workflowStore struct {
 	WorkflowWindow
+	workflowLinks
+	progress workflowEvidence
+}
+
+type workflowLinks struct {
 	Baselines   map[uint64]reviewBaseline `json:"baselines,omitempty"`
 	Generations map[string]string         `json:"generations,omitempty"`
 	Bindings    map[string]string         `json:"bindings,omitempty"` // run → 原始绑定，不随快照交付
@@ -156,41 +161,60 @@ func loadWorkflowStore(root, worktree string) (*workflowStore, error) {
 		}
 	}
 	s.trim(now)
+	s.loadEvidence(root, raw, now)
 	return &s, nil
 }
 
 func (s *workflowStore) trim(now time.Time) {
-	for len(s.Events) > eventLimit || len(s.Events) > 0 && !s.Events[0].At.Add(eventTTL).After(now) {
-		delete(s.Baselines, s.Events[0].Seq)
-		s.Events = s.Events[1:]
+	cut := max(0, len(s.Events)-eventLimit)
+	for cut < len(s.Events) && !s.Events[cut].At.Add(eventTTL).After(now) {
+		cut++
 	}
+	if cut != 0 || len(s.progress.Pending)+len(s.progress.Reserved) != 0 {
+		s.retainPending(now, s.First+uint64(cut))
+	}
+	s.Events = s.Events[cut:]
 	s.First = s.Seq - uint64(len(s.Events)) + 1
+	s.workflowLinks = s.linksFor(s.Events, nil, now)
+}
+
+func (m workflowLinks) linksFor(events []WorkflowEvent, reserved []workflowReservation, now time.Time) workflowLinks {
+	links := workflowLinks{Baselines: map[uint64]reviewBaseline{}, Generations: map[string]string{}, Bindings: map[string]string{}}
 	seen := map[string]bool{}
-	runs := map[string]bool{}
-	for _, e := range s.Events {
+	// 任务更名后仍需按原代次防止复用评审号，失效的操作不再保留绑定或账本基线。
+	for _, r := range reserved {
+		if r.Generation != "" {
+			seen[r.Generation] = true
+		}
+	}
+	for _, e := range events {
 		seen[e.Generation] = true
-		if e.TaskRef != "" {
-			runs[e.Run] = true
+		if binding := m.Bindings[e.Run]; e.TaskRef != "" && binding != "" {
+			links.Bindings[e.Run] = binding
 		}
-		if e.Kind == "begin" && !e.ExpiresAt.After(now) {
-			delete(s.Baselines, e.Seq)
-		}
-	}
-	for id, gen := range s.Generations {
-		if !seen[gen] {
-			delete(s.Generations, id)
+		if base, ok := m.Baselines[e.Seq]; ok && e.ExpiresAt.After(now) {
+			links.Baselines[e.Seq] = base
 		}
 	}
-	for run := range s.Bindings {
-		if !runs[run] {
-			delete(s.Bindings, run)
+	for id, gen := range m.Generations {
+		if seen[gen] {
+			links.Generations[id] = gen
 		}
 	}
+	return links
 }
 
 // ReadWorkflowEvents 不建目录、不加写锁、不修坏文件。窗口是原子替换的，
 // 游标丢失时重新交付完整窗口，不能从过期时间推断动作的终态。
 func ReadWorkflowEvents(root, epoch string, after uint64) (*WorkflowWindow, error) {
+	s, err := readWorkflowStore(root, epoch, after)
+	if err != nil {
+		return nil, err
+	}
+	return &s.WorkflowWindow, nil
+}
+
+func readWorkflowStore(root, epoch string, after uint64) (*workflowStore, error) {
 	root, worktree, err := workflowRoot(root)
 	if err != nil {
 		return nil, err
@@ -204,7 +228,7 @@ func ReadWorkflowEvents(root, epoch string, after uint64) (*WorkflowWindow, erro
 	} else {
 		s.Events = s.Events[after-(s.First-1):]
 	}
-	return &s.WorkflowWindow, nil
+	return s, nil
 }
 
 // 可选窗口使用独立锁，等待时间短于桥的默认预算。锁文件不写入任何内容。
@@ -260,12 +284,16 @@ func updateWorkflow(root string, record func(string, *workflowStore, time.Time) 
 	if err != nil || len(raw) > receiptLimit || WriteFileAtomic(workflowPath(root), raw, 0o600) != nil {
 		return errWorkflow
 	}
+	s.saveEvidence(root, raw)
 	return nil
 }
 
 func (s *workflowStore) add(e WorkflowEvent) {
 	s.Seq++
 	e.Seq = s.Seq
+	if e.BeginSeq != 0 {
+		s.setRevision(e.Seq, s.progress.Revisions[e.BeginSeq])
+	}
 	s.Events = append(s.Events, e)
 }
 

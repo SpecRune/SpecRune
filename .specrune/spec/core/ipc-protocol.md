@@ -42,12 +42,14 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 
 ## 工作流回执 {#workflow-receipts}
 
-协议 1 的 `session.context` 可返回 `workflowReceipts=1`。宿主仅在确认支持后上报。只读工具可直接请求 `workflow.read`，核对响应协议和 `window.schema=1`。遇到不支持、损坏或身份冲突时保留未知状态。
+协议 1 的 `session.context` 可返回 `workflowReceipts=1`。宿主仅在确认支持后上报。只读工具可直接请求 `workflow.read`，核对响应协议和 `window.schema`。省略 `schema` 或传 1 保持原窗口，传 2 才返回修订信息。其他版本在帧内报错。旧桥可能拒绝此参数，调用方可省略它重读，修订保留未知。
 
 - 两种方法的 `repoRoot` 只核对当前工作目录所属项目。不得跨越独立仓库、家目录或借用其他工作树。
 - 读取不写文件。首次请求取快照，之后带上相同工作树的 `epoch` 和上次 `seq` 作为 `after`。遇到 `reset` 整体替换，否则按序追加并丢弃 `first` 之前的记录。
 - 上报需显式 `contextKey`。只接受宿主观察到的活动、停止与操作起止。任务和时间由核心确定。同一操作的结束结果须对应原请求。失去绑定、停止或过期后不能追认成功。停止只结束该会话已有的活动或在途请求。强制覆盖后不接续原操作，普通规划编辑不切换任务身份。
 - 指南读取只代表查看。普通工具成功不表示评审通过。评审须另有同一操作开始后新增且可核对的账本结论。回执不授予修改、提交或归档权限。
+
+窗口 2 的 `workflowRevision` 与 `workflow describe --json` 的 `revision` 同源，增量为空也核对当前定义。每条有步骤且有版本依据的事件另带 `workflowRevision`。指南取实际渲染的文档，开始取当时定义，结束及账本结论沿用开始修订。修订缺失或不一致时只展示历史事实，不能归到当前步骤。上报方不能指定修订。全篇须为有效 UTF-8 且步骤编号唯一。指南长度不受回执文件大小限制，编号超过 24 字节仍可查询定义，上报返回以 `workflow_step_too_long:` 开头的 `error` 字符串。
 
 窗口包含 `schema`、`repo`、`worktree`、`epoch`、`first`、`seq`、`reset` 和按序排列的 `events`。最多保留 24 小时内的 256 项。活动有效期 90 秒，操作有效期 30 分钟。消费端以 `expiresAt` 判断过期，不能凭过期推断结果。
 
@@ -57,7 +59,9 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 | `begin` | 每次操作新生成 32 位小写十六进制 `operation`。`action` 默认为 `tool`，可带项目中实际存在的 `step`。显式 `review` 必须带步骤 |
 | `end` | 原 `operation` 和 `outcome`，取值为 `succeeded`、`failed`、`canceled`、`revoked` 或 `unknown` |
 
-工具号按会话核对。对窗口内同一账本路径或同一任务代次，两个评审请求不得共用操作号。任务重建后仍可能收到写入原路径的迟到结论。
+工具号按会话核对。窗口内及仍有配对或防重依据的操作中，同一账本路径或同一任务代次的两个评审不得共用操作号。开始已裁出时，仍可凭有效依据闭合，`beginSeq` 可小于 `first`。停止、撤权、任务取消或归档后不得追认，失去原绑定的已绑定请求也不得接续。重开时须使用新操作号。
+
+评审须有成功的显式操作，账本保留原前缀并新增对应的一轮。单视角在 `Reviewer: specrune-check` 后写 `Operation: <操作号>`。双视角在操作号前或后连续写 `Mode: fan-out (requirements, engineering)`、`LensCandidate: requirements green|red`、`LensCandidate: engineering green|red` 三行。两个视角全绿才合为绿，任一红则合为红。两种格式均须接同色的 `Candidate` 与 `Verdict`，不得带着未解决的问题报绿。缺失、重复或相互矛盾的证据只保留工具结果。
 
 验证：go test ./internal/cli ./internal/specrune -run Workflow（原方法兼容、身份、窗口和回执归属）。
 

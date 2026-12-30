@@ -192,3 +192,99 @@ func TestWorkflowReceiptFrames(t *testing.T) {
 		t.Fatalf("unexpected receipt history: %v", w)
 	}
 }
+
+type workflowGuideWriter func([]byte) (int, error)
+
+func (f workflowGuideWriter) Write(p []byte) (int, error) { return f(p) }
+
+func TestWorkflowReceiptRenderedRevision(t *testing.T) {
+	root, app := initProject(t)
+	t.Setenv("SPECRUNE_CONTEXT_ID", "pi_reader")
+	const guide = "#### 7.2 Review\n"
+	mustWrite(t, root, workflowHashKey, guide)
+	app.Stdout = workflowGuideWriter(func(p []byte) (int, error) {
+		if string(p) != guide {
+			t.Fatalf("wrong guide: %q", p)
+		}
+		mustWrite(t, root, workflowHashKey, "#### 9.9 Moved\n")
+		return len(p), nil
+	})
+	if err := app.cmdContext([]string{"--mode", "phase", "--step", "7.2"}); err != nil {
+		t.Fatal(err)
+	}
+	w := readReceiptWindow(t, root)
+	if w["seq"] != float64(1) {
+		t.Fatalf("rendered guide missing: %v", w)
+	}
+	resp := serveHook(t, root, []map[string]any{receiptFrame("read", map[string]any{"repoRoot": root, "schema": 2})})[0]
+	win, ok := resp["window"].(map[string]any)
+	expected, err := (&specrune.Workflow{Text: guide}).Definition()
+	if err != nil || !ok || win["workflowRevision"] == expected.Revision || win["events"].([]any)[0].(map[string]any)["workflowRevision"] != expected.Revision {
+		t.Fatalf("guide must match rendered document: %v", resp)
+	}
+}
+
+func TestWorkflowReceiptSchema(t *testing.T) {
+	root := t.TempDir()
+	const before = "#### 7.2 Review\n"
+	mustWrite(t, root, workflowHashKey, before)
+	read := func(params map[string]any) map[string]any {
+		t.Helper()
+		params["repoRoot"] = root
+		resp := serveHook(t, root, []map[string]any{receiptFrame("read", params)})[0]
+		w, ok := resp["window"].(map[string]any)
+		if !ok || resp["protocol"] != float64(1) || resp["error"] != nil {
+			t.Fatalf("read failed: %v", resp)
+		}
+		return w
+	}
+	def, _ := (&specrune.Workflow{Text: before}).Definition()
+	if w := read(map[string]any{"schema": 2}); w["schema"] != float64(2) || w["workflowRevision"] != def.Revision || len(w["events"].([]any)) != 0 {
+		t.Fatalf("empty project: %v", w)
+	}
+	if _, err := os.Stat(filepath.Join(specrune.WorkflowDir(root), specrune.DirRuntime)); !os.IsNotExist(err) {
+		t.Fatal("read created runtime")
+	}
+	const op = "abcdef0123456789abcdef0123456789"
+	const key = "pi_test"
+	frames := []map[string]any{
+		receiptFrame("read", map[string]any{"repoRoot": root, "schema": 0}),
+		receiptFrame("read", map[string]any{"repoRoot": root, "schema": 3}),
+		receiptFrame("record", map[string]any{"repoRoot": root, "kind": "begin", "contextKey": key, "operation": op, "step": "12345678901234567890123.4"}),
+		receiptFrame("record", map[string]any{"repoRoot": root, "kind": "begin", "contextKey": key, "operation": op, "step": "7.2", "workflowRevision": def.Revision}),
+		receiptFrame("record", map[string]any{"repoRoot": root, "kind": "begin", "contextKey": key, "operation": op, "step": "7.2"}),
+	}
+	for i, r := range serveHook(t, root, frames) {
+		message, _ := r["error"].(string)
+		if (r["error"] == nil) != (i == len(frames)-1) || i == 2 && !strings.HasPrefix(message, "workflow_step_too_long:") {
+			t.Fatalf("frame %d: %v", i, r)
+		}
+	}
+	snapshot := read(map[string]any{"schema": 2})
+	const after = "#### 7.2 Publish\n"
+	mustWrite(t, root, workflowHashKey, after)
+	next, _ := (&specrune.Workflow{Text: after}).Definition()
+	delta := read(map[string]any{"schema": 2, "epoch": snapshot["epoch"], "after": snapshot["seq"]})
+	if delta["workflowRevision"] != next.Revision || delta["reset"] != false || len(delta["events"].([]any)) != 0 {
+		t.Fatalf("empty delta hid definition change: %v", delta)
+	}
+	if err := specrune.RecordWorkflowEvent(root, key, specrune.WorkflowInput{Kind: "end", Operation: op, Outcome: "succeeded"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []map[string]any{readReceiptWindow(t, root), read(map[string]any{"schema": 1})} {
+		raw, err := json.Marshal(w)
+		if err != nil || w["schema"] != float64(1) || len(w) != 8 || bytes.Contains(raw, []byte("workflowRevision")) {
+			t.Fatalf("changed v1: %s", raw)
+		}
+	}
+	w := read(map[string]any{"schema": 2})
+	events := w["events"].([]any)
+	if len(events) != 2 || w["workflowRevision"] != next.Revision {
+		t.Fatalf("unexpected history: %v", w)
+	}
+	for _, e := range events {
+		if e.(map[string]any)["workflowRevision"] != def.Revision {
+			t.Errorf("wrong revision: %v", e)
+		}
+	}
+}

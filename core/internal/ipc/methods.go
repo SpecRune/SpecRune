@@ -26,6 +26,8 @@ type SessionContextResult struct {
 	Source string `json:"source,omitempty"`
 	// Status 是用于逐轮面包屑的状态标识（no_task / planning / in_progress ...）
 	Status string `json:"status,omitempty"`
+	// 只供本地指南回执核对渲染版本，不能随响应交付文档。
+	Workflow *specrune.Workflow `json:"-"`
 }
 
 // SessionRecordParams 是 session.record 的入参（兼容 add_session.py）。

@@ -75,13 +75,15 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 	}
 	var req struct {
 		RepoRoot string `json:"repoRoot"`
+		Schema   int    `json:"schema"`
 		Epoch    string `json:"epoch"`
 		After    uint64 `json:"after"`
 	}
+	req.Schema = specrune.WorkflowSchema
 	if err := decode(&req, &req.RepoRoot); err != nil {
 		return err
 	}
-	window, err := specrune.ReadWorkflowEvents(root, req.Epoch, req.After)
+	window, err := specrune.ReadWorkflowWindow(root, req.Epoch, req.After, req.Schema)
 	if err != nil {
 		return err
 	}
