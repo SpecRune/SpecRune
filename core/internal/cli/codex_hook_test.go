@@ -77,6 +77,45 @@ func TestCodexHookRejectsMissingIdentityAndOtherAgents(t *testing.T) {
 	}
 }
 
+func TestCodexHookWorkflowActivity(t *testing.T) {
+	root, app := initProject(t)
+	t.Setenv(specrune.EnvContextID, "codex_other")
+	invoke := func(event, session string) string {
+		t.Helper()
+		var out strings.Builder
+		app.Stdout = &out
+		agent := ""
+		if event == "SubagentStart" {
+			agent = "specrune_research"
+		}
+		app.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":%q,"session_id":%q,"prompt":"SECRET","agent_type":%q}`, event, session, agent))
+		if err := app.cmdCodexHook(nil); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	invoke("SessionStart", "main")
+	invoke("SubagentStart", "main")
+	invoke("UserPromptSubmit", "")
+	mustWrite(t, root, "nested/.git", "gitdir: elsewhere")
+	app.Cwd = filepath.Join(root, "nested")
+	invoke("UserPromptSubmit", "other")
+	app.Cwd = root
+	want := invoke("UserPromptSubmit", "main")
+	window, err := specrune.ReadWorkflowEvents(root, "", 0)
+	if err != nil || len(window.Events) != 1 {
+		t.Fatalf("仅项目内的用户提交应产生一次活动: %+v %v", window, err)
+	}
+	event := window.Events[0]
+	if event.Kind != "active" || event.Session != specrune.HashValue("codex_main") || event.Host != "codex" {
+		t.Fatalf("活动归属错误: %+v", event)
+	}
+	mustWrite(t, root, ".specrune/.runtime/workflow-v1.json", "broken")
+	if got := invoke("UserPromptSubmit", "main"); got != want || !strings.Contains(got, "workflow-state") {
+		t.Fatalf("回执失败不能影响逐轮注入: %q, 原输出 %q", got, want)
+	}
+}
+
 // TestCodexHookProjectDisabled 覆盖项目级禁用：没有 .specrune/ 或存在
 // .specrune-disabled 时完全静默，删除标记后恢复注入。
 func TestCodexHookProjectDisabled(t *testing.T) {
