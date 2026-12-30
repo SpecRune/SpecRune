@@ -12,7 +12,8 @@
 //
 // 两侧跑的是**同一批场景、同一套断言**——这正是 R5 要的：任一侧少了「超时计入
 // 熔断」或「成功清零」，本文件对应断言立刻红，且红在该侧的断言上。
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -89,10 +90,12 @@ process.stdin.on("data", (c) => {
   // \`text\` 是 Pi 侧 session.context 的字段（按 mode 取单段），stable/volatile 是
   // OpenCode split 的字段；两个宿主共用同一座桥，假桥把两套都给全。
   const text = req.params && req.params.mode === "stable" ? "STABLE" : volatileText;
-  const payload = Buffer.from(
-    JSON.stringify({ id: req.id, block: "CRUMB", stable: "STABLE", volatile: volatileText, text: text }),
-    "utf8",
-  );
+  const extra = JSON.parse(process.env.PARITY_RECEIPTS || "{}");
+  if (req.method === "workflow.record" && extra.hang) return;
+  const response = { id: req.id, protocol: 1 };
+  if (req.method === "session.context") Object.assign(response, { stable: "STABLE", volatile: volatileText, text, ...extra });
+  if (req.method === "workflow.state") response.block = "CRUMB";
+  const payload = Buffer.from(JSON.stringify(response), "utf8");
   process.stdout.write(
     Buffer.concat([Buffer.from("Content-Length: " + payload.length + "\\r\\n\\r\\n"), payload]),
   );
@@ -263,7 +266,7 @@ async function rounds(project, handlers, ctx, n, prompt, sessionID = "s1") {
       const out = await handlers["before_agent_start"]({ prompt }, ctx);
       injected = (out?.message?.content ?? "") + (out?.systemPrompt ?? "");
     } else {
-      // oc 的 prompt 由 session/prompt 钩子送达（stashPrompt），注入发生在
+      // oc 的 prompt 由 session/prompt 钩子送达，注入发生在
       // session/context——两个不同源的事件，所以必须先送 prompt 再驱动注入。
       await handlers.session["prompt"]({ sessionID, prompt: { text: prompt } });
       const ev = { sessionID, system: [], messages: [] };
@@ -288,7 +291,225 @@ function newRealProject() {
   );
   return root;
 }
-if (SCENARIO === "cooldown") {
+if (SCENARIO === "receipts") {
+  const project = newProject([]);
+  writeFileSync(join(project, ".specrune", "workflow.md"), "");
+  const original = process.cwd();
+  process.chdir(project);
+  const pi = SIDE === "pi";
+  const info = { id: "s1", location: { directory: project } };
+  const h = side(project, { sessionInfo: info });
+  await h.install(entry);
+  const { handlers, ctx } = h;
+  const frame = { protocol: 1, workflowReceipts: 1 };
+  let controller;
+  const records = () => spawns(project).filter(s => s.req.method === "workflow.record").map(s => s.req.params);
+  const turn = async (capability = frame) => {
+    process.env.PARITY_RECEIPTS = JSON.stringify(capability);
+    const text = await rounds(project, handlers, ctx, 1, "SECRET");
+    if (pi) {
+      controller = new AbortController();
+      ctx.signal = controller.signal;
+    }
+    await handlers.agent_start?.({}, ctx);
+    return text;
+  };
+  const stop = () => pi ? handlers.agent_settled?.({}, ctx) : handlers.session["experimental.idle"]?.({ sessionID: "s1" });
+  // 两个宿主的前后钩子收到同一个 input 对象。跨轮复用调用号时另传不同的对象。
+  const inputs = new Map();
+  const tool = async (id, end, extra = {}, name = "write") => {
+    if (!inputs.has(id)) inputs.set(id, { secret: "SECRET" });
+    const input = inputs.get(id);
+    if (pi) {
+      const type = end ? "tool_result" : "tool_call";
+      const ev = { type, toolName: name, toolCallId: "SECRET-" + id, input, ...extra };
+      if (await handlers[type](ev, ctx) !== undefined) throw new Error("回执钩子不能阻止工具或替换宿主结果");
+    } else {
+      const hook = handlers.tool[end ? "execute.after" : "execute.before"];
+      await hook({ sessionID: "s1", messageID: "message", id: "SECRET-" + id, tool: name, input, ...extra });
+    }
+  };
+  const content = [{ type: "text", text: "SECRET" }];
+  const success = pi ? { isError: false, content } : { status: "completed", result: { content } };
+  const failure = pi ? { isError: true, content } : { status: "error" };
+  await handlers.session_start?.({}, ctx);
+  check("原注入正常", (await turn()).includes("CRUMB"));
+  await tool(1, false);
+  await tool(2, false);
+  await tool(2, true, failure);
+  await tool(1, true, success);
+  await tool(1, true, success);
+  await tool(3, false);
+  await tool(3, true, pi ? { isError: false } : { status: "completed" });
+  await tool(4, false);
+  await tool(4, false);
+  await tool(4, true, success);
+  await tool(5, false);
+  await stop();
+  await tool(5, true, success);
+  await stop();
+  const events = records();
+  const starts = events.filter(e => e.kind === "begin");
+  const ends = events.filter(e => e.kind === "end");
+  check("仅一次活动及实际停止", events.map(e => e.kind).join() === "active,begin,begin,end,end,begin,end,begin,begin,stop", JSON.stringify(events));
+  check("临时操作号唯一", starts.length === 5 && new Set(starts.map(e => e.operation)).size === 5 &&
+    starts.every(e => /^[0-9a-f]{32}$/.test(e.operation) && e.action === "tool"));
+  check("交错结果按调用配对，缺失证据未知，重复或迟到不追认", ends.map(e => e.outcome).join() === "failed,succeeded,unknown" &&
+    ends[0].operation === starts[1].operation && ends[1].operation === starts[0].operation);
+  check("项目和会话正确，回执没有正文、工具号和推断字段", events.length > 0 && events.every(e =>
+    e.repoRoot === project && e.contextKey === (pi ? "pi_s1" : "opencode_s1") &&
+    Object.keys(e).every(k => ["repoRoot", "contextKey", "kind", "operation", "action", "outcome"].includes(k))) &&
+    !JSON.stringify(events).includes("SECRET"));
+  await turn();
+  if (!pi) {
+    await tool(6, false, {}, "shell");
+    await tool(6, true, { status: "completed", result: { metadata: { exit: 13 }, output: { exitCode: 13 } } }, "shell");
+    check("非零退出不算成功", records().at(-1)?.outcome === "failed");
+    const input = { background: true };
+    await tool("background", false, { input }, "shell");
+    await tool("background", true, { input, status: "completed", result: { output: { exitCode: 0 } } }, "shell");
+    check("后台启动退出零也不能证明任务成功", records().at(-1)?.outcome === "unknown");
+  }
+  await tool(7, false);
+  if (pi) controller.abort();
+  await tool(7, true, pi ? failure : { status: "error", error: { metadata: { interrupted: true } } });
+  if (pi) await stop();
+  check("宿主明确中断，工具取消且活动结束", records().at(-2)?.outcome === "canceled" && records().at(-1)?.kind === "stop");
+  delete ctx.signal;
+  const count = records().length;
+  for (const capability of [{ protocol: 1 }, { ...frame, protocol: 2 }, { ...frame, id: 2 }]) {
+    await turn(capability);
+    await tool(8, false);
+    await stop();
+  }
+  check("旧版或异常能力不启用回执", records().length === count);
+  if (pi) ctx.sessionManager.getHeader = () => ({ parentSession: "parent" });
+  else info.parentID = "parent";
+  await handlers.session_start?.({}, ctx);
+  await turn();
+  if (pi) {
+    const input = { command: "specrune task current" };
+    await tool("child", false, { input }, "bash");
+    check("子会话仍向命令传递身份", input.command.includes("SPECRUNE_CONTEXT_ID=") && input.command.includes("pi_s1"));
+  }
+  await stop();
+  check("子会话无回执", records().length === count);
+  if (!pi) {
+    const get = ctx.session.get;
+    const checkRole = async (name, id, result, child) => {
+      ctx.session.get = async () => {
+        if (!result) throw new Error("unavailable");
+        return result;
+      };
+      const text = await rounds(project, handlers, ctx, 1, "SECRET", id);
+      const state = spawns(project).filter(s => s.req.method === "workflow.state").at(-1);
+      check(name, text.includes("Before acting, load your SpecRune role skill") === child &&
+        (state.req.params.role === "subagent") === child && records().length === count);
+    };
+    await checkRole("子会话查询失败仍按子角色注入，无回执", "s1", undefined, true);
+    await checkRole("其他主会话的结果不覆盖已知子角色", "s1", { id: "other" }, true);
+    const location = { directory: join(project, "other") };
+    await checkRole("同号但目录不同的主会话不能覆盖已知子角色", "s1", { id: "s1", location }, true);
+    await checkRole("同号但目录不同的子会话不能污染主角色", "main", { id: "main", location, parentID: "parent" }, false);
+    await checkRole("其他子会话的结果不改变主角色", "main", { id: "other", parentID: "parent" }, false);
+    await checkRole("错配的子身份不污染后续缓存", "main", undefined, false);
+    await checkRole("旧 SDK 缺少 id 仍保留子角色注入", "legacy", { parentID: "parent" }, true);
+    ctx.session.get = () => new Promise(() => {});
+    let timer;
+    const fallback = await Promise.race([
+      rounds(project, handlers, ctx, 1, "SECRET"),
+      new Promise(resolve => { timer = setTimeout(() => resolve(""), 3000); }),
+    ]);
+    clearTimeout(timer);
+    check("子会话查询卡住仍在时限内注入两段与子角色，无回执", fallback.includes("STABLE") && fallback.includes("CRUMB") &&
+      fallback.includes("Before acting, load your SpecRune role skill") && records().length === count);
+    ctx.session.get = get;
+    await stop();
+    delete info.parentID;
+    const other = newProject([]);
+    await handlers.session.prompt({ sessionID: "s1", prompt: { text: "SECRET" } });
+    for (const directory of [other, project]) {
+      info.location.directory = ctx.location.directory = directory;
+      const before = spawns(directory).length;
+      await handlers.session.context({ sessionID: "s1", system: [], messages: [] });
+      const requests = spawns(directory).slice(before).map(s => s.req);
+      const state = requests.find(req => req.method === "workflow.state");
+      check("切换项目后不带旧提示或活动 " + (directory === other ? "A→B" : "B→A"),
+        state?.params.prompt === "" && !requests.some(req => req.method === "workflow.record"));
+    }
+    rmSync(other, { recursive: true, force: true });
+  }
+  if (pi) ctx.sessionManager.getHeader = () => ({});
+  if (pi) ctx.sessionManager.getSessionId = () => undefined;
+  else info.id = "other";
+  await handlers.session_start?.({}, ctx);
+  await turn();
+  await stop();
+  check("身份缺失或不一致时不发送回执", records().length === count);
+  if (pi) ctx.sessionManager.getSessionId = () => "s1";
+  else info.id = "s1";
+  await handlers.session_start?.({}, ctx);
+  await turn({ ...frame, hang: true });
+  await stop();
+  const recovered = await turn({ ...frame, text: "NEW-VOLATILE", volatile: "NEW-VOLATILE" });
+  check("回执超时仍可继续注入", records().length === count + 2 && recovered.includes("NEW-VOLATILE"));
+  await stop();
+  check("后续轮次活动恢复", records().at(-2)?.kind === "active" && records().at(-1)?.kind === "stop");
+  if (pi) {
+    for (const reason of ["disabled", "missing header"]) {
+      await turn();
+      await tool(reason, false);
+      const before = records().length;
+      const marker = join(project, ".specrune-disabled");
+      if (reason === "disabled") writeFileSync(marker, "");
+      else ctx.sessionManager.getHeader = () => undefined;
+      await stop();
+      if (reason === "disabled") rmSync(marker);
+      else ctx.sessionManager.getHeader = () => ({});
+      await tool(reason, true, success);
+      await turn();
+      check("无法上报停止也要释放旧调用 " + reason, records().slice(before).map(e => e.kind).join() === "active");
+      await stop();
+    }
+  }
+  for (const [id, capability] of [[9, frame], ["degraded", { protocol: 1 }]]) {
+    await turn(capability);
+    const old = { secret: "SECRET" };
+    await tool(id, false, { input: old });
+    await stop();
+    await turn();
+    const beforeReuse = records().length;
+    await tool(id, false);
+    // Pi 的 ctx.signal 读取当前运行。迟到的旧成功和新失败都看到第二轮的信号。
+    await tool(id, true, { ...success, input: old });
+    await tool(id, true, failure);
+    await tool(id, true, success);
+    const calls = records().slice(beforeReuse);
+    check("跨轮同号的旧成功不能覆盖新失败 " + id, calls.map(e => e.kind).join() === "begin,end" &&
+      calls[1].outcome === "failed" && calls[0].operation === calls[1].operation, JSON.stringify(calls));
+    await stop();
+  }
+  await turn();
+  const beforeClone = records().length;
+  await tool("clone", false);
+  await tool("clone", true, { ...success, input: { ...inputs.get("clone") } });
+  check("克隆的参数不能证明调用归属", records().slice(beforeClone).map(e => e.kind).join() === "begin");
+  const mismatches = pi ? { toolCallId: "other", toolName: "read" }
+    : { id: "other", tool: "read", messageID: "other", sessionID: "other" };
+  for (const [field, value] of Object.entries(mismatches)) {
+    const before = records().length;
+    await tool(field, false);
+    await tool(field, true, { ...success, [field]: value });
+    await tool(field, true, success);
+    check("同一对象的 " + field + " 错配后不追认", records().slice(before).map(e => e.kind).join() === "begin");
+  }
+  await tool(10, false);
+  await tool(10, true, success);
+  check("歧义不影响后续可配对请求", records().at(-1)?.outcome === "succeeded");
+  await stop();
+  process.chdir(original);
+  rmSync(project, { recursive: true, force: true });
+} else if (SCENARIO === "cooldown") {
   // 全超时。预算超时是**唯一**计入熔断的失败源（本场景全排它），所以冷却能触发
   // 就等于证明了「超时算失败」——这一条正是 Pi 侧此前缺失的行为。
   const project = newProject(new Array(12).fill("hang"));
@@ -385,6 +606,30 @@ if (SCENARIO === "cooldown") {
   const missText = await rounds(miss, h2.handlers, h2.ctx, 1, NORMAL_PROMPT);
   check("skip_keyword 实测：prompt 不含关键字时照常注入面包屑", missText.includes("[workflow-state:"),
     `注入文本=${JSON.stringify(missText.slice(0, 200))}`);
+  // 注入向上查找 .specrune，但回执的 cwd 必须是宿主的实际会话目录。
+  const child = join(miss, "child");
+  mkdirSync(child);
+  writeFileSync(join(miss, ".specrune", "workflow.md"), "# Workflow\n");
+  const activity = async (cwd, next = cwd) => {
+    const host = side(cwd, { sessionInfo: { id: "s1", location: { directory: cwd } } });
+    await host.install(entry);
+    await host.handlers.session_start?.({}, host.ctx);
+    await rounds(miss, host.handlers, host.ctx, 1, NORMAL_PROMPT);
+    if (SIDE === "pi") host.ctx.cwd = next;
+    await host.handlers.agent_start?.({}, host.ctx);
+    const payload = JSON.stringify({ id: 1, method: "workflow.read", params: { repoRoot: miss } });
+    const input = "Content-Length: " + Buffer.byteLength(payload) + "\r\n\r\n" + payload;
+    const output = execFileSync(process.env.PARITY_BIN, ["hook-serve"], { cwd: miss, input, encoding: "utf8" });
+    return JSON.parse(output.split("\r\n\r\n")[1]).window.events.filter(e => e.kind === "active").length;
+  };
+  check("子目录中的真实会话可以报告活动", await activity(child) === 1);
+  writeFileSync(join(child, ".git"), "gitdir: elsewhere");
+  check("嵌套工作树不向外层项目报告活动", await activity(child) === 1);
+  process.env.SPECRUNE_REPO = miss;
+  const count = SIDE === "pi" ? await activity(miss, hit) : await activity(hit);
+  delete process.env.SPECRUNE_REPO;
+  check("切换项目不能借用原有身份或覆盖目录", count === 1);
+  for (const dir of [hit, miss]) rmSync(dir, { recursive: true, force: true });
 } else if (SCENARIO === "autoupdate") {
   // F2：真正执行两边插件里的 autoUpdateNotice / 易变段投递，而不是读源码文本。
   delete process.env["SPECRUNE_AUTO_UPDATE"];

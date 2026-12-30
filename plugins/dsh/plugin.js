@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
@@ -152,6 +152,7 @@ export class HookBridge {
       child.on("error", (err) => {
         fail(`启动失败：${err?.message ?? String(err)}`, { ok: false, reason: "dead" });
       });
+      child.stdin?.on?.("error", () => fail("写入请求帧失败", { ok: false, reason: "dead" }));
       child.on("exit", (code) => {
         exitCode = code;
       });
@@ -289,7 +290,7 @@ const bridge = new HookBridge();
 // 当前没有调用点，保留是为下一次需要 JSON 子命令时免重写；
 // 它同样走 specruneSpawnPlan，别在这里退回裸 spawn。
 //
-// 与桥分开：桥讲 LSP 帧、只服务两个只读方法；
+// 与桥分开：桥讲 LSP 帧、服务上下文与可选回执；
 // 桥没有鉴权面，而 CLI 有完整的参数与
 // 错误语义。
 async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
@@ -503,19 +504,11 @@ export const normalizeDshSessionId = (id) =>
     .replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
 export const inject = ["systemPrompt"];
 
-/** 易变段缓存上限：对齐 lastPrompt 的规模惯例（LAST_PROMPT_LIMIT=64）。 */
+/** 提示和易变段共用的会话缓存上限。 */
 export const VOLATILE_CACHE_LIMIT = 64;
 
 /**
- * 易变段文本缓存（contextKey → 最新文本），导出供 volatile-context.test.mjs 回归。
- *
- * 为什么需要它：refreshContext 每步重读已注册 provider 的 text，waterfall 的
- * entry.text 覆写存活不了；provider 注册 `text: (ctx) => cache.get(key) ?? ""`，
- * waterfall（异步、唯一写者）把算好的文本写进这里，refresh 重读时才取得回。
- * 键是 contextKeyFor 的会话键——refresh 回调收到的 context 与 assemble waterfall
- * 收到的是同一个 `assembleContextFor(agent)` 产物（`{ agent, scope, signal }`），
- * 两侧 `agent.session.id` 一致，不会串台。空文本删键：桥本轮没返回内容时 refresh
- * 渲染为空，而不是复用上一轮的旧面包屑。
+ * 按会话保存本轮提示和最新易变段。空值删键，导出供 volatile-context.test.mjs 回归。
  *
  * @param {number} limit 缓存键数上限，FIFO 淘汰。
  */
@@ -523,16 +516,15 @@ export const createVolatileCache = (limit = VOLATILE_CACHE_LIMIT) => {
   const map = new Map();
   return {
     get: (key) => map.get(key),
-    /** @param {string} key 会话键；@param {string} text 最新易变段文本，空串删键。 */
-    set(key, text) {
-      if (!text) {
+    set(key, value) {
+      if (!value) {
         map.delete(key);
         return;
       }
       if (!map.has(key) && map.size >= limit) {
         map.delete(map.keys().next().value);
       }
-      map.set(key, text);
+      map.set(key, value);
     },
   };
 };
@@ -670,19 +662,35 @@ export function apply(ctx, config) {
   // agent/pre-step：DSH 的顺序是 claim → systemPrompt.assemble → pre-step，pre-step 写、
   // assemble 读就是慢一拍：每轮第 1 步（skip_keyword 最该生效的那步）拿到的是上一轮的
   // prompt。
-  const lastPrompt = new Map();
-  const LAST_PROMPT_LIMIT = 64;
-  const stashUserMessage = (sessionId, message) => {
-    if (!sessionId || message?.source?.kind !== "user" || !Array.isArray(message.content)) return;
-    const text = message.content.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
-    if (!text) return;
-    if (lastPrompt.size >= LAST_PROMPT_LIMIT) {
-      lastPrompt.delete(lastPrompt.keys().next().value);
-    }
-    lastPrompt.set(sessionId, text);
+  const volatileCache = createVolatileCache();
+  const receipts = new HookBridge({ warning: () => debug("工作流回执暂不可用") });
+  const isChild = (session) => session?.header?.origin === "subagent" || (session?.header?.delegationDepth ?? 0) > 0;
+  const cacheKey = (session) => session?.id || contextKeyFor();
+  // 旧项目也可能在组装后同步刷新。只读当前会话匹配的内容，不切换项目或访问磁盘。
+  const readState = (session) => {
+    const cached = volatileCache.get(cacheKey(session));
+    if (cached && cached.cwd === sessionCwd(session) && cached.isSubagent === isChild(session)) return cached;
+  };
+  // 只有领取消息和开始组装才确定新的项目归属。
+  const selectState = (session) => {
+    const root = repoRootFor(session);
+    const cached = readState(session);
+    if (cached && cached.root === root) return cached;
+    const state = root && { root, cwd: sessionCwd(session), isSubagent: isChild(session) };
+    volatileCache.set(cacheKey(session), state);
+    return state;
+  };
+  const stashUserMessage = (session, message) => {
+    const sessionId = session?.id;
+    if (!sessionId || message?.source?.kind !== "user" || !Array.isArray(message.content) || !message.content.length) return;
+    const state = selectState(session);
+    if (!state) return;
+    // 纯图片也是新消息，空文本清除上一轮的跳过关键字。
+    state.prompt = message.content.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+    state.pending = !state.isSubagent && typeof state.cwd === "string" && isAbsolute(state.cwd);
   };
   ctx.on("agent/inbox/claimed", (ev) => {
-    stashUserMessage(ev?.agent?.session?.id, ev?.message);
+    stashUserMessage(ev?.agent?.session, ev?.message);
   });
 
   // 微缓存：repoRoot → 最近一次成功的稳定段。桥 timeout/dead 时复用——稳定段逐字节
@@ -710,19 +718,12 @@ export function apply(ctx, config) {
     text: "",
   });
   // 易变段必须走 text 回调：refreshContext 每步重读已注册 provider 的 text，静态串
-  // 占位会把 waterfall 覆写刷掉。回调纯同步只读 volatileCache（无 IO、无缓存时返回
-  // 空串——首次 assemble 前 DSH 就会调它）；真正的内容由下面的 assemble waterfall
-  // 算好写入缓存。回调收到的 context 即 assembleContextFor(agent) 产物，取
-  // agent.session.id 推导的键与 waterfall 侧逐字一致。
-  const volatileCache = createVolatileCache();
-  // `section.text` / `context.text` 是同步
-  // 接口（源码里直接调用，不 await），而注入桥是异步的，所以内容都在 assemble
-  // waterfall 里 await 完再落
+  // 占位会把 waterfall 覆写刷掉。首次 assemble 前无缓存，回调同步返回空串。
   const disposeVolatile = ctx.systemPrompt.context({
     name: VOLATILE_CONTEXT,
     order: VOLATILE_CONTEXT_ORDER,
     interpolate: false,
-    text: (c) => volatileCache.get(contextKeyFor(c?.agent?.session?.id)) ?? "",
+    text: (c) => readState(c?.agent?.session)?.volatile ?? "",
   });
 
   // 逐轮注入。prepend: true 让本监听器先于下游跑，拿到 `next()` 之后的最终 assembly
@@ -733,7 +734,6 @@ export function apply(ctx, config) {
   ctx.on(
     "system-prompt/assemble",
     async (assembly, context, next) => {
-      const result = await next();
       const session = context?.agent?.session;
       const sessionId = session?.id;
       if (!sessionId && !warnedDegraded) {
@@ -744,14 +744,20 @@ export function apply(ctx, config) {
         );
       }
       const contextKey = contextKeyFor(sessionId);
-
-      // 仓库根按**本会话的 cwd** 解析（apply 时的 process.cwd() 是宿主目录，不是会话目录）。
-      // 解析不出 .specrune 就不注入——在非 SpecRune 项目里硬注入一段无关上下文，比不注入更糟。
-      const root = repoRootFor(session);
-      if (root === undefined) {
-        debug(`会话 ${sessionId || "(无 id)"} 的 cwd 不是 SpecRune 项目，跳过注入`);
-        return result;
-      }
+      const state = selectState(session);
+      const result = await next();
+      const volatileEntry = result.contexts?.find((c) => c.name === VOLATILE_CONTEXT);
+      // 每次等待都可能跨过一次项目切换或禁用。只有仍属本次组装的缓存才能清除。
+      const resumeAssembly = () => {
+        const current = context?.agent?.session;
+        if (current?.id !== sessionId || readState(current) !== state) return false;
+        if (state && !projectDisabled(state.root)) return true;
+        if (state) volatileCache.set(cacheKey(current), undefined);
+        if (volatileEntry) volatileEntry.text = "";
+        debug(`会话 ${sessionId || "(无 id)"} 的项目未启用，跳过注入`);
+        return false;
+      };
+      if (!resumeAssembly()) return result;
 
       // 子代理判定（对齐 opencode 的 parentID 判定）：
       // 真子代理的 header 带 origin:"subagent"，模型切换分叉的延续会话没有该字段；
@@ -759,9 +765,9 @@ export function apply(ctx, config) {
       // workflow.state 带 role:"subagent"，Go 侧对无指针的子代理渲染 delegated 面包屑。
       // 稳定段与易变段照注——git/任务状态对子代理同样有用。
       // 角色正文不在这里：它由 subagent/start 注册进子代理自己的 system prompt section。
-      const isSubagent =
-        session?.header?.origin === "subagent" ||
-        (session?.header?.delegationDepth ?? 0) > 0;
+      const { root, cwd, isSubagent, pending } = state;
+      // 文本留给后续组装做关键字匹配，活动只在领取后的首次组装消费。
+      state.pending = false;
 
       // 桥是 per-call 的一次性进程，两次调用各起一个。session.context 用 mode=split 一次
       // 拿两段——刻意不分两次调，因为 BuildSessionContext 每次都要跑 git。
@@ -777,12 +783,23 @@ export function apply(ctx, config) {
             repoRoot: root,
             contextKey,
             platform: "dsh",
-            prompt: lastPrompt.get(sessionId) ?? "",
+            prompt: state.prompt ?? "",
             ...(isSubagent ? { role: "subagent" } : {}),
           },
           root,
         ),
       ]);
+      if (!resumeAssembly()) return result;
+
+      const frame = splitRes.ok && splitRes.value;
+      if (pending && !isSubagent && typeof sessionId === "string" &&
+          contextKey !== "dsh_" && contextKey === "dsh_" + sessionId.replace(/^session-/, "") &&
+          frame?.id === 1 && frame.protocol === 1 && frame.workflowReceipts === 1 &&
+          frame.error === undefined) {
+        // 核心从会话的真实工作目录核对项目，拒绝跨仓库的注入根。
+        await receipts.call("workflow.record", { repoRoot: root, contextKey, kind: "active" }, cwd).catch(() => {});
+        if (!resumeAssembly()) return result;
+      }
 
       if (!splitRes.ok) {
         debug(
@@ -831,12 +848,10 @@ export function apply(ctx, config) {
       if (crumb && !wfRes.value?.skipped && crumb.trim().length > 0) parts.push(crumb);
       const volatile = parts.join("\n\n");
       const volatileText = volatile ? `${INJECTION_SENTINEL}\n${volatile}` : "";
-      // 写缓存（空段删键）——refreshContext 重读 provider 时靠它取回最新文本；
-      // entry.text 覆写保留，waterfall 路径（assemble 当轮）仍以它为准。
-      volatileCache.set(contextKey, volatileText);
+      // 桥返回空段时也同步清除旧内容，后续 refreshContext 与当轮组装保持一致。
+      state.volatile = volatileText;
+      if (volatileEntry) volatileEntry.text = volatileText;
       if (volatileText) {
-        const entry = result.contexts.find((c) => c.name === VOLATILE_CONTEXT);
-        if (entry) entry.text = volatileText;
         debug(
           `注入 VOLATILE ${Buffer.byteLength(volatile, "utf8")} 字节` +
             `（面包屑 ${crumb ? "有" : "无"}）`,
