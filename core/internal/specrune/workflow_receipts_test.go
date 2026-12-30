@@ -48,12 +48,22 @@ func wfRecord(t *testing.T, root, key string, in WorkflowInput) {
 	}
 }
 
+func wfGuide(t *testing.T, root, key, step string) func() {
+	t.Helper()
+	record := PrepareWorkflowGuide(root, key, step)
+	w, err := LoadWorkflow(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { record(w) }
+}
+
 func TestWorkflowReceiptReview(t *testing.T) {
 	root := t.TempDir()
 	task := wfFixture(t, root)
 	wfBind(t, root, wfPi, wfTask)
-	PrepareWorkflowGuide(root, wfPi, "9.9")()
-	PrepareWorkflowGuide(root, wfPi, "2.2")()
+	wfGuide(t, root, wfPi, "9.9")()
+	wfGuide(t, root, wfPi, "2.2")()
 	initial := wfRead(t, root)
 	if initial.Seq != 2 || initial.Events[0].Kind != "bind" || initial.Events[1].Kind != "guide" || initial.Events[1].Step != "2.2" || initial.Events[1].Verdict != "" {
 		t.Fatalf("binding and valid guide only: %+v", initial)
@@ -591,7 +601,7 @@ func TestWorkflowReceiptForcedRestart(t *testing.T) {
 				if before.Events[3].Run != before.Events[0].Run {
 					t.Fatal("repeat bind split a current run")
 				}
-				delayed := PrepareWorkflowGuide(root, wfPi, "2.2")
+				delayed := wfGuide(t, root, wfPi, "2.2")
 				restore := wfSuspendReporting(t, root, mode)
 				p.NoStart, p.Force = noStart, true
 				got, err := CreateTask(root, p)

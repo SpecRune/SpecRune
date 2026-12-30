@@ -23,7 +23,7 @@ type workflowTask struct {
 // 的有界只读窗口。
 type workflowObservation struct {
 	workflowTask
-	before *WorkflowWindow
+	before *workflowStore
 }
 
 func observeWorkflowSession(root, key string) (workflowObservation, error) {
@@ -39,29 +39,47 @@ func observeWorkflowSession(root, key string) (workflowObservation, error) {
 		return workflowObservation{}, err
 	}
 	task, err := workflowBinding(resolved, key)
-	return workflowObservation{workflowTask: task, before: &s.WorkflowWindow}, err
+	return workflowObservation{workflowTask: task, before: s}, err
 }
 
-func (o workflowObservation) current(w *WorkflowWindow, session string, input WorkflowInput) bool {
+// 等锁时最后一条活动可能被裁掉。核对前后同一请求，不能用最后活动的
+// 运行号排除绑定前就已开始的工具。绑定与运行仍由写入路径核对。
+func (o workflowObservation) retained(w *workflowStore, session string, input WorkflowInput) bool {
+	if input.Kind != "end" && input.Kind != "stop" {
+		return false
+	}
+	before := o.before.history()
+	for _, p := range w.progress.Pending {
+		if p.Session == session &&
+			(input.Kind == "stop" || input.Operation == p.Operation) && slices.Contains(before, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (o workflowObservation) current(w *workflowStore, session string, input WorkflowInput) bool {
 	b := o.before
 	if b == nil || b.Worktree != w.Worktree || b.Repo != w.Repo || b.Epoch != "" && b.Epoch != w.Epoch ||
 		b.Seq > w.Seq || b.Seq+1 < w.First {
 		return false
 	}
 	// 即使游标后的增量完整，原运行的最后一项依据或同号请求也可能已被裁掉。
+	// 等锁期间移到窗口外的起点必须与先前观察到的整条记录相同。
 	if b.First < w.First {
 		foundRun := false
 		for _, p := range slices.Backward(b.Events) {
 			if p.Session != session {
 				continue
 			}
+			lost := p.Seq < w.First && !slices.Contains(w.progress.Pending, p)
 			if !foundRun && (p.Kind != "end" || p.TaskRef != "" || p.Outcome == "revoked") {
-				if p.Seq < w.First {
+				if lost && !o.retained(w, session, input) {
 					return false
 				}
 				foundRun = true
 			}
-			if p.Seq < w.First && input.Operation != "" && p.Operation == input.Operation {
+			if lost && input.Operation != "" && p.Operation == input.Operation {
 				return false
 			}
 		}
@@ -190,7 +208,7 @@ func workflowStartBinding(root, key, ref string, ctx map[string]any) workflowObs
 	if loadErr != nil {
 		return workflowObservation{}
 	}
-	return workflowObservation{workflowTask: target, before: &s.WorkflowWindow}
+	return workflowObservation{workflowTask: target, before: s}
 }
 
 func workflowHost(key string) string {

@@ -3,7 +3,6 @@ package specrune
 import (
 	"crypto/rand"
 	"errors"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"time"
@@ -41,14 +40,18 @@ type WorkflowEvent struct {
 
 // WorkflowWindow 既是快照也是增量。每次都应丢弃 first 以前的缓存。
 type WorkflowWindow struct {
-	Schema   int             `json:"schema"`
-	Epoch    string          `json:"epoch"`
-	Repo     string          `json:"repo"`
-	Worktree string          `json:"worktree"`
-	Seq      uint64          `json:"seq"`
-	First    uint64          `json:"first"`
-	Reset    bool            `json:"reset"`
-	Events   []WorkflowEvent `json:"events"`
+	workflowWindowHeader
+	Events []WorkflowEvent `json:"events"`
+}
+
+type workflowWindowHeader struct {
+	Schema   int    `json:"schema"`
+	Epoch    string `json:"epoch"`
+	Repo     string `json:"repo"`
+	Worktree string `json:"worktree"`
+	Seq      uint64 `json:"seq"`
+	First    uint64 `json:"first"`
+	Reset    bool   `json:"reset"`
 }
 
 const (
@@ -148,18 +151,36 @@ func RecordWorkflowEvent(root, contextKey string, input WorkflowInput) error {
 	if err != nil {
 		return err
 	}
-	return writeWorkflow(root, contextKey, "host", expected, input)
+	return writeWorkflow(root, contextKey, "host", expected, input, nil)
 }
 
 // PrepareWorkflowGuide 在读取阶段指南之前固定归属，输出成功后才调用返回的函数。
-func PrepareWorkflowGuide(root, key, step string) func() {
+func PrepareWorkflowGuide(root, key, step string) func(*Workflow) {
 	expected, err := observeWorkflowSession(root, key)
-	if err != nil || step == "" {
-		return func() {}
+	return func(rendered *Workflow) {
+		if err == nil && step != "" && rendered != nil {
+			_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: "guide", Step: step}, rendered)
+		}
 	}
-	return func() {
-		_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: "guide", Step: step})
+}
+
+// 手动命令仍可显示首个同号步骤，回执只能引用整份定义中唯一的步骤。
+func workflowRevision(root, step string, rendered *Workflow) (string, error) {
+	if len(step) > 24 {
+		return "", errors.New("workflow_step_too_long: 工作流回执的步骤编号不能超过 24 字节")
 	}
+	if rendered == nil {
+		w, err := LoadWorkflow(root)
+		if err != nil {
+			return "", errWorkflow
+		}
+		rendered = w
+	}
+	def, err := rendered.Definition()
+	if err != nil || step != "" && !slices.ContainsFunc(def.Steps, func(s WorkflowStep) bool { return s.ID == step }) {
+		return "", errWorkflow
+	}
+	return def.Revision, nil
 }
 
 // 已经成功的 CLI 操作不受可选回执失败影响。传入实际写入时的绑定，
@@ -168,7 +189,7 @@ func recordWorkflowTask(root, key string, expected workflowObservation, kind str
 	if expected.id == "" || expected.binding == "" {
 		return
 	}
-	_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: kind})
+	_ = writeWorkflow(root, key, "cli", expected, WorkflowInput{Kind: kind}, nil)
 }
 
 // 归档与取消对整项任务生效，不能借某个会话身份来代写。
@@ -185,7 +206,7 @@ func recordWorkflowClosed(root string, task workflowTask, kind string) {
 			delete(s.Generations, task.instance)
 			delete(s.Generations, task.id)
 		}
-		for _, e := range s.Events {
+		for _, e := range s.history() {
 			if e.Generation == gen {
 				delete(s.Baselines, e.Seq)
 			}
@@ -195,19 +216,15 @@ func recordWorkflowClosed(root string, task workflowTask, kind string) {
 	})
 }
 
-func writeWorkflow(root, key, source string, expected workflowObservation, input WorkflowInput) error {
+func writeWorkflow(root, key, source string, expected workflowObservation, input WorkflowInput, rendered *Workflow) error {
 	host := workflowHost(key)
 	if host == "" || expected.before == nil {
 		return errWorkflow
 	}
 	session := HashValue(key)
 	return updateWorkflow(root, func(root string, s *workflowStore, now time.Time) error {
-		if !expected.current(&s.WorkflowWindow, session, input) {
+		if !expected.current(s, session, input) {
 			return errWorkflow
-		}
-		if input.Kind == "stop" {
-			s.stop(session, now)
-			return nil
 		}
 		task, err := workflowBinding(root, key)
 		if err != nil || (input.Kind == "begin" || input.Kind == "active") && task.ref != "" && task.binding == "" {
@@ -217,15 +234,20 @@ func writeWorkflow(root, key, source string, expected workflowObservation, input
 		if task != expected.workflowTask && input.Kind != "end" {
 			return errWorkflow
 		}
+		if input.Kind == "stop" {
+			s.stop(session, now)
+			return nil
+		}
 		if input.Step != "" {
-			b, err := workflowBytes(filepath.Join(WorkflowDir(root), FileWorkflowMD))
-			if err != nil || len(input.Step) > 24 || (&Workflow{Text: string(b)}).Step(input.Step) == "" {
-				return errWorkflow
+			revision, err := workflowRevision(root, input.Step, rendered)
+			if err != nil {
+				return err
 			}
+			s.setRevision(s.Seq+1, revision)
 		}
 		e := WorkflowEvent{At: now, Source: source, Host: host, Session: session, TaskRef: task.ref, Generation: s.generation(task.instance), WorkflowInput: input}
 		e.Run = s.runFor(e, task.binding)
-		for _, p := range s.Events {
+		for _, p := range s.history() {
 			if p.Session == e.Session && (p.Run != e.Run || e.Outcome == "revoked") {
 				delete(s.Baselines, p.Seq)
 			}
@@ -246,24 +268,14 @@ func writeWorkflow(root, key, source string, expected workflowObservation, input
 // 停止作用于会话。无绑定工具可能在此期间绑定、取消或归档任务，
 // 必须从仍在途的原始请求或活动取回运行，不能用当前指针新建运行。
 func (s *workflowStore) stop(session string, now time.Time) {
-	ended := map[uint64]bool{}
-	closed := map[string]bool{}
 	var stop WorkflowEvent
-	for _, p := range slices.Backward(s.Events) {
-		if p.Kind == "archive" || p.Kind == "cancel" {
-			closed[p.Generation] = true
-		}
-		if p.Session != session {
+	history, activity := s.activity()
+	for _, p := range slices.Backward(history) {
+		if p.Session != session || !p.ExpiresAt.After(now) || !activity.open(p, p.Seq) {
 			continue
 		}
-		if p.Kind == "stop" || p.Outcome == "revoked" {
-			break
-		}
 		delete(s.Baselines, p.Seq)
-		if p.Kind == "end" {
-			ended[p.BeginSeq] = true
-		}
-		if stop.Run == "" && p.ExpiresAt.After(now) && !ended[p.Seq] && !closed[p.Generation] {
+		if stop.Run == "" {
 			stop = WorkflowEvent{Kind: "stop", Source: "host", At: now, Host: p.Host, Session: session,
 				Run: p.Run, TaskRef: p.TaskRef, Generation: p.Generation}
 		}
@@ -281,7 +293,7 @@ func (s *workflowStore) runFor(e WorkflowEvent, binding string) string {
 	if e.TaskRef != "" && binding == "" {
 		return HashValue(rand.Text())
 	}
-	for _, p := range slices.Backward(s.Events) {
+	for _, p := range slices.Backward(s.history()) {
 		if p.Generation == e.Generation && (p.Kind == "archive" || p.Kind == "cancel") {
 			break
 		}
@@ -314,17 +326,18 @@ func (s *workflowStore) runFor(e WorkflowEvent, binding string) string {
 }
 
 func (s *workflowStore) begin(root string, e WorkflowEvent) error {
-	e.Attempt = 1
-	for _, p := range s.Events {
-		if p.Session == e.Session && p.Operation == e.Operation {
-			if p.Kind == "begin" && p.WorkflowInput == e.WorkflowInput && p.Run == e.Run {
-				return nil
-			}
+	for _, r := range s.progress.Reserved {
+		if r.conflicts(e) {
 			return errWorkflow
 		}
-		// 工具号只在会话中唯一。评审账本可随任务改名，也可在原地重建后沿用。
-		if e.Action == "review" && p.Action == "review" && p.Operation == e.Operation &&
-			(p.Generation == e.Generation || p.TaskRef == e.TaskRef) {
+	}
+	e.Attempt = 1
+	history := s.history()
+	for _, p := range history {
+		if p.reservation().conflicts(e) {
+			if p.Session == e.Session && p.Kind == "begin" && p.WorkflowInput == e.WorkflowInput && p.Run == e.Run {
+				return nil
+			}
 			return errWorkflow
 		}
 		if p.Run == e.Run && p.Action == e.Action && p.Step == e.Step {
@@ -337,7 +350,7 @@ func (s *workflowStore) begin(root string, e WorkflowEvent) error {
 			return errWorkflow
 		}
 		// 两个回合共用一本账本时，无法把同一行结论可靠地归给其中之一。
-		for _, p := range s.Events {
+		for _, p := range history {
 			if _, ok := s.Baselines[p.Seq]; ok && p.Generation == e.Generation && p.ExpiresAt.After(e.At) {
 				return errWorkflow
 			}
@@ -358,7 +371,7 @@ func (s *workflowStore) begin(root string, e WorkflowEvent) error {
 // 找到唯一的在途请求才允许闭合。重复终态幂等，冲突、迟到或跨会话
 // 的结果均不记，不能把未知状态改写成成功。
 func (s *workflowStore) end(root string, e WorkflowEvent, sameBinding bool) error {
-	for _, p := range slices.Backward(s.Events) {
+	for _, p := range slices.Backward(s.history()) {
 		if p.Session != e.Session {
 			continue
 		}

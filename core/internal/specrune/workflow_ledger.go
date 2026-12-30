@@ -147,8 +147,24 @@ func (l *workflowLedger) result(round int, added, checked []string) (string, str
 		return "", ""
 	}
 	op := l.field("Operation: ")
+	merged := ""
+	if l.take("Mode: fan-out (requirements, engineering)") {
+		merged = "green"
+		for _, lens := range []string{"requirements", "engineering"} {
+			switch l.field("LensCandidate: " + lens + " ") {
+			case "green":
+			case "red":
+				merged = "red"
+			default:
+				return "", ""
+			}
+		}
+		if op == "" {
+			op = l.field("Operation: ")
+		}
+	}
 	v := l.field("Candidate: ")
-	if !operationID.MatchString(op) || (v != "green" && v != "red") || !l.take("Verdict: "+v) ||
+	if !operationID.MatchString(op) || (v != "green" && v != "red") || merged != "" && merged != v || !l.take("Verdict: "+v) ||
 		!l.summary("New: ", added) || !l.summary("Verified: ", checked) {
 		return "", ""
 	}
