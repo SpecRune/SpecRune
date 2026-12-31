@@ -1,0 +1,5 @@
+{"file":".specrune/spec/cli-commands.md","reason":"核对工作流命令兼容、JSON 输出、帮助与隔离测试"}
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"核对工作流命令兼容、JSON 输出、帮助与隔离测试"}
+{"file":".specrune/spec/guides/cli-command-inventory.md","reason":"核对工作流命令兼容、JSON 输出、帮助与隔离测试"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对工作流命令兼容、JSON 输出、帮助与隔离测试"}
+{"file":".specrune/tasks/archive/2026-12/12-31-workflow-definition/research/workflow-definition.md","reason":"核对工作流命令兼容、JSON 输出、帮助与隔离测试"}
