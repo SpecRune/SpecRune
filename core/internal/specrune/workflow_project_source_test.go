@@ -84,7 +84,7 @@ func TestWorkflowStepBoundaries(t *testing.T) {
 		"#### 3.0 B\n### 子标题\n## 下一段\n#### 4.0 末尾"}
 	for id, want := range map[string]string{
 		"9.2": first,
-		"1.0": "#### 1.0 A\n" + tab,
+		"1.0": "#### 1.0 A\n",
 		"2.0": tab,
 		"3.0": "#### 3.0 B\n### 子标题\n",
 		"4.0": "#### 4.0 末尾\n",
@@ -92,6 +92,26 @@ func TestWorkflowStepBoundaries(t *testing.T) {
 	} {
 		if got := w.Step(id); got != want {
 			t.Errorf("Step(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestWorkflowStepHeadings(t *testing.T) {
+	const first = "#### 1.0 首步\r\n\ufeff#### 9.0 正文\r\n"
+	for _, separator := range []string{" ", "\t", "\t ", "\f", "\r"} {
+		second := "####" + separator + "2.0 后续\r\n后文\r\n"
+		w := Workflow{Text: first + second}
+		def, err := w.Definition()
+		if err != nil || len(def.Steps) != 2 {
+			t.Fatalf("分隔符 %q：步骤=%+v，错误=%v", separator, def.Steps, err)
+		}
+		for i, want := range []WorkflowStep{
+			{ID: "1.0", Title: "首步", Guide: first},
+			{ID: "2.0", Title: "后续", Guide: second},
+		} {
+			if step, guide := def.Steps[i], w.Step(want.ID); step != want || guide != want.Guide {
+				t.Errorf("分隔符 %q：清单=%q，单步=%q，期望=%q", separator, step, guide, want)
+			}
 		}
 	}
 }

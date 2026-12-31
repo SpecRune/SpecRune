@@ -12,9 +12,11 @@
 
 `specrune workflow describe --json` 只读项目实际的工作流。下游工具按文档顺序取步骤，每步指南沿用单步读取的边界。多个步骤同号时无法可靠对应，须报错。修订标识随文档内容变化，不能用于推断任务进度或授权。预览不依赖活跃任务，也不写入项目。兼容旧版的调用方须校验响应格式，旧 CLI 可能忽略新动作并成功打印模板列表。来源为 `12-31-workflow-definition`。
 
-首个参数为 `describe` 或 `sync` 时分别读取定义或补齐状态块。其他调用保留模板命令对位置参数的兼容行为。`--template` 的 id 由模板解析函数决定，未知 id 报错并列出可用模板。`--create-new` 写 `<原名>.new`，不碰当前文件和哈希清单。`sync` 是补齐缺失块的唯一命令入口。
+步骤清单与单步查询都把新步骤标题作为上一条指南的结束边界，井号后用空格或制表符都不会重复展示下一步。读取步骤时仅忽略文件开头的一个 UTF-8 BOM，以免漏掉首行标题。正文中的字符保持原样，修订仍按文件原始字节计算。来源为 `01-01-workflow-headings-help`。
 
-验证：go test ./internal/cli ./internal/specrune（`TestWorkflowDescribeJSON`、`TestWorkflowDescribeErrors`、`TestWorkflowDescribeUsage`、`TestWorkflowStepBoundaries`、`TestWorkflowSyncAppendsAndIsIdempotent`）。
+组帮助并列展示 `describe` 和 `sync`，便于区分只读查询与可能修改项目的同步操作。首个参数为 `describe` 或 `sync` 时分别读取定义或补齐状态块。其他调用保留模板命令对位置参数的兼容行为。`--template` 的 id 由模板解析函数决定，未知 id 报错并列出可用模板。`--create-new` 写 `<原名>.new`，不碰当前文件和哈希清单。`sync` 是补齐缺失块的唯一命令入口。
+
+验证：go test ./internal/cli ./internal/specrune（`TestWorkflowDescribeJSON`、`TestWorkflowDescribeErrors`、`TestWorkflowDescribeUsage`、`TestWorkflowDescribeGroupHelp`、`TestWorkflowStepBoundaries`、`TestWorkflowStepHeadings`、`TestWorkflowSyncAppendsAndIsIdempotent`）。
 
 ### sync 契约 {#workflow-sync-contract}
 
