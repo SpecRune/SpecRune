@@ -21,6 +21,8 @@ func TestWorkflowDescribeJSON(t *testing.T) {
 		{"native", specrune.DefaultWorkflowMD(), "1.0 1.1 1.2 1.3 1.4 1.5 2.1 2.2 2.3 2.4 3.1 3.2 3.3 3.4"},
 		{"tdd", tdd.Content, "1.0 1.1 1.2 1.3 2.1 2.2 2.3 2.4 2.5 3.1 3.2 3.3"},
 		{"custom", custom, "90.10 2.03"},
+		{"BOM", "\ufeff#### 1.0 首步\r\n\ufeff正文\r\n#### 2.0 后续\r\n", "1.0 2.0"},
+		{"double BOM", "\ufeff\ufeff#### 1.0 正文\n#### 2.0 首步\n", "2.0"},
 		{"empty", "#### 没有编号\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +80,7 @@ func TestWorkflowDescribeErrors(t *testing.T) {
 	for _, tc := range []struct{ name, text, want string }{
 		{"missing", "", "workflow.md"},
 		{"duplicate", "#### 2.1 首段\n#### 3.1 次段\n#### 2.1 重复", "2.1"},
+		{"BOM duplicate", "\ufeff#### 2.1 首段\n#### 2.1 重复", "2.1"},
 		{"invalid UTF-8", "#### 1.2 好的部分\n---\n\xff", "UTF-8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -106,13 +109,29 @@ func TestWorkflowDescribeGroupHelp(t *testing.T) {
 	}
 	before := treeFingerprint(t, root)
 	group := jsonCLI(app, "workflow", "--help")
-	if group.code != 0 || group.stderr != "" || !strings.Contains(group.stdout, "describe --json") {
+	if group.code != 0 || group.stderr != "" {
 		t.Fatalf("组帮助异常：%+v", group)
 	}
+	for _, entry := range []string{
+		"specrune workflow describe --json", "specrune workflow sync",
+		"-list", "-template string", "-t string", "-force", "-create-new", "-repo string",
+	} {
+		if !strings.Contains(group.stdout, "\n  "+entry) {
+			t.Errorf("组帮助缺少 %q：\n%s", entry, group.stdout)
+		}
+	}
 	for _, token := range []string{"help", "-h", "--help"} {
+		if got := jsonCLI(app, "workflow", "--repo", "help", "--template", "tdd", "--create-new", token); got != group {
+			t.Errorf("workflow %s 与组帮助不一致：%+v", token, got)
+		}
 		got := jsonCLI(app, "workflow", "describe", token, "--json")
 		if got != group {
 			t.Errorf("workflow describe %s 与组帮助不一致：%+v", token, got)
+		}
+		sync := jsonCLI(app, "workflow", "sync", "--repo", "help", token)
+		if sync.code != 0 || sync.stderr != "" || !strings.Contains(sync.stdout, "-check") ||
+			!strings.Contains(sync.stdout, "-dry-run") || strings.Contains(sync.stdout, "-template") {
+			t.Errorf("workflow sync %s 应展示同步选项：%+v", token, sync)
 		}
 	}
 	got := jsonCLI(app, "workflow", "describe", "--json", "--repo", "help")

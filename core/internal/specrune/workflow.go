@@ -147,12 +147,17 @@ type WorkflowStep struct {
 	Guide string `json:"guide"`
 }
 
+// 只在解析步骤时跳过文件开头的 BOM，修订仍按原文字节计算。
+func (w *Workflow) stepLines() []string {
+	return strings.Split(strings.TrimPrefix(w.Text, "\ufeff"), "\n")
+}
+
 // Definition 按文档顺序列出全部步骤。摘要保留原始换行，不能用模板的 ComputeHash。
 func (w *Workflow) Definition() (WorkflowDefinition, error) {
 	if !utf8.ValidString(w.Text) {
 		return WorkflowDefinition{}, fmt.Errorf("workflow.md 不是有效的 UTF-8 文本，请检查文件编码")
 	}
-	lines := strings.Split(w.Text, "\n")
+	lines := w.stepLines()
 	steps := []WorkflowStep{}
 	seen := make(map[string]bool)
 	for i, line := range lines {
@@ -176,7 +181,7 @@ func (w *Workflow) Definition() (WorkflowDefinition, error) {
 
 // Step 返回首个 `#### X.X` 标题及其正文。
 func (w *Workflow) Step(stepID string) string {
-	lines := strings.Split(w.Text, "\n")
+	lines := w.stepLines()
 	for i, line := range lines {
 		if m := stepHeadingRe.FindStringSubmatch(line); m != nil && m[1] == stepID {
 			return stepGuide(lines[i:])
@@ -185,10 +190,11 @@ func (w *Workflow) Step(stepID string) string {
 	return ""
 }
 
-// 标题识别允许制表符，但沿用 Step 的段落边界，只有带空格的标题会截断上一步。
+// 每个步骤标题都结束上一步，原有的无编号标题、章节和分隔线也保留。
 func stepGuide(lines []string) string {
 	for i, line := range lines[1:] {
-		if strings.HasPrefix(line, "#### ") || strings.HasPrefix(line, "## ") || strings.TrimSpace(line) == "---" {
+		if stepHeadingRe.MatchString(line) || strings.HasPrefix(line, "#### ") ||
+			strings.HasPrefix(line, "## ") || strings.TrimSpace(line) == "---" {
 			lines = lines[:i+1]
 			break
 		}
