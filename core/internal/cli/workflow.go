@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -22,8 +23,13 @@ const workflowHashKey = specrune.DirWorkflow + "/" + specrune.FileWorkflowMD
 // marketplace 模板源有意不做（req:scope#explicitly-not-in-scope / req:scope#what-is-in-scope「不在范围内」），故本命令
 // 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1）。
 func (a *App) cmdWorkflow(args []string) error {
-	if len(args) > 0 && args[0] == "sync" {
-		return a.cmdWorkflowSync(args[1:])
+	if len(args) > 0 {
+		switch args[0] {
+		case "describe":
+			return a.cmdWorkflowDescribe(args[1:])
+		case "sync":
+			return a.cmdWorkflowSync(args[1:])
+		}
 	}
 
 	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
@@ -35,6 +41,9 @@ func (a *App) cmdWorkflow(args []string) error {
 	repo := fs.String("repo", "", "指定仓库根（默认从当前目录向上寻找）")
 
 	if err := a.parseFlagSet(fs, args); err != nil {
+		if se, ok := errors.AsType[*silentExit](err); ok && se.code == 0 {
+			fmt.Fprintln(a.Stdout, workflowDescribeHelp(), "只读输出项目工作流定义")
+		}
 		return err
 	}
 
@@ -129,6 +138,39 @@ func (a *App) cmdWorkflow(args []string) error {
 
 	fmt.Fprintf(a.Stdout, "已切换到 workflow 模板 '%s'（%s）。\n", tmpl.ID, tmpl.DisplayName)
 	return nil
+}
+
+func workflowDescribeHelp() string {
+	return "specrune workflow describe --json [--repo <路径>]"
+}
+
+func (a *App) cmdWorkflowDescribe(args []string) error {
+	flags := parseArgs(args, "json", "help", "h")
+	if flags.boolFlag("help", "h") || (!flags.sawDashDash && len(flags.positional) == 1 && flags.arg(0) == "help") {
+		return a.cmdWorkflow([]string{"--help"})
+	}
+	for name := range flags.bools {
+		if name != "json" {
+			return usagef("用法: %s", workflowDescribeHelp())
+		}
+	}
+	for name, value := range flags.flags {
+		if name != "json" && (name != "repo" || strings.TrimSpace(value) == "") {
+			return usagef("用法: %s", workflowDescribeHelp())
+		}
+	}
+	if !flags.boolFlag("json") || len(flags.positional) != 0 {
+		return usagef("用法: %s", workflowDescribeHelp())
+	}
+	w, err := specrune.LoadWorkflow(a.repoRoot(flags))
+	if err != nil {
+		return fmt.Errorf("无法读取项目工作流，请检查 workflow.md: %w", err)
+	}
+	definition, err := w.Definition()
+	if err != nil {
+		return err
+	}
+	return a.printJSON(definition)
 }
 
 // cmdWorkflowSync 实现 `specrune workflow sync`：把项目 workflow.md 所属内置

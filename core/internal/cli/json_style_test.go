@@ -80,9 +80,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：49 处 gate
-// 总数由
-// TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
+// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`，
+// 由 TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
 	// task.go：16 处，全部 gate
 	{anchor: "task.go:taskCreate#1", kind: jsonGate, note: "建任务（--no-start：不碰会话指针）",
@@ -187,6 +186,11 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "task", "set-decompose", ref, "单文件改动", "--json")
 		}},
 
+	{anchor: "workflow.go:cmdWorkflowDescribe#1", kind: jsonGate, note: "项目工作流定义",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "workflow", "describe", "--json")
+		}},
 	{anchor: "context.go:cmdContext#1", kind: jsonRead,
 		note: "读法不是出口：把 json 传给 localSessionContext，让它直接产出载荷",
 		run: func(t *testing.T) jsonRun {
@@ -682,8 +686,8 @@ func TestJSONCheckpointCountsMatchSpec(t *testing.T) {
 			reads++
 		}
 	}
-	if gates != 51 || reads != 6 {
-		t.Errorf("--json 检查点计数：gate %d（spec 写 51）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
+	if gates != 52 || reads != 6 {
+		t.Errorf("--json 检查点计数：gate %d（spec 写 52）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
 	}
 }
 
