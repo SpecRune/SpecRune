@@ -42,7 +42,13 @@ func (a *App) cmdWorkflow(args []string) error {
 
 	if err := a.parseFlagSet(fs, args); err != nil {
 		if se, ok := errors.AsType[*silentExit](err); ok && se.code == 0 {
-			fmt.Fprintln(a.Stdout, workflowDescribeHelp(), "只读输出项目工作流定义")
+			fmt.Fprintf(a.Stdout, `
+子命令:
+  %s
+      只读输出项目工作流定义
+  specrune workflow sync [--check] [--dry-run] [--repo <路径>]
+      将缺失的状态块追加到 workflow.md
+`, workflowDescribeHelp())
 		}
 		return err
 	}
