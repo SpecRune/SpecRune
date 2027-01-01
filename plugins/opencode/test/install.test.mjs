@@ -213,10 +213,7 @@ function expectedRels() {
   const agents = readdirSync(join(PKG_ROOT, "agents"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `agents/${n}`);
-  const commands = readdirSync(join(PKG_ROOT, "commands"))
-    .filter((n) => n.endsWith(".md"))
-    .map((n) => `commands/specrune/${n}`);
-  return [PLUGIN_REL, ...agents, ...commands].sort();
+  return [PLUGIN_REL, ...agents].sort();
 }
 
 function assertInstalled(root) {
@@ -229,6 +226,7 @@ function assertInstalled(root) {
   for (const rel of rels) {
     assert.ok(existsSync(join(root, ...rel.split("/"))), `缺文件 ${rel}`);
   }
+  assert.equal(existsSync(join(root, "commands")), false, "安装不应产生 commands/");
   const state = readJson(join(root, "specrune-install.json"));
   assert.equal(state.protocol, 1);
   assert.equal(typeof state.version, "string");
@@ -243,11 +241,40 @@ function assertInstalled(root) {
   return state;
 }
 
+function hostTarget(scope, dir) {
+  if (scope === "global") {
+    return { root: dir, statePath: join(dir, "specrune-install.json") };
+  }
+  return {
+    root: join(dir, ".opencode"),
+    statePath: join(dir, ".specrune", ".state", "plugins", "opencode.json"),
+  };
+}
+
+function installFor(scope, dir, extra = []) {
+  return scope === "global"
+    ? installGlobal(["--dir", dir, ...extra])
+    : run(["install", "--scope", "project", "--dir", dir, ...extra], { cwd: dir });
+}
+
+function seedLegacyCommands(scope, dir, files) {
+  const { root, statePath } = hostTarget(scope, dir);
+  const state = readJson(statePath);
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(root, ...rel.split("/"));
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, "utf8");
+    state.files.push({ path: rel, sha256: contentHash(content) });
+  }
+  writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n", "utf8");
+  return state;
+}
+
 test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
   assert.equal(contentHash("a\nb\n"), contentHash("a\r\nb\r\n"));
 });
 
-test("全新 global 安装：落插件、代理、命令与状态文件", () => {
+test("全新 global 安装：落插件、代理与状态文件", () => {
   const cfg = tempDir("specrune-oc-global-");
   const result = installGlobal(["--dir", cfg]);
   assert.equal(result.status, 0, result.stderr);
@@ -259,6 +286,124 @@ test("全新 global 安装：落插件、代理、命令与状态文件", () => 
   assert.match(result.stdout, /下一步: 重启 OpenCode/);
   assert.doesNotMatch(result.stdout, /状态文件|二进制:/);
 });
+
+for (const scope of ["global", "project"]) {
+  test(`新装不含工作流命令：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-oc-new-") : projectDir("specrune-oc-new-");
+    const res = installFor(scope, dir);
+    assert.equal(res.status, 0, res.stderr);
+    const { root } = hostTarget(scope, dir);
+    assert.equal(existsSync(join(root, "commands")), false, "新装不应产生 commands/");
+    assert.doesNotMatch(JSON.stringify(readJson(hostTarget(scope, dir).statePath)), /commands\//);
+  });
+
+  test(`升级删除旧状态登记且未改动的命令并清理空目录：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-oc-stale-") : projectDir("specrune-oc-stale-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root, statePath } = hostTarget(scope, dir);
+    seedLegacyCommands(scope, dir, {
+      "commands/specrune/start.md": "old start\n",
+      "commands/specrune/next.md": "old next\n",
+    });
+    const before = readFileSync(statePath, "utf8");
+
+    const dry = installFor(scope, dir, ["--dry-run"]);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /\[dry-run\] 删除/);
+    assert.ok(existsSync(join(root, "commands", "specrune", "start.md")), "dry-run 不应删除文件");
+    assert.equal(readFileSync(statePath, "utf8"), before, "dry-run 不应改写状态");
+
+    const upgraded = installFor(scope, dir);
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    assert.match(upgraded.stdout, /清理 2/);
+    assert.equal(existsSync(join(root, "commands")), false, "旧命令与空目录应被清理");
+    assert.deepEqual(
+      readJson(statePath).files.map((f) => f.path).sort(),
+      expectedRels(),
+      "退休文件应退出新状态",
+    );
+
+    const after = readFileSync(statePath, "utf8");
+    const again = installFor(scope, dir);
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
+    assert.equal(readFileSync(statePath, "utf8"), after, "二次安装不应改写状态");
+    assert.equal(existsSync(join(root, "commands")), false, "二次安装不应重建 commands");
+  });
+
+  test(`改过的旧命令默认保留并告警：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-oc-keep-old-") : projectDir("specrune-oc-keep-old-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root, statePath } = hostTarget(scope, dir);
+    seedLegacyCommands(scope, dir, {
+      "commands/specrune/start.md": "old start\n",
+      "commands/specrune/next.md": "old next\n",
+    });
+    const modified = join(root, "commands", "specrune", "next.md");
+    writeFileSync(modified, "user edited\n", "utf8");
+
+    const kept = installFor(scope, dir);
+    assert.equal(kept.status, 0, kept.stderr);
+    assert.equal(readFileSync(modified, "utf8"), "user edited\n", "改过的旧命令必须保留");
+    assert.match(kept.stderr, /旧版本文件已被修改，保留原文件（--force 才删除）/);
+    assert.equal(existsSync(join(root, "commands", "specrune", "start.md")), false, "未改动的应删除");
+    assert.equal(
+      readJson(statePath).files.some((f) => f.path.startsWith("commands/")),
+      false,
+      "改过的旧命令应退出受管清单",
+    );
+
+    const again = installFor(scope, dir);
+    assert.equal(again.status, 0, again.stderr);
+    assert.doesNotMatch(again.stderr, /旧版本文件已被修改/);
+    assert.ok(existsSync(modified), "后续升级不应反复删除或告警");
+  });
+
+  test(`改过的旧命令只有 --force 才删除：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-oc-force-old-") : projectDir("specrune-oc-force-old-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root } = hostTarget(scope, dir);
+    seedLegacyCommands(scope, dir, { "commands/specrune/next.md": "old next\n" });
+    writeFileSync(join(root, "commands", "specrune", "next.md"), "user edited\n", "utf8");
+
+    const forced = installFor(scope, dir, ["--force"]);
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.equal(existsSync(join(root, "commands")), false, "--force 应删除改过的旧命令并清理空目录");
+  });
+
+  test(`无状态旧命令与用户同目录文件保持原样：${scope}`, () => {
+    const noState = scope === "global" ? tempDir("specrune-oc-nostate-old-") : projectDir("specrune-oc-nostate-old-");
+    assert.equal(installFor(scope, noState).status, 0);
+    const first = hostTarget(scope, noState);
+    const oldFile = join(first.root, "commands", "specrune", "next.md");
+    const userFile = join(first.root, "commands", "specrune", "mine.md");
+    seedLegacyCommands(scope, noState, { "commands/specrune/next.md": "old next\n" });
+    writeFileSync(userFile, "mine\n", "utf8");
+    unlinkSync(first.statePath);
+
+    const noStateRun = installFor(scope, noState);
+    assert.equal(noStateRun.status, 0, noStateRun.stderr);
+    assert.equal(readFileSync(oldFile, "utf8"), "old next\n", "无状态时不得猜测所有权");
+    assert.equal(readFileSync(userFile, "utf8"), "mine\n", "用户同目录文件必须保留");
+
+    const withState = scope === "global" ? tempDir("specrune-oc-user-old-") : projectDir("specrune-oc-user-old-");
+    assert.equal(installFor(scope, withState).status, 0);
+    const second = hostTarget(scope, withState);
+    seedLegacyCommands(scope, withState, { "commands/specrune/next.md": "old next\n" });
+    const ownFile = join(second.root, "commands", "specrune", "mine.md");
+    writeFileSync(ownFile, "mine\n", "utf8");
+
+    const upgraded = installFor(scope, withState);
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    assert.equal(
+      existsSync(join(second.root, "commands", "specrune", "next.md")),
+      false,
+      "状态登记且未改动的旧命令应删除",
+    );
+    assert.equal(readFileSync(ownFile, "utf8"), "mine\n", "用户同目录文件不得被删除");
+    assert.ok(existsSync(join(second.root, "commands", "specrune")), "非空目录不得删除");
+  });
+}
 
 test("status --json 报告已安装文件为 ok", () => {
   const cfg = tempDir("specrune-oc-status-");
@@ -506,7 +651,7 @@ test("注入路径变化时按更新覆盖，不判成用户改动", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stderr, /--force/, "注入路径变化是升级，不是用户改动");
   assert.match(res.stdout, /更新 1 /);
-  assert.match(res.stdout, /未变 6/);
+  assert.match(res.stdout, new RegExp(`未变 ${expectedRels().length - 1}\\b`));
 
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.ok(plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));
@@ -670,17 +815,19 @@ test("global 安装检测到项目级同名插件时默认拒绝，--force 才�
   assert.ok(existsSync(join(cfg, "plugins", "specrune.ts")));
 });
 
-test("global 安装检测到项目级 commands 也算已安装", () => {
+test("global 安装不把项目级用户 commands 当成 SpecRune 已安装", () => {
   const project = tempDir("specrune-oc-dup-cmd-");
   const cfg = tempDir("specrune-oc-dup-cmd-cfg-");
   mkdirSync(join(project, ".specrune"), { recursive: true });
   mkdirSync(join(project, ".opencode", "commands", "specrune"), { recursive: true });
-  writeFileSync(join(project, ".opencode", "commands", "specrune", "next.md"), "// legacy\n", "utf8");
+  const userCommand = join(project, ".opencode", "commands", "specrune", "next.md");
+  writeFileSync(userCommand, "// user command\n", "utf8");
 
-  const blocked = installGlobal(["--dir", cfg], { cwd: project });
-  assert.equal(blocked.status, 1);
-  assert.match(blocked.stderr, /先卸载/);
-  assert.ok(!existsSync(join(cfg, "plugins")), "拒绝时不得写入全局插件");
+  const res = installGlobal(["--dir", cfg], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /先卸载/);
+  assert.ok(existsSync(join(cfg, "plugins", "specrune.ts")), "应正常装到全局");
+  assert.equal(readFileSync(userCommand, "utf8"), "// user command\n", "用户命令不得被改动");
 });
 
 test("project 安装检测到全局安装时默认拒绝，--force 才继续", () => {

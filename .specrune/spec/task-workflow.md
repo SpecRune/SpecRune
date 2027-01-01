@@ -70,7 +70,7 @@
 
 **R3 提示补进度指引**：`task start` 输出补 `--note` 指引，不自动推断进度；状态翻转提示必须写明真实来源状态，不得沿用硬编码的 `planning → in_progress`。正常路径与降级模式（拿不到会话身份）都要打这句——降级只表示没绑会话指针，捡回同样已发生，且提示措辞不得依赖面包屑（降级路径不渲染 in_progress 块）。少任一条，捡回就能走但静默走错。
 
-**R4 流程表面同步**：两份模板（工作区 `workflow.md` 与 tdd 模板）的 `canceled` 块改写为一条命令 + 留痕说明，并与脚手架块正文逐字一致；共享命令（start/continue 路由表）同改——自 2026-11-21 起三平台命令统一收成薄指针，路由正文只在 `specrune-next` 技能里。
+**R4 流程表面同步**：两份模板（工作区 `workflow.md` 与 tdd 模板）的 `canceled` 块改写为一条命令 + 留痕说明，并与脚手架块正文逐字一致；共享入口（start/continue 路由表）的正文只在 `specrune-next` 技能里，宿主工作流命令已移除。
 
 验证：go test ./internal/cli ./internal/specrune（`TestTaskSetStatusCanceledUnbindsWithoutCompleting` 与 start 捡回/提示断言）。
 

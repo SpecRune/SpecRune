@@ -52,23 +52,25 @@ npx specrune-pi install --developer "你的名字"
 
 技能由 CLI 统一安装：`specrune skills install --adapter pi --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入。
 
-安装器写入三类内容：
+安装器写入两类内容：
 
 | 内容 | 位置（global） | 说明 |
 |---|---|---|
 | `extensions/specrune/index.ts` | `~/.pi/agent/extensions/specrune/` | 逐轮注入与子代理派发 |
 | `agents/specrune-*.md` | `~/.pi/agent/agents/` | implement / check / research 子代理的角色定义；由子代理扩展读取，Pi 本体不内置子代理 |
-| `prompts/specrune-*.md` | `~/.pi/agent/prompts/` | `/specrune-start` 等命令；薄指针，正文在技能里 |
 
-Pi 自动发现宿主目录下的 `extensions/` 与 `prompts/`（项目级 `.pi/` 同理），不需要在
+Pi 自动发现宿主目录下的 `extensions/`（项目级 `.pi/` 同理），不需要在
 配置里登记。`agents/` 不由 Pi 本体读取——Pi 不内置子代理，角色
 文件由用户另装的子代理扩展按其规则读取——同样不需要登记。
 
 旧版安装器曾往 `settings.json` 登记两条挂载，与自动发现指向同一路径，Pi 去重后只加载
 一次，留着无害；清理由新版 `uninstall` 负责。
 
-Pi 开了 `enableSkillCommands`，技能另以 `/skill:<name>` 进 `/` 列表；正文只留一份在技能里，
-避免 prompt 与技能两个入口各自升级。
+Pi 开了 `enableSkillCommands`，技能以 `/skill:<name>` 进 `/` 列表。SpecRune 不安装
+prompts 或工作流命令，共享技能是唯一入口，由 Pi 的原生技能能力或自然语言触发。
+旧状态里登记且未改动的 prompts 文件随升级按哈希删除，改过的保留并告警，`--force`
+才删除，没有状态登记或用户自己的文件保持原样；旧 `settings.json` 挂载只在 uninstall
+找到本工具证据时清理。
 
 ## 命令
 
