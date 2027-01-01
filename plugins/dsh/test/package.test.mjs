@@ -287,12 +287,17 @@ test("plugin.js 的 subagent provider 形状是 DSH 0.4 的 local continuable pr
   assert.match(source, /name: "specrune-goal"/);
   assert.match(source, /source: "bundled"/);
   assert.match(source, /resourceBase:\s*\{\s*kind:\s*"directory",\s*path:\s*skill\.dir\s*\}/);
+  assert.doesNotMatch(source, /SPECRUNE_COMMANDS/);
+  assert.doesNotMatch(source, /commands\.register/);
+  assert.doesNotMatch(source, /inject\?\.\(\["commands"\]/);
+  assert.doesNotMatch(source, /name:\s*"specrune-(?:start|next|finish-work)"/);
 });
 
-test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
+test("apply 的 subagent provider 与技能注册（假 ctx），不注册工作流命令", async () => {
   const mod = await import("../plugin.js");
   const providers = [];
   const skills = [];
+  const commands = [];
   const sections = [];
   const cleanups = [];
   const fakeCtx = {
@@ -334,6 +339,11 @@ test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
           },
         });
       }
+      if (deps.includes("commands")) {
+        cb({
+          commands: { register: (c) => (commands.push(c), () => {}) },
+        });
+      }
     },
     logger: { info: () => {}, warn: () => {} },
   };
@@ -369,6 +379,7 @@ test("apply 的 subagent provider 与技能注册（假 ctx）", async () => {
   assert.ok(skills[0].resourceBase.path.endsWith(join("skills", "specrune-goal")));
   assert.ok(skills[0].description.length > 0);
   assert.ok(skills[0].content.includes("specrune-goal"), "技能正文应随包内容加载");
+  assert.deepEqual(commands, [], "不应注册任何 SpecRune 工作流命令");
 });
 
 test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {

@@ -20,6 +20,8 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   for (const entry of ["bin", "src", "lib", "agents"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
+  assert.equal(pkg.files.includes("commands"), false, "files 不应再登记 commands");
+  assert.equal(existsSync(join(PKG_ROOT, "commands")), false, "包内不应再有 commands 资产");
 });
 
 test("插件源与宿主资产都在包里", () => {
@@ -63,17 +65,12 @@ test("插件源与宿主资产都在包里", () => {
     "specrune-implement.md",
     "specrune-research.md",
   ]);
-  const commands = readdirSync(join(PKG_ROOT, "commands")).filter((n) => n.endsWith(".md"));
-  assert.deepEqual(commands.sort(), ["finish-work.md", "next.md", "start.md"]);
 });
 
-test("OpenCode 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
+test("OpenCode 角色提示保留旧全局 .agents/skills 兜底", () => {
   for (const rel of [
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
-    "commands/start.md",
-    "commands/next.md",
-    "commands/finish-work.md",
   ]) {
     const text = readFileSync(join(PKG_ROOT, rel), "utf8");
     assert.match(text, /~\/\.agents\/skills/, `${rel} 应保留旧全局兜底`);

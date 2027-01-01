@@ -1,6 +1,6 @@
 ---
 name: specrune-finish-work
-description: Record the session, then archive the finished task. Use only AFTER its quality check passed, on /specrune-finish-work or 收尾/finish work/归档. Not for review or spec updates (specrune-check/-update-spec).
+description: Record the session, then archive the finished task. Use only AFTER its quality check passed, when the user says 收尾/finish work/归档. Not for review or spec updates (specrune-check/-update-spec).
 ---
 # Finish Work
 

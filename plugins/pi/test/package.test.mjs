@@ -20,9 +20,11 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   for (const entry of ["bin", "src", "lib", "agents"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
+  assert.equal(pkg.files.includes("prompts"), false, "files 不应再登记 prompts");
+  assert.equal(existsSync(join(PKG_ROOT, "prompts")), false, "包内不应再有 prompts 资产");
 });
 
-test("扩展、代理与 prompts 都在包里", () => {
+test("扩展与代理都在包里", () => {
   assert.ok(existsSync(join(PKG_ROOT, "src", "extension.ts")));
   const extension = readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8");
   assert.match(extension, /SpecRune — Pi Agent 扩展/);
@@ -55,17 +57,12 @@ test("扩展、代理与 prompts 都在包里", () => {
     "specrune-implement.md",
     "specrune-research.md",
   ]);
-  const prompts = readdirSync(join(PKG_ROOT, "prompts")).filter((n) => n.endsWith(".md"));
-  assert.deepEqual(prompts.sort(), ["finish-work.md", "next.md", "start.md"]);
 });
 
-test("Pi 角色与命令提示保留旧全局 .agents/skills 兜底", () => {
+test("Pi 角色提示保留旧全局 .agents/skills 兜底", () => {
   for (const rel of [
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
-    "prompts/start.md",
-    "prompts/next.md",
-    "prompts/finish-work.md",
   ]) {
     const text = readFileSync(join(PKG_ROOT, rel), "utf8");
     assert.match(text, /~\/\.agents\/skills/, `${rel} 应保留旧全局兜底`);

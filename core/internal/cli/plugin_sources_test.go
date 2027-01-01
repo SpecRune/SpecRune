@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -20,31 +19,6 @@ func readPluginFile(t *testing.T, rel string) string {
 		t.Fatalf("读插件资产 %s 失败: %v", rel, err)
 	}
 	return string(raw)
-}
-
-// 命令模板随插件
-// 分发（OpenCode `commands/`、Pi `prompts/`），CLI 不再
-// embed 副本；命令面一致性断言因此直接读这些文件，避免「Go 里的旧副本全绿、
-// 真正安装的插件模板引用已删除命令」。
-func readPluginCommandDocs(t *testing.T) map[string]string {
-	t.Helper()
-	out := map[string]string{}
-	for _, dir := range []string{
-		"opencode/commands",
-		"pi/prompts",
-	} {
-		entries, err := os.ReadDir(filepath.Join(pluginSourceDir, filepath.FromSlash(dir)))
-		if err != nil {
-			t.Fatalf("读 %s 失败: %v", dir, err)
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-				continue
-			}
-			out[dir+"/"+e.Name()] = readPluginFile(t, dir+"/"+e.Name())
-		}
-	}
-	return out
 }
 
 func readPluginAgentFiles(t *testing.T, host string) map[string]string {

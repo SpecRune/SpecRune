@@ -69,12 +69,16 @@ export function injectBundledBinary(source, binPath) {
 
 export const EXTENSION_REL = "extensions/specrune/index.ts";
 export const AGENTS_REL = "agents";
-export const PROMPTS_REL = "prompts";
 export const SETTINGS_REL = "settings.json";
-// Pi 自动发现 extensions/ 与 prompts/，安装器不写 settings.json。这两条只用来
-// 识别并摘除旧版安装器留下的条目。
+// Pi 自动发现 extensions/，安装器不写 settings.json。这两条只用来识别并摘除
+// 旧版安装器留下的挂载条目。
 export const EXTENSION_MOUNT = "./extensions/specrune/index.ts";
 export const PROMPTS_MOUNT = "./prompts";
+const LEGACY_PROMPT_EVIDENCE = [
+  "prompts/specrune-start.md",
+  "prompts/specrune-next.md",
+  "prompts/specrune-finish-work.md",
+];
 const GLOBAL_STATE_FILE = "specrune-install.json";
 const PROJECT_STATE_REL = ".specrune/.state/plugins/pi.json";
 
@@ -109,8 +113,8 @@ const USAGE = `specrune-pi — 把 SpecRune 的 Pi 扩展装进宿主目录
 ${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
-Pi 自动发现 extensions/ 与 prompts/；agents/ 是子代理扩展读取角色定义的约定目录，
-Pi 本体不内置子代理。安装器往这三个约定目录落文件，并记一份安装状态。
+Pi 自动发现 extensions/；agents/ 是子代理扩展读取角色定义的约定目录，
+Pi 本体不内置子代理。安装器往这两个约定目录落文件，并记一份安装状态。
 uninstall 会摘掉旧版安装器登记在 settings.json 里的两条挂载，其它键原样保留。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
@@ -119,22 +123,20 @@ uninstall 会摘掉旧版安装器登记在 settings.json 里的两条挂载，�
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
 // 没法用 diff 看。
 //
-// prefix 用于 prompts：源文件名是 start.md，装到宿主后必须叫
-// specrune-start.md，否则 `/specrune-start` 命令名不成立。
-function listMarkdown(srcDir, targetDir, prefix = "") {
+function listMarkdown(srcDir, targetDir) {
   const abs = join(PKG_ROOT, srcDir);
   return readdirSync(abs)
     .filter((name) => name.endsWith(".md"))
     .sort()
     .map((name) => ({
-      rel: `${targetDir}/${prefix}${name}`,
+      rel: `${targetDir}/${name}`,
       content: readFileSync(join(abs, name), "utf8"),
     }));
 }
 
 // templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：Pi 自动
-// 发现扩展与 prompts，安装器不写它；旧版留下的挂载只在 uninstall 时按键擦除，
-// 不能按「整文件哈希」删除。
+// 发现扩展，安装器不写它；旧版留下的挂载只在 uninstall 时按键擦除，不能按
+// 「整文件哈希」删除。
 //
 // 只有 global 安装把解析到的本机二进制注入扩展：project 的扩展文件通常随仓库
 // 提交，写入绝对路径会在其他机器/开发者上失效，也会让每次安装产生无意义的
@@ -149,7 +151,6 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   return [
     { rel: EXTENSION_REL, content },
     ...listMarkdown(AGENTS_REL, AGENTS_REL),
-    ...listMarkdown(PROMPTS_REL, PROMPTS_REL, "specrune-"),
   ];
 }
 
@@ -261,8 +262,8 @@ function settingsPath(targets) {
   return join(targets.root, SETTINGS_REL);
 }
 
-// installedAt 是互斥检测的探针：扩展、agents、prompts，以及旧版安装器写进
-// settings.json 的扩展挂载都算；`./prompts` 太通用，单独出现不算。
+// installedAt 是互斥检测的探针：扩展、agents，以及旧版安装器写进 settings.json
+// 的扩展挂载都算；`./prompts` 太通用，单独出现不算。
 function installedAt(root) {
   const found = [];
   for (const file of templateFiles("")) {
@@ -336,21 +337,12 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   }
 
   // `./prompts` 是 Pi 的约定俗成名，用户可能自己挂过同一个值。只有在状态里
-  // 登记过本工具的 prompts 文件、或磁盘上确实还留着它们时，这条挂载才算
-  // 我们的足迹；否则擦除会摘掉用户的目录挂载。
-  //
-  // 核心在删除文件之后才调 scrubOwnedConfig，所以无状态时不能再看磁盘：
-  // existedBeforeRemove 是删除前的存在性快照。
-  const known = state?.files ?? (ctx.templates ?? []).map((file) => ({ path: file.rel }));
-  const existedBeforeRemove = ctx.existedBeforeRemove;
+  // 登记过本工具的 prompts 文件、或磁盘上确实还留着旧版 prompts 文件时，这条
+  // 挂载才算我们的足迹；否则擦除会摘掉用户的目录挂载。
   const promptEvidence =
     (state?.files ?? []).some((entry) => entry.path.startsWith("prompts/specrune-")) ||
-    known.some(
-      (entry) =>
-        entry.path.startsWith("prompts/specrune-") &&
-        (existedBeforeRemove
-          ? existedBeforeRemove.has(entry.path)
-          : ctx.readIfExists(resolveWithin(targets.root, entry.path)) !== null),
+    LEGACY_PROMPT_EVIDENCE.some(
+      (rel) => ctx.readIfExists(resolveWithin(targets.root, rel)) !== null,
     );
 
   const scrubbed = scrubSettings(settingsRaw, { removePrompts: promptEvidence });
