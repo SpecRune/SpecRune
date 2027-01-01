@@ -1,6 +1,9 @@
 version: "2"
 
 linters:
+  enable:
+    - revive
+    - gocritic
   settings:
     errcheck:
       # CLI 往 stdout/stderr 写输出的返回值不检查：管道断了命令也只能退出，
@@ -10,6 +13,17 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+    revive:
+      # 默认规则不含这两条：重复的 else-if 条件、恒真/恒假的逻辑表达式。
+      rules:
+        - name: identical-ifelseif-conditions
+        - name: constant-logical-expr
+    gocritic:
+      # 只开抓 bug 的检查，避开 commentFormatting/ifElseChain 等风格噪声。
+      disable-all: true
+      enabled-checks:
+        - offBy1
+        - dupSubExpr
 
 issues:
   # 默认的 max-same-issues=3 会把同类告警截断成 3 条，让人误以为问题只有十几条
