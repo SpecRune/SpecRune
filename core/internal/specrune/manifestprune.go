@@ -282,6 +282,22 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.8.4",
 			Description: "spec-bootstrap 技能更名 specrune-setup（历史 .pi/skills 根）",
 		},
+		// 0.21.0：break-loop 更名为更直白的 retro（修完 bug 后的复盘）。
+		// 两个技能根各登记一条 rename-dir，旧名不留别名。
+		{
+			Type:        MigrationRenameDir,
+			From:        ".agents/skills/specrune-break-loop",
+			To:          ".agents/skills/specrune-retro",
+			Version:     "0.21.0",
+			Description: "break-loop 技能更名 specrune-retro",
+		},
+		{
+			Type:        MigrationRenameDir,
+			From:        ".pi/skills/specrune-break-loop",
+			To:          ".pi/skills/specrune-retro",
+			Version:     "0.21.0",
+			Description: "break-loop 技能更名 specrune-retro（历史 .pi/skills 根）",
+		},
 	}
 	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
 	base = dropRenamesOfRetiredSkills(base, sweeps)

@@ -24,7 +24,7 @@ func TestProjectDisableSkillGate(t *testing.T) {
 		"specrune-before-dev",
 		"specrune-board",
 		"specrune-brainstorm",
-		"specrune-break-loop",
+		"specrune-retro",
 		"specrune-finish-work",
 		"specrune-meta",
 		"specrune-review",

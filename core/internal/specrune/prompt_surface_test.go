@@ -23,6 +23,7 @@ func TestBuildPromptSurfaceCounts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
 
@@ -117,6 +118,7 @@ func TestBuildPromptSurfaceDegradesToZero(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	t.Setenv(EnvDeveloper, "")
 
 	got := BuildPromptSurface(t.TempDir())
@@ -129,6 +131,7 @@ func TestDoctorAttachesPromptSurface(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	root := newDoctorRepo(t)
 	writeSurfaceFile(t, root, ".specrune/workflow.md", `[workflow-state:no_task]
 short
