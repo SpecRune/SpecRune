@@ -539,6 +539,140 @@ test("state：写读、哈希与所有权；改过的文件默认保留，--forc
   assert.match(h.stdout(), /plugin\.txt（备份 plugin\.txt\.bak）/);
 });
 
+test("退休文件：未改动的旧模板随升级删除并清空空目录，dry-run 与二次安装无副作用", async (t) => {
+  const root = tempDir(t);
+  let legacy = true;
+  const h = harness({
+    templateFiles() {
+      const files = [
+        { rel: "plugin.txt", content: "plugin-v1\n" },
+        { rel: "agents/a.txt", content: "agent-v1\n" },
+      ];
+      if (legacy) files.push({ rel: "commands/specrune/next.md", content: "old next\n" });
+      return files;
+    },
+  });
+  const statePath = join(root, "specrune-install.json");
+  assert.equal(await h.installer.main(["install", "--dir", root]), 0);
+  assert.ok(existsSync(join(root, "commands", "specrune", "next.md")));
+  legacy = false;
+  const before = readFileSync(statePath, "utf8");
+
+  h.clear();
+  assert.equal(await h.installer.main(["install", "--dir", root, "--dry-run"]), 0);
+  assert.match(h.stdout(), /\[dry-run\] 删除/);
+  assert.ok(existsSync(join(root, "commands", "specrune", "next.md")), "dry-run 不应删文件");
+  assert.equal(readFileSync(statePath, "utf8"), before, "dry-run 不应改状态");
+
+  h.clear();
+  assert.equal(await h.installer.main(["install", "--dir", root]), 0);
+  assert.match(h.stdout(), /清理 1/);
+  assert.equal(existsSync(join(root, "commands")), false, "旧文件与独占空目录应删除");
+  assert.deepEqual(
+    JSON.parse(readFileSync(statePath, "utf8")).files.map((file) => file.path),
+    ["plugin.txt", "agents/a.txt"],
+  );
+
+  const after = readFileSync(statePath, "utf8");
+  h.clear();
+  assert.equal(await h.installer.main(["install", "--dir", root]), 0);
+  assert.doesNotMatch(h.stdout(), /清理/);
+  assert.equal(readFileSync(statePath, "utf8"), after);
+});
+
+test("退休文件：改过的默认保留并告警一次，--force 才删除", async (t) => {
+  const makeLegacyHarness = () => {
+    let legacy = true;
+    return {
+      disable: () => {
+        legacy = false;
+      },
+      harness: harness({
+        templateFiles() {
+          const files = [
+            { rel: "plugin.txt", content: "plugin-v1\n" },
+            { rel: "agents/a.txt", content: "agent-v1\n" },
+          ];
+          if (legacy) files.push({ rel: "commands/specrune/next.md", content: "old next\n" });
+          return files;
+        },
+      }),
+    };
+  };
+
+  const keptRoot = tempDir(t);
+  const kept = makeLegacyHarness();
+  assert.equal(await kept.harness.installer.main(["install", "--dir", keptRoot]), 0);
+  kept.disable();
+  const modified = join(keptRoot, "commands", "specrune", "next.md");
+  writeFileSync(modified, "user edit\n");
+
+  kept.harness.clear();
+  assert.equal(await kept.harness.installer.main(["install", "--dir", keptRoot]), 0);
+  assert.equal(readFileSync(modified, "utf8"), "user edit\n");
+  assert.match(kept.harness.stderr(), /旧版本文件已被修改，保留原文件（--force 才删除）/);
+  assert.equal(
+    JSON.parse(readFileSync(join(keptRoot, "specrune-install.json"), "utf8")).files.some(
+      (file) => file.path === "commands/specrune/next.md",
+    ),
+    false,
+  );
+  kept.harness.clear();
+  assert.equal(await kept.harness.installer.main(["install", "--dir", keptRoot]), 0);
+  assert.doesNotMatch(kept.harness.stderr(), /旧版本文件已被修改/);
+  assert.ok(existsSync(modified));
+
+  const forcedRoot = tempDir(t);
+  const forced = makeLegacyHarness();
+  assert.equal(await forced.harness.installer.main(["install", "--dir", forcedRoot]), 0);
+  forced.disable();
+  const forcedFile = join(forcedRoot, "commands", "specrune", "next.md");
+  writeFileSync(forcedFile, "user edit\n");
+  assert.equal(await forced.harness.installer.main(["install", "--dir", forcedRoot, "--force"]), 0);
+  assert.equal(existsSync(join(forcedRoot, "commands")), false);
+});
+
+test("退休文件：无状态与用户同目录文件不被自动删除", async (t) => {
+  const makeLegacyHarness = () => {
+    let legacy = true;
+    return {
+      disable: () => {
+        legacy = false;
+      },
+      harness: harness({
+        templateFiles() {
+          const files = [
+            { rel: "plugin.txt", content: "plugin-v1\n" },
+            { rel: "agents/a.txt", content: "agent-v1\n" },
+          ];
+          if (legacy) files.push({ rel: "commands/specrune/next.md", content: "old next\n" });
+          return files;
+        },
+      }),
+    };
+  };
+
+  const noStateRoot = tempDir(t);
+  const noState = makeLegacyHarness();
+  assert.equal(await noState.harness.installer.main(["install", "--dir", noStateRoot]), 0);
+  noState.disable();
+  const oldFile = join(noStateRoot, "commands", "specrune", "next.md");
+  rmSync(join(noStateRoot, "specrune-install.json"));
+  assert.equal(await noState.harness.installer.main(["install", "--dir", noStateRoot]), 0);
+  assert.equal(readFileSync(oldFile, "utf8"), "old next\n", "无状态时不得猜测所有权");
+
+  const ownedRoot = tempDir(t);
+  const owned = makeLegacyHarness();
+  assert.equal(await owned.harness.installer.main(["install", "--dir", ownedRoot]), 0);
+  owned.disable();
+  const userFile = join(ownedRoot, "commands", "specrune", "mine.md");
+  writeFileSync(userFile, "mine\n");
+  assert.equal(await owned.harness.installer.main(["install", "--dir", ownedRoot]), 0);
+  assert.equal(existsSync(join(ownedRoot, "commands", "specrune", "next.md")), false);
+  assert.equal(readFileSync(userFile, "utf8"), "mine\n", "用户同目录文件必须保留");
+  assert.ok(existsSync(join(ownedRoot, "commands", "specrune")), "非空目录不得删除");
+});
+
 test("legacy：项目清单记录的旧模板未改过时自动更新，不要求 --force", async (t) => {
   const root = tempDir(t);
   initProject(root);
