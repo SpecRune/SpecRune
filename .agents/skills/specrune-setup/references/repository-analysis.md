@@ -1,54 +1,43 @@
 # Repository Architecture Analysis
 
-Map the codebase before writing specs — spec boundaries should follow structure
-that already exists.
+Map the codebase before writing specs — boundaries follow existing structure.
 
-## Pass 1: Skeleton
+## Skeleton
 
 1. **Entry points** — binaries, servers, CLIs, scripts; what starts what.
-2. **Module boundaries** — directories with a coherent responsibility and a
-   narrow face outward. Note the import direction.
-3. **Layering** — name the actual layers and where the seams are. Layer names
-   come out of the directory listing (see "Which layers" in `SKILL.md`): if the
-   tree has no `backend/`, there is no backend layer. A repository that splits
-   by purpose rather than by face gets no layers at all — the block files sit
-   at the root of `.specrune/spec/`.
-4. **Data flow** — trace one read path and one write path end to end; these
-   become your cross-layer contract specs.
+2. **Module boundaries** — coherent directories with narrow outward faces; note
+   import direction.
+3. **Layering** — name layers/seams from the tree (see "Which layers" in
+   `SKILL.md`); no `backend/` means no backend layer. Purpose-split repos have
+   no layers; block files sit at `spec/` root.
+4. **Data flow** — trace one read and one write path; they become cross-layer
+   contract specs.
 
-## Pass 2: Evidence
+## Evidence
 
-- **Test layout** — unit / integration / e2e, and what they treat as
-  unmockable. Test structure reveals the real contracts.
+- **Test layout** — unit / integration / e2e; what is unmockable.
 - **Change hotspots** — `git log --oneline -- <dir>`; files that churn together
   are one conceptual unit.
-- **Repeated patterns** — the same error handling, validation sequence or
-  config-loading idiom 3+ times is a convention worth writing down.
-- **Naming drift** — the same entity under two names in two packages (`account`
-  / `member`), or one word carrying two meanings across a seam. Both are facts
-  about the code, not preferences, and both are invisible to whoever arrives
-  next. Record each as a `{#term-<word>}` block — see `specrune-update-spec` —
-  and do not invent a synonym list for a word that has only one spelling.
+- **Repeated patterns** — the same error handling, validation or config idiom
+  3+ times is a convention worth writing down.
+- **Naming drift** — one entity under two names, or one word with two meanings
+  across a seam. Record as `{#term-<word>}` (see `specrune-update-spec`); do not
+  invent synonyms.
 - **Invariants** — what every call site assumes (ordering, locking, encoding,
-  lifecycle). The highest-value specs: violating them fails far from the cause.
+  lifecycle); violating them fails far from the cause.
 
-## Pass 3: Boundary decisions
+## Boundary decisions
 
 For each candidate spec file:
+1. Would a newcomer plausibly get this wrong? If not, noise.
+2. Can it point at concrete files? If not, generic advice.
+3. Does it change writing or only review? Both valid; different sections.
 
-1. Would a newcomer to this directory plausibly get this wrong without the
-   spec? If not, it adds noise.
-2. Can the rule point at concrete files? If not, it is generic advice — discard
-   it.
-3. Does it change how code is written or only how it is reviewed? Both are
-   valid; they belong in different sections.
-
-Then place each unit: `<package>/<layer>/` for implementation rules, `guides/`
-for cross-cutting thinking checklists — and, when the repository has no seam
-worth calling a layer, the root of `spec/` with a row in `spec/index.md`.
+Place units under `<package>/<layer>/` for implementation rules, `guides/` for
+cross-cutting checklists, or `spec/` root (with an `index.md` row) when there is
+no seam worth a layer.
 
 ## Output
 
-A short map (packages/layers, how they connect, which paths are contract-heavy)
-plus the list of spec files and the code each covers. Keep the map in the
-session — the specs are the durable output.
+A short map (packages/layers, connections, contract-heavy paths) plus spec files
+and the code each covers. Keep the map in the session — specs are durable.
