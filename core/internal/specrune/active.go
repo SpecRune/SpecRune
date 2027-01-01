@@ -44,10 +44,13 @@ const (
 
 // 会话文件 / 票据 JSON 里的字段名。
 const (
-	keyCurrentTask = "current_task"
-	keyCurrentRun  = "current_run"
-	keyPlatform    = "platform"
-	keySource      = "source"
+	keyCurrentTask      = "current_task"
+	keyCurrentRun       = "current_run"
+	keyContextHash      = "context_key_hash"
+	keyWorkflowTaskHash = "workflow_task_hash"
+	keyWorkflowBinding  = "workflow_binding_id"
+	keyPlatform         = "platform"
+	keySource           = "source"
 	// 本工具自有的平台键（优先于宿主通用键）。
 	keySpecrunePlatformPrefixed = "_specrune_platform"
 	keySpecrunePlatform         = "specrune_platform"
@@ -737,17 +740,22 @@ func SessionPath(repoRoot, contextKey string) string {
 // 前落盘的存量绑定（文件名带前缀）不迁移也能命中。回退只读：写路径一律写
 // 新键，旧文件在下次绑定时自然被新键取代。
 func readSessionCompat(repoRoot, contextKey string) map[string]any {
-	if ctx := readSessionRaw(SessionPath(repoRoot, contextKey)); ctx != nil {
+	if ctx := readSessionBinding(SessionPath(repoRoot, contextKey)); ctx != nil {
 		return ctx
 	}
 	if legacy, ok := strings.CutPrefix(contextKey, "dsh_"); ok {
-		return readSessionRaw(SessionPath(repoRoot, "dsh_session-"+legacy))
+		return readSessionBinding(SessionPath(repoRoot, "dsh_session-"+legacy))
 	}
 	return nil
 }
 
-// readSessionRaw 容错读取会话文件；非对象一律当成空。
+// 取消、归档和重命名要处理磁盘上的原引用，包括暂时不可见的版本。
 func readSessionRaw(path string) map[string]any {
+	data, _ := ReadJSONMap(path)
+	return data
+}
+
+func readSessionBinding(path string) map[string]any {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -755,6 +763,12 @@ func readSessionRaw(path string) map[string]any {
 	var data map[string]any
 	if json.Unmarshal(raw, &data) != nil {
 		return nil
+	}
+	// 可选的变更记录损坏不影响手动命令。只排除精确核对到的版本。
+	if pending, _ := sessionPending(path, raw); pending {
+		// 保留对象，避免 DSH 误将待确认的现代指针当成不存在而读回旧绑定。
+		delete(data, keyCurrentTask)
+		delete(data, keyCurrentRun)
 	}
 	return data
 }
@@ -809,16 +823,26 @@ func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
 //
 // 绑定必须显式：拿不到会话身份就返回错误，绝不回退到「推断」。
 func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
+	record, err := bindActiveTask(repoRoot, taskRef, o)
+	if err == nil {
+		record()
+	}
+	return err
+}
+
+// start 捡回任务时先写指针，再更新 canceled 状态。等状态写完才投递，
+// 仍只认本次实际写入的绑定。
+func bindActiveTask(repoRoot, taskRef string, o ResolveOptions) (func(), error) {
 	canonical, err := CanonicalTaskRef(taskRef, repoRoot)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !o.AllowEnvironmentContext && !hasExplicitIdentity(o) {
-		return errNoSessionIdentity
+		return nil, errNoSessionIdentity
 	}
 	contextKey := ResolveContextKeyFull(o)
 	if contextKey == "" {
-		return errNoSessionIdentity
+		return nil, errNoSessionIdentity
 	}
 
 	ctx := readSessionCompat(repoRoot, contextKey)
@@ -827,14 +851,15 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 	}
 	maps.Copy(ctx, sessionMetadata(o, contextKey))
 	ctx[keyCurrentTask] = canonical
+	expected := workflowStartBinding(repoRoot, contextKey, canonical, ctx)
 	if _, ok := ctx[keyCurrentRun]; !ok {
 		ctx[keyCurrentRun] = nil
 	}
 	// 写一律走新键路径（回退只读——旧文件下次绑定时被新键取代）。
 	if !writeSessionRaw(SessionPath(repoRoot, contextKey), ctx) {
-		return fmt.Errorf("写入会话文件失败: %s", SessionPath(repoRoot, contextKey))
+		return nil, fmt.Errorf("写入会话文件失败: %s", SessionPath(repoRoot, contextKey))
 	}
-	return nil
+	return func() { recordWorkflowTask(repoRoot, contextKey, expected, "bind") }, nil
 }
 
 // hasExplicitIdentity 报告调用方是否显式给出了会话身份。
@@ -1056,7 +1081,7 @@ func ListSessions(repoRoot string) []map[string]any {
 			continue
 		}
 		key := strings.TrimSuffix(e.Name(), ".json")
-		ctx := readSessionRaw(filepath.Join(SessionsDir(repoRoot), e.Name()))
+		ctx := readSessionBinding(filepath.Join(SessionsDir(repoRoot), e.Name()))
 		out = append(out, map[string]any{
 			"contextKey": key,
 			"platform":   stringValue(ctx[keyPlatform]),

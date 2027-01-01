@@ -2,6 +2,7 @@ package specrune
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -548,6 +549,10 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	if len(dependsOn) > 0 {
 		taskData["depends_on"] = refsToAny(dependsOn)
 	}
+	// 同目录重建必须与任务内容一起换代，不能依赖可选的回执写入。
+	if !createdDir {
+		taskData["instance_id"] = HashValue(rand.Text())
+	}
 
 	if err := WriteTaskJSON(taskJSON, taskData); err != nil {
 		if createdDir {
@@ -723,10 +728,11 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return res, nil
 	}
 
-	if err := SetActiveTask(repoRoot, taskDirRef, ResolveOptions{
+	recordBinding, err := bindActiveTask(repoRoot, taskDirRef, ResolveOptions{
 		ContextKeyOverride: contextKey,
 		Platform:           platform,
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
 	}
 	if fileExists(taskJSON) {
@@ -734,6 +740,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		res.StatusFlip, res.Revived, res.Branch, res.Worktree = flip, revived, branch, worktree
 		res.Warnings = warns
 	}
+	recordBinding()
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 		res.Warnings = append(res.Warnings, err.Error())
@@ -882,6 +889,7 @@ func PendingChildren(repoRoot string, children []string) []string {
 //
 // 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
 func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) {
+	expected, _ := observeWorkflowSession(repoRoot, contextKey)
 	active := ResolveActiveTask(repoRoot, contextKey)
 	res := &FinishResult{}
 	if active.TaskRef == "" {
@@ -949,6 +957,9 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 			taskJSON, err, active.TaskRef)
 	}
 	res.Completed = true
+	if active.TaskRef == expected.ref {
+		recordWorkflowTask(repoRoot, contextKey, expected, "finish")
+	}
 
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
@@ -1105,6 +1116,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 边界（taskDir 经过 EvalSymlinks，macOS 的 /var → /private/var），
 	// 否则同样拼不出能命中的引用（ops.go 的清指针同此形态）。
 	clearRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
+	observed, _ := workflowTarget(repoRoot, clearRef)
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		// 移动还没发生，先把已解除的子任务链接放回去，会话指针保持不动：
@@ -1122,6 +1134,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 再做可重复的清理，失败路径就不必回滚指针——指针从未被动过。
 	// 清指针与状态无关（req:task-lifecycle#task-cancel-and-setmeta）。
 	ClearTaskFromSessions(repoRoot, clearRef)
+	recordWorkflowClosed(repoRoot, observed, "archive")
 
 	// dest 是 ResolveTaskDir 产物的物理前缀形态，与词法 repoRoot 直调
 	// filepath.Rel 会拼出穿越乱串（macOS symlink 边界，2026-10-07 实证）；
