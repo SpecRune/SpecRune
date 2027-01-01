@@ -108,7 +108,7 @@ func TestSetupSkillHasCodexPolicy(t *testing.T) {
 	}
 }
 
-// TestSetupSkillStateMachineAndIdempotency 锁住正文里的状态机与幂等承诺。
+// TestSetupSkillStateMachineAndIdempotency 锁住正文里的状态机、交互式补全与幂等承诺。
 //
 // 这些是分发给外部项目的指令，不是本仓的实现细节；测试断言稳定 token，
 // 不锁逐字措辞，reword 不应变成假红。
@@ -119,7 +119,22 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		"`.specrune/` is missing",
 		"`specrune init --developer <name>`",
 		"`git config user.name`",
-		// 已有项目：跳过 init，只刷新规范。
+		// 交互式补全：先读盘推导，只问缺失项、一次一问，答案立即落盘。
+		"## Interactive setup",
+		"Ask one question per message",
+		"fill only missing or empty",
+		"resumes at the first missing fact",
+		"If it exists empty,",
+		"delete it before init.",
+		"collect 1–2 before running",
+		"--type <type>",
+		"`--package <name>=<path>`",
+		"monorepo",
+		// 可选的 Jev 用户级配置：先问是否设定，是则按 reference 引导。
+		"## Jev decisions",
+		"references/jev-setup.md",
+		"`decisions.enabled`",
+		// 已有项目：跳过 init 引导，只补缺失事实并刷新规范。
 		"Skip `specrune init`",
 		// 禁用标记：只提示，不擅自删除。
 		"`.specrune-disabled` exists",
@@ -135,6 +150,9 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		"`external_tracker:`",
 		"specrune task tracker init --type github --owner <owner> --project <repo> --no-probe",
 		"`--no-probe` is deliberate",
+		"specrune init --tracker-type <type> --tracker-owner <owner> --tracker-project <project>",
+		"`specrune init --tracker local` or",
+		"`specrune init --tracker online`",
 		// 无人可问时不猜平台。
 		"With nobody to ask",
 	} {
