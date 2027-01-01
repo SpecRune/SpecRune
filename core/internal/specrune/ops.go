@@ -240,7 +240,11 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	// 解绑条件是 IsUnboundStatus 而非 IsTerminalStatus（req:task-lifecycle#task-cancel-and-setmeta）：
 	// 取消的任务没做完，但同样不该再被注入上下文。
 	if IsUnboundStatus(status) {
-		res.ClearedPointers = ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
+		ref := CanonicalTaskRefOrRaw(taskDir, repoRoot)
+		observed, _ := workflowTarget(repoRoot, ref)
+		observed.cancelVersion = workflowFileVersion(path)
+		res.ClearedPointers = ClearTaskFromSessions(repoRoot, ref)
+		recordWorkflowClosed(repoRoot, observed, "cancel")
 	}
 	return res, nil
 }

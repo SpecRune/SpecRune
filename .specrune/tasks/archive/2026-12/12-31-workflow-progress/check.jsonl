@@ -1,0 +1,4 @@
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"核对可选桥协议、存储边界、任务生存期与隔离测试"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"核对可选桥协议、存储边界、任务生存期与隔离测试"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对可选桥协议、存储边界、任务生存期与隔离测试"}
+{"file":".specrune/spec/task-lifecycle.md","reason":"核对可选桥协议、存储边界、任务生存期与隔离测试"}
