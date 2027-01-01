@@ -34,5 +34,3 @@ decisions:
   timeout_ms: 3000
 ```
 
-Verify offline with empty input: `invalid_config` = bad YAML;
-`invalid_input`/`missing_credentials` = parsed.
