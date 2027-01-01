@@ -33,8 +33,8 @@ repository is not assumed available.
 - `.specrune/workflow.md` is the local workflow source of truth. Its `## Phase Index` heading, `[workflow-state:*]` blocks and `#### N.M` step headings are parsed contracts; prose is yours to rewrite.
 - `.specrune/spec/`, `tasks/` and `workspace/` are user data: `update` never overwrites them; `uninstall` deletes them only with an explicit warning.
 - `.specrune/.template-hashes.json` is management state — a mismatch means "user edited this", turning the next update into a question. Do not hand-edit it.
-- Bundled `specrune-*` skills and commands are rewritten by `specrune update`. Project rules belong in `.specrune/spec/`, a project-local skill, or the current task.
-- Platform files decide what runs: Pi auto-discovers `.pi/extensions/` and `.pi/prompts/` (`.pi/agents/` is read by sub-agent extensions, not Pi itself; the installer never writes `settings.json`); OpenCode discovers its plugin by path; Codex reads `.codex/hooks.json` after hooks are trusted with `/hooks`.
+- Bundled `specrune-*` skills are rewritten by `specrune update`. Project rules belong in `.specrune/spec/`, a project-local skill, or the current task.
+- Platform files decide what runs: Pi auto-discovers `.pi/extensions/` (`.pi/agents/` is read by sub-agent extensions, not Pi itself; the installer never writes `settings.json`); OpenCode discovers its plugin by path; Codex reads `.codex/hooks.json` after hooks are trusted with `/hooks`.
 - Lifecycle: `update` three-way merges templates, `uninstall` deletes only manifest entries, `ablate` / `restore` snapshot and restore managed paths.
 
 ## Do not

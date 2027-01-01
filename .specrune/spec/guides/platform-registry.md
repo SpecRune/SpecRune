@@ -8,11 +8,17 @@ CLI 负责核心资产：`.specrune/` 骨架、技能共享根、工作流、任
 
 验证：go test ./internal/specrune ./internal/cli（职责边界与白名单断言）。
 
-### Pi：扩展与 prompts 由宿主自动发现 {#pi-auto-discovery}
+### Pi：扩展由宿主自动发现 {#pi-auto-discovery}
 
-Pi 安装器落在自动发现目录的 extensions/prompts 不再写入 Pi 的 settings 配置：install 对该文件零接触，status/dry-run 不提它；agents 文件照常落盘但不由安装器声称会被宿主自动加载。uninstall 只摘除自己旧版留下的挂载键，不能误删用户键，只有确实存在本工具 prompts 文件时才摘 prompts；互斥检测只看旧版扩展挂载。
+Pi 安装器只落自动发现目录的 extensions/ 与 agents/，不安装 prompts，也不写入 Pi 的 settings 配置：install 对该文件零接触，status/dry-run 不提它；agents 文件照常落盘但不由安装器声称会被宿主自动加载。旧状态登记且未改动的 prompts 文件由共享安装核心按哈希退休，改过的保留并告警，`--force` 才删除。uninstall 只摘除自己旧版留下的挂载键，不能误删用户键，只有状态或磁盘上确实存在本工具旧 prompts 文件作证据时才摘 prompts；互斥检测只看旧版扩展挂载。
 
 验证：node --test plugins/pi/test/install.test.mjs（Pi 安装器零接触与卸载断言）。
+
+### OpenCode 与 DSH：不安装或注册工作流命令 {#no-workflow-commands}
+
+OpenCode 安装器只落插件与 agents/，不安装工作流命令；旧状态登记且未改动的命令由共享安装核心按哈希退休，无状态或用户同目录文件不动。DSH 插件保留宿主桥、技能注册与自带 `specrune-goal`，不注册 `specrune-start` / `specrune-next` / `specrune-finish-work` 命令。共享技能是唯一工作流入口，由宿主原生技能能力或自然语言触发。
+
+验证：node --test plugins/opencode/test/install.test.mjs plugins/dsh/test/package.test.mjs 与 `go test ./internal/specrune`（宿主工作流命令防回归）。
 
 ### 安装器包名 {#installer-package-names}
 

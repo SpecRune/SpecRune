@@ -524,8 +524,8 @@ func TestCompletedBreadcrumbPointsAtSpecUpdateStep(t *testing.T) {
 // 文本没扩样本集，于是同一类漏法在技能、spec、生成物里各漏一处且全绿，
 // 这正是本测试从「三份 finish-work」扩到全表面的原因。
 //
-// 收尾顺序的正文在 `specrune-finish-work` 技能里；命令已收成薄指针，
-// 不再持有步骤（11-21），所以必读样本换成技能，安装副本仍只做可选样本。
+// 收尾顺序的正文在 `specrune-finish-work` 技能里，所以必读样本是技能，
+// 安装副本仍只做可选样本。
 func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
 	t.Run("技能", func(t *testing.T) {
 		assertRecordsBeforeArchive(t, skillAsset(t, "specrune-finish-work"))
@@ -727,8 +727,8 @@ func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
 // 因此断言收窄到绑定式，不写成「全文不含 N.N」。
 func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	bindingRe := regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`)
-	// 共享入口的正文现在只在技能里：start / next 归 `specrune-next`，
-	// finish-work 归 `specrune-finish-work`。命令是薄指针，读命令会静默空转。
+	// 共享入口的正文只在技能里：start / next 归 `specrune-next`，
+	// finish-work 归 `specrune-finish-work`。
 	for _, skill := range []string{"specrune-next", "specrune-finish-work"} {
 		t.Run(skill, func(t *testing.T) {
 			body := skillAsset(t, skill)
@@ -880,7 +880,7 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 		real[strings.Join(parts, "/")] = true
 	}
 
-	// 说明段只在 `specrune-next` 技能里（命令是薄指针，读命令会静默空转）。
+	// 说明段只在 `specrune-next` 技能里。
 	t.Run("specrune-next", func(t *testing.T) {
 		body := skillAsset(t, "specrune-next")
 		for _, cited := range citedSeqRe.FindAllString(body, -1) {
@@ -901,8 +901,7 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 // skill 路由表的**页脚**——一处死链污染 5/5 skill 的可信度。`:34` 原本声称
 // `--mode phase` 给「step list」，而 PhaseIndex 输出段内 `####` 数为 0。
 func TestNextSkillHasNoDeadReferences(t *testing.T) {
-	// 路由正文的唯一权威是 `specrune-next` 技能：命令收成薄指针后，死链只可能
-	// 出现在这里。`start` 与 `next` 共用它，所以这条同时覆盖两个入口。
+	// 路由正文的唯一权威是 `specrune-next` 技能，死链只可能出现在这里。
 	body := skillAsset(t, "specrune-next")
 	for _, banned := range []string{"anti-rationalization", "step list"} {
 		if strings.Contains(strings.ToLower(body), banned) {

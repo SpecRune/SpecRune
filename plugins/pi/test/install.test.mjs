@@ -249,10 +249,7 @@ function expectedRels() {
   const agents = readdirSync(join(PKG_ROOT, "agents"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `agents/${n}`);
-  const prompts = readdirSync(join(PKG_ROOT, "prompts"))
-    .filter((n) => n.endsWith(".md"))
-    .map((n) => `prompts/specrune-${n}`);
-  return ["extensions/specrune/index.ts", ...agents, ...prompts].sort();
+  return ["extensions/specrune/index.ts", ...agents].sort();
 }
 
 function assertInstalled(root) {
@@ -265,6 +262,7 @@ function assertInstalled(root) {
   for (const rel of rels) {
     assert.ok(existsSync(join(root, ...rel.split("/"))), `缺文件 ${rel}`);
   }
+  assert.equal(existsSync(join(root, "prompts")), false, "安装不应产生 prompts/");
   const state = readJson(join(root, "specrune-install.json"));
   assert.equal(state.protocol, 1);
   assert.equal(typeof state.version, "string");
@@ -276,6 +274,35 @@ function assertInstalled(root) {
   for (const file of state.files) {
     assert.match(file.sha256, /^[0-9a-f]{64}$/);
   }
+  return state;
+}
+
+function hostTarget(scope, dir) {
+  if (scope === "global") {
+    return { root: dir, statePath: join(dir, "specrune-install.json") };
+  }
+  return {
+    root: join(dir, ".pi"),
+    statePath: join(dir, ".specrune", ".state", "plugins", "pi.json"),
+  };
+}
+
+function installFor(scope, dir, extra = []) {
+  return scope === "global"
+    ? installGlobal(["--dir", dir, ...extra])
+    : run(["install", "--scope", "project", "--dir", dir, ...extra], { cwd: dir });
+}
+
+function seedLegacyPrompts(scope, dir, files) {
+  const { root, statePath } = hostTarget(scope, dir);
+  const state = readJson(statePath);
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(root, ...rel.split("/"));
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, "utf8");
+    state.files.push({ path: rel, sha256: contentHash(content) });
+  }
+  writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n", "utf8");
   return state;
 }
 
@@ -342,7 +369,7 @@ test("scrubSettings 摘掉本工具条目，空数组删键", () => {
   assert.equal(doc.model, "opus");
 });
 
-test("全新 global 安装：落扩展、代理、prompts 与状态", () => {
+test("全新 global 安装：落扩展、代理与状态", () => {
   const root = tempDir("specrune-pi-global-");
   const result = installGlobal(["--dir", root]);
   assert.equal(result.status, 0, result.stderr);
@@ -356,6 +383,124 @@ test("全新 global 安装：落扩展、代理、prompts 与状态", () => {
     "Pi 自动发现扩展与 prompts，不该写 settings.json",
   );
 });
+
+for (const scope of ["global", "project"]) {
+  test(`新装不含工作流命令：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-pi-new-") : projectDir("specrune-pi-new-");
+    const res = installFor(scope, dir);
+    assert.equal(res.status, 0, res.stderr);
+    const { root, statePath } = hostTarget(scope, dir);
+    assert.equal(existsSync(join(root, "prompts")), false, "新装不应产生 prompts/");
+    assert.doesNotMatch(JSON.stringify(readJson(statePath)), /prompts\//);
+  });
+
+  test(`升级删除旧状态登记且未改动的 prompts 并清理空目录：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-pi-stale-") : projectDir("specrune-pi-stale-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root, statePath } = hostTarget(scope, dir);
+    seedLegacyPrompts(scope, dir, {
+      "prompts/specrune-start.md": "old start\n",
+      "prompts/specrune-next.md": "old next\n",
+    });
+    const before = readFileSync(statePath, "utf8");
+
+    const dry = installFor(scope, dir, ["--dry-run"]);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /\[dry-run\] 删除/);
+    assert.ok(existsSync(join(root, "prompts", "specrune-start.md")), "dry-run 不应删除文件");
+    assert.equal(readFileSync(statePath, "utf8"), before, "dry-run 不应改写状态");
+
+    const upgraded = installFor(scope, dir);
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    assert.match(upgraded.stdout, /清理 2/);
+    assert.equal(existsSync(join(root, "prompts")), false, "旧 prompts 与空目录应被清理");
+    assert.deepEqual(
+      readJson(statePath).files.map((f) => f.path).sort(),
+      expectedRels(),
+      "退休文件应退出新状态",
+    );
+
+    const after = readFileSync(statePath, "utf8");
+    const again = installFor(scope, dir);
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
+    assert.equal(readFileSync(statePath, "utf8"), after, "二次安装不应改写状态");
+    assert.equal(existsSync(join(root, "prompts")), false, "二次安装不应重建 prompts");
+  });
+
+  test(`改过的旧 prompts 默认保留并告警：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-pi-keep-old-") : projectDir("specrune-pi-keep-old-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root, statePath } = hostTarget(scope, dir);
+    seedLegacyPrompts(scope, dir, {
+      "prompts/specrune-start.md": "old start\n",
+      "prompts/specrune-next.md": "old next\n",
+    });
+    const modified = join(root, "prompts", "specrune-next.md");
+    writeFileSync(modified, "user edited\n", "utf8");
+
+    const kept = installFor(scope, dir);
+    assert.equal(kept.status, 0, kept.stderr);
+    assert.equal(readFileSync(modified, "utf8"), "user edited\n", "改过的旧 prompts 必须保留");
+    assert.match(kept.stderr, /旧版本文件已被修改，保留原文件（--force 才删除）/);
+    assert.equal(existsSync(join(root, "prompts", "specrune-start.md")), false, "未改动的应删除");
+    assert.equal(
+      readJson(statePath).files.some((f) => f.path.startsWith("prompts/")),
+      false,
+      "改过的旧 prompts 应退出受管清单",
+    );
+
+    const again = installFor(scope, dir);
+    assert.equal(again.status, 0, again.stderr);
+    assert.doesNotMatch(again.stderr, /旧版本文件已被修改/);
+    assert.ok(existsSync(modified), "后续升级不应反复删除或告警");
+  });
+
+  test(`改过的旧 prompts 只有 --force 才删除：${scope}`, () => {
+    const dir = scope === "global" ? tempDir("specrune-pi-force-old-") : projectDir("specrune-pi-force-old-");
+    assert.equal(installFor(scope, dir).status, 0);
+    const { root } = hostTarget(scope, dir);
+    seedLegacyPrompts(scope, dir, { "prompts/specrune-next.md": "old next\n" });
+    writeFileSync(join(root, "prompts", "specrune-next.md"), "user edited\n", "utf8");
+
+    const forced = installFor(scope, dir, ["--force"]);
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.equal(existsSync(join(root, "prompts")), false, "--force 应删除改过的旧 prompts 并清理空目录");
+  });
+
+  test(`无状态旧 prompts 与用户同目录文件保持原样：${scope}`, () => {
+    const noState = scope === "global" ? tempDir("specrune-pi-nostate-old-") : projectDir("specrune-pi-nostate-old-");
+    assert.equal(installFor(scope, noState).status, 0);
+    const first = hostTarget(scope, noState);
+    const oldFile = join(first.root, "prompts", "specrune-next.md");
+    const userFile = join(first.root, "prompts", "mine.md");
+    seedLegacyPrompts(scope, noState, { "prompts/specrune-next.md": "old next\n" });
+    writeFileSync(userFile, "mine\n", "utf8");
+    unlinkSync(first.statePath);
+
+    const noStateRun = installFor(scope, noState);
+    assert.equal(noStateRun.status, 0, noStateRun.stderr);
+    assert.equal(readFileSync(oldFile, "utf8"), "old next\n", "无状态时不得猜测所有权");
+    assert.equal(readFileSync(userFile, "utf8"), "mine\n", "用户同目录文件必须保留");
+
+    const withState = scope === "global" ? tempDir("specrune-pi-user-old-") : projectDir("specrune-pi-user-old-");
+    assert.equal(installFor(scope, withState).status, 0);
+    const second = hostTarget(scope, withState);
+    seedLegacyPrompts(scope, withState, { "prompts/specrune-next.md": "old next\n" });
+    const ownFile = join(second.root, "prompts", "mine.md");
+    writeFileSync(ownFile, "mine\n", "utf8");
+
+    const upgraded = installFor(scope, withState);
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    assert.equal(
+      existsSync(join(second.root, "prompts", "specrune-next.md")),
+      false,
+      "状态登记且未改动的旧 prompts 应删除",
+    );
+    assert.equal(readFileSync(ownFile, "utf8"), "mine\n", "用户同目录文件不得被删除");
+    assert.ok(existsSync(join(second.root, "prompts")), "非空目录不得删除");
+  });
+}
 
 test("status --json 报告已安装文件为 ok，不再带 settings 字段", () => {
   const root = tempDir("specrune-pi-status-");
@@ -565,6 +710,8 @@ test("uninstall 无状态时也能识别本工具的 prompts 挂载", () => {
   assert.equal(installGlobal(["--dir", root]).status, 0);
   const settingsPath = join(root, "settings.json");
   writeLegacySettings(settingsPath, { extensions: [EXTENSION_MOUNT], prompts: [PROMPTS_MOUNT] });
+  mkdirSync(join(root, "prompts"), { recursive: true });
+  writeFileSync(join(root, "prompts", "specrune-next.md"), "legacy prompt\n", "utf8");
   unlinkSync(join(root, "specrune-install.json"));
 
   const res = run(["uninstall", "--scope", "global", "--dir", root]);
@@ -598,6 +745,8 @@ test("uninstall 有本工具 prompts 文件作证据时摘掉旧版留下的 ./p
     model: "opus",
   });
   assert.equal(run(["install", "--scope", "project", "--dir", project], { cwd: project }).status, 0);
+  mkdirSync(join(project, ".pi", "prompts"), { recursive: true });
+  writeFileSync(join(project, ".pi", "prompts", "specrune-next.md"), "legacy prompt\n", "utf8");
 
   const res = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(res.status, 0, res.stderr);

@@ -70,8 +70,6 @@ export function injectBundledBinary(source, binPath) {
 
 export const PLUGIN_REL = "plugins/specrune.ts";
 const AGENTS_REL = "agents";
-const COMMANDS_SRC = "commands";
-const COMMANDS_REL = "commands/specrune";
 const GLOBAL_STATE_FILE = "specrune-install.json";
 const PROJECT_STATE_REL = ".specrune/.state/plugins/opencode.json";
 
@@ -123,9 +121,8 @@ function listMarkdown(srcDir, targetDir) {
     }));
 }
 
-// templateFiles 是本次安装要落盘的全部自有文件。插件本体在 src/ 下，代理与
-// 命令按宿主发现规则分目录；命令的文件名不加 specrune- 前缀，子目录名
-// `specrune/` 已经是命令组前缀。
+// templateFiles 是本次安装要落盘的全部自有文件。插件本体在 src/ 下，代理按
+// 宿主发现规则落在 agents/。
 //
 // 只有 global 安装把解析到的本机二进制注入插件：project 的插件文件通常随仓库
 // 提交，写入绝对路径会在其他机器/开发者上失效，也会让每次安装产生无意义的
@@ -140,7 +137,6 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   return [
     { rel: PLUGIN_REL, content },
     ...listMarkdown(AGENTS_REL, "agents"),
-    ...listMarkdown(COMMANDS_SRC, COMMANDS_REL),
   ];
 }
 
@@ -168,7 +164,7 @@ export function resolveTargets(opts) {
   };
 }
 
-// installedAt 是互斥检测的探针：插件入口、agents、commands 都算安装痕迹。
+// installedAt 是互斥检测的探针：插件入口与 agents 算安装痕迹。
 function installedAt(root) {
   const found = [];
   for (const file of templateFiles("")) {
@@ -244,7 +240,7 @@ const adapter = {
   moduleUrl: import.meta.url,
   usage: USAGE,
   rootLabel: "配置根",
-  installDoneHint: "重启 OpenCode 后生效；在会话里用 /specrune/next 开始任务。",
+  installDoneHint: "重启 OpenCode 后生效；在会话里用 specrune-next 技能开始任务。",
   defaultScope: "project",
   resolveTargets,
   templateFiles,

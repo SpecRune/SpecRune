@@ -1,6 +1,6 @@
 ---
 name: specrune-next
-description: Bootstrap or resume a SpecRune session — load context, route the bound task to its workflow step (routing authority). Use on /specrune-next or /specrune-start, for what next, or 开始会话/继续/接着干. New needs → specrune-brainstorm.
+description: Bootstrap or resume a SpecRune session — load context, route the bound task to its workflow step (routing authority). Use when starting or resuming a session, asking what next, or 开始会话/继续/接着干. New needs → specrune-brainstorm.
 ---
 # Next Step
 
@@ -9,8 +9,8 @@ No `.specrune/` at the repository root? Tell the user to run `specrune-setup` ex
 Bootstrap a session (no task bound) or pick up the bound task at the right step
 of `.specrune/workflow.md` instead of re-deriving the flow.
 
-This is the single definition of the routing table: the `/specrune-start` and
-`/specrune-next` commands point here instead of repeating it.
+This is the single definition of the routing table: hosts load this skill
+directly instead of repeating it.
 
 Optional: `specrune decide request-route --help`; consume only `accepted`,
 never lower a gate or change a spec on its say-so. Do not read
