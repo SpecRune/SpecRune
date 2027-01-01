@@ -1,0 +1,8 @@
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/core/disk-format.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/cli-commands.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/phase2-review.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/tasks/archive/2026-12/12-31-workflow-progress-contract/research/workflow-progress-contract.md","reason":"核对工作流定义、回执兼容、双视角证据及只读与隔离测试。"}
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"核对公开的 workflow.read 参数及旧版能力位。"}

@@ -41,8 +41,13 @@ func (a *App) cmdContext(args []string) error {
 		return err
 	}
 
+	step, wantJSON := flags.flag("step"), flags.boolFlag("json")
+	var recordGuide func(*specrune.Workflow)
+	if mode == "phase" && step != "" && !wantJSON {
+		recordGuide = specrune.PrepareWorkflowGuide(root, contextKey, step)
+	}
 	var res ipc.SessionContextResult
-	if err := localSessionContext(root, mode, flags.flag("step"), contextKey, flags.boolFlag("json"), &res); err != nil {
+	if err := localSessionContext(root, mode, step, contextKey, wantJSON, &res); err != nil {
 		return err
 	}
 
@@ -75,7 +80,13 @@ func (a *App) cmdContext(args []string) error {
 	if mode == "stable" || mode == "volatile" || mode == "split" {
 		return printText()
 	}
-	return a.boundedTextOutput(root, "context "+mode, fmt.Sprintf("context --mode %s：输出超过 %d 字节", mode, outputBudgetBytes), false, printText)
+	err = a.boundedTextOutput(root, "context "+mode, fmt.Sprintf("context --mode %s：输出超过 %d 字节", mode, outputBudgetBytes), false, printText)
+	// 只记录实际存在的指南。缺失步骤沿用成功退出并给出提示的旧契约，
+	// --json 只渲染会话快照；二者都没有访问步骤正文。
+	if err == nil && res.Text != "" && recordGuide != nil {
+		recordGuide(res.Workflow)
+	}
+	return err
 }
 
 // contextHelp 打印 context 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
@@ -239,6 +250,7 @@ var sessionModes = []struct {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
 		}
 		if step != "" {
+			res.Workflow = w
 			res.Text = w.Step(step)
 		} else {
 			res.Text = w.PhaseIndex()
