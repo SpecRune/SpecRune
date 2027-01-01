@@ -1,0 +1,5 @@
+{"file":".specrune/spec/cli-commands.md","reason":"核对标题边界、原文字节与单步一致性、帮助短路及兼容回归"}
+{"file":".specrune/spec/cli-contract.md","reason":"核对标题边界、原文字节与单步一致性、帮助短路及兼容回归"}
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"核对标题边界、原文字节与单步一致性、帮助短路及兼容回归"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对标题边界、原文字节与单步一致性、帮助短路及兼容回归"}
+{"file":".specrune/tasks/archive/2027-01/01-01-workflow-headings-help/research/workflow-headings-help.md","reason":"核对标题边界、原文字节与单步一致性、帮助短路及兼容回归"}
