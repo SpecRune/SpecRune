@@ -30,9 +30,6 @@ func assetDocs(t *testing.T) map[string]string {
 	for _, tpl := range specrune.WorkflowTemplates() {
 		docs["workflow/"+tpl.ID] = tpl.Content
 	}
-	for rel, content := range readPluginCommandDocs(t) {
-		docs["command/"+rel] = content
-	}
 	for _, s := range assets.Skills() {
 		docs["skill/"+s.Name+"/"+s.Rel] = s.Content
 	}

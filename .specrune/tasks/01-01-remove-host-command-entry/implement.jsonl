@@ -1,0 +1,2 @@
+{"file":".specrune/spec/engineering.md","reason":"宿主平台文件边界与用户资产保护；移除入口时不得扩大安装器所有权。"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能正文单一来源与说明维护约定，用于收敛文档入口。"}

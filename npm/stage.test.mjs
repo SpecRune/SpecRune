@@ -40,7 +40,6 @@ const PLUGINS = [
       "src/plugin.ts",
       "src/install.mjs",
       "agents/specrune-implement.md",
-      "commands/next.md",
       "README.md",
     ],
   },
@@ -53,7 +52,6 @@ const PLUGINS = [
       "src/extension.ts",
       "src/install.mjs",
       "agents/specrune-check.md",
-      "prompts/next.md",
       "README.md",
     ],
   },
@@ -405,6 +403,12 @@ test("stage 生成全部 11 个包：插件包按 files 白名单打包并注入
 
     for (const rel of plugin.assets) {
       assert.ok(fs.existsSync(path.join(dir, rel)), `${plugin.name} 缺资产 ${rel}`);
+    }
+    if (plugin.name === "specrune-opencode") {
+      assert.equal(fs.existsSync(path.join(dir, "commands")), false, "OpenCode 产物不应包含 commands/");
+    }
+    if (plugin.name === "specrune-pi") {
+      assert.equal(fs.existsSync(path.join(dir, "prompts")), false, "Pi 产物不应包含 prompts/");
     }
 
     const binPath = path.join(dir, plugin.binFile);

@@ -12,30 +12,32 @@ Install the host files through the host's own npm plugin package (`npx <plugin-p
 
 ## Pi Agent — global `~/.pi/agent/` (or project `.pi/` with `--scope project`)
 
-Pi auto-discovers `prompts/` and `extensions/` in its agent directory; `agents/` is
-where a sub-agent extension (Pi itself ships without sub-agents) reads role files.
-The installer writes only those files; it never creates or edits `settings.json`.
+Pi auto-discovers `extensions/` in its agent directory; `agents/` is where a
+sub-agent extension (Pi itself ships without sub-agents) reads role files. The
+installer writes only those files; it never creates or edits `settings.json`.
+SpecRune skills are the workflow entry through native skill support or natural
+language; no workflow prompt files are installed.
 
 | Path | Role |
 |------|------|
 | `~/.pi/agent/agents/specrune-{implement,check,research}.md` | sub-agent role definitions, read by a sub-agent extension (not by Pi itself) |
-| `~/.pi/agent/prompts/specrune-{start,next,finish-work}.md` | slash commands, picked up from the prompts directory |
 | `~/.pi/agent/extensions/specrune/index.ts` | extension: session identity, hook wiring, sub-agent isolation |
 
 Older installers also mounted the extension and prompts in `settings.json`.
 Those entries are harmless (Pi loads the same path once) and `uninstall` still
 scrubs only those two mounts (the `prompts` mount only while this tool's prompt
-files exist), leaving every other key to the user.
+files exist as legacy evidence), leaving every other key to the user.
 
 ## OpenCode v2 — global `~/.config/opencode/`
 
 | Path | Role |
 |------|------|
 | `agents/specrune-{implement,check,research}.md` | sub-agents (`mode: subagent`; body is the system prompt) |
-| `commands/specrune/{start,next,finish-work}.md` | slash commands → `/specrune/start` etc. |
 | `plugins/specrune.ts` | plugin: session identity and hook wiring; auto-loaded by path |
 
 OpenCode uses `~/.config/opencode/skills/` globally and `.agents/skills/` for projects; `.opencode/skills/` stays empty.
+SpecRune skills are the workflow entry through native skill support or natural
+language; no workflow command files are installed.
 
 ## Codex — global `~/.codex/` or project `.codex/`
 

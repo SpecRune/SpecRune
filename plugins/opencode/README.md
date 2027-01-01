@@ -73,18 +73,16 @@ npx specrune-opencode install --developer "你的名字"
 
 技能由 CLI 统一安装：`specrune skills install --adapter opencode --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
 
-安装器写入三类文件：
+安装器写入两类文件：
 
 | 文件 | 位置（global） | 说明 |
 |---|---|---|
 | `plugins/specrune.ts` | `~/.config/opencode/plugins/` | 逐轮注入与 shell 票据桥 |
 | `agents/specrune-*.md` | `~/.config/opencode/agents/` | implement / check / research 子代理 |
-| `commands/specrune/*.md` | `~/.config/opencode/commands/specrune/` | `/specrune/start` 等命令；薄指针，正文在技能里 |
 
-`commands/specrune/*.md` 是薄指针：只点名 `specrune-next` / `specrune-finish-work` 技能与它的落位
-（`.agents/skills/<name>/SKILL.md`），技能缺失时给出 `specrune skills install --adapter opencode`。
-流程、闸门与提交边界只在技能里，命令不再各存一份正文。`/specrune/start` 与 `/specrune/next` 是同一入口，
-前者是兼容别名。
+SpecRune 不再安装工作流命令；共享技能是唯一入口，由 OpenCode 的原生技能能力或自然语言触发。
+旧版状态里登记且未改动的命令会随升级由共享安装核心按哈希删除；改过的保留并告警，`--force`
+才删除，没有状态登记或同目录下用户自己的文件保持原样。
 
 状态写在 `<配置根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/opencode.json`），记录 `{ protocol, version, cli, cliPath, files }`。

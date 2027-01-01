@@ -22,7 +22,7 @@
 | 全程可回放 | 每轮注入与关键决策都有记录，可回查、可复现 |
 | 任务管理 | 任务有明确阶段与归属，复杂工作可拆分子任务 |
 | 子代理协作 | 实现、检查、调研各司其职，只拿到与当前工作相关的上下文 |
-| 技能与命令 | 直接说需求或使用斜杠命令，即可唤起完整工作流程 |
+| 技能 | 直接说需求，或通过宿主原生技能入口，即可唤起完整工作流程 |
 | 记忆与检索 | 历史会话可检索，经验会沉淀回项目规范 |
 | 生命周期管理 | 安装、升级与卸载都有明确路径，项目规范与任务数据不被覆盖 |
 
@@ -163,7 +163,7 @@ flowchart LR
     U4["「初始化 SpecRune」/「生成项目 spec」"] --> A4["specrune-setup<br/>仅用户显式发起"]
     U5["「检查规范」/「把这条记进 spec」"] --> A5["specrune-spec-health / specrune-update-spec"]
     U6["「打开看板」/「复盘这个问题」"] --> A6["specrune-board / specrune-break-loop / specrune-meta"]
-    U7["Pi / OpenCode / DSH 斜杠命令；Codex 直接说需求"] --> A7[同名入口]
+    U7["使用宿主原生技能入口，或直接说需求"] --> A7[specrune-* 技能]
     U8["项目根放 .specrune-disabled"] --> A8[关闭自动注入；删除即恢复]
 ```
 
@@ -200,7 +200,6 @@ flowchart LR
     O2[改子代理行为] --> T2[".pi/agents/<br/>.opencode/agents/<br/>.codex/agents/"]
     O3[改每轮注入上下文] --> T3["任务级 implement.jsonl / check.jsonl<br/>config.yaml 注入关键字"]
     O4[加自定义技能] --> T4["项目本地技能目录<br/>自带 specrune-* 技能升级会重写"]
-    O5[改斜杠命令] --> T5[".pi/prompts/*.md<br/>.opencode/commands/**/*.md"]
     O6[改会话记录 / 提交行为] --> T6["config.yaml<br/>session_commit_message / session_auto_commit"]
 ```
 
