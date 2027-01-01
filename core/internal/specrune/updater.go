@@ -1193,7 +1193,7 @@ func MergeConfigForForce(cwd, template string) (string, error) {
 			!topLevelKeyRe.MatchString(trimmed) {
 			continue
 		}
-		key := trimmed[:strings.Index(trimmed, ":")]
+		key, _, _ := strings.Cut(trimmed, ":")
 		if present[key] {
 			continue
 		}
@@ -1254,7 +1254,7 @@ func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 	configLineIter(diskContent, func(line, trimmed string) bool {
 		if topLevelKeyRe.MatchString(trimmed) {
 			flush()
-			key := trimmed[:strings.Index(trimmed, ":")]
+			key, _, _ := strings.Cut(trimmed, ":")
 			keepCurrent = !templateKeys[key]
 			pending = []string{}
 			if keepCurrent {
@@ -1291,7 +1291,8 @@ func topLevelKeys(content string) map[string]bool {
 	out := map[string]bool{}
 	configLineIter(content, func(_, trimmed string) bool {
 		if topLevelKeyRe.MatchString(trimmed) {
-			out[trimmed[:strings.Index(trimmed, ":")]] = true
+			key, _, _ := strings.Cut(trimmed, ":")
+			out[key] = true
 		}
 		return true
 	})
