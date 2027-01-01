@@ -27,20 +27,23 @@ Marker wins: report and stop unless asked to enable.
 
 Setup is an interview: inspect first, ask only what the repo cannot answer, stop
 when facts are known. Ask one question per message with your
-recommendation/source (default); persist each answer group before the next.
-Re-runs skip stored answers, fill only missing or empty fields, never overwrite;
-an interrupted run resumes at the first missing fact. Ask developer name even if derivable.
+recommendation/source (default); persist answers once writable. Re-runs skip
+stored answers, fill only missing or empty fields, never overwrite; an
+interrupted run resumes at the first missing fact. Ask developer name even if
+derivable.
 
 Inspect `.specrune/.developer`, `config.yaml` (`packages`, `external_tracker:`),
 `git config user.name`, type/monorepo clues, remote.
 
 1. **Developer name** — if `.specrune/.developer` missing/empty, ask suggesting
-   `git config user.name`; keep stored values unless asked.
+   `git config user.name`; keep stored values unless asked. If it exists empty,
+   delete it before init.
 2. **Type and packages** — only if `.specrune/spec/` is missing: confirm
    disk-derived type (`backend`/`frontend`/`fullstack`, default `fullstack`) and
-   undeclared monorepo packages. Persist with `specrune init --developer <name>
-   --type <type>` and `--package <name>=<path>` when enabled; existing project
-   missing identity: `specrune init --developer <name>`.
+   undeclared monorepo packages. On a fresh project collect 1–2 before running
+   `specrune init --developer <name> --type <type>` (plus
+   `--package <name>=<path>` when enabled); existing project missing identity:
+   `specrune init --developer <name>`.
 3. **Where tasks live** — next section.
 
 Never hand-edit config or `.developer`.
@@ -70,7 +73,8 @@ to verify now. Add `--token-env`/`--base-url` only if non-default.
 Fill existing-section gaps only:
 `specrune init --tracker-type <type> --tracker-owner <owner> --tracker-project <project>`
 (never overwrite values or switch mode; disagreeing flags refused). Mode
-switch stays user's call: `specrune init --tracker local|online`.
+switch is user's call: `specrune init --tracker local` or
+`specrune init --tracker online`.
 
 With nobody to ask (non-interactive/CI), stay local and say how to change it
 later; never guess a platform or leave a half-written `external_tracker` section.
@@ -128,9 +132,9 @@ silently); run `specs --check`; note it in `spec/index.md`.
 
 - Never create a bootstrap task. `specrune init` creates no task on a fresh
   project; repeats and new developers get no duplicate.
-- Read existing specs before editing; add or fix only missing/stale content;
+- Read existing specs before editing; add/fix only missing or stale content;
   never replace a user-written spec wholesale. Preserve user sections in
-  `.specrune/config.yaml`; do not rewrite it.
+  `.specrune/config.yaml`; do not rewrite.
 - Read stored facts (`.developer`, packages, `external_tracker:`) first; a
   second run asks only what is missing.
 - A second run is a refresh: same state yields the same result, no duplicate
