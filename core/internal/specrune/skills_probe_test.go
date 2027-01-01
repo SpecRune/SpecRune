@@ -23,6 +23,7 @@ func TestInstalledSkillsAdaptersEmptyManifests(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	root := t.TempDir()
 
 	if got := InstalledSkillsAdapters(root); len(got) != 0 {
@@ -34,6 +35,7 @@ func TestInstalledSkillsAdaptersUnionOfScopes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
 	root := t.TempDir()
 
 	writeSkillsManifestForProbe(t, ProjectSkillsManifestPath(root), SkillsScopeProject, "pi")

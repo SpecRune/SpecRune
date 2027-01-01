@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/guides/skill-docs-package.md", "reason": "检查技能签名、description 触发语义与改名迁移是否满足 K1-K12"}
+{"file": ".specrune/spec/skills-commands.md", "reason": "检查项目与全局技能安装行为及用户改动保护"}
+{"file": ".specrune/spec/cli-commands.md", "reason": "检查迁移/清理条目没有破坏既有退役与删除契约"}
+{"file": ".specrune/spec/workflow-surface-consistency.md", "reason": "检查所有现行引用与工作流表面已同步到新名"}

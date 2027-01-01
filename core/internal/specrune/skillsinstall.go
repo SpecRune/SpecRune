@@ -795,9 +795,11 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	// added 是本次在共享根新建了 SKILL.md 的技能名：额外落点里缺失的技能目录
 	// 只有属于这里才新建（见 installSkillsExtraRoot）。dry-run 下同样是计划。
 	added := map[string]bool{}
+	currentKeys := map[string]bool{}
 
 	for _, skill := range assets.Skills() {
 		key := skillFileKey(t.Scope, skill.Name, skill.Rel)
+		currentKeys[key] = true
 		abs := skillFilePath(t, skill.Name, skill.Rel)
 		expectedHash := ComputeHash(skill.Content)
 
@@ -884,6 +886,9 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		res.Warnings = append(res.Warnings,
 			fmt.Sprintf("%s 与新版模板不同，本次保留（可能是你的修改或旧版安装）；加 --force 覆盖", skillDisplayPath(t, abs)))
 	}
+	if err := pruneStaleManagedSkillFiles(t, res, fileIndex, currentKeys, legacyHashes, opts.Force, opts.DryRun); err != nil {
+		return nil, err
+	}
 
 	manifest.Files = make([]SkillsManifestFile, 0, len(fileIndex))
 	for _, f := range fileIndex {
@@ -948,6 +953,89 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		}
 	}
 	return res, nil
+}
+
+// pruneStaleManagedSkillFiles 清理清单里已不再由当前资产分发的受管文件：
+// 默认只删除磁盘内容仍等于清单基线的普通文件；用户改过的保留并告警，--force 才删除。
+func pruneStaleManagedSkillFiles(t *SkillsTargets, res *SkillsResult, fileIndex map[string]SkillsManifestFile, currentKeys map[string]bool, legacyHashes TemplateHashes, force, dryRun bool) error {
+	var stale []string
+	for key := range fileIndex {
+		if !currentKeys[key] {
+			stale = append(stale, key)
+		}
+	}
+	slices.Sort(stale)
+	dirsToPrune := map[string]bool{}
+	for _, key := range stale {
+		entry := fileIndex[key]
+		abs, aerr := skillManifestAbs(t, key)
+		if aerr != nil {
+			res.Warnings = append(res.Warnings, aerr.Error())
+			continue
+		}
+		dirsToPrune[managedSkillDir(t, key, abs)] = true
+		info, lerr := lstatIfPresent(abs)
+		if lerr != nil {
+			return lerr
+		}
+		if info == nil {
+			delete(fileIndex, key)
+			continue
+		}
+		if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("%s 是已不再分发的受管技能路径但不是普通文件，保留", abs))
+			continue
+		}
+		raw, rerr := os.ReadFile(abs)
+		if rerr != nil {
+			return rerr
+		}
+		baseline := entry.SHA256
+		if baseline == "" && t.Scope == SkillsScopeProject {
+			baseline = legacyHashes[key]
+		}
+		modified := baseline == "" || ComputeHash(string(raw)) != baseline
+		if modified && !force {
+			res.Skipped = append(res.Skipped, abs)
+			res.Kept = append(res.Kept, abs)
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("%s 是已不再分发技能的受管文件但已被改动，保留；--force 才删除", skillDisplayPath(t, abs)))
+			continue
+		}
+		if !dryRun {
+			if rerr := os.Remove(abs); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				return rerr
+			}
+		}
+		res.Removed = append(res.Removed, abs)
+		delete(fileIndex, key)
+	}
+	if !dryRun {
+		dirs := make([]string, 0, len(dirsToPrune))
+		for dir := range dirsToPrune {
+			dirs = append(dirs, dir)
+		}
+		slices.Sort(dirs)
+		for _, dir := range dirs {
+			removeEmptyTree(dir)
+		}
+	}
+	return nil
+}
+
+func managedSkillDir(t *SkillsTargets, key, abs string) string {
+	rel := key
+	base := t.SharedRoot
+	if t.Scope == SkillsScopeProject {
+		rel = strings.TrimPrefix(key, SharedSkillDir+"/")
+		base = filepath.Join(t.ProjectRoot, filepath.FromSlash(SharedSkillDir))
+	}
+	skill, _, _ := strings.Cut(rel, "/")
+	if skill == "" {
+		return filepath.Dir(abs)
+	}
+	return filepath.Join(base, skill)
 }
 
 func dominantSkillsMode(modes map[string]bool) string {
