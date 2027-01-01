@@ -253,7 +253,7 @@ user's move (`/goal pause`), never something a round does to itself.
 2. **Three red review rounds is a strategy checkpoint, not a handoff.** Still red
    in review round 3 → never hand the ledger to the user and do not open another
    round with the same approach: re-read prd.md, the specs and the ledger, load
-   `specrune-break-loop`, change the approach (rollback a wrong shape of your
+   `specrune-retro`, change the approach (rollback a wrong shape of your
    own, add missing context to the manifests), record the checkpoint in the
    ledger, then continue with fresh rounds. Review rounds and goal rounds are
    separate counters; read `roundsStarted` from `get_goal` before blocking.
@@ -307,7 +307,7 @@ action, so this section only says what the goal does with it:
   difference that did not exist.
 - **Finish — still required.** A debug retrospective only when the task cost
   more than expected and it names a specific cause, never "needs more tests"
-  (load `specrune-break-loop`); then the spec update question below; then commit
+  (load `specrune-retro`); then the spec update question below; then commit
   code and spec together; then record and archive, all without asking the user.
 
 **The spec update has a decidable trigger** (load `specrune-update-spec`) — when

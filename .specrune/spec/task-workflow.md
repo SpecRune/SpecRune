@@ -106,7 +106,7 @@ finish → archive）不再停下询问；merge 仍归用户、禁止 push base
 
 **R2 review 不停，3 轮换思路**：blocker/major 只能修复并由 fresh 轮标 `verified`，agent
 不得 rejected/deferred；minor/nit 可带理由 deferred。第 3 轮仍 red 是策略检查点（重读
-需求/规范/账本、加载 `specrune-break-loop`、换方案/回滚自己改坏的形状/补 manifest），然后
+需求/规范/账本、加载 `specrune-retro`、换方案/回滚自己改坏的形状/补 manifest），然后
 继续 fresh 轮，不得交账本给用户。只有硬死锁（互斥验收标准、缺凭据/权限）才结束运行：
 证据写入 `review.md` 与会话记录并报告；不得改验收标准强行变绿
 （req:phase2-review#phase2-review-contract）。
