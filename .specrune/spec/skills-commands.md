@@ -141,6 +141,8 @@ node --test plugins/dsh/test/auto-install-skills.test.mjs（自动安装参数�
   monorepo 包声明、任务追踪归属）：先读盘推导，只问缺失或需确认的项，一次一问并给出
   建议值；答案立即经 `specrune init` / `specrune task tracker init` 落盘。重跑只补缺，
   不重问已存值、不覆盖已有配置与规范，中断后可从缺失项续跑；无人可问时不猜平台、
-  缺开发者身份则停下报告。
+  缺开发者身份则停下报告。另询问是否设定可选的 Jev（`decisions.enabled`）：是则按
+  reference 引导写用户级配置（不写项目配置、不把 `api_key` 落进仓库或对话），已启用则
+  只复述并跳过。
 
 验证：go test ./internal/cli ./internal/specrune（禁用标记、旧副本清理、setup explicit-only 与交互/幂等断言）。
