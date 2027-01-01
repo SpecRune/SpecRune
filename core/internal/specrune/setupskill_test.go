@@ -124,6 +124,9 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		"Ask one question per message",
 		"fill only missing or empty",
 		"resumes at the first missing fact",
+		"If it exists empty,",
+		"delete it before init.",
+		"collect 1–2 before running",
 		"--type <type>",
 		"`--package <name>=<path>`",
 		"monorepo",
@@ -148,6 +151,8 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		"specrune task tracker init --type github --owner <owner> --project <repo> --no-probe",
 		"`--no-probe` is deliberate",
 		"specrune init --tracker-type <type> --tracker-owner <owner> --tracker-project <project>",
+		"`specrune init --tracker local` or",
+		"`specrune init --tracker online`",
 		// 无人可问时不猜平台。
 		"With nobody to ask",
 	} {
