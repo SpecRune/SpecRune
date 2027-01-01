@@ -122,11 +122,15 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		// 交互式补全：先读盘推导，只问缺失项、一次一问，答案立即落盘。
 		"## Interactive setup",
 		"Ask one question per message",
-		"only fill missing or empty",
+		"fill only missing or empty",
 		"resumes at the first missing fact",
 		"--type <type>",
 		"`--package <name>=<path>`",
 		"monorepo",
+		// 可选的 Jev 用户级配置：先问是否设定，是则按 reference 引导。
+		"## Jev decisions",
+		"references/jev-setup.md",
+		"`decisions.enabled`",
 		// 已有项目：跳过 init 引导，只补缺失事实并刷新规范。
 		"Skip `specrune init`",
 		// 禁用标记：只提示，不擅自删除。
