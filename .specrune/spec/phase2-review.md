@@ -62,7 +62,7 @@ fan-out 视角只报 `LensCandidate: green|red`，最终 `Verdict` 与 `task fin
 **R5 策略检查点与硬死锁**
 
 激活后不再询问用户：默认在第 **3 轮**仍 red 时做一次策略检查点——重读 `prd.md`、规范与
-账本，加载 `specrune-break-loop`，改变方案（回滚自己改坏的形状、把缺失上下文补进
+账本，加载 `specrune-retro`，改变方案（回滚自己改坏的形状、把缺失上下文补进
 manifest），然后继续 fresh 轮；不得把账本交给用户，也不得用相同方案开第 4 轮。只有
 硬死锁（互斥的验收标准、缺凭据/权限）才结束运行：证据写入 `review.md` 与会话记录并报告；
 不得改验收标准强行变绿。inline 模式的 fresh 新鲜度较弱，账本要标

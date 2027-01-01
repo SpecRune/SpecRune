@@ -56,6 +56,9 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局在各宿主原生目录下的
   `.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
+- 清单里登记但当前嵌入资产不再分发的受管文件（如技能更名或退役后的旧名）在
+  `skills install` 时清理：默认只删哈希仍等于基线的普通文件，用户改过的保留并告警，
+  `--force` 才删除；`--dry-run` 只报告不落盘。只清理因此变空的技能目录，清单外文件不碰。
 - 旧清单里的额外落点仍按链接/副本规则清理；新安装不再产生额外落点。旧全局
   `~/.agents/skills` 中的 pi/opencode/dsh 安装会在 install 时按 adapter 迁移：先写原生目录，
   再摘除旧清单中的该 adapter；只有最后一个 adapter 离开且哈希匹配时才删除旧文件。
