@@ -319,10 +319,10 @@ async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
 // 值必须与 Go 侧 context.go 的 InjectionSentinel 逐字一致。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
-// 命令 handler 按 DSH 发现顺序找技能正文：项目 .dsh/skills、项目共享 .agents/skills、
+// 按 DSH 发现顺序找技能正文：项目 .dsh/skills、项目共享 .agents/skills、
 // 用户 DSH 原生 skills，最后是旧用户 .agents/skills 兼容兜底。
-// 插件自带的 DSH 专属技能（`plugins/<host>/skills/`）不在这里：它们没有斜杠命令，
-// 由 apply 内的 ctx.skills.register 交给宿主技能注册表。
+// 插件自带的 DSH 专属技能（`plugins/<host>/skills/`）不在这里，由 apply 内的
+// ctx.skills.register 交给宿主技能注册表。
 // 导出给回归测试直接断言顺序。
 export const skillPaths = (root, skill) => {
   const paths = [
@@ -994,88 +994,4 @@ export function apply(ctx, config) {
     }
   });
 
-  // dsh-commands 的返回值只进 UI 流程节点，不产生模型消息；但 handler 拿到的
-  // invocation.agent 自带 followup()——入 next-turn inbox 并唤醒回合。这里用它把技能正文
-  // 投为 user message，让命令执行与「正文即 prompt」的原版语义一致：菜单选中或直接输入
-  // /specrune-next → 正文注入 → 模型按路由表行动。
-  //
-  // 与技能手势不冲突：命令先拦截该行，手势只在未命中命令时兜底。正文的查找顺序见
-// readSkillBody——项目 .dsh/.agents 优先，用户 DSH 原生目录优先，旧 ~/.agents 兜底。
-  //
-  // 已知代价：followup 是宿主内部 API，绕过附件准入链——本命令只投纯文本正文，无可准入
-  // 内容；宿主升级若改此 API，症状是命令返回成功但模型无反应。
-  const SPECRUNE_COMMANDS = [
-    {
-      name: "specrune-start",
-      description: "Start a SpecRune session — load context, pick or resume a task",
-      skill: "specrune-next",
-    },
-    {
-      name: "specrune-next",
-      description: "Pick up the bound task at the right workflow step",
-      skill: "specrune-next",
-    },
-    {
-      name: "specrune-finish-work",
-      description: "Wrap up — spec update, commit check, archive, session record",
-      skill: "specrune-finish-work",
-    },
-  ];
-
-  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，找不到返回 null。 */
-  const readSkillBody = (root, skill) => {
-    const file = skillPaths(root, skill).find((path) => existsSync(path));
-    if (file === undefined) return null;
-    const parts = readFileSync(file, "utf8").split(/^---\s*$/m);
-    return parts.length >= 3 ? parts.slice(2).join("---").trim() : null;
-  };
-
-  ctx.inject?.(["commands"], (inner) => {
-    for (const cmd of SPECRUNE_COMMANDS) {
-      try {
-        inner.commands.register({
-          name: cmd.name,
-          description: cmd.description,
-          async handler(invocation) {
-            const agent = invocation?.agent;
-            const session = agent?.session;
-            const root = repoRootFor(session);
-            const body = root === undefined ? null : readSkillBody(root, cmd.skill || cmd.name);
-            if (body === null) {
-              // 两种失败分开说：没项目要查目录，有项目缺文件要查文件。
-              // 合成一句「需要 SpecRune 项目」会让第二种情况去查错方向。
-              const cwd = sessionCwd(session);
-              return {
-                kind: "error",
-                text:
-                  root === undefined
-                    ? `specrune: /${cmd.name} 需要 SpecRune 项目——` +
-                      `会话目录 ${cwd ?? "(未知)"} 向上找不到 .specrune/workflow.md。`
-                    : `specrune: /${cmd.name} 找不到技能正文——所有候选路径都不存在或缺 frontmatter：` +
-                      skillPaths(root, cmd.skill || cmd.name).join("、"),
-              };
-            }
-            agent.followup({
-              id: `specrune-cmd-${cmd.name}-${Date.now().toString(36)}`,
-              role: "user",
-              content: [{ type: "text", text: body }],
-              // source 与技能手势注入的同形（skill-invocation），下游工具能把它识别为
-              // 指令注入而非用户原话。
-              source: { kind: "skill-invocation", name: cmd.name, form: "instructions" },
-            });
-            return {
-              kind: "success",
-              text: `/${cmd.name} 已注入本轮（${Buffer.byteLength(body, "utf8")} 字节工作流指令）`,
-            };
-          },
-        });
-      } catch (err) {
-        // 同 provider：命令是可选能力，注册失败只告警。
-        ctx.logger?.warn?.(`specrune: 命令 ${cmd.name} 注册失败：${err?.message || err}`);
-      }
-    }
-    ctx.logger?.info?.(
-      `specrune: 工作流命令已注册（${SPECRUNE_COMMANDS.map((c) => c.name).join(", ")}）`,
-    );
-  });
 }
