@@ -315,7 +315,7 @@ inline checks, and hosts that cannot start the two sub-agents concurrently keep
 the single-check path above; never run two lenses sequentially and call it
 parallel.
 Never ask the user: after activation the loop runs to green. Three red rounds are a strategy checkpoint, not a
-handoff: re-read prd.md, the specs and the ledger, load specrune-break-loop,
+handoff: re-read prd.md, the specs and the ledger, load specrune-retro,
 change the approach, then continue with fresh rounds. Only a hard deadlock —
 contradictory acceptance criteria or a missing credential/permission — ends the
 run: record the evidence in review.md and the session record and report it;

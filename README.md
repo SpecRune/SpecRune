@@ -162,7 +162,7 @@ flowchart LR
     U3["「继续推进当前任务」"] --> A3["before-dev → 实现 → 独立检查 → finish-work"]
     U4["「初始化 SpecRune」/「生成项目 spec」"] --> A4["specrune-setup<br/>仅用户显式发起"]
     U5["「检查规范」/「把这条记进 spec」"] --> A5["specrune-spec-health / specrune-update-spec"]
-    U6["「打开看板」/「复盘这个问题」"] --> A6["specrune-board / specrune-break-loop / specrune-meta"]
+    U6["「打开看板」/「复盘这个问题」"] --> A6["specrune-board / specrune-retro / specrune-meta"]
     U7["使用宿主原生技能入口，或直接说需求"] --> A7[specrune-* 技能]
     U8["项目根放 .specrune-disabled"] --> A8[关闭自动注入；删除即恢复]
 ```

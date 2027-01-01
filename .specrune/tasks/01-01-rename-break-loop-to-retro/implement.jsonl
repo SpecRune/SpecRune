@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/guides/skill-docs-package.md", "reason": "技能命名、description 与改名迁移覆盖全部安装落位的契约"}
+{"file": ".specrune/spec/skills-commands.md", "reason": "技能安装模式、安装落点与清单管理约定"}
+{"file": ".specrune/spec/cli-commands.md", "reason": "迁移条目、退役技能清理与 safe-file-delete 的判定契约"}
+{"file": ".specrune/spec/workflow-surface-consistency.md", "reason": "工作流模板、技能与规范之间引用一致性的约束"}

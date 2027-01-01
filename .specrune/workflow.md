@@ -438,7 +438,7 @@ parallel.
 Never ask the user: after activation the loop runs to green. Three red rounds
 are a **strategy checkpoint**, not a handoff — if round 3 is still red, stop
 repeating the same approach: re-read `prd.md`, the specs and the ledger, load
-`specrune-break-loop`, change the approach (rollback a wrong shape, add missing
+`specrune-retro`, change the approach (rollback a wrong shape, add missing
 context to the manifests), then continue with fresh rounds. Only a hard deadlock —
 contradictory acceptance criteria or a missing credential/permission — ends the
 run: record the evidence in `review.md` and the session record and report it;

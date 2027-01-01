@@ -1,9 +1,9 @@
 ---
-name: specrune-break-loop
-description: Deep post-mortem of a fixed bug so its class stops recurring. Use after fixing a stubborn bug, when the same bug came back, or to analyze why earlier fixes failed.
+name: specrune-retro
+description: Review a fixed bug to find why it happened and prevent it from happening again. Use after fixing a stubborn or recurring bug, or to analyze why earlier fixes failed.
 ---
 
-# specrune-break-loop
+# specrune-retro
 
 > **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill.
 
