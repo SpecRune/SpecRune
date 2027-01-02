@@ -984,11 +984,14 @@ test("J. 归档须核对本次结果和预期内容，仅跨设备时允许目�
   }
   const beforeDevices = archive.split(/same device|device IDs differ/i)[0];
   assert.match(beforeDevices, /this session.*authorized.*successful JSON.*stop writes/i);
+  assert.match(beforeDevices, /show both device IDs, inodes and birth times side by side.*compare the device IDs first/i);
   assert.match(beforeDevices, /on every device.*expected `task\.json`.*in memory.*pre-archive snapshot.*never edit/i);
   assert.match(beforeDevices, /`status` must change from `done` to `completed` or stay `completed`/);
   assert.match(beforeDevices, /both states.*`completedAt` was missing, `null` or blank.*local date.*archive command ran.*YYYY-MM-DD/i);
   assert.match(beforeDevices, /otherwise require its original value/i);
-  assert.match(beforeDevices, /parsed `task\.json`.*expected values.*JSON formatting and key order/i);
+  assert.match(beforeDevices, /deep-compare the parsed `task\.json`.*expected values.*JSON formatting and key order/i);
+  assert.match(beforeDevices, /show expected vs actual `completedAt`/i);
+  assert.match(beforeDevices, /list every differing field path.*nested fields.*require an empty diff/i);
   assert.match(beforeDevices, /other fields.*`instance_id`.*absence.*other files and history must match exactly/i);
   assert.match(archive, /same device.*original directory ID.*stop.*inode.*birth time/i);
   assert.match(archive, /device IDs differ.*accept.*all other checks pass.*expected contents.*history/i);
