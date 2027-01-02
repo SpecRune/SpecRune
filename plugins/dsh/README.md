@@ -69,6 +69,12 @@ remove specrune-panel`（或 `pnpm remove`）可把它从 profile 清掉。备�
 global 层，项目 `.dsh/skills` / `.agents/skills` 或用户 `~/.dsh/skills` 的同名技能会
 覆盖它——这正是「项目可覆盖」的期望语义。
 
+确认激活任务时，除非你要求停用目标，技能会在同一轮创建或复用匹配的 DSH 目标，
+沿用当前对话和所选模型。你可以指定只在本地工作，或限制提交和归档。
+换绑任务、在原路径重建任务或已有其他未完成目标时，技能会停下核对，不沿用原授权。
+用 `/goal` 查看状态，`/goal pause` 暂停。暂停后只能由你用 `/goal resume` 恢复。
+`/goal edit <objective>` 可修改未完成目标，修改本身不会解除暂停。
+
 `specrune-next` / `specrune-finish-work` / `specrune-before-dev` / `specrune-review`
 等共享技能按项目共享 `.agents/skills/`、全局原生 `~/.dsh/skills/` 工作，由 DSH 的原生
 技能入口或自然语言触发；插件不注册 SpecRune 工作流斜杠命令。插件激活时由随包 CLI 自动安装
