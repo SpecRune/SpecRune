@@ -105,6 +105,14 @@ func (a *App) cmdCodexHook(args []string) error {
 			}
 			return state.Block, err
 		})
+		// 观察不能借用独立仓库外的项目，也不能占用面包屑的等待预算。
+		cwd := a.Cwd
+		_, _ = waitCodexHook("workflow.record", codexHookStateBudget, func() (string, error) {
+			if workflowProject(cwd) != root {
+				return "", nil
+			}
+			return "", specrune.RecordWorkflowEvent(root, key, specrune.WorkflowInput{Kind: "active"})
+		})
 	case "SubagentStart":
 		role := strings.TrimPrefix(input.AgentType, "specrune_")
 		text, err = waitCodexHook("context.compile", codexHookCompileBudget, func() (string, error) {
