@@ -29,7 +29,7 @@
 
 原则：**stdlib 能覆盖的一律用 stdlib；stdlib 明显缺失且社区有稳定实现的，直接用成熟库**。关键取舍：stdio 分帧自写（`hook-serve` 桥在用，req:architecture#injection-bridge-process-shape）；命令行参数手写解析器（`flag` 遇到第一个位置参数即停，见 req:core/cli-command-surface#parse-args）；frontmatter YAML 自写子集解析器（只用到注释、标量、缩进嵌套、序列、引号、布尔整数）；跨平台会话读取用内嵌 Node 桥接 `node:sqlite`（保住静态交叉编译与体积，代价是 SQLite 两宿主需 PATH 上的 Node 22.13+，缺失告警并跳过，JSONL 宿主不依赖 Node，见 req:core/sqlite-reader#bridge-contract）；终端样式与交互组件自写（固定 16 色、编号逐行问答，理由见 req:cli-contract#cli-interaction-style）；终端判定用 `x/sys`（唯一入口 `core/internal/ui`，req:core/ui-guidelines#scope-and-boundaries）；JS 语义兼容用 `x/text`；压缩库供读 zstd 会话。第三方 TUI 库已整体退出。
 
-验证：go test ./internal/specrune（依赖与导入面约束断言）。
+验证：go test ./internal/archtest（依赖与导入面约束断言）。
 
 ### 已退役：套接字传输、用户级运行时目录与守护进程形态 {#transport-af-unix-retired} {#runtime-directory-retired}
 
@@ -46,7 +46,7 @@
 - Windows 文件锁的字节范围锁落在文件正文之外（`core/internal/fslock/lock_windows.go`）：持锁期间排障者照常能读锁文件，代价是依赖锁文件长不到 2 GiB；三把锁共用这份实现（契约见 req:upgrade-contract#auto-update-actions 与 req:core/storage-guidelines#ablation-lock）；描述符不用 `f.Fd()` 取的理由同 req:core/ui-guidelines#scope-and-boundaries。
 - 本地 IPC 的残留负担（Unix 套接字崩溃留文件）随 stdio 管道消失。
 
-验证：go test ./internal/fslock ./internal/specrune（锁与平台分支断言）。
+验证：go test ./internal/cli ./internal/fslock（锁与平台分支断言）。
 
 ### M0 前置验证：两条仍被引用的教训 {#m0-prevalidation}
 
@@ -67,7 +67,7 @@
 
 影响面：Go 常量与路径字面量、测试夹具、平台模板、`.gitignore` / `.gitattributes` 生成规则、规格树路径引用同步改写。
 
-验证：go test ./internal/specrune ./internal/cli（旧根识别与路径常量断言）。
+验证：go test ./internal/cli ./internal/project（旧根识别与路径常量断言）。
 
 ---
 
@@ -85,7 +85,7 @@
 - **目录搬迁**：git 仓库优先 `git mv <旧根> .specrune`，失败或非 git 用 `os.Rename`；目标已存在则按 req:engineering#import-existing-merge 合并，不做整目录覆盖。
 - **内部状态子目录**：旧根内部状态目录 → `.specrune/.state/`。
 
-验证：go test ./internal/cli ./internal/specrune（备份、搬迁与合并断言）。
+验证：go test ./internal/cli ./internal/project（备份、搬迁与合并断言）。
 
 ### 已存在 `.specrune` 时的合并策略 {#import-existing-merge}
 
@@ -101,7 +101,7 @@
 - 任务清单：`tasks/**/*.jsonl`（含归档）内旧根 token 整体替换（注入按清单找 spec，旧前缀 = 子代理零上下文且静默）；prd/design/research 不在改写面。
 - 上游遗留名保留在识别面；本工具协议与内部命名已全部 specrune、无兼容层：环境变量与注入哨兵只认新名，不做旧名回退。这些字面量集中在一处，只在 import 识别/迁移/清理链路引用。
 
-验证：go test ./internal/cli ./internal/specrune（规则改写、指针改写与清单 token 替换断言）。
+验证：go test ./internal/cli ./internal/project（规则改写、指针改写与清单 token 替换断言）。
 
 ### `--dry-run` / `--yes` / `--restore` {#import-dry-run-yes-restore}
 
@@ -131,4 +131,4 @@
 
 journal 已由 req:sessions-memory#journal-to-session-conversion 一次性迁移为逐会话记录、运行期不再追加写入（req:sessions-memory#read-side-single-generation），该 `merge=union` 规则失去对象。**本工具不再向 `.gitattributes` 分发任何规则**：`init`（fresh）本就不写；`import`（两条路径）与 `update` 把根 `.gitattributes` 里已废弃的 journal 规则连同本工具曾整块追加的注释一起撤除，文件被清空到只剩空白时删除该文件；幂等，无文件或无规则时空转；迁移改写旧根引用之外一并撤除该规则。用户自己写的其它规则不受影响。
 
-验证：go test ./internal/specrune（`TestRemoveJournalMergeRule`）。
+验证：go test ./internal/project（`TestRemoveJournalMergeRule`）。

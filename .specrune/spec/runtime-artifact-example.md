@@ -65,4 +65,4 @@
   差点把「缺陷存在」误判成「缺陷不存在」。移开、跑检查、移回必须在**同一条命令**内
   完成。
 
-验证：go test ./internal/specrune（`path-example` 判据⑤的 gitignore 匹配器用例）。
+验证：go test ./internal/cli（`path-example` 判据⑤的 gitignore 匹配器用例）。

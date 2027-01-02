@@ -70,7 +70,7 @@ spec 更新检查点。`before-dev` 用 `--terms` 对齐已有拼法，`review` 
 
 形态取「块内一行 + 旧块墓碑」而非外挂数据结构：正文本身是权威，取代关系必须**就地**可读。
 
-验证：go test ./internal/specrune（`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`）。
+验证：go test ./internal/cli（`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`）。
 
 ## 校验与错误矩阵 {#write-time-validation}
 
@@ -84,7 +84,7 @@ spec 更新检查点。`before-dev` 用 `--terms` 对齐已有拼法，`review` 
 「死指针拦截」——这落在 req:consistency#check-scope-classes 的 anchor-ref 校验面上，
 不新增闸门类别。链的语义需要跨块全局分析或语义裁决，见「非目标」。
 
-验证：go test ./internal/specrune（取代行 anchor-ref 正负例断言）。
+验证：go test ./internal/spec（取代行 anchor-ref 正负例断言）。
 
 ## 非目标 {#write-time-non-goals}
 
@@ -101,11 +101,11 @@ spec 更新检查点。`before-dev` 用 `--terms` 对齐已有拼法，`review` 
 - **取代行负例**：`core/internal/spec/speccheck_test.go` 的
   `TestSupersedesLineAnchorIsChecked`——夹具里 `取代：req:<file>#<slug>` 指向不存在的锚点
   必须报 `anchor-ref`，指向存在的不得报（负例 + 正例）。
-- **技能 ↔ 规范一致**：`core/internal/specrune/speccheck_gate_test.go` 的
+- **技能 ↔ 规范一致**：`core/internal/cli/speccheck_gate_test.go` 的
   `TestSpecCheckGateWriteTimeConflictConventionMatchesSkill` 断言 update-spec 技能源含
   写入前检索步骤（`session log --grep`）与 `取代：` 形态，且本文件真实含
   `{#write-time-contract}`、`{#write-time-non-goals}` 等锚点与检索命令。
 - **技能副本一致**：同文件的 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 锁
   `.agents/skills/**` 与嵌入源逐字节一致（改技能必须同步安装副本）。
 
-验证：go test ./internal/specrune（`TestSupersedesLineAnchorIsChecked`、`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。
+验证：go test ./internal/cli ./internal/spec（`TestSupersedesLineAnchorIsChecked`、`TestSpecCheckGateWriteTimeConflictConventionMatchesSkill`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。

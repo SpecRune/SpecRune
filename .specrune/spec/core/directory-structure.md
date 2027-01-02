@@ -12,31 +12,31 @@
 
 CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在 `internal/cli/`，不新增第二个 main 包。宿主 spawn 的永远应是同一个二进制，避免旧子进程和协议解析失败。
 
-验证：go test ./internal/specrune（单 main 包与入口路径断言）。
+验证：go test ./internal/cli（单 main 包与入口路径断言）。
 
 ## internal 包职责 {#internal-packages}
 
-包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `install`（技能/嵌入资产安装、清单剪枝、迁移与自动升级）、`project`（init 脚手架、旧根迁移、导入备份、消融事务与 monorepo 探测）、`doctor`（体检与提示面统计）、`specrune`（只剩任务/会话生命周期的跨上下文编排包装）、`task`、`workflow`、`session`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，`project → install` 是两者间唯一方向，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
+包按职责分层：`cli` 只做命令入口/参数/输出与跨上下文编排装配，业务下沉到 9 个上下文包：`disk`（路径常量/原子 IO/平台探测）、`config`（配置与任务钩子）、`spec`（活规格解析与引用校验）、`task`（任务状态机/文档/清单）、`workflow`（模板/绑定/回执/账本）、`session`（会话身份/记录/上下文编译/快照）、`install`（技能/嵌入资产安装——技能正文由 `install/assets` 内嵌——清单剪枝、迁移与自动升级）、`project`（init 脚手架、旧根迁移、导入备份、消融事务与 monorepo 探测）、`doctor`（体检与提示面统计），以及 `decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，`project → install` 是两者间唯一方向，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
 
-验证：go test ./internal/specrune（导入方向允许表断言）。
+验证：go test ./internal/archtest（导入方向允许表断言）。
 
 ## 平台分支文件 {#platform-files}
 
 跨平台差异用后缀分文件（`*_unix.go` / `*_windows.go` 或 build tag）而不是同一文件里的运行时分支。stdio 注入链三平台一致，不需要平台分支。
 
-验证：go test ./internal/specrune ./internal/fslock（平台分支文件与构建约束断言）。
+验证：go test ./internal/cli ./internal/fslock（平台分支文件与构建约束断言）。
 
 ## 运行时落盘位置 {#runtime-paths}
 
 机器本地运行态只落在仓库内 `.specrune/.runtime/` 与 `.specrune/.state/`，不要引入仓库外的资源路径。判据是**清空后能否重建**：能重建的放 `.runtime/`（会话指针、短 TTL 票据），不能重建的证据放 `.state/`（快照与索引等）。不要用“谁写的”判断。历史快照是排查证据，清 runtime 不应毁掉它。路径常量与生成逻辑以 `core/internal/disk/paths.go` 和 `core/internal/session/snapshot.go` 为准；`.state/`/`.runtime/` 内容由 `.specrune/.gitignore` 忽略。
 
-验证：go test ./internal/specrune（运行时落盘位置与可重建判据断言）。
+验证：go test ./internal/cli ./internal/install（运行时落盘位置与可重建判据断言）。
 
 ### 改元数据根常量是结构性变更 {#metadata-root-constant}
 
 改 `DirWorkflow` 这类根常量必须与全仓字面量、本仓目录迁移和二进制重建原子完成，否则规格闸门/CLI 会读写错的根。运行时指针保存仓库相对路径，迁移后要重写；先重建再 dogfood；统一迁移入口为 `specrune import`。
 
-验证：go test ./internal/specrune ./internal/cli（元数据根常量与迁移入口断言）。
+验证：go test ./internal/cli ./internal/project（元数据根常量与迁移入口断言）。
 
 ## 技能落点与受管边界 {#skills-landing}
 

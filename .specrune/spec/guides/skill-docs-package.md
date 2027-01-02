@@ -22,8 +22,8 @@
 
 ## 校验与守护
 
-结构守护覆盖：description 体积/格式与触发词、references 存在且一层、正文行数与预算、安装副本与嵌入源一致、宿主不重新产出或注册工作流命令、改名迁移覆盖全部落位、子代理模板加载角色技能、嵌入文本不含源仓库路径。具体测试名与判定细节以 `core/internal/specrune` 的 agent-text/技能测试和 `doctor` 为准；结构断言不保证真模型一定会唤醒技能。
+结构守护覆盖：description 体积/格式与触发词、references 存在且一层、正文行数与预算、安装副本与嵌入源一致、宿主不重新产出或注册工作流命令、改名迁移覆盖全部落位、子代理模板加载角色技能、嵌入文本不含源仓库路径。具体测试名与判定细节以 `core/internal/cli` 的 agent-text/技能测试和 `doctor` 为准；结构断言不保证真模型一定会唤醒技能。
 
 ## 验证方式
 
-`验证：go test ./internal/specrune ./internal/install`（技能文本预算、引用、副本一致性与源仓库路径守护，如 `TestSkillCopiesMatchEmbeddedSourceEverywhere`）。
+`验证：go test ./internal/install`（技能文本预算、引用、副本一致性与源仓库路径守护，如 `TestSkillCopiesMatchEmbeddedSourceEverywhere`）。

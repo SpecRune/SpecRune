@@ -32,25 +32,25 @@
 
 **复杂度判据**只数结构不数语义：验收标准节的 checkbox 行数与交付物节的列表行数；缺省阈值验收 > 5、交付物 > 3 即判定超限，可被 `task.json.meta.decompose_threshold`（形如 `5/3`）覆盖，写坏退回缺省；标题不存在或内容不是列表 → 计 0、不报错（格式自由不能误拦，代价是压扁验收可绕过阈值，由强制理由与落盘审计兜住）。
 
-验证：go test ./internal/specrune ./internal/cli（阈值判定、字段读写与旧任务兼容断言；`TestOldTaskWithoutNewFieldsBehavesAsBefore`）。
+验证：go test ./internal/cli（阈值判定、字段读写与旧任务兼容断言；`TestOldTaskWithoutNewFieldsBehavesAsBefore`）。
 
 #### `task start` 闸门 {#task-decomposition-gate}
 
 按顺序判定，第一条命中即生效：① 已有子任务 → 放行（父做规划不做实现）；② `decompose_reason` 非空 → 放行；③ 超阈值 → 拒，列出超出信号与各自阈值，给「拆分 / 不拆」两条可执行路径；④ 其余 → 拒，只说要先写不拆理由并给具体命令。位置：仓库定位之后（要读任务目录）、会话绑定之前（被拒的 start 不得留指针、不得翻状态）。拒绝是普通 error（退出码 1）不是用法错；`--allow-empty-context` 与本闸门正交。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskStartDecompositionGateFourBranches`、`TestTaskStartDecompositionGateLeavesNoSideEffects`）。
+验证：go test ./internal/cli（`TestTaskStartDecompositionGateFourBranches`、`TestTaskStartDecompositionGateLeavesNoSideEffects`）。
 
 #### `task next` 取活 {#task-next-contract}
 
 形态 `specrune task next [<父任务>] [--json]`；无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己）。可开工 ⇔ 处于在手工作状态 ∧ `depends_on` 全部满足（req:task-decomposition#dep-satisfied）∧ 父任务未终结。输出按子任务顺序稳定排序，`--json` 形状为父引用、ready、blocked（含 waitingOn）与 warnings 三段。依赖指向不存在或跨父的任务 → 忽略该依赖并告警（不因脏数据让 agent 卡死），同时由校验硬报。纯读命令：不绑会话、不翻状态、不自动 start（隐式副作用会让 agent 无法控制节奏）。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`）。
+验证：go test ./internal/cli（`TestTaskNextListsOnlyReady`、`TestTaskNextWarnsOnDanglingDependency`）。
 
 #### 依赖满足的判据 {#dep-satisfied}
 
 依赖满足 ⇔ 依赖方处于终态（completed / done）。`canceled` 不满足：放弃的切片不算做完，后继依赖它的任务应被人看见并重新判定。这与父任务进度把已归档 canceled 计为完成是两条不同的谓词（前者答能不能往下做，后者答进度条显示多少，req:task-lifecycle#cancel-known-limits 不因此改变）。
 
-验证：go test ./internal/specrune（`TestNextSubtasksDependencyCompleted`、`TestNextSubtasksCanceledDependencyBlocks`）。
+验证：go test ./internal/cli（`TestNextSubtasksDependencyCompleted`、`TestNextSubtasksCanceledDependencyBlocks`）。
 
 #### 父任务 `finish` 闸门 {#task-parent-finish-gate}
 
@@ -62,13 +62,13 @@
 
 指向的任务目录在活跃树里不存在 → problem；指向的不是同一父的兄弟 → problem；依赖成环（DFS，带环路径如 `a -> b -> a`） → problem。悬空边与跨父边不进邻接表（各有自己的条款，混进去只会让环路径出现不存在的节点）。
 
-验证：go test ./internal/specrune ./internal/cli（`TestDependencyProblems`、`TestFindDependencyCycle`、`TestTaskValidateDependencyClauses`）。
+验证：go test ./internal/cli（`TestDependencyProblems`、`TestFindDependencyCycle`、`TestTaskValidateDependencyClauses`）。
 
 ### 重命名与兼容 {#decomposition-compat}
 
 重命名的反向引用重写必须把 `depends_on` 与子任务链接进同一个循环——漏掉它，重命名后依赖静默悬空，校验报「依赖不存在」而没有任何东西提示是重命名造成的；这是本机制最容易漏的一处，单独钉住。盘格式只增字段、不改既有键语义，无版本号提升，不做存量迁移。回滚：新字段读侧按空值兜底；闸门误拦严重时调大阈值（如 `9999/9999`）即热关闭硬阈值层，引导层仍生效。
 
-验证：go test ./internal/specrune（`rename_test.go` 的重命名后依赖仍指向新目录名断言）。
+验证：go test ./internal/cli（`rename_test.go` 的重命名后依赖仍指向新目录名断言）。
 
 ### 正例 / 基例 / 反例 {#decomposition-examples}
 
@@ -86,9 +86,9 @@
 
 ### 守护机制 {#decomposition-guard}
 
-- `core/internal/specrune/decompose_test.go`：标题缺失计 0、checkbox 与普通列表区分、阈值覆盖与写坏退回缺省、依赖满足对 canceled 返回 false、取活的 ready / blocked / 脏依赖告警、环路径。
-- `core/internal/specrune/rename_test.go`：重命名后 `depends_on` 指向新目录名。
+- `core/internal/cli/decompose_test.go`：标题缺失计 0、checkbox 与普通列表区分、阈值覆盖与写坏退回缺省、依赖满足对 canceled 返回 false、取活的 ready / blocked / 脏依赖告警、环路径。
+- `core/internal/cli/rename_test.go`：重命名后 `depends_on` 指向新目录名。
 - `core/internal/cli/task_decompose_test.go`：四条 start 闸门分支、`set-decompose` 空理由与 requireRepo 之前校验、`task next` 文本与 `--json` 形状、父任务 finish 闸门与 `--force` 的 bypassed、校验三条条款退出码、老任务目录行为不变。
 - `core/internal/cli/json_style_test.go` 的检查点表逐条登记新增 `--json` 出口。
 
-验证：go test ./internal/specrune ./internal/cli（`TestTaskStartDecompositionGateFourBranches`、`TestTaskSetDecomposeWritesReason`、`TestTaskNextListsOnlyReady`、`TestTaskFinishParentGate`、`TestTaskValidateDependencyClauses`、`TestFindDependencyCycle`）。
+验证：go test ./internal/cli（`TestTaskStartDecompositionGateFourBranches`、`TestTaskSetDecomposeWritesReason`、`TestTaskNextListsOnlyReady`、`TestTaskFinishParentGate`、`TestTaskValidateDependencyClauses`、`TestFindDependencyCycle`）。

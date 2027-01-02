@@ -5,7 +5,7 @@
 
 ## 技能安装模式与 `skills` 子命令 {#skills-install-modes}
 
-验证：go test ./internal/cli ./internal/specrune（`skills` 安装模式与落点断言）。
+验证：go test ./internal/cli ./internal/install（`skills` 安装模式与落点断言）。
 
 ### 两种模式 {#skills-two-modes}
 
@@ -112,7 +112,7 @@ node --test plugins/dsh/test/auto-install-skills.test.mjs（自动安装参数�
 - **输出**：逐文件说明走 `warnings[]`，点名「落点/技能/文件」。`doctor` 只是把落后
   的副本报成「落后」并给刷新出路（不叫不可用、不报漂移）；与漂移并存时分开点名。
 
-验证：go test ./internal/specrune ./internal/cli（副本逐文件刷新与基线证据断言）。
+验证：go test ./internal/cli ./internal/install（副本逐文件刷新与基线证据断言）。
 
 ### `migrate` 的先写后删 {#skills-migrate-contract}
 
@@ -149,4 +149,4 @@ node --test plugins/dsh/test/auto-install-skills.test.mjs（自动安装参数�
   reference 引导写用户级配置（不写项目配置、不把 `api_key` 落进仓库或对话），已启用则
   只复述并跳过。
 
-验证：go test ./internal/cli ./internal/specrune（禁用标记、旧副本清理、setup explicit-only 与交互/幂等断言）。
+验证：go test ./internal/cli ./internal/install ./internal/doctor（禁用标记、旧副本清理、setup explicit-only 与交互/幂等断言）。

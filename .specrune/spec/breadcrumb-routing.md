@@ -5,7 +5,7 @@
 
 ## 面包屑路由层：块内容要能驱动 step、唤醒 skill {#breadcrumb-routing}
 
-验证：go test ./internal/specrune（`workflow_test.go` 面包屑块内容断言）。
+验证：go test ./internal/cli（`workflow_test.go` 面包屑块内容断言）。
 
 
 
@@ -233,9 +233,9 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 > **2026-10-21 更新（A 级冲突收口）。** 原文此处给的是 `set-status in_progress` +
 
-> `task start` **两条都要**，理由是「`recordStartState` 只翻 `planning`」。该前提已不成立：
+> `task start` **两条都要**，理由是「`task.RecordStartState` 只翻 `planning`」。该前提已不成立：
 
-> `recordStartState` 增加了 `canceled → in_progress` 分支并自动追加留痕
+> `task.RecordStartState` 增加了 `canceled → in_progress` 分支并自动追加留痕
 
 > （req:task-workflow#start-revives-contract R1/R2）。**为什么当初判错**见
 
@@ -265,7 +265,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 
 
-`core/internal/project/scaffold.go` 的 `DefaultWorkflowMD()` 与
+`core/internal/workflow/workflowtemplates.go` 的 `DefaultWorkflowMD()` 与
 
 `.specrune/workflow.md` 安装副本**必须逐字一致**——新装走模板、存量走文件，
 
@@ -289,7 +289,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 命中时不落盘。tdd 项目只补 tdd 自己的块，不注入 native 的 inline / mixed 块。
 
-验证：go test ./internal/specrune ./internal/cli（R1–R8 逐条断言：skill 名、step id、task finish、completed 判断规则、canceled 块、每块行数、双份同步、sync 幂等）。
+验证：go test ./internal/cli（R1–R8 逐条断言：skill 名、step id、task finish、completed 判断规则、canceled 块、每块行数、双份同步、sync 幂等）。
 
 
 
@@ -310,7 +310,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 入口只提示读取当前项目 `.specrune/workflow.md`；`completed` 块由该文件提供，
 因此用户修改项目流程后不会留下第二份旧路由。入口通用性由流程一致性测试守护。
 
-验证：go test ./internal/specrune（流程一致性测试）。
+验证：go test ./internal/project（流程一致性测试）。
 
 
 
@@ -338,7 +338,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 
 
-- `internal/specrune/workflow_test.go`：逐块断言 skill 名 / step id 存在，
+- `internal/cli/workflow_test.go`：逐块断言 skill 名 / step id 存在，
 
   `completed` 块含两条判断规则，`in_progress` 块含 `task finish`，
 
@@ -352,4 +352,4 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
   只测「块里有没有这个词」不够——要断言渲染出来的**产物**含它。
 
-验证：go test ./internal/specrune（`workflow_test.go` 逐块断言与 `terminal_reachable_test.go`）。
+验证：go test ./internal/cli（`workflow_test.go` 逐块断言与 `terminal_reachable_test.go`）。

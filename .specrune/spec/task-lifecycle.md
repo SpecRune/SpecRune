@@ -17,7 +17,7 @@
 - 安装副本随模板同提交更新（本仓 `.specrune/workflow.md` 由 native 模板生成）。
 - req:architecture#disk-key-contract 的「空串守卫保持现状」与本节冲突时以本节为准；req:architecture#disk-key-case-mapping 原文不回改。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskCreateSlugRequired` 与引导面示例断言）。
+验证：go test ./internal/cli（`TestTaskCreateSlugRequired` 与引导面示例断言）。
 
 ### 非目标 {#slug-explicit-non-goals}
 
@@ -65,7 +65,7 @@
 - 缺值 / 空值 / 纯空白值 → 用法错 2；键名含 `=` → 用法错 2（`K=V` 是 `task create --meta` 的形态）。错误文本一次说清键与值是两个独立参数并点明 `K=V` 属 create 形态（req:cli-contract#cli-discovery-contract）。
 - 校验一律放在仓库定位之前（与 set-status 同纪律）：用法错误必须退出码 2，不能被环境错误抢答。值本身含 `=` 合法，只有键名不许带。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskSetStatusCanceledUnbindsWithoutCompleting`、`TestTaskArchivePreservesCanceled`、`TestMyTasksExcludesCanceledAndCompleted`、`TestSetMetaRejectsAmbiguousForms`）。
+验证：go test ./internal/cli（`TestTaskSetStatusCanceledUnbindsWithoutCompleting`、`TestTaskArchivePreservesCanceled`、`TestMyTasksExcludesCanceledAndCompleted`、`TestSetMetaRejectsAmbiguousForms`）。
 
 ### 已知边界 {#cancel-known-limits}
 
@@ -112,7 +112,7 @@
 
 **首次完成日期不可变**：三个写入方（`FinishTask`、`ArchiveTask`、`SetTaskStatus`）统一为仅当完成日期缺失或为空时才写今天；终态回退到 in_progress 时仍置空（可逆优先），因此「完成 → 回退 → 再完成」得到新日期。
 
-验证：go test ./internal/specrune ./internal/cli（`TestFinishMakesCompletedBreadcrumbReachable`、`terminal_reachable_test.go` 与 `status_predicate_test.go`）。
+验证：go test ./internal/cli ./internal/task（`TestFinishMakesCompletedBreadcrumbReachable`、`terminal_reachable_test.go` 与 `status_predicate_test.go`）。
 
 ### 已知边界 {#terminal-known-limits}
 
@@ -128,9 +128,9 @@
 
 ### 守护机制 {#terminal-guard}
 
-三个谓词的反差靠断言钉住（两边都不报错）；**端到端注入断言是最关键一条**：`task finish` 后必须断言状态派发返回 completed **且**面包屑产出 completed 块正文——只测函数返回值等于重犯缺陷（函数返回正确但注入仍是 no_task），落在 `core/internal/specrune/terminal_reachable_test.go`；完成日期不可变回归（finish 两次、finish 后 archive、已带日期直接 archive 三者保持首次值）；`set-status done` 退出码 2 且错误文本列四值不含 done；老仓库 `status: "done"` 读成 completed、父任务进度计数不倒退；写盘失败分支（`core/internal/task/finish.go`、`core/internal/task/archive.go`、`core/internal/task/ops.go`）已实现但**没有自动化测试**（跨平台造不出写失败，chmod 在 Windows 不阻止写入，假绿比没测更坏），此缺口显式记下，要补得先给写入层加接缝。
+三个谓词的反差靠断言钉住（两边都不报错）；**端到端注入断言是最关键一条**：`task finish` 后必须断言状态派发返回 completed **且**面包屑产出 completed 块正文——只测函数返回值等于重犯缺陷（函数返回正确但注入仍是 no_task），落在 `core/internal/cli/terminal_reachable_test.go`；完成日期不可变回归（finish 两次、finish 后 archive、已带日期直接 archive 三者保持首次值）；`set-status done` 退出码 2 且错误文本列四值不含 done；老仓库 `status: "done"` 读成 completed、父任务进度计数不倒退；写盘失败分支（`core/internal/task/finish.go`、`core/internal/task/archive.go`、`core/internal/task/ops.go`）已实现但**没有自动化测试**（跨平台造不出写失败，chmod 在 Windows 不阻止写入，假绿比没测更坏），此缺口显式记下，要补得先给写入层加接缝。
 
-验证：go test ./internal/specrune ./internal/cli（`terminal_reachable_test.go`、`status_predicate_test.go`）。
+验证：go test ./internal/cli ./internal/task（`terminal_reachable_test.go`、`status_predicate_test.go`）。
 
 ## 收尾提交随任务 PR 落地 {#wrapup-rides-the-pr}
 
@@ -143,7 +143,7 @@
 - **归档提醒**：任务有 `meta.pr_ref` 时不提示 `task tracker push`（issue 由 PR body 的 `Closes` 在合并时关闭，收尾时远端必然还开着）。
 - **工作流文本**：`workflow.md` 的 Phase 3 与收尾技能必须写出上述顺序；没有远端 / PR 流程的项目省略 push 与开 PR，收尾提交仍在任务分支上。
 
-验证：go test ./internal/cli ./internal/specrune（归档分支拒绝与记录 Pending 断言）。
+验证：go test ./internal/cli（归档分支拒绝与记录 Pending 断言）。
 
 ### 已知边界 {#wrapup-known-limits}
 

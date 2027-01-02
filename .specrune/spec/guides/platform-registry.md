@@ -6,7 +6,7 @@
 
 CLI 负责核心资产：`.specrune/` 骨架、技能共享根、工作流、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`；另保留运行时身份探测（环境变量、shell 票据、可执行路径）和升级时允许取用的安装器 adapter→包名信任白名单。CLI 不应按平台执行安装/卸载/模板落位；宿主运行时 glue 与安装器归 `plugins/` 和各安装器包，安装器共享编排在 `npm/cli/lib/installer-core.mjs`，stage 时复制进插件包 `lib`。插件的安装、卸载、状态命令统一调用整机 CLI 的 `skills install|remove|status --adapter <adapter> --scope <实际 scope>`；project 缺工作流文件时先调 CLI `init`，失败则不写宿主文件。CLI 不在插件包内，安装期解析共享 CLI，只有交互且非 CI 可补装，否则给命令并非零退出，不能半装。首次无参数安装默认 scope 与重复安装/跨 scope 互斥规则由各安装器实现；切 scope 必须先走卸载，不手删宿主目录。DSH 组合包由 DSH 插件管理器管理，不走 npx 安装器白名单。
 
-验证：go test ./internal/specrune ./internal/cli（职责边界与白名单断言）。
+验证：go test ./internal/cli（职责边界与白名单断言）。
 
 ### Pi：扩展由宿主自动发现 {#pi-auto-discovery}
 
@@ -18,7 +18,7 @@ Pi 安装器只落自动发现目录的 extensions/ 与 agents/，不安装 prom
 
 OpenCode 安装器只落插件与 agents/，不安装工作流命令；旧状态登记且未改动的命令由共享安装核心按哈希退休，无状态或用户同目录文件不动。DSH 插件保留宿主桥、技能注册与自带 `specrune-goal`，不注册 `specrune-start` / `specrune-next` / `specrune-finish-work` 命令。共享技能是唯一工作流入口，由宿主原生技能能力或自然语言触发。
 
-验证：node --test plugins/opencode/test/install.test.mjs plugins/dsh/test/package.test.mjs 与 `go test ./internal/specrune`（宿主工作流命令防回归）。
+验证：node --test plugins/opencode/test/install.test.mjs plugins/dsh/test/package.test.mjs 与 `go test ./internal/cli`（宿主工作流命令防回归）。
 
 ### 安装器包名 {#installer-package-names}
 
@@ -30,7 +30,7 @@ OpenCode 安装器只落插件与 agents/，不安装工作流命令；旧状态
 
 `SPECRUNE_PLATFORM` 权威；未设置时按各平台自己的 `*_PROJECT_DIR` 探测（不登记共享兼容别名），再退化到可执行路径点目录名；认不出返回空串，不猜。会话键大小写映射走 `jscompat.LowerCase`，是落盘格式一部分。环境同时出现多个不同身份时拒绝猜测并要求 `--context-key`。
 
-验证：go test ./internal/specrune ./internal/cli（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence` 与优先级断言）。
+验证：go test ./internal/cli（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence` 与优先级断言）。
 
 ## `platforms` 命令 {#platforms-command}
 
@@ -48,8 +48,8 @@ OpenCode 安装器只落插件与 agents/，不安装工作流命令；旧状态
 
 环境身份冲突报错并要求显式 context key；所有探测未命中返回空串且命令明确显示未知；插件未安装不阻止 CLI 识别当前宿主，注入链由插件负责。
 
-验证：go test ./internal/specrune ./internal/cli（环境冲突报错与未知平台空串断言）。
+验证：go test ./internal/cli（环境冲突报错与未知平台空串断言）。
 
 ## 验证方式
 
-`验证：go test ./internal/specrune ./internal/cli`（平台探测优先级、完整大小写映射、环境冲突与 `platforms --json` 测试，如 `TestResolveEffectivePlatformDispatchMatrix`）。
+`验证：go test ./internal/cli`（平台探测优先级、完整大小写映射、环境冲突与 `platforms --json` 测试，如 `TestResolveEffectivePlatformDispatchMatrix`）。

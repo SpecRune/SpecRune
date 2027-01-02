@@ -31,9 +31,9 @@
 | `SPECRUNE_REPO` | `core/internal/cli/cli.go`、`plugins/opencode/src/plugin.ts` | strip-in-test | 仓库根覆盖，优先于向上查找；事故源，测试入口剥离 |
 | `SPECRUNE_ALLOW_HOMEDIR` | `core/internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关 |
 | `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `core/internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
-| `SPECRUNE_DEVELOPER` | `core/internal/specrune/paths.go` 常量、`core/internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖，优先于 `.developer` 文件 |
+| `SPECRUNE_DEVELOPER` | `core/internal/disk/paths.go` 常量、`core/internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖，优先于 `.developer` 文件 |
 | `SPECRUNE_CONTEXT_ID` | 同上 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），优先于宿主原生变量 |
-| `SPECRUNE_PLATFORM` | `core/internal/specrune/platform.go` | propagate | 平台检测覆盖，优先于项目目录探测；会话身份一致性依赖透传 |
+| `SPECRUNE_PLATFORM` | `core/internal/disk/platform.go` | propagate | 平台检测覆盖，优先于项目目录探测；会话身份一致性依赖透传 |
 | `SPECRUNE_AUTO_UPDATE` | `core/internal/cli/autoupdate.go`、`plugins/opencode/src/plugin.ts`、`plugins/pi/src/extension.ts` | propagate | `=0` 关闭项目安装自动跟随升级；升级子进程固定写入 `0` 防递归（req:upgrade-contract#auto-update-contract） |
 | `SPECRUNE_LAUNCHER` | `core/internal/install/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（req:npm/npm-distribution#launcher-contract）；显式信号优先，路径兜底 |
 | `SPECRUNE_NPX_BOOTSTRAP` | `npm/cli/lib/launcher.js` 写、`core/internal/cli/misc.go` 读取 | propagate | npx 引导结果，`init` 据此决定是否再提示全局安装 |
@@ -49,7 +49,7 @@
 | `CODEX_THREAD_ID` | `core/internal/session/active.go`、`core/internal/cli/dispatch.go` | host-native | Codex shell 原生会话身份；只作当前调用信号，不借给子代理推断父任务（req:codex-host#codex-dispatch-consistency） |
 | `MEM_CASE_CORPUS` / `MEM_TIME_CORPUS` / `MEM_ALLOW_ANY_TZ` / `MEM_UTF8_CORPUS` | `core/internal/mem` 测试 | test-only | 语料路径与严格断言开关 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `core/internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌，`GITHUB_TOKEN` 优先（req:upgrade-contract#upgrade-behavior-contract）；测试直接注入 deps 不读真环境 |
-| `*_PROJECT_DIR`（各宿主） | `core/internal/specrune/platform.go` | host-native | 宿主声明项目根的原生变量；表序敏感：优先检查厂商专属变量，共享兼容别名不登记 |
+| `*_PROJECT_DIR`（各宿主） | `core/internal/disk/platform.go` | host-native | 宿主声明项目根的原生变量；表序敏感：优先检查厂商专属变量，共享兼容别名不登记 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `core/internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `core/internal/mem` | host-native | 第三方会话库定位 |
 | `DSH_HOME` | `core/internal/install/skillsinstall.go` | host-native | DSH 数据根；`skills` 未传 `--skills-dir` 时的额外落点定位 |
@@ -126,7 +126,7 @@
 - add / commit 的 pathspec 按存在性与跟踪态过滤（可选工件未生成、源目录未跟踪都不致命），不因单个 pathspec 不匹配整体失败。
 - 未提交且非用户显式选择时，CLI 输出如实说明，文案不预设原因；「已自动提交」文案保留给真实提交。
 
-验证：go test ./internal/cli ./internal/specrune（自动提交报告与 pathspec 过滤断言）。
+验证：go test ./internal/cli（自动提交报告与 pathspec 过滤断言）。
 
 ### 守护机制 {#ipc-payload-guard}
 

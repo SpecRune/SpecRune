@@ -32,7 +32,7 @@
 
 项目与全局 agent 定义仍是角色定义的唯一载体（同名优先级：项目 > 用户 > 内置），文件名即类型名。frontmatter 收敛为两家解析器交集字段的扁平标量（`name` / `description` / `tools` / `model` / `thinking` / `max_turns`，禁用块标量）；正文即 system prompt，必须自带「先编译自己的上下文」这一步：`specrune context compile --role <implement|check|research> --task <ref> --json`，单行 JSON 的 `context` 字段即 curated context、`snapshotId` 记下交了什么；命令失败、CLI 缺失或 `context` 为空时先报缺口、不要靠猜补上下文。research 无任务时走规范目录树概览（req:injection-chain#injection-snapshot 的快照契约不变）。
 
-验证：go test ./internal/cli ./internal/specrune（`TestPiAgentDefinitionsIntersectionFrontmatter`、`TestAgentInstallCopiesMatchPluginSources`、`TestSkillCopiesMatchEmbeddedSourceEverywhere`）。
+验证：go test ./internal/cli ./internal/install（`TestPiAgentDefinitionsIntersectionFrontmatter`、`TestAgentInstallCopiesMatchPluginSources`、`TestSkillCopiesMatchEmbeddedSourceEverywhere`）。
 
 ### 守护机制 {#host-dispatch-guard}
 
@@ -53,7 +53,7 @@
 
 implement / check 子代理在行动前加载各自角色技能；完整契约、主会话点名技能的交接与守护见 req:subagent-dispatch#subagent-skill-loading。
 
-验证：go test ./internal/specrune（`TestSubagentDispatchInjectsRoleSkill`）。
+验证：go test ./internal/cli（`TestSubagentDispatchInjectsRoleSkill`）。
 
 ---
 
@@ -104,4 +104,4 @@ check 子代理只做**一轮** fresh 复审，循环由主会话驱动并自动
 
 四宿主模板与安装副本都必须带这段边界；`specrune-review` 技能保留单 check 的账本格式、候选与 green 规则，fan-out 的视角职责、报告与判定权威在 `phase2-review` R8。
 
-验证：go test ./internal/specrune（`TestReviewSkillSupportsCheckSubagent`）。
+验证：go test ./internal/cli（`TestReviewSkillSupportsCheckSubagent`）。

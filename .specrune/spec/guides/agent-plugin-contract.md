@@ -17,7 +17,7 @@
 「删字段或改语义」时升 major。
 
 **协议版本：`1`**（`core/internal/disk/protocol.go` 的
-`specrune.ProtocolVersion`，唯一来源）。
+`disk.ProtocolVersion`，唯一来源）。
 
 **插件与 CLI 的代际是解耦的**：插件包不再携带 CLI 二进制，两者各自独立升级，
 唯一保证仍是 `protocol == 1`。安装器的自动补装只保证"机器上那份不低于本插件
@@ -33,7 +33,7 @@
 **跨 major 冻结**：插件可以只认自己声明支持的 major。同一 major 内，下面列出的
 命令、字段与错误语义不得删除或改变含义；只允许追加。
 
-验证：go test ./internal/specrune ./internal/cli（协议版本常量与升级规则断言）。
+验证：go test ./internal/cli（协议版本常量与升级规则断言）。
 
 ---
 
@@ -89,7 +89,7 @@
 
 预算触顶只写 stderr 告警，不改 stdout 契约与退出码。
 
-验证：go test ./internal/cli ./internal/specrune（context 与 compile 稳定字段断言）。
+验证：go test ./internal/cli（context 与 compile 稳定字段断言）。
 
 ### `task` / `session` / `mem` / `specs` 的稳定字段 {#group-fields}
 
@@ -203,14 +203,14 @@
 |---|---|
 | `doctor --json` 带 `protocol == 1` | `core/internal/cli/` 的 `TestDoctorJSONReportsProtocol` |
 | 成功帧与错误帧都带 `protocol` | `core/internal/cli/` 的 `TestHookServeFramesCarryProtocol` |
-| 本文包含当前协议版本与关键命令名 | `core/internal/specrune/` 的 `TestProtocolContractDocument` |
+| 本文包含当前协议版本与关键命令名 | `core/internal/cli/` 的 `TestProtocolContractDocument` |
 | 常量被误改时文档守卫变红 | 同上：版本号从 `ProtocolVersion` 派生，不写死在测试里 |
 | 帧字段被删时桥测试变红 | 同上桥测试按 JSON 键断言，不按 Go 字段断言 |
 
 **变异验证**：删掉 `hookResponse` 的 `Protocol` 字段或本文的一条命令行，对应测试
 必须变红；恢复后全绿。只在文档改数字、不改常量同样会红——两者共用一个来源。
 
-验证：go test ./internal/specrune ./internal/cli（本文契约测试锚点表所列断言）；node --test plugins/*/test/*.test.mjs（跨侧行为测试）。
+验证：go test ./internal/cli（本文契约测试锚点表所列断言）；node --test plugins/*/test/*.test.mjs（跨侧行为测试）。
 
 ## 宿主上报工作进度 {#host-progress}
 

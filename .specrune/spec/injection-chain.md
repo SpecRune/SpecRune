@@ -14,7 +14,7 @@
 
 规范文件可有 frontmatter（`scope` / `globs` / `tags` / `priority` / `always`），但它只展示、不参与注入选择——缺失时按路径推导兜底，与上游一致（曾规划的自动匹配经核查上游没有，已裁决不做）。
 
-验证：go test ./internal/specrune ./internal/cli（清单物化、产物顺序、研究导航与零条目门控断言）。
+验证：go test ./internal/cli（清单物化、产物顺序、研究导航与零条目门控断言）。
 
 ### 任务状态机与显式绑定 {#task-state-machine-binding}
 
@@ -27,7 +27,7 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 
 上游多个 issue（跨嵌套继承、fallback 误绑定、静默覆盖、多 worktree 冲突）全部源自「靠会话身份推断 active 任务」；本方案取消 fallback 与一切猜测路径，解析不出就明确返回无活跃任务。
 
-验证：go test ./internal/specrune ./internal/cli（会话身份三通道、冲突报错与 worktree 隔离断言）。
+验证：go test ./internal/cli（会话身份三通道、冲突报错与 worktree 隔离断言）。
 
 ### 注入管线与硬约束 {#injection-pipeline-hard-constraints}
 
@@ -38,7 +38,7 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 5. **不污染用户可见输入**：禁止改写 bash 命令传递上下文标识，改用扩展侧内存键与核心侧会话表。
 6. **单实现**：上下文编译只存在于 Go 一处，TS 侧不含业务逻辑。
 
-验证：go test ./internal/specrune ./internal/cli（稳定段不变、幂等哨兵与预算分档断言）；node --test plugins/dsh/test/volatile-context.test.mjs。
+验证：go test ./internal/cli（稳定段不变、幂等哨兵与预算分档断言）；node --test plugins/dsh/test/volatile-context.test.mjs。
 
 ### 注入快照（可观测性） {#injection-snapshot}
 
@@ -48,13 +48,13 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 
 **快照读取**由 `specrune snapshot diff` 与 fork 直读 `.state/` 承担（上游完全缺失：注入过程是黑盒）。除子代理快照外，逐轮注入的稳定段在字节变化时也落一份会话快照（`Kind=session`），与前者共用索引与保留额度——见 req:injection-runtime#per-round-session-snapshot。
 
-验证：go test ./internal/specrune ./internal/cli（快照字段、附录条目与保留额度断言）。
+验证：go test ./internal/cli（快照字段、附录条目与保留额度断言）。
 
 ## 子代理派发与角色技能加载 {#subagent-dispatch}
 
 派发归宿主模型工具：扩展不注册模型工具、不自带运输层，只做「解析项目根 + 转发 + 摆结果」。子代理先编译自己的上下文（`context compile` 单行 JSON）再干活交付；终态、超时、取消、并发归宿主。递归闸门的误关代价、失败语义的归属、research 三条触发线与产物形状见 req:subagent-dispatch#subagent-dispatch。
 
-验证：go test ./internal/specrune ./internal/cli（角色技能加载与派发指引断言）。
+验证：go test ./internal/cli（角色技能加载与派发指引断言）。
 
 ## 逐轮注入的预算分档与会话上下文缓存 {#injection-budget-tiers}
 
@@ -72,13 +72,13 @@ task.json 的 `status` 保留任意字符串（读兼容上游与自定义扩展
 
 逐轮桥**不缓存上下文**：每次调用现开子进程并退出，没有 TTL、哨兵失效、缓存上限或跨调用状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
 
-验证：go test ./internal/cli ./internal/specrune（桥侧分档与无缓存断言）。
+验证：go test ./internal/cli（桥侧分档与无缓存断言）。
 
 ### 性能账本 {#injection-performance-ledger}
 
 性能观测是进程内诊断数据，不进默认 IPC 响应、stdout、快照格式或预算裁决；结果至少区分 success / fallback / timeout。观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。p50/p95 用 nearest-rank；空样本返回明确的 empty；统计前复制并排序不改调用方样本。样本有固定上限并淘汰最旧，per-call 进程退出即消失，不形成无界历史。p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。
 
-验证：go test ./internal/specrune ./internal/cli（性能账本统计与上限断言）。
+验证：go test ./internal/cli（性能账本统计与上限断言）。
 
 ### 非目标 {#budget-tier-non-goals}
 
@@ -113,7 +113,7 @@ research 的主题目录导航采用加权轮转：主题优先包每轮各取 1
 - **落账**：dispatch stdout 为单行摘要（含被裁或导航未交付计数），明细在底单 JSON 与快照里；**已交付与未交付必须明确区分**。
 - **底单只记编译出的上下文清单**（条目、优先集、被裁候选），不含调用方提示词与后续读取日志；`kind: "navigation"` 与实际导航字节数须从快照同源透传——列出入口不等于交付全文。启动交付看底单，结论依据看报告证据卡，两者不能替代实际读取审计。
 
-验证：go test ./internal/specrune ./internal/cli（`TestInterleaveGroupsPureRoundRobin` 等加权轮转与底单回填断言）。
+验证：go test ./internal/cli ./internal/session（`TestInterleaveGroupsPureRoundRobin` 等加权轮转与底单回填断言）。
 
 ---
 
