@@ -80,6 +80,7 @@ const PLUGINS = [
     assets: [
       "hooks.json",
       "agents/specrune-check.toml",
+      "skills/specrune-goal/SKILL.md",
       "assets/specrune.svg",
       "src/install.mjs",
       "src/native-command.mjs",
