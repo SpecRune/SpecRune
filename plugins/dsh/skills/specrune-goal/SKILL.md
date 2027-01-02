@@ -334,8 +334,8 @@ the missing work. Apply the following checks within the approved endpoint.
    Verify the source is gone and the returned `archivedRef` resolves to
    `.specrune/tasks/archive/<YYYY-MM>/<original-name>` matching `month` and `dirName`.
 
-   Before deciding, list the source and destination evidence side by side.
-   Compare the task directory's device, inode and birth time.
+   Before deciding, show both device IDs, inodes and birth times side by
+   side. Compare the device IDs first to choose the rule below.
 
    On every device, derive the expected `task.json` in memory from the
    pre-archive snapshot. Never edit the original or archived files.
@@ -345,9 +345,11 @@ the missing work. Apply the following checks within the approved endpoint.
      require the local date when the archive command ran (`YYYY-MM-DD`).
      Otherwise require its original value.
 
-   Compare the parsed `task.json` with the expected values, ignoring only
-   JSON formatting and key order. All other fields (including `instance_id`
-   or its absence), all other files and history must match exactly.
+   Deep-compare the parsed `task.json` with the expected values, ignoring
+   only JSON formatting and key order. Show expected vs actual `completedAt`
+   and list every differing field path, including nested fields. Require
+   an empty diff. All other fields (including `instance_id` or its absence),
+   all other files and history must match exactly.
 
    - **Same device.** Require the original directory ID. Stop if the inode
      or birth time changed, even with identical contents.
