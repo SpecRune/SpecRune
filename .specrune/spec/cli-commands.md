@@ -16,7 +16,7 @@
 
 组帮助并列展示 `describe` 和 `sync`，便于区分只读查询与可能修改项目的同步操作。首个参数为 `describe` 或 `sync` 时分别读取定义或补齐状态块。其他调用保留模板命令对位置参数的兼容行为。`--template` 的 id 由模板解析函数决定，未知 id 报错并列出可用模板。`--create-new` 写 `<原名>.new`，不碰当前文件和哈希清单。`sync` 是补齐缺失块的唯一命令入口。
 
-验证：go test ./internal/cli ./internal/specrune（`TestWorkflowDescribeJSON`、`TestWorkflowDescribeErrors`、`TestWorkflowDescribeUsage`、`TestWorkflowDescribeGroupHelp`、`TestWorkflowStepBoundaries`、`TestWorkflowStepHeadings`、`TestWorkflowSyncAppendsAndIsIdempotent`）。
+验证：go test ./internal/cli ./internal/session（`TestWorkflowDescribeJSON`、`TestWorkflowDescribeErrors`、`TestWorkflowDescribeUsage`、`TestWorkflowDescribeGroupHelp`、`TestWorkflowStepBoundaries`、`TestWorkflowStepHeadings`、`TestWorkflowSyncAppendsAndIsIdempotent`）。
 
 ### sync 契约 {#workflow-sync-contract}
 
@@ -27,13 +27,13 @@
 - tdd 项目只补 tdd 自己的块，不注入 native 的 inline / mixed 块。
 - 错误矩阵：`workflow.md` 不存在提示先 init 或选模板（退 1）；`--check` 缺块退 1、无缺报已齐退 0；`--dry-run` 退 0；正常 sync 有缺追加并报块名退 0、无缺报已齐退 0。
 
-验证：go test ./internal/cli ./internal/specrune（`TestWorkflowSyncCheckReportsWithoutWriting`、`TestWorkflowSyncDryRunPrintsWithoutWriting`、`TestApplyWorkflowSyncHandlesMissingTrailingNewline`、`TestWorkflowSyncRefreshesCleanHash`、`TestUpdateRunsWorkflowSync`、`TestUpdateRespectsUpdateSkipForWorkflowSync`、`TestUpdateDoesNotInjectNativeBlocksIntoTDDWorkflow`、`TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited`）。
+验证：go test ./internal/cli（`TestWorkflowSyncCheckReportsWithoutWriting`、`TestWorkflowSyncDryRunPrintsWithoutWriting`、`TestApplyWorkflowSyncHandlesMissingTrailingNewline`、`TestWorkflowSyncRefreshesCleanHash`、`TestUpdateRunsWorkflowSync`、`TestUpdateRespectsUpdateSkipForWorkflowSync`、`TestUpdateDoesNotInjectNativeBlocksIntoTDDWorkflow`、`TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited`）。
 
 ### `dispatch` 配置与 Phase 3 边界 {#dispatch-config-boundaries}
 
 `dispatch` 下只读 `mode` / `research` / `implement` / `check` 四个键。Phase 3（收尾 / commit / archive）没有派发行为，不存在 `finish` 键；未知键被忽略，`doctor` 逐条告警且仅警告不拦退出码（0）。tdd 模板只有 check 侧的两个 inline 变体，见 req:consistency#breadcrumb-routing R1b。
 
-验证：go test ./internal/specrune ./internal/cli（dispatch 配置键与 doctor 告警断言）。
+验证：go test ./internal/cli（dispatch 配置键与 doctor 告警断言）。
 
 ---
 
@@ -59,19 +59,19 @@
 - 受保护路径（`.specrune/{workspace,tasks,spec}` 等）一律不删；当前模板仍拥有的路径不删（后续版本可能恢复）；命中 `update.skip` 的不删。
 - 存量交代补账：旧修订只提旧根目录，漏了三个技能目录，跑一次 `update` 即自愈。
 
-验证：go test ./internal/specrune（`TestChannelSkillDeleteEntriesAreWellFormed`、`TestRetiredSkillDeletesKeepPublishedShape`）。
+验证：go test ./internal/install（`TestChannelSkillDeleteEntriesAreWellFormed`、`TestRetiredSkillDeletesKeepPublishedShape`）。
 
 ### 退役技能自动登记 {#retired-skill-sweep}
 
 判据只有一个：资产表里没有同名技能即视为退役残留（磁盘内容无法区分「退役残留」与「用户自装的同名技能」，只有资产表能回答）。登记簿存正文不存哈希（哈希现算，避免手抄错）；`Version` 是人写字面量、只用于诊断；同批退役的更名条目按 `From` 精确匹配剔除，不做前缀匹配；守护测试双向（登记簿有而资产无 → 红；资产消失但登记簿没写 → 红）；演练落字节用 `git cat-file blob`，不要用会加 BOM 的写入方式。
 
-验证：go test ./internal/specrune（退役登记簿与资产双向断言）。
+验证：go test ./internal/install（退役登记簿与资产双向断言）。
 
 ### 守护机制 {#delete-guard}
 
 守护断言 channel 12 条（6 文件 × 2 根）两个根齐全且版本正确；退役 6 条及字面量版本；脚手架版本未被本节改动。**反向断言（最关键）**：把某个 channel 文件改一个字后必须给出 `skip-modified` 而非删除，执行后该文件仍在——只测「能删」的白名单是废的。缺失路径给 `skip-missing`；受保护路径给 `skip-protected`；当前模板重新拥有的路径不产生条目。`.specrune/.template-hashes.json` 里不再有 channel 键（本仓库实跑 update 后验证）。
 
-验证：go test ./internal/specrune（`TestChannelSkillDeleteEntriesAreWellFormed` 与反向断言）。
+验证：go test ./internal/install（`TestChannelSkillDeleteEntriesAreWellFormed` 与反向断言）。
 
 ---
 

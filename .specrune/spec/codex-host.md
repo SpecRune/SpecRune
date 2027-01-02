@@ -39,7 +39,7 @@ CLI 已不再识别平台专属 init 旗标；旧 CLI 写下的文件需用户�
 
 `specrune doctor` 在清单标记已配置 Codex，或项目 hooks 文件含自有命令时自动检查 `.codex/hooks.json`（不以 `.codex/` 目录存在为安装依据）；即使任务目录不存在也运行；未安装且只有用户配置时静默跳过。检查项：缺失/不可读/非法 JSON/必要结构、三个预期事件缺自有命令或 handler type 不是 command → errors；自有命令识别复用安装器的精确命令边界；matcher 按内嵌模板逐值比较，差异记 warnings 并明确是模板漂移（不宣称任意自定义正则无效）；同事件重复自有命令、非预期事件中的自有命令同样告警，邻接用户命令不计入；用当前进程 PATH 静态查找 CLI，不可执行或找不到记 errors；不执行 hooks、用户命令或探测子进程，不据此保证版本兼容或宿主 PATH 相同。每次预检提示：仅检查项目文件与当前 PATH，宿主信任/启用状态未验证，需在 Codex `/hooks` 审阅。沿用 doctor 的 errors/warnings/fixed 输出及退出码（仅警告 0、错误 1，文本与 JSON 一致）；`--fix` 对预检只报不修，不改项目 hooks、平台资产或清单。
 
-验证：go test ./internal/cli ./internal/specrune（doctor 预检错误/告警与退出码断言）。
+验证：go test ./internal/cli（doctor 预检错误/告警与退出码断言）。
 
 ## 会话与注入 {#codex-session-injection}
 
@@ -49,19 +49,19 @@ Hook stdin 为 JSON 事件，`session_id` 为身份权威（不带环境覆盖�
 
 仅用户提交能报告活动。启动、读取子代理资料和缺少有效身份的请求不报告活动。回执失败不能改变原有钩子输出。详见 req:guides/agent-plugin-contract#host-progress。
 
-验证：node --test plugins/codex/test/native-plugin.test.mjs；go test ./internal/cli ./internal/specrune（身份优先级、冲突报错与三事件断言）。
+验证：node --test plugins/codex/test/native-plugin.test.mjs；go test ./internal/cli（身份优先级、冲突报错与三事件断言）。
 
 ## 子代理失败诊断 {#codex-subagent-failure-context}
 
 自有子代理已识别但上下文编译失败或等待超时、没有成功内容时，保留 systemMessage，并通过附加上下文交付「Context status: unavailable」、同一具体错误以及向父代理索取明确任务路径的恢复指引。不得只依赖宿主 UI 警告让模型得知失败；不得伪造 compiled 状态、交付标记、任务路径或父会话身份；子代理不得自行绑定或猜测父任务；已有独立成功内容时原样保留，不以失败摘要覆盖。缺身份、无关角色、无效事件继续静默降级；失败输出仍为正常 JSON、退出码 0。
 
-验证：go test ./internal/cli ./internal/specrune（子代理失败诊断载荷断言）。
+验证：go test ./internal/cli（子代理失败诊断载荷断言）。
 
 ## 无任务交付标识 {#codex-empty-task-label}
 
 编译结果无有效任务时，research 的 Active task 为 `(none; research overview only)`，implement/check 为 `(none; required task unavailable)`，不得把这两种角色描述成 research 概览。失效任务指针产生的警告与 included/truncated/dropped 状态照常交付；交付标记不代表任务资料完整。
 
-验证：go test ./internal/cli ./internal/specrune（空任务标识文案断言）。
+验证：go test ./internal/cli（空任务标识文案断言）。
 
 ## 输入、执行与输出等待边界 {#codex-input-execution-output}
 
@@ -77,7 +77,7 @@ Codex research 派发采用同任务规则：`dispatch <slug> --codex [--task <r
 
 协调技能必须在严格派发成功后才启动 research，并将确认的预期任务路径交给子代理；派发到启动核对期间不切换父任务。子代理先恢复完整 Hook 输出，再比较 Hook Active task 与预期任务的真实目录；有预期却无可核实 Hook 任务、任务不一致或上下文不可用时停止任务相关读写并报告，不以父显式路径覆盖另一 Hook 任务，不借父 context-key 或自动绑定。未携带严格派发预期的普通缺上下文恢复及无任务独立概览仍遵循既有契约。启动核对是角色协议，不承诺宿主强制阻止任意绕过派发的 agent。本修复不新增待处理队列、精确底单优先集锁定或旧快照重放；同任务不同主题的最新优先集选择不由任务一致性检查解决。
 
-验证：go test ./internal/cli ./internal/specrune（Codex 严格派发一致性与失败前置断言）。
+验证：go test ./internal/cli（Codex 严格派发一致性与失败前置断言）。
 
 ## 子代理交付与恢复 {#codex-delivery-recovery}
 
@@ -87,4 +87,4 @@ Codex research 派发采用同任务规则：`dispatch <slug> --codex [--task <r
 
 research 的仓库可见面收敛为任务 `research/` 下的平铺报告 `.md`（每个主题一个）：不建子目录、不把引用到的源码复制进任务目录，参考一律用证据卡路径 `file:line` + revision 溯源。`research/` 下的子目录或非 `.md` 条目属车道越界，由 `doctor` 记 errors（退出码 1）；`doctor --fix` 只报不删，归档仍豁免。仅为兼容旧任务而保留任务根的 `research-<slug>.md`。
 
-验证：go test ./internal/specrune ./internal/cli（research 车道与模板约束断言）。
+验证：go test ./internal/cli（research 车道与模板约束断言）。

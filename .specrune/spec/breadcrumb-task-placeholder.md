@@ -82,4 +82,4 @@ has-count .specrune/workflow.md {task} 8
 - **空 `TaskID` 的独立用例**：槽位原样保留，且断言**不是**被填成空串
   （`Active task: ` 是反向特征）。
 
-验证：go test ./internal/specrune（`TestSlotlessBlocksRenderUnchanged` 与逐块用例）。
+验证：go test ./internal/cli（`TestSlotlessBlocksRenderUnchanged` 与逐块用例）。

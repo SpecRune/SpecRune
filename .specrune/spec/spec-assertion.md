@@ -4,7 +4,7 @@
 > 判据与语义一字未改；`specs --check` 的退出码分层与扫描面见
 > req:consistency#spec-ref-check 与 req:consistency#example-classification-exit-code。
 
-验证：go test ./internal/specrune ./internal/cli（断言求值与退出码分层断言）。
+验证：go test ./internal/cli ./internal/spec（断言求值与退出码分层断言）。
 
 ## 规格断言（`has-count`） {#spec-assertion}
 
@@ -18,7 +18,7 @@
 本节是 `specs --check` 的**第六类**检查：把契约块内的代码事实变成机器判定，判假即
 退出 1，让规格漂移在提交前可见。
 
-验证：go test ./internal/specrune（CheckSpecRefs 断言引擎用例）。
+验证：go test ./internal/spec（CheckSpecRefs 断言引擎用例）。
 
 ### 语法与词法 {#spec-assertion-syntax}
 
@@ -42,7 +42,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 **`has-symbol` 的第三字段是符号名，不是字面量**（req:spec-assertion#spec-assertion-symbol）：
 形态是 Go 标识符，或 `Recv.Method` 形式的接收者限定名。字段数、词法与 `has-count` 完全相同。
 
-验证：go test ./internal/specrune（断言词法与字段数拒绝用例）。
+验证：go test ./internal/spec（断言词法与字段数拒绝用例）。
 
 ### 符号断言（`has-symbol`） {#spec-assertion-symbol}
 
@@ -66,7 +66,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 判假输出必须**同时含符号名、目标路径与「实得 N，断言 M」**：一条规格文件里常有
 多个符号断言，只说数字时读者还得回头数行。
 
-验证：go test ./internal/specrune（`has-symbol` 声明计数与判假输出断言）。
+验证：go test ./internal/spec（`has-symbol` 声明计数与判假输出断言）。
 
 ### 求值 {#spec-assertion-eval}
 
@@ -79,7 +79,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 这是不是路径引用」用的（占位模式、机器本地路径），语义是**无法判定**，与**判定为假**
 不同，不套用。
 
-验证：go test ./internal/specrune（断言求值与退出码 1 用例）。
+验证：go test ./internal/spec（断言求值与退出码 1 用例）。
 
 ### 写法错误与判不出的处置 {#spec-assertion-errors}
 
@@ -101,7 +101,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 退出 0」——这是最坏的失败形态，看起来有门禁，实际没有。断言由人**显式**书写、无占位
 歧义，不适用 `path-example` 的「无法判定」豁免。
 
-验证：go test ./internal/specrune（各类写法错误逐条报错的断言）。
+验证：go test ./internal/spec（各类写法错误逐条报错的断言）。
 
 ### 作者规矩 {#spec-assertion-authoring}
 
@@ -135,7 +135,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 引入第三类「输出但不计退出码」（警告级），减法会立刻把那一类错算进「文档示例」桶，
 而标签仍然言之凿凿。判据同源是这里唯一值得写进契约的东西，减法本身不是 bug。
 
-验证：go test ./internal/cli ./internal/specrune（文本与 JSON 汇总及退出码一致断言）。
+验证：go test ./internal/cli ./internal/spec（文本与 JSON 汇总及退出码一致断言）。
 
 ### 已知边界 {#spec-assertion-limits}
 
@@ -175,7 +175,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 req:spec-assertion#spec-assertion-symbol 的断言。断言的定位手段是符号名，符号改名/挪走
 会判假——这才是「腐化时能被机械判出」的形态。
 
-验证：go test ./internal/specrune（`line-anchor` 警告级归类与围栏豁免断言）。
+验证：go test ./internal/spec（`line-anchor` 警告级归类与围栏豁免断言）。
 
 ### 守护机制 {#spec-assertion-guard}
 
@@ -184,4 +184,4 @@ req:spec-assertion#spec-assertion-symbol 的断言。断言的定位手段是符
 - `speccheck_gate_test.go` 拿**真实规格树**跑 `CheckSpecRefs`，断言检查随既有闸门自动进门，
   CI 无需新增接线。
 
-验证：go test ./internal/specrune（`TestSpecCheckGateRepoGoCommentsAreGreen` 等真实规格树闸门用例）。
+验证：go test ./internal/cli（`TestSpecCheckGateRepoGoCommentsAreGreen` 等真实规格树闸门用例）。

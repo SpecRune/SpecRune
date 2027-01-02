@@ -4,9 +4,9 @@
 
 ## 规范文件的篇幅预算 {#spec-file-budget}
 
-活规格受单文件与注入预算上限约束，超限是红。预算的目的是保证规范能进入每轮上下文。结论写正文，来历写 `## 附录`；正文只留判据、契约和指向附录的锚点。贴顶时先清理重复或把历史移入附录，不要靠删掉有效判据换空间。判定由 `specs --check` 与 `core/internal/specrune` 的规格预算测试守护。
+活规格受单文件与注入预算上限约束，超限是红。预算的目的是保证规范能进入每轮上下文。结论写正文，来历写 `## 附录`；正文只留判据、契约和指向附录的锚点。贴顶时先清理重复或把历史移入附录，不要靠删掉有效判据换空间。判定由 `specs --check` 与 `core/internal/cli` 的规格预算测试守护。
 
-验证：go test ./internal/specrune ./internal/cli（规格预算与单文件上限断言）。
+验证：go test ./internal/cli（规格预算与单文件上限断言）。
 
 ## 构建与工具链 {#build-toolchain}
 
@@ -18,7 +18,7 @@
 
 CI 与本地发布统一复用 `task pr`，不要在多个地方复制步骤清单。Go 版本单一来源是 `core/go.mod`，lint 版本固定在 CI 的 setup action，发布 tag 需要完整历史。平台侧可能没有 required checks 或 fork PR 不执行，因此对要推送的提交在本机跑出的结果才是门禁证据；CI 红叉也可能是额度/审批导致根本没执行，不能为了红叉盲改代码。核对本地与流水线 lint 版本后再判断差异。
 
-验证：go test ./internal/specrune（`TestSpecCheckGateWorkflowsDelegateToTaskPr`：CI 与发布流程统一调 `task pr`）。
+验证：go test ./internal/cli（`TestSpecCheckGateWorkflowsDelegateToTaskPr`：CI 与发布流程统一调 `task pr`）。
 
 ### 本地发布 {#local-release}
 
@@ -42,13 +42,13 @@ CI 与本地发布统一复用 `task pr`，不要在多个地方复制步骤清�
 
 直接依赖与版本以 `core/go.mod` 为准；选型判据与既有否决理由见 req:engineering#dependency-selection。新增依赖必须回答 stdlib 为什么不够、维护状态、是否破坏纯 Go 静态构建。不要为了小型一次性交互引入终端框架或重依赖。
 
-验证：go test ./internal/specrune（依赖与导入面约束断言，见 req:engineering#dependency-selection）。
+验证：go test ./internal/archtest（依赖与导入面约束断言，见 req:engineering#dependency-selection）。
 
 ## jscompat 铁律 {#jscompat-rules}
 
 需要 JS 语义（完整大小写映射、UTF-16 码元/偏移、ECMAScript 空白、ISO 毫秒时间、有损 UTF-8）时使用 `internal/jscompat`，不要就地近似。`strings.ToLower` 等近似只有在值域被构造约束为 ASCII 且不流出进程时才安全；不确定时按 req:core/jscompat-primitives#full-vs-simple-mapping 的三问判断。新增“刻意如此”的判断必须有上游或显式决策依据。
 
-验证：go test ./internal/jscompat ./internal/specrune（jscompat 覆盖与近似禁用断言）。
+验证：go test ./internal/cli ./internal/jscompat（jscompat 覆盖与近似禁用断言）。
 
 ## 注释与文档约定 {#comment-doc-conventions}
 
@@ -87,4 +87,4 @@ CI 与本地发布统一复用 `task pr`，不要在多个地方复制步骤清�
 
 在仓库根执行 `task pr`，在 `core/` 执行 `gofmt -l .` 与 `go vet ./...`；检查必须针对要推送的那份提交，任何一项红都不建 PR。具体步骤由 `Taskfile.yml` 的 `pr` 任务维护，不在此复制清单。
 
-验证：go test ./internal/archtest ./internal/specrune（`TestOnlyOneGoModule`、`TestSpecCheckGateWorkflowsDelegateToTaskPr`）；CI 与 Taskfile 一致性由 `task pr` 实际执行证明。
+验证：go test ./internal/cli ./internal/archtest（`TestOnlyOneGoModule`、`TestSpecCheckGateWorkflowsDelegateToTaskPr`）；CI 与 Taskfile 一致性由 `task pr` 实际执行证明。

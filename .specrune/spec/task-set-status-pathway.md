@@ -4,7 +4,7 @@
 
 ## 任务状态终结通路（task set-status） {#task-set-status-pathway}
 
-验证：go test ./internal/cli ./internal/specrune（set-status 命令面与状态断言）。
+验证：go test ./internal/cli（set-status 命令面与状态断言）。
 
 ### 背景 {#set-status-background}
 

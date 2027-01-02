@@ -35,7 +35,7 @@
 - **输出**：走 ui 层反馈行语法（req:cli-contract#cli-interaction-style）。升级成功后提示可运行 `specrune update` 同步
   `.specrune/` 模板，但不代劳（模板三向合并属 `update` 的交互职责，req:scope#what-is-in-scope）。
 
-验证：go test ./internal/cli ./internal/specrune（upgrade 渠道分流、校验失败安全与版本比较断言）。
+验证：go test ./internal/cli（upgrade 渠道分流、校验失败安全与版本比较断言）。
 
 ## 已知限制与边界 {#upgrade-known-limits}
 
@@ -200,7 +200,7 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 - 存量：npm 全局只剩 `specrune`；随 0.13.0 及更早版本落在全局的 `specrune-<host>` 不再被
   读取或升级，手工命令照常可用，想清理就 `npm rm -g <包名>`。
 
-验证：go test ./internal/cli ./internal/specrune（易变段可见性与存量处理断言）。
+验证：go test ./internal/cli（易变段可见性与存量处理断言）。
 
 ## 附录
 

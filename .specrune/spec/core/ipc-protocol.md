@@ -36,7 +36,7 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 
 ## method 表 {#method-table}
 
-桥保留 `session.context` 与 `workflow.state`，并提供可选的 `workflow.read` 和 `workflow.record`。未知方法在帧内报错，进程存活。所有响应含 `ID` 与 `Protocol`。宿主核对协议与可选能力，不读产品版本。DTO 对跨包重复类型必须用类型别名指向 `specrune` 的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
+桥保留 `session.context` 与 `workflow.state`，并提供可选的 `workflow.read` 和 `workflow.record`。未知方法在帧内报错，进程存活。所有响应含 `ID` 与 `Protocol`。宿主核对协议与可选能力，不读产品版本。DTO 对跨包重复类型必须用类型别名指向数据层（`session`）的定义，禁止复制同名字段；入参 DTO 负责逐字段搬运调用方已算出的值，不得在数据层重新探测并丢弃它（例如 platform 必须来自 CLI 边界）。不引入 JSON-RPC、令牌或监听端口。
 
 验证：go test ./internal/cli（method 表、未知 method 与 DTO 搬运断言）。
 
@@ -63,7 +63,7 @@ TS 扩展写帧、Go 桥读帧，两侧无共享类型与编译期检查；metho
 
 评审须有成功的显式操作，账本保留原前缀并新增对应的一轮。单视角在 `Reviewer: specrune-check` 后写 `Operation: <操作号>`。双视角在操作号前或后连续写 `Mode: fan-out (requirements, engineering)`、`LensCandidate: requirements green|red`、`LensCandidate: engineering green|red` 三行。两个视角全绿才合为绿，任一红则合为红。两种格式均须接同色的 `Candidate` 与 `Verdict`，不得带着未解决的问题报绿。缺失、重复或相互矛盾的证据只保留工具结果。
 
-验证：go test ./internal/cli ./internal/specrune -run Workflow（原方法兼容、身份、窗口和回执归属）。
+验证：go test ./internal/cli -run Workflow（原方法兼容、身份、窗口和回执归属）。
 
 ## 微缓存与熔断数字在 TS 侧，不在 Go 侧 {#cache-breaker-numbers}
 

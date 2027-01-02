@@ -5,11 +5,11 @@
 ### 组件 {#components}
 
 - `plugins/`：四个宿主插件包（opencode / pi / dsh / codex）——运行时 glue、安装/卸载脚本、agent 定义、DSH 自带技能；CLI 不再内嵌平台资产。
-- `core/`：Go module 根（module 收敛在 `core/` 下，`go build ./...` 与 `go vet ./...` 只扫 Go 代码，工具链递归边界清晰）。`core/cmd/specrune/` 是唯一可执行文件；命令全集以分发 switch 与 `core/internal/cli/help_test.go` 的 `rootCommands` 为准，本节不抄名单（req:cli-contract#root-help-contract）。`core/internal/ipc/` 是 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用，`hook-serve` 的传输底座）；`core/internal/task/` 是任务状态机、任务文档、清单/依赖图/拆解/改名核心（只依赖 `config`/`disk`）；`core/internal/workflow/` 是 workflow 模板/绑定/回执/进度/账本/完整性/审核/同步（只依赖 `config`/`disk`/`fslock`/`task`）；`core/internal/session/` 是会话身份与活跃任务、会话记录、上下文编译、时间线、研究导航、注入快照、派发底单（依赖 `workflow` 与底座，`workflow` 不反向依赖它）；`core/internal/install/` 是技能/嵌入资产安装（技能正文由 `install/assets` 内嵌，经 `skills` 安装到全局或项目技能根）、清单剪枝、迁移与自动升级（依赖 `config`/`disk`/`workflow`）；`core/internal/project/` 是 init 脚手架、旧根迁移、导入备份、消融事务与 monorepo 探测（依赖 `install` 与底座，两包间方向只有 `project → install`）；`core/internal/doctor/` 是体检与提示面统计（依赖 `install`/`session`/`task`/`workflow`）；`core/internal/specrune/` 只剩任务/会话生命周期的跨上下文编排包装（3 个源文件、7 个入口，不碰全局状态，可独立单测）；`core/internal/cli/` 各子命令；`core/internal/mem/` 跨平台历史会话检索（各宿主 JSONL / SQLite 的读取、清洗、下钻与关键词检索）；`core/internal/tracker/` 外部任务追踪平台客户端（纯 HTTP，不反向依赖 cli，req:external-tracker#tracker-command-surface）；`core/internal/jscompat/` 与 JS 运行时逐位等价的原语。
+- `core/`：Go module 根（module 收敛在 `core/` 下，`go build ./...` 与 `go vet ./...` 只扫 Go 代码，工具链递归边界清晰）。`core/cmd/specrune/` 是唯一可执行文件；命令全集以分发 switch 与 `core/internal/cli/help_test.go` 的 `rootCommands` 为准，本节不抄名单（req:cli-contract#root-help-contract）。`core/internal/ipc/` 是 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用，`hook-serve` 的传输底座）；`core/internal/disk/` 是路径常量/原子 IO/锁文件/平台与子进程探测底座，`core/internal/config/` 是配置读写与任务钩子，`core/internal/spec/` 是活规格解析/引用校验/断言引擎；`core/internal/task/` 是任务状态机、任务文档、清单/依赖图/拆解/改名核心（只依赖 `config`/`disk`）；`core/internal/workflow/` 是 workflow 模板/绑定/回执/进度/账本/完整性/审核/同步（只依赖 `config`/`disk`/`fslock`/`task`）；`core/internal/session/` 是会话身份与活跃任务、会话记录、上下文编译、时间线、研究导航、注入快照、派发底单（依赖 `workflow` 与底座，`workflow` 不反向依赖它）；`core/internal/install/` 是技能/嵌入资产安装（技能正文由 `install/assets` 内嵌，经 `skills` 安装到全局或项目技能根）、清单剪枝、迁移与自动升级（依赖 `config`/`disk`/`workflow`）；`core/internal/project/` 是 init 脚手架、旧根迁移、导入备份、消融事务与 monorepo 探测（依赖 `install` 与底座，两包间方向只有 `project → install`）；`core/internal/doctor/` 是体检与提示面统计（依赖 `install`/`session`/`task`/`workflow`）；`core/internal/cli/` 是各子命令与任务/会话生命周期的跨上下文编排装配（不碰全局状态）；`core/internal/mem/` 跨平台历史会话检索（各宿主 JSONL / SQLite 的读取、清洗、下钻与关键词检索）；`core/internal/tracker/` 外部任务追踪平台客户端（纯 HTTP，不反向依赖 cli，req:external-tracker#tracker-command-surface）；`core/internal/jscompat/` 与 JS 运行时逐位等价的原语。
 - `bin/`：构建产物（gitignore 掉）。
 - 运行时数据只有一层：`.specrune/.state/`（自有命名空间，与上游数据隔离，req:architecture#data-contract）；不存在用户级全局状态，故没有运行时目录定位问题（req:architecture#injection-bridge-process-shape）。
 
-验证：go test ./internal/archtest ./internal/specrune（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
+验证：go test ./internal/cli ./internal/archtest（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
 
 ### 已退役：守护进程形态、通信协议与生命周期（2026-09-27） {#daemon-process-retired} {#daemon-rpc-retired} {#daemon-lifecycle-retired}
 
@@ -21,7 +21,7 @@
 
 采用**读兼容上游格式 + 写自有扩展命名空间**策略：能读 `.specrune/spec/`、`tasks/`、`workspace/`、`config.yaml`、`workflow.md`、任务清单 jsonl，以及各宿主本地会话记录（mem 专用，只读）；自写内容统一写入 `.specrune/.state/` 并版本化，不覆盖上游字段，只有这一层；目的是既能直接迁移现有项目，又不被上游格式演化绑定；`.specrune/.state/` 可整目录删除并自动重建，不影响规范与任务数据。
 
-验证：go test ./internal/specrune ./internal/cli（数据根与状态目录断言）。
+验证：go test ./internal/cli（数据根与状态目录断言）。
 
 ---
 
@@ -76,7 +76,7 @@
 
 ### 非目标 {#bridge-non-goals}
 
-不改 `specrune` 包的领域逻辑（req:injection-runtime#per-round-session-snapshot 的会话快照属其后授权的新增领域逻辑，不在非目标之列）；不改 Pi 扩展的注入语义；不改子代理派发链路（req:subagents#subagent-host-dispatch）；不优化 `BuildSessionContext` 本身的耗时（降级契约已兜住）；不动 OpenCode 上游插件 API；不引入跨窗口共享状态。
+不改各上下文包的领域逻辑（req:injection-runtime#per-round-session-snapshot 的会话快照属其后授权的新增领域逻辑，不在非目标之列）；不改 Pi 扩展的注入语义；不改子代理派发链路（req:subagents#subagent-host-dispatch）；不优化 `BuildSessionContext` 本身的耗时（降级契约已兜住）；不动 OpenCode 上游插件 API；不引入跨窗口共享状态。
 
 验证：人工审阅（边界声明，不可机械判定）。
 
@@ -116,13 +116,13 @@
 - 存量键不迁移（slug 不参与查找；平台/会话键只有被设成含 U+0130 类字符才会分叉，实践中无人如此设置）。
 - `platformProjectEnv` 回退路径与优先级不变：`SPECRUNE_PLATFORM` 权威，未设置时走项目目录探测；本节只改映射。
 
-验证：go test ./internal/specrune（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`）。
+验证：go test ./internal/cli（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`）。
 
 ### 守护机制 {#disk-key-guard}
 
 `TestDetectPlatformFullCaseMapping`（U+0130 → `i_stanbul` + ASCII 快路径）与 `TestDetectPlatformEnvPrecedence` 锁住映射与优先级；标题推导 slug 的测试随函数一起删除（不是改成调开发者名 slug，两件事没有继承关系）；U+03A3 在平台探测上不可观测（被清洗正则换掉），测试不覆盖；变异验证要求 U+0130 子用例能区分完整映射与简单映射，且变异必须连带处理 import（只改调用点会因未使用导入编译不过，那叫编译不过不叫测试变红）；`TestSlugifyDeveloperName` 不回归。
 
-验证：go test ./internal/specrune（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`、`TestSlugifyDeveloperName`）。
+验证：go test ./internal/cli ./internal/project（`TestDetectPlatformFullCaseMapping`、`TestDetectPlatformEnvPrecedence`、`TestSlugifyDeveloperName`）。
 
 ### 非目标 {#disk-key-non-goals}
 

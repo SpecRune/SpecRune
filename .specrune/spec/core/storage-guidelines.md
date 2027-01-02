@@ -1,24 +1,24 @@
 # 存储与数据契约
 
-> 读写函数、锁实现、状态常量与测试位置以 `core/internal/specrune`、`core/internal/fslock` 源码为准；本文只保留数据所有权与失败方向契约。
+> 读写函数、锁实现、状态常量与测试位置以 `core/internal/disk`、`core/internal/fslock` 源码为准；本文只保留数据所有权与失败方向契约。
 
 ## 核心契约：读兼容，写隔离 {#read-compat-write-isolation}
 
 只读兼容上游格式（`.specrune/spec|tasks|workspace`、配置、工作流、清单、宿主会话），读路径的 JS 语义必须走 `core/internal/jscompat`。工具自写只落在仓库内 `.specrune/.state/` 与 `.specrune/.runtime/`；`.state/decisions/` 是只追加、不可重建的判断审计例外。`.specrune/spec/` 属于用户资产，除 `init` 创建模板外不由更新/迁移流程写入，且必须继续被 `specs` 检索。上游文件更替只走 `update` 的三向合并，绝不直接覆写。判据是文件属于可重建派生数据还是用户资产/需检索内容。
 
-验证：go test ./internal/specrune ./internal/cli（数据根与写隔离断言）。
+验证：go test ./internal/cli（数据根与写隔离断言）。
 
 ## 原子写：替换语义，失败不销毁目标 {#atomic-write}
 
-`WriteFileAtomic` 用同目录临时文件 + 原子替换。替换失败只能清理临时文件，绝不能先删目标再改名；目标存在且可能完好，失败时保留原内容。不要自行拼平台重命名调用绕过 Go 的长路径处理。由 `core/internal/specrune/io_test.go` 的替换失败测试守护。
+`WriteFileAtomic` 用同目录临时文件 + 原子替换。替换失败只能清理临时文件，绝不能先删目标再改名；目标存在且可能完好，失败时保留原内容。不要自行拼平台重命名调用绕过 Go 的长路径处理。由 `core/internal/cli/io_test.go` 的替换失败测试守护。
 
-验证：go test ./internal/specrune（io_test.go 的替换失败测试）。
+验证：go test ./internal/cli（io_test.go 的替换失败测试）。
 
 ## 快照索引的跨进程互斥 {#snapshot-index-lock}
 
 快照索引是 read-modify-write，必须整段纳入跨进程内核文件锁：Unix 用文件锁、Windows 用系统锁，持锁进程退出即释放。锁文件与索引同目录且不删除；文件内容是排障信息，不参与锁所有权判定。索引写属热路径，被持有时可按 bounded wait 轮询并 fail-soft 返回错误，非 busy 的加锁错误立即返回；锁只覆盖索引读写，不覆盖快照正文写入。见 `core/internal/session/snapshot.go` 与相关并发测试。
 
-验证：go test ./internal/specrune ./internal/fslock（快照索引并发与锁断言）。
+验证：go test ./internal/session ./internal/fslock（快照索引并发与锁断言）。
 
 ## 消融项目锁（`core/internal/project/ablationstore.go`） {#ablation-lock}
 
@@ -66,7 +66,7 @@
 
 配置与 frontmatter 只支持注释、键值标量、缩进嵌套、块/内联序列、引号字符串和布尔整数；不支持的形态必须明确报错而不是静默出错（`update.skip` 标量别名按现有实现记录为已知边界）。不引入第三方 YAML 库。实现见 `core/internal/config/yaml.go`。
 
-验证：go test ./internal/specrune（YAML 子集边界与报错断言）。
+验证：go test ./internal/cli（YAML 子集边界与报错断言）。
 
 ## 模板与清单的落盘格式 {#template-manifest-format}
 

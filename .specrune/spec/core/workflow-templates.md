@@ -107,7 +107,7 @@ has-count .specrune/workflow.md [/workflow-state: 10
 守护为 `TestSkillMainDocsBudget`（`prompt_surface_test.go`）与 `TestAgentTextBudgets`
 （`agenttext_gate_test.go`）；三处副本逐字节一致由既有技能副本测试守护。
 
-验证：go test ./internal/doctor ./internal/specrune（`TestBreadcrumbSurfaceBudget`、`TestSkillMainDocsBudget`、`TestAgentTextBudgets`）。
+验证：go test ./internal/cli ./internal/doctor（`TestBreadcrumbSurfaceBudget`、`TestSkillMainDocsBudget`、`TestAgentTextBudgets`）。
 
 ---
 
@@ -137,7 +137,7 @@ has-count .specrune/workflow.md <task> 8
 ## `ValidateWorkflow` {#validate-workflow}
 
 `ValidateWorkflow(w *Workflow) []string`（`core/internal/workflow/workflow.go`）。**唯一消费方是
-`ValidateProject`**（`core/internal/specrune/ops.go` 的同名函数），结果**原样打印给人看，不驱动任何自动修复**。
+`ValidateProject`**（`core/internal/cli/ops.go` 的同名函数），结果**原样打印给人看，不驱动任何自动修复**。
 
 结构自检 4 项：`## Phase Index` / 至少一个状态块 / `#### 1.0` / 每个状态块非空。
 
@@ -166,4 +166,4 @@ req:task-workflow#validate-workflow-contract R1。
 全绿**。见 `terminal_reachable_test.go`；模板三处副本逐字一致由 `workflow_consistency_test.go` 的
 `TestInstalledCanceledBlockMatchesTemplates` 锁住。
 
-验证：go test ./internal/specrune ./internal/project（`ValidateWorkflow` 必测项、`terminal_reachable_test.go` 与 `workflow_consistency_test.go`）。
+验证：go test ./internal/cli ./internal/project（`ValidateWorkflow` 必测项、`terminal_reachable_test.go` 与 `workflow_consistency_test.go`）。

@@ -17,7 +17,7 @@ fix → fresh check。每轮 findings 记入任务目录的 `review.md`（`<task
   fresh check，fix 记录挂在 finding 下，不单独算轮。
 - 账本经 `task add-context` 进入 `implement.jsonl` / `check.jsonl` 后，与其它清单文件一样受
   注入预算（req:guides/quality-guidelines 的篇幅预算节；
-  `go test -run TestSpecCheckGate ./internal/specrune/`）。账本只增不减，多轮之后要把已到终态的
+  `go test -run TestSpecCheckGate ./internal/cli/`）。账本只增不减，多轮之后要把已到终态的
   finding 整段移入文件末尾的 `## 附录`，`## Findings` 只留未结案的；事件原文与顺序不变，
   只挪位置，否则门禁必红、注入时被截断（来历：任务 12-10-agent-text-budget-generic）。
 - 角色不允许写文件时（如 Codex check 默认只报告），由子代理把账本内容返回主会话
@@ -70,7 +70,7 @@ manifest），然后继续 fresh 轮；不得把账本交给用户，也不得�
 
 **R6 模板落地**
 
-两套模板（native / tdd）的 Phase 编号与面包屑变体名是源码事实（`core/internal/specrune/` 的
+两套模板（native / tdd）的 Phase 编号与面包屑变体名是源码事实（`core/internal/workflow/workflowtemplates.go` 的
 `DefaultWorkflowMD` 与 tdd 模板），本文件不抄。要守的是四条：每个 Phase 2 面包屑变体都必须
 表达 **fresh → fix → repeat**；基础块 ≤ 6 行，必做步用 `Steps 2.x-2.y` 或单点引用保证可达；
 `dispatch.implement=inline` 时 fix 轮由主会话就地执行，其余由 implement 子代理执行；面包屑与
@@ -175,7 +175,7 @@ implement 或 inline 修复。策略检查点强制换思路；minor/nit 可 def
 - `review_mutation_gate_test.go` 的 `TestReviewVerifiedNeedsProofEverywhere`：技能源与两份 references、本文件的
   R1/R7、两套模板的 review 与 fix 步骤、`.specrune/workflow.md` 都含 `Proof:` 规则的 token，且都不引入新的终态词。
 
-验证：go test ./internal/specrune（`TestPhase2ReviewLoopContract`、`TestPhase2BreadcrumbsCarryReviewLoop`、`TestReviewVerifiedNeedsProofEverywhere`）。
+验证：go test ./internal/cli ./internal/project（`TestPhase2ReviewLoopContract`、`TestPhase2BreadcrumbsCarryReviewLoop`、`TestReviewVerifiedNeedsProofEverywhere`）。
 
 ## 兼容与迁移 {#phase2-review-migration}
 
@@ -190,4 +190,4 @@ implement 或 inline 修复。策略检查点强制换思路；minor/nit 可 def
 本仓库的已安装副本同批改。DSH 的 `specrune-goal` 技能同步新契约：
 `task start` 确认的同一人类轮创建 goal，评审策略检查点与 `specrune-review` 一致，不再 3 轮交账本。
 
-验证：go test ./internal/specrune ./internal/cli（workflow sync 与模板哈希断言）。
+验证：go test ./internal/cli（workflow sync 与模板哈希断言）。

@@ -12,7 +12,7 @@
 
 测试不得在真实用户数据目录留下残留，必须隔离临时 HOME/USERPROFILE 等环境；运行测试前剥离会影响定位的 `SPECRUNE_REPO` 等变量。改 cwd 是全进程状态，使用 `t.Chdir` 的包内不要并行测试。需要真实环境能力的测试要显式声明前置条件，不能把缺少前提误判成通过。
 
-验证：go test ./internal/cli ./internal/specrune（`TestEnvReadsAreContracted` 与测试隔离断言）。
+验证：go test ./internal/cli（`TestEnvReadsAreContracted` 与测试隔离断言）。
 
 ## 终端与渲染 {#terminal-and-render}
 
@@ -26,7 +26,7 @@
 
 同一契约在技能、模板、注入文本和文档中出现时，用一致性测试锁定共享措辞或结构，不靠人工记忆同步。
 
-验证：go test ./internal/specrune（流程表面一致性测试）。
+验证：go test ./internal/cli ./internal/project（流程表面一致性测试）。
 
 ## 跨平台跳过 {#skip-discipline}
 
@@ -36,13 +36,13 @@
 
 检查必须先证明会在违规时失败（故意构造反例/突变），再证明当前代码通过；测试和夹具必须对应当前实现，过期的绿不构成证据。
 
-验证：go test ./internal/specrune（变异验证断言；每次修复练到先红后绿）。
+验证：go test ./internal/cli（变异验证断言；每次修复练到先红后绿）。
 
 ## 夹具与落盘形态 {#fixtures}
 
 夹具复刻生产侧编码和路径形态后再比较；路径进入文本前按落盘形态编码。Windows 的权限、符号链接、假命令和动态 import 需使用平台安全的写法（动态 import 路径经 `pathToFileURL`）；具体夹具模式见 `core/internal` 相关测试与 CI 配置。
 
-验证：go test ./internal/specrune ./internal/cli（夹具与落盘形态断言）。
+验证：go test ./internal/cli（夹具与落盘形态断言）。
 
 ## 验证方式
 

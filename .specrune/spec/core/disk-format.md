@@ -10,7 +10,7 @@
 
 同一份代码两种形态都支持（按路径段数分流）：单仓库 `.specrune/spec/<layer>/<file>.md`（未声明 packages 的项目，**本仓库即此形态**）；monorepo `.specrune/spec/<pkg>/<layer>/<file>.md`（config.yaml 声明了 packages）。写路径引用时先看自己是哪种形态：把包名写进单仓库项目的路径会指到不存在的目录，反过来会让层名解析成包名。根目录 vs 子目录的分界两形态相同（req:consistency#spec-ref-check）。
 
-验证：go test ./internal/specrune ./internal/cli（两种布局的路径解析断言）。
+验证：go test ./internal/cli（两种布局的路径解析断言）。
 
 ## 目录布局 {#directory-layout}
 
@@ -32,7 +32,7 @@
 
 **会话读侧只认记录**：`import` 之后不再有工作区目录（journal 已转为 `sessions/<id>.md`）；时间线按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在一次性转换器 `legacyjournal.go` 内。`sessions/` 同时进保护路径与哈希排除模式（req:sessions-memory#sessions-protection-manifest-exclusion）。工作区目录刻意**不**进保护路径：它是 import 的清理对象，不是长期保护的用户数据。
 
-验证：go test ./internal/specrune ./internal/cli（目录布局、报告落点与调研落点断言）。
+验证：go test ./internal/cli（目录布局、报告落点与调研落点断言）。
 
 ### `init` 生成的 spec 模板自带护栏 {#spec-template-guards}
 
@@ -40,19 +40,19 @@
 
 **锚点必须被引用**：只声明 `{#slug}` 而不写 `req:` 时 `anchor-ref` 永远不会解析它，锚点写错也没有任何输出——「看起来有护栏、实际没有」是最坏的失败形态。断言目标与锚点都落在 init 无条件生成的层 index.md 上：示例契约块是演示值，下游必须替换或删除，删掉示例块时那条 assert 要一起删；空文件表是刻意的（`index-orphan` 只在 index 有文件表时判），模板必须提供落点。spec 目录已存在时 init 整块跳过，用户改过的 index.md 不会被覆盖（req:scope#what-is-in-scope）。
 
-验证：go test ./internal/specrune（`TestSpecTemplatesCarryGuards`、`TestFreshInitPassesSpecCheck`、`TestSpecFixAppendsIntoEmptyTemplateShell`）。
+验证：go test ./internal/project ./internal/spec（`TestSpecTemplatesCarryGuards`、`TestFreshInitPassesSpecCheck`、`TestSpecFixAppendsIntoEmptyTemplateShell`）。
 
 ### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
 
 版本戳只表达本工具写到了哪一代，三个写入方口径刻意不同：`init` 写脚手架版本，`update` / `import` 写二进制版本。写入字节、占位符构建不写、改写前从哪个根读、`--restore` 回拷什么，由 `TestInitWritesScaffoldVersion`、`TestUpdateDevBuildKeepsVersionStamp`、`TestImportForcesVersionRewrite`、`TestImportLegacyVersionBeforeTracksLegacyRoot` 等钉住，本节只留取舍：**import 强制改写不比大小**（接管前版本号与 SpecRune 不在同一坐标系，照搬降级闸门会让接管版本号更大的上游项目直接失败；上游版本只留在操作日志里作 origination）；**占位符构建不写**（把 `-dev` 写进版本戳会污染版本坐标，依赖版本戳做升降级判定的命令全部失真）；**`--restore` 回拷备份里的上游值**（恢复语义是回到导入前，不特判）。
 
-验证：go test ./internal/cli ./internal/specrune（`TestInitWritesScaffoldVersion`、`TestUpdateDevBuildKeepsVersionStamp`、`TestImportForcesVersionRewrite`）。
+验证：go test ./internal/cli（`TestInitWritesScaffoldVersion`、`TestUpdateDevBuildKeepsVersionStamp`、`TestImportForcesVersionRewrite`）。
 
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
 一个会话一份 markdown，`<id>` 文件名即寻址键（ID 形态与多条取最新规则由 `core/internal/session/sessionrecord_test.go` 钉住）。记录内容（frontmatter 键集、章节同构、畸形记录跳过语义、`schema` 版本）归 req:sessions-memory#record-contract，本节不重复抄一份。
 
-验证：go test ./internal/specrune（`sessionrecord_test.go` 的记录形态断言）。
+验证：go test ./internal/session（`sessionrecord_test.go` 的记录形态断言）。
 
 ### `workflow.md` 里的两种占位符 {#workflow-placeholders}
 
@@ -65,13 +65,13 @@
 
 **`<task>` 不填的理由**：填了就是改写交付给模型的命令原文，与输出格式逐字一致冲突；模型能从首行推出该代入什么。**fork 侧注意：Rust 直读 `workflow.md` 时不得对 `<task>` 做替换。** 计数纪律：数 `{task}` 必须带花括号，数 `<task>` 必须带尖括号。渲染契约见 req:core/workflow-templates#workflow-templates。
 
-验证：go test ./internal/specrune（`TestSlotlessBlocksRenderUnchanged` 与占位符渲染断言）。
+验证：go test ./internal/cli（`TestSlotlessBlocksRenderUnchanged` 与占位符渲染断言）。
 
 ---
 
 ## `task.json` 键集 {#task-json-keys}
 
-`CreateTask`（`core/internal/task/create.go`）写入的键集与缺省值由 `TestCreateTaskInitialKeys`（`core/internal/specrune/diskformat_test.go`）逐键钉住；下表只讲各键的含义与写入口：
+`CreateTask`（`core/internal/task/create.go`）写入的键集与缺省值由 `TestCreateTaskInitialKeys`（`core/internal/cli/diskformat_test.go`）逐键钉住；下表只讲各键的含义与写入口：
 
 | 键 | 说明 |
 |---|---|
@@ -98,7 +98,7 @@
 
 **读取纪律**：**键集不封死**，读侧把整个文件读进 raw map，取值走键查找 + 容忍缺失——未知键必须原样保留并在写回时保住。新增字段按本表**追加**，不改既有键。
 
-验证：go test ./internal/specrune ./internal/cli（`TestCreateTaskInitialKeys` 与状态谓词断言）。
+验证：go test ./internal/cli（`TestCreateTaskInitialKeys` 与状态谓词断言）。
 
 ### 归档写什么 {#archive-writes}
 
@@ -107,7 +107,7 @@
 - `canceled` 的任务归档时保持原状态且完成日期保持空——覆盖它等于在归档这个唯一该长期保留「这个任务被放弃了」的时刻把它销毁。
 - 归档在搬移前统一清全部会话指针，与状态无关。**解绑条件是「不会再需要上下文」= 归档或取消，不是「完成」**——完成之后还需要指针（req:task-lifecycle#terminal-state-done-merge）。
 
-验证：go test ./internal/specrune ./internal/cli（归档状态/日期判据与指针清理断言）。
+验证：go test ./internal/cli（归档状态/日期判据与指针清理断言）。
 
 ---
 
@@ -115,7 +115,7 @@
 
 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII `[a-z0-9-]`，req:task-lifecycle#task-create-slug-required）；自带日期前缀会被规范化或拒绝。**落盘键的大小写映射纪律**（完整映射，禁 `strings.ToLower`，见 req:architecture#disk-key-case-mapping）如今只剩平台/会话键与开发者名 slug 两处适用；任务目录 slug 不经过任何程序化映射。开发者工作区目录走开发者名 slug（NFKD 分解 + 保留 Unicode 字母数字 + 同样的完整大小写映射）。
 
-验证：go test ./internal/specrune（任务命名与开发者名 slug 断言）。
+验证：go test ./internal/cli ./internal/project（任务命名与开发者名 slug 断言）。
 
 ---
 
@@ -123,10 +123,10 @@
 
 - 产物名枚举只有 prd / design / implement 三项；`prd.md` 在 create 时必写，另两项可选；`prd.md` 章节骨架固定，唯一权威是 brainstorm 技能的 Artifact rules。
 - `implement.jsonl` / `check.jsonl`：装了子代理平台的项目在 create 时建空文件。每行一个 JSON 对象，规范形态是 `{"file": "<路径>", "reason": "<原因>"}`（路径仓库相对），别名是容错不是第二种规范形态；变体行可能带额外键，解析侧保留并如实标注，fork 同理不要丢弃未知键的行。
-- **坏行被跳过，但不静默**（不是 JSON 对象、没有 file/path 的行；种子行与空行不算）：读取方把它们带成 skipped 属性、不计入真实条目；校验、compile（写进 warnings，不进 prompt 正文）、list-context、doctor 各自逐行出声，报告形态由 `core/internal/specrune/` 的多个测试与 `core/internal/cli/task_output_slim_test.go` 钉住；看板的解析器按同一套行分类读取：坏行逐行列出原因、种子行单列，两者都不计入条目数（不重放 Go 的解析错误文本，但分类结果与取值一致）。
+- **坏行被跳过，但不静默**（不是 JSON 对象、没有 file/path 的行；种子行与空行不算）：读取方把它们带成 skipped 属性、不计入真实条目；校验、compile（写进 warnings，不进 prompt 正文）、list-context、doctor 各自逐行出声，报告形态由 `core/internal/cli/` 的多个测试与 `core/internal/cli/task_output_slim_test.go` 钉住；看板的解析器按同一套行分类读取：坏行逐行列出原因、种子行单列，两者都不计入条目数（不重放 Go 的解析错误文本，但分类结果与取值一致）。
 - 产物正文是 GFM markdown，任务清单是常态（写侧写 `- [ ]` / `- [x]`，读侧必须认识这个语法；新增读取方时把任务清单写进必认语法）。
 
-验证：go test ./internal/specrune ./internal/cli（jsonl 坏行与产物枚举断言）。
+验证：go test ./internal/cli（jsonl 坏行与产物枚举断言）。
 
 ---
 
@@ -134,13 +134,13 @@
 
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
-- 文件名与 ID 形态、保留上限、索引格式版本与键集由 `core/internal/specrune/diskformat_test.go` 的 `TestSnapshotDiskKeys`、`TestNewSnapshotIDIsUTCTimestampPrefixed` 与同目录 `snapshot_test.go` 的 `TestSnapshotRetentionMatchesSpec` 钉住。
+- 文件名与 ID 形态、保留上限、索引格式版本与键集由 `core/internal/cli/diskformat_test.go` 的 `TestSnapshotDiskKeys`、`TestNewSnapshotIDIsUTCTimestampPrefixed` 与 `core/internal/session/snapshot_test.go` 的 `TestSnapshotRetentionMatchesSpec` 钉住。
 - 一份快照一个 `<id>.json` 外加轻量索引文件；整个快照目录被 gitignore 排除，路径不写进规范。
 - 元数据键：`kind` 取 `subagent` ∨ `session`（旧记录缺失按 subagent 处理）；`hash` 是注入块 sha256。记录键：`block`（注入正文）、`dropped`（被裁候选 + 原因）、`warnings`（缺失即无告警）、`limits`（生效预算，复算用）。
 - **交付条目形态**：`entries[].kind` 可选，`navigation` 表示只交付规范路径/主题入口，缺失时按既有正文条目解释；条目 `bytes` 是实际交付字节（不代表文件全文大小或已阅读量）；派发底单 `context.entries[]` 同步该字段，旧 JSON 无需重写。正常未预加载正文不属于 `dropped`，导航入口本身未交付才记遗漏原因；`dropped[].kind` 同样可选，导航遗漏写 `navigation`。
 - **`stable` 的两种语义**（同一个键，按 `kind` 分）：`kind=subagent` 表示本次注入块与上一轮同任务同角色逐字节相同；`kind=session` 表示这条记录（变化点）在之后的某一轮被逐字节复现过——会话路径在稳定段未变时不新建记录，只把既有记录就地标为 true，所以同一会话里最新那份通常为 false、更早那份为 true。读侧不能把会话记录当子代理语义直接用。
 
-验证：go test ./internal/specrune（`TestSnapshotDiskKeys`、`TestNewSnapshotIDIsUTCTimestampPrefixed`、`TestSnapshotRetentionMatchesSpec`）。
+验证：go test ./internal/cli ./internal/session（`TestSnapshotDiskKeys`、`TestNewSnapshotIDIsUTCTimestampPrefixed`、`TestSnapshotRetentionMatchesSpec`）。
 
 ---
 
@@ -148,7 +148,7 @@
 
 规范文件是纯 markdown + 可选 frontmatter。五个键全部可选，缺失时行为与上游一致：`scope`（string）、`globs`（string[]）、`tags`（string[]）、`priority`（int）、`always`（bool）。路径布局同时是包名与层的推导来源，两形态差别见 req:core/disk-format#spec-layout-shapes。
 
-验证：go test ./internal/specrune（frontmatter 解析断言）。
+验证：go test ./internal/cli（frontmatter 解析断言）。
 
 ---
 
@@ -163,7 +163,7 @@
 
 行为、限制与范围的唯一权威是看板技能文档——本文件不复制它。
 
-验证：go test ./internal/specrune（看板资产文本断言）。
+验证：go test ./internal/cli（看板资产文本断言）。
 
 ---
 
