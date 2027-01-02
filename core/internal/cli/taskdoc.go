@@ -10,7 +10,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
 )
@@ -67,23 +67,23 @@ func (a *App) taskDoc(args []string) error {
 	if ref == "" {
 		return usagef("用法: specrune task doc <任务> [prd|design|implement] [--show|--set --stdin|--refresh]")
 	}
-	if name != "" && !specrune.ValidDocName(name) {
-		return usagef("未知正文文档 %q（可选：%s）", name, strings.Join(specrune.DocNames, " / "))
+	if name != "" && !task.ValidDocName(name) {
+		return usagef("未知正文文档 %q（可选：%s）", name, strings.Join(task.DocNames, " / "))
 	}
 
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		return err
 	}
-	if task == nil {
+	if ti == nil {
 		return fmt.Errorf("找不到任务 %s", ref)
 	}
 	online, modeErr := config.TrackerModeChecked(root)
@@ -119,7 +119,7 @@ func (a *App) taskDoc(args []string) error {
 		if !isOnline {
 			return fmt.Errorf("本地模式的正文就是任务目录下的 md 文件，无需刷新（--refresh 只用于在线模式）")
 		}
-		return a.taskDocRefresh(root, task, jsonOut, source)
+		return a.taskDocRefresh(root, ti, jsonOut, source)
 
 	case flags.boolFlag("set"):
 		if name == "" {
@@ -132,18 +132,18 @@ func (a *App) taskDoc(args []string) error {
 		if err != nil {
 			return fmt.Errorf("读取标准输入失败: %w", err)
 		}
-		return a.taskDocSet(root, task, name, string(content), isOnline, jsonOut, source)
+		return a.taskDocSet(root, ti, name, string(content), isOnline, jsonOut, source)
 	}
 
 	if name == "" {
-		return a.taskDocStatus(root, task, isOnline, jsonOut)
+		return a.taskDocStatus(root, ti, isOnline, jsonOut)
 	}
-	body, err := a.taskDocContent(root, task, name, isOnline)
+	body, err := a.taskDocContent(root, ti, name, isOnline)
 	if err != nil {
 		return err
 	}
 	if jsonOut {
-		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "doc": name, "body": body})
+		return a.printJSON(map[string]any{"ok": true, "task": ti.DirName, "doc": name, "body": body})
 	}
 	fmt.Fprint(a.Stdout, body)
 	if !strings.HasSuffix(body, "\n") {
@@ -152,19 +152,19 @@ func (a *App) taskDoc(args []string) error {
 	return nil
 }
 
-func (a *App) taskDocContent(root string, task *specrune.TaskInfo, name string, online bool) (string, error) {
+func (a *App) taskDocContent(root string, ti *task.TaskInfo, name string, online bool) (string, error) {
 	if !online {
-		data, err := readTextFile(specrune.TaskDocLocalPath(root, task.DirName, name))
+		data, err := readTextFile(task.TaskDocLocalPath(root, ti.DirName, name))
 		if err != nil {
-			return "", fmt.Errorf("任务 %s 没有 %s.md（本地模式正文在任务目录）: %w", task.DirName, name, err)
+			return "", fmt.Errorf("任务 %s 没有 %s.md（本地模式正文在任务目录）: %w", ti.DirName, name, err)
 		}
 		return data, nil
 	}
-	cached, ok := a.cachedBodyForTask(root, task)
+	cached, ok := a.cachedBodyForTask(root, ti)
 	if !ok {
-		return "", fmt.Errorf("没有 %s 的正文缓存——先运行 specrune task doc %s --refresh", task.DirName, task.DirName)
+		return "", fmt.Errorf("没有 %s 的正文缓存——先运行 specrune task doc %s --refresh", ti.DirName, ti.DirName)
 	}
-	section, ok := specrune.DocSection(cached.Body, name)
+	section, ok := task.DocSection(cached.Body, name)
 	if !ok {
 		return "", fmt.Errorf("issue body 里没有 %s 分节（可用分节：%s）——用 --set 写入",
 			name, strings.Join(docSectionNames(cached.Body), " / "))
@@ -172,30 +172,30 @@ func (a *App) taskDocContent(root string, task *specrune.TaskInfo, name string, 
 	return section, nil
 }
 
-func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, jsonOut bool) error {
-	out := map[string]any{"ok": true, "task": task.DirName, "mode": "local"}
+func (a *App) taskDocStatus(root string, ti *task.TaskInfo, online bool, jsonOut bool) error {
+	out := map[string]any{"ok": true, "task": ti.DirName, "mode": "local"}
 	if online {
 		out["mode"] = "online"
 	}
 	docs := map[string]any{}
 	if online {
-		cached, ok := a.cachedBodyForTask(root, task)
+		cached, ok := a.cachedBodyForTask(root, ti)
 		if ok {
-			out["cache"] = specrune.TaskDocCacheRel(root, task.DirName)
+			out["cache"] = task.TaskDocCacheRel(root, ti.DirName)
 			out["fetched"] = cached.Fetched
 			out["source"] = cached.Source
-			for _, n := range specrune.DocNames {
-				_, has := specrune.DocSection(cached.Body, n)
+			for _, n := range task.DocNames {
+				_, has := task.DocSection(cached.Body, n)
 				docs[n] = has
 			}
 		} else {
-			for _, n := range specrune.DocNames {
+			for _, n := range task.DocNames {
 				docs[n] = false
 			}
 		}
 	} else {
-		for _, n := range specrune.DocNames {
-			docs[n] = fileExists(specrune.TaskDocLocalPath(root, task.DirName, n))
+		for _, n := range task.DocNames {
+			docs[n] = fileExists(task.TaskDocLocalPath(root, ti.DirName, n))
 		}
 	}
 	out["docs"] = docs
@@ -211,7 +211,7 @@ func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, j
 			u.Println(u.Muted("  缓存:     ") + "缺失——运行 task doc --refresh")
 		}
 	}
-	for _, n := range specrune.DocNames {
+	for _, n := range task.DocNames {
 		has, _ := docs[n].(bool)
 		label := n + ".md"
 		if online {
@@ -222,8 +222,8 @@ func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, j
 	return nil
 }
 
-func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool, source string) error {
-	cfg, rel, p, err := a.taskTrackerPlatform(root, task, source)
+func (a *App) taskDocRefresh(root string, ti *task.TaskInfo, jsonOut bool, source string) error {
+	cfg, rel, p, err := a.taskTrackerPlatform(root, ti, source)
 	if err != nil {
 		return err
 	}
@@ -232,44 +232,44 @@ func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool,
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
 	drift := ""
-	if cached, ok := a.cachedBodyForTask(root, task); ok && cached.Hash != specrune.BodyHash(remote.Body) {
+	if cached, ok := a.cachedBodyForTask(root, ti); ok && cached.Hash != task.BodyHash(remote.Body) {
 		drift = "缓存与远端不一致（" + strings.Join(driftSections(cached.Body, remote.Body), " / ") + " 分节已变），已按远端更新"
 	}
-	if err := specrune.WriteCachedBody(root, task.DirName, remote.Body, rel.String()); err != nil {
+	if err := task.WriteCachedBody(root, ti.DirName, remote.Body, rel.String()); err != nil {
 		return err
 	}
-	_ = specrune.SetTaskMeta(task.Directory, "tracker_remote_state", remote.State)
+	_ = task.SetTaskMeta(ti.Directory, "tracker_remote_state", remote.State)
 	if jsonOut {
 		return a.printJSON(map[string]any{
-			"ok": true, "task": task.DirName, "tracker": rel.String(),
-			"remote_state": remote.State, "drift": drift, "cache": specrune.TaskDocCacheRel(root, task.DirName),
+			"ok": true, "task": ti.DirName, "tracker": rel.String(),
+			"remote_state": remote.State, "drift": drift, "cache": task.TaskDocCacheRel(root, ti.DirName),
 			"token_source": p.Source,
 		})
 	}
-	a.ui().OKf("%s %s #%d → %s%s", a.ui().OkMark(), cfg.Type, rel.Number, specrune.TaskDocCacheRel(root, task.DirName), p.sourceSuffix())
+	a.ui().OKf("%s %s #%d → %s%s", a.ui().OkMark(), cfg.Type, rel.Number, task.TaskDocCacheRel(root, ti.DirName), p.sourceSuffix())
 	if drift != "" {
 		a.uiErr().Warn("! %s", drift)
 	}
 	return nil
 }
 
-func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content string, online bool, jsonOut bool, source string) error {
+func (a *App) taskDocSet(root string, ti *task.TaskInfo, name, content string, online bool, jsonOut bool, source string) error {
 	if strings.TrimSpace(content) == "" {
 		return usagef("正文为空（从 stdin 读到 0 字节）——拒绝把正文清空；确实要清空请直接编辑远端")
 	}
 	if !online {
-		path := specrune.TaskDocLocalPath(root, task.DirName, name)
+		path := task.TaskDocLocalPath(root, ti.DirName, name)
 		if err := disk.WriteTextHostNewline(path, content, 0o644); err != nil {
 			return err
 		}
 		if jsonOut {
-			return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "doc": name, "path": path})
+			return a.printJSON(map[string]any{"ok": true, "task": ti.DirName, "doc": name, "path": path})
 		}
 		a.ui().OKf("%s %s.md 已写入", a.ui().OkMark(), name)
 		return nil
 	}
 
-	cfg, rel, p, err := a.taskTrackerPlatform(root, task, source)
+	cfg, rel, p, err := a.taskTrackerPlatform(root, ti, source)
 	if err != nil {
 		return err
 	}
@@ -279,7 +279,7 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	if err != nil {
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
-	newBody, err := specrune.UpsertDocSection(remote.Body, name, content)
+	newBody, err := task.UpsertDocSection(remote.Body, name, content)
 	if err != nil {
 		return err
 	}
@@ -287,12 +287,12 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	if err != nil {
 		return fmt.Errorf("更新 issue #%d 失败: %w", rel.Number, err)
 	}
-	if err := specrune.WriteCachedBody(root, task.DirName, cacheBody(newBody, updated.Body), rel.String()); err != nil {
+	if err := task.WriteCachedBody(root, ti.DirName, cacheBody(newBody, updated.Body), rel.String()); err != nil {
 		return err
 	}
-	_ = specrune.SetTaskMeta(task.Directory, "tracker_remote_state", updated.State)
+	_ = task.SetTaskMeta(ti.Directory, "tracker_remote_state", updated.State)
 	if jsonOut {
-		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "doc": name, "tracker": rel.String(), "remote_state": updated.State, "token_source": p.Source})
+		return a.printJSON(map[string]any{"ok": true, "task": ti.DirName, "doc": name, "tracker": rel.String(), "remote_state": updated.State, "token_source": p.Source})
 	}
 	a.ui().OKf("%s %s 已写入 %s #%d（%s）%s", a.ui().OkMark(), name, cfg.Type, rel.Number, updated.URL, p.sourceSuffix())
 	return nil
@@ -308,8 +308,8 @@ func (a *App) currentIssueBody(rel *tracker.Reference, p tracker.Platform) (stri
 
 // cachedBodyForTask 返回属于当前关联 issue 的缓存（判定在 specrune.TaskCachedBody，
 // 注入路径与 `task show` 用的是同一份规则）。
-func (a *App) cachedBodyForTask(root string, task *specrune.TaskInfo) (*specrune.CachedBody, bool) {
-	return specrune.TaskCachedBody(root, task)
+func (a *App) cachedBodyForTask(root string, ti *task.TaskInfo) (*task.CachedBody, bool) {
+	return task.TaskCachedBody(root, ti)
 }
 
 // cacheBody 选写进缓存的 body：优先用远端回来的那份。平台可能对 body 做规范化
@@ -327,9 +327,9 @@ func cacheBody(local, remote string) string {
 // 只可能返回 prd / design / implement：SplitDocSections 的键集就是这三者
 // （未知 marker 的文本归入前一分节，不单独成节）。
 func driftSections(before, after string) []string {
-	oldSections, newSections := specrune.SplitDocSections(before), specrune.SplitDocSections(after)
+	oldSections, newSections := task.SplitDocSections(before), task.SplitDocSections(after)
 	var out []string
-	for _, n := range specrune.DocNames {
+	for _, n := range task.DocNames {
 		if oldSections[n] != newSections[n] {
 			out = append(out, n)
 		}
@@ -337,17 +337,17 @@ func driftSections(before, after string) []string {
 	return out
 }
 
-func (a *App) taskTrackerPlatform(root string, task *specrune.TaskInfo, source string) (*tracker.Config, *tracker.Reference, trackerConn, error) {
+func (a *App) taskTrackerPlatform(root string, ti *task.TaskInfo, source string) (*tracker.Config, *tracker.Reference, trackerConn, error) {
 	cfg, err := a.trackerLoadConfig(root)
 	if err != nil {
 		return nil, nil, trackerConn{}, err
 	}
 	if !cfg.IsOnline() {
-		return nil, nil, trackerConn{}, fmt.Errorf("任务 %s 处于本地模式（external_tracker.mode 缺省为 local）——正文就是任务目录下的 md 文件", task.DirName)
+		return nil, nil, trackerConn{}, fmt.Errorf("任务 %s 处于本地模式（external_tracker.mode 缺省为 local）——正文就是任务目录下的 md 文件", ti.DirName)
 	}
-	trackerStr, _ := task.Meta()["tracker"].(string)
+	trackerStr, _ := ti.Meta()["tracker"].(string)
 	if !strings.Contains(trackerStr, "#") {
-		return nil, nil, trackerConn{}, fmt.Errorf("任务没有关联具体 issue（meta.tracker = %q）——先运行 specrune task tracker push %s", trackerStr, task.DirName)
+		return nil, nil, trackerConn{}, fmt.Errorf("任务没有关联具体 issue（meta.tracker = %q）——先运行 specrune task tracker push %s", trackerStr, ti.DirName)
 	}
 	rel, err := tracker.ParseReference(trackerStr)
 	if err != nil {
@@ -375,15 +375,15 @@ func (a *App) trackerAdopt(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		return err
 	}
-	if task == nil {
+	if ti == nil {
 		return fmt.Errorf("找不到任务 %s", ref)
 	}
 
@@ -400,8 +400,8 @@ func (a *App) trackerAdopt(args []string) error {
 	}
 
 	local := map[string]string{}
-	for _, n := range specrune.DocNames {
-		if p := specrune.TaskDocLocalPath(root, task.DirName, n); fileExists(p) {
+	for _, n := range task.DocNames {
+		if p := task.TaskDocLocalPath(root, ti.DirName, n); fileExists(p) {
 			data, rerr := readTextFile(p)
 			if rerr != nil {
 				return rerr
@@ -410,7 +410,7 @@ func (a *App) trackerAdopt(args []string) error {
 		}
 	}
 
-	_, rel, p, err := a.taskTrackerPlatform(root, task, tokenSource)
+	_, rel, p, err := a.taskTrackerPlatform(root, ti, tokenSource)
 	if err != nil {
 		return err
 	}
@@ -421,9 +421,9 @@ func (a *App) trackerAdopt(args []string) error {
 		if err != nil {
 			return err
 		}
-		for _, n := range specrune.DocNames {
+		for _, n := range task.DocNames {
 			if content, ok := local[n]; ok {
-				body, err = specrune.UpsertDocSection(body, n, content)
+				body, err = task.UpsertDocSection(body, n, content)
 				if err != nil {
 					return err
 				}
@@ -442,17 +442,17 @@ func (a *App) trackerAdopt(args []string) error {
 		}
 		body, remoteState = remote.Body, remote.State
 	}
-	if err := specrune.WriteCachedBody(root, task.DirName, body, rel.String()); err != nil {
+	if err := task.WriteCachedBody(root, ti.DirName, body, rel.String()); err != nil {
 		return err
 	}
-	_ = specrune.SetTaskMeta(task.Directory, "tracker_remote_state", remoteState)
+	_ = task.SetTaskMeta(ti.Directory, "tracker_remote_state", remoteState)
 
 	// 删除本地是「迁移完成」的宣告：只删远端确实拿到内容的分节。--remove 没有
 	// 写远端，所以必须逐节确认——否则远端没东西、本地也删了，正文就真没了。
-	remoteSections := specrune.SplitDocSections(body)
+	remoteSections := task.SplitDocSections(body)
 	removed := []string{}
 	kept := []string{}
-	for _, n := range specrune.DocNames {
+	for _, n := range task.DocNames {
 		if _, ok := local[n]; !ok {
 			continue
 		}
@@ -462,13 +462,13 @@ func (a *App) trackerAdopt(args []string) error {
 				continue
 			}
 		}
-		if err := removeFile(specrune.TaskDocLocalPath(root, task.DirName, n)); err != nil {
+		if err := removeFile(task.TaskDocLocalPath(root, ti.DirName, n)); err != nil {
 			return err
 		}
 		removed = append(removed, n+".md")
 	}
 	if flags.boolFlag("json") {
-		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "tracker": rel.String(), "migrated": removed, "kept": kept, "cache": specrune.TaskDocCacheRel(root, task.DirName), "token_source": p.Source})
+		return a.printJSON(map[string]any{"ok": true, "task": ti.DirName, "tracker": rel.String(), "migrated": removed, "kept": kept, "cache": task.TaskDocCacheRel(root, ti.DirName), "token_source": p.Source})
 	}
 	if len(kept) > 0 {
 		a.uiErr().Warn("! 远端没有对应分节，本地保留: %s（用 task tracker adopt 不带 --remove 迁入）", strings.Join(kept, ", "))
@@ -483,8 +483,8 @@ func (a *App) trackerAdopt(args []string) error {
 
 func docSectionNames(body string) []string {
 	var out []string
-	for _, n := range specrune.DocNames {
-		if _, ok := specrune.DocSection(body, n); ok {
+	for _, n := range task.DocNames {
+		if _, ok := task.DocSection(body, n); ok {
 			out = append(out, n)
 		}
 	}
@@ -515,25 +515,25 @@ func removeFile(path string) error {
 // 离线不是错误：`task show` 是读命令，抓不到远端就打缓存 + 一句说明，退出码仍是 0
 // （req:external-tracker#tracker-modes 的 fail-open 纪律）。缓存与远端不一致只报、
 // 不改写缓存——改缓存是 `task doc --refresh` 的职责，读命令不该有副作用。
-func (a *App) showOnlineTaskBody(root string, task *specrune.TaskInfo, res ipc.TaskSummary, u *ui.Env) {
-	if task == nil {
+func (a *App) showOnlineTaskBody(root string, ti *task.TaskInfo, res ipc.TaskSummary, u *ui.Env) {
+	if ti == nil {
 		return
 	}
 	state := res.TrackerRemoteState
-	cached, hasCache := a.cachedBodyForTask(root, task)
+	cached, hasCache := a.cachedBodyForTask(root, ti)
 	drift, note := "", ""
-	if _, rel, p, err := a.taskTrackerPlatform(root, task, ""); err == nil {
+	if _, rel, p, err := a.taskTrackerPlatform(root, ti, ""); err == nil {
 		remote, gerr := p.Platform.Get(context.Background(), rel.Number)
 		if gerr != nil {
 			note = "抓不到远端（" + gerr.Error() + "），以下为缓存"
 		} else {
 			state = remote.State
-			if hasCache && cached.Hash != specrune.BodyHash(remote.Body) {
+			if hasCache && cached.Hash != task.BodyHash(remote.Body) {
 				drift = strings.Join(driftSections(cached.Body, remote.Body), " / ")
 			}
 			if !hasCache {
-				cached, hasCache = &specrune.CachedBody{Body: remote.Body}, true
-				note = "正文缓存缺失，以下为远端正文（运行 task doc " + task.DirName + " --refresh 建缓存）"
+				cached, hasCache = &task.CachedBody{Body: remote.Body}, true
+				note = "正文缓存缺失，以下为远端正文（运行 task doc " + ti.DirName + " --refresh 建缓存）"
 			}
 		}
 	} else {
@@ -543,20 +543,20 @@ func (a *App) showOnlineTaskBody(root string, task *specrune.TaskInfo, res ipc.T
 		u.Printf("%s%s\n", u.Muted("  远端状态: "), state)
 	}
 	if hasCache {
-		u.Printf("%s%s\n", u.Muted("  正文缓存: "), specrune.TaskDocCacheRel(root, task.DirName))
+		u.Printf("%s%s\n", u.Muted("  正文缓存: "), task.TaskDocCacheRel(root, ti.DirName))
 	} else {
-		u.Printf("%s%s\n", u.Muted("  正文缓存: "), u.Muted("缺失——运行 specrune task doc "+task.DirName+" --refresh"))
+		u.Printf("%s%s\n", u.Muted("  正文缓存: "), u.Muted("缺失——运行 specrune task doc "+ti.DirName+" --refresh"))
 	}
 	if note != "" {
 		u.Println(u.Muted("  " + note))
 	}
 	if drift != "" {
-		u.Printf("%s%s\n", u.Muted("  漂移:     "), "远端 "+drift+" 分节已变（缓存未更新，运行 task doc "+task.DirName+" --refresh）")
+		u.Printf("%s%s\n", u.Muted("  漂移:     "), "远端 "+drift+" 分节已变（缓存未更新，运行 task doc "+ti.DirName+" --refresh）")
 	}
 	// 在线任务残留的 md 不得静默胜出：写出来，让人知道权威在远端。
 	var residue []string
-	for _, n := range specrune.DocNames {
-		if fileExists(specrune.TaskDocLocalPath(root, task.DirName, n)) {
+	for _, n := range task.DocNames {
+		if fileExists(task.TaskDocLocalPath(root, ti.DirName, n)) {
 			residue = append(residue, n+".md")
 		}
 	}
@@ -567,8 +567,8 @@ func (a *App) showOnlineTaskBody(root string, task *specrune.TaskInfo, res ipc.T
 		return
 	}
 	u.Println(u.Bold("  正文:"))
-	for _, n := range specrune.DocNames {
-		section, ok := specrune.DocSection(cached.Body, n)
+	for _, n := range task.DocNames {
+		section, ok := task.DocSection(cached.Body, n)
 		if !ok || strings.TrimSpace(section) == "" {
 			continue
 		}

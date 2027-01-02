@@ -16,6 +16,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // taskSlotBlock 是「块名 → 该块里必须逐字保留的槽位行」的一张表。
@@ -52,26 +53,26 @@ func dispatchBlock(kv map[string]any) *config.Config {
 // nativeSlotBlocks 是 native 模板（DefaultWorkflowMD）含槽位的 8 个块。
 func nativeSlotBlocks() []taskSlotBlock {
 	return []taskSlotBlock{
-		{name: "planning", status: StatusPlanning,
+		{name: "planning", status: task.StatusPlanning,
 			want: []string{"Phase 1 — Plan. Active task: {task}"}},
-		{name: "planning-inline", status: StatusPlanning,
+		{name: "planning-inline", status: task.StatusPlanning,
 			config: dispatchBlock(map[string]any{"research": "inline"}),
 			want:   []string{"Phase 1 — Plan (inline mode). Active task: {task}"}},
-		{name: "in_progress", status: StatusInProgress,
+		{name: "in_progress", status: task.StatusInProgress,
 			want: []string{"Phase 2 — Execute. Active task: {task}"}},
-		{name: "in_progress-inline", status: StatusInProgress,
+		{name: "in_progress-inline", status: task.StatusInProgress,
 			config: dispatchBlock(map[string]any{"mode": "inline"}),
 			want:   []string{"Phase 2 — Execute (inline mode). Active task: {task}"}},
-		{name: "in_progress-implement-inline", status: StatusInProgress,
+		{name: "in_progress-implement-inline", status: task.StatusInProgress,
 			config: dispatchBlock(map[string]any{"implement": "inline"}),
 			want:   []string{"Phase 2 — Execute (implement inline). Active task: {task}"}},
-		{name: "in_progress-check-inline", status: StatusInProgress,
+		{name: "in_progress-check-inline", status: task.StatusInProgress,
 			config: dispatchBlock(map[string]any{"check": "inline"}),
 			want:   []string{"Phase 2 — Execute (check inline). Active task: {task}"}},
-		{name: "completed", status: StatusCompleted,
+		{name: "completed", status: task.StatusCompleted,
 			want: []string{"Phase 3 — Finish. Active task: {task}",
 				"specrune task archive <task>"}},
-		{name: "canceled", status: StatusCanceled,
+		{name: "canceled", status: task.StatusCanceled,
 			want: []string{"Task {task} was canceled", "specrune task show <task>",
 				"specrune task archive <task>", "specrune task start <task>",
 				"specrune task set-status <task>"}},
@@ -85,20 +86,20 @@ func nativeSlotBlocks() []taskSlotBlock {
 // research 派发，所以没有 implement / planning 的 inline 块。
 func tddSlotBlocks() []taskSlotBlock {
 	return []taskSlotBlock{
-		{name: "planning", status: StatusPlanning,
+		{name: "planning", status: task.StatusPlanning,
 			want: []string{"Phase 1 — Plan. Active task: {task}"}},
-		{name: "in_progress", status: StatusInProgress,
+		{name: "in_progress", status: task.StatusInProgress,
 			want: []string{"Phase 2 — Execute (TDD). Active task: {task}"}},
-		{name: "in_progress-inline", status: StatusInProgress,
+		{name: "in_progress-inline", status: task.StatusInProgress,
 			config: dispatchBlock(map[string]any{"mode": "inline"}),
 			want:   []string{"Phase 2 — Execute (TDD, inline mode). Active task: {task}"}},
-		{name: "in_progress-check-inline", status: StatusInProgress,
+		{name: "in_progress-check-inline", status: task.StatusInProgress,
 			config: dispatchBlock(map[string]any{"check": "inline"}),
 			want:   []string{"Phase 2 — Execute (TDD, check inline). Active task: {task}"}},
-		{name: "completed", status: StatusCompleted,
+		{name: "completed", status: task.StatusCompleted,
 			want: []string{"Phase 3 — Finish. Active task: {task}",
 				"specrune task archive <task>"}},
-		{name: "canceled", status: StatusCanceled,
+		{name: "canceled", status: task.StatusCanceled,
 			want: []string{"Task {task} was canceled", "specrune task show <task>",
 				"specrune task archive <task>", "specrune task start <task>",
 				"specrune task set-status <task>"}},
@@ -244,7 +245,7 @@ func TestBreadcrumbKeepsSlotWhenTaskIDEmpty(t *testing.T) {
 
 	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
 		TaskID: "",
-		Status: StatusInProgress,
+		Status: task.StatusInProgress,
 	}, nil)
 	if !ok {
 		t.Fatal("BuildBreadcrumb 未产出")
@@ -281,7 +282,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 
 	root, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
 
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "槽位填值端到端",
 		Description: "d",
 		Slug:        slug,
@@ -295,13 +296,13 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
 	taskDir := filepath.Join(root, filepath.FromSlash(res.TaskRef))
-	if _, err := SetTaskStatus(root, taskDir, StatusInProgress, ""); err != nil {
+	if _, err := SetTaskStatus(root, taskDir, task.StatusInProgress, ""); err != nil {
 		t.Fatalf("置 in_progress: %v", err)
 	}
 
 	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
 	status := DeriveWorkflowStatus(active)
-	if status != StatusInProgress {
+	if status != task.StatusInProgress {
 		t.Fatalf("前置不成立：workflow status = %q, want in_progress", status)
 	}
 	taskID := active.BreadcrumbID(root)

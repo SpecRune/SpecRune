@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // Use the production command lists: checking a few examples leaves read-only
@@ -72,7 +73,7 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 	}
 	// task show resolves a literal directory named help; bare slug lookup is
 	// intentionally outside this help contract.
-	created, err := specrune.ResolveTaskDir("help", root)
+	created, err := task.ResolveTaskDir("help", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,9 +223,9 @@ func TestTaskCreateHelpPackageMatchesBehavior(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatal(err)
 	}
-	task, err := specrune.LoadTask(result.TaskDir)
-	if err != nil || task.Package != "api" {
-		t.Fatalf("package was not recorded: task=%+v err=%v", task, err)
+	ti, err := task.LoadTask(result.TaskDir)
+	if err != nil || ti.Package != "api" {
+		t.Fatalf("package was not recorded: task=%+v err=%v", ti, err)
 	}
 }
 
@@ -232,7 +233,7 @@ func TestContextCompileFallsBackToActiveTask(t *testing.T) {
 	clearRoutingEnvironment(t)
 	root, app := initProject(t)
 	seedSpec(t, root)
-	created, err := specrune.CreateTask(root, specrune.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
+	created, err := specrune.CreateTask(root, task.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,8 +242,8 @@ func TestContextCompileFallsBackToActiveTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, parsed := runCompile(t, app, "--role", "implement", "--context-key", key)
-	role, task, context, snapshot := requireKeys(t, parsed)
-	if role != "implement" || task != created.TaskRef || context == "" || snapshot == "" {
+	role, ti, context, snapshot := requireKeys(t, parsed)
+	if role != "implement" || ti != created.TaskRef || context == "" || snapshot == "" {
 		t.Fatalf("did not compile bound task: %v", parsed)
 	}
 }

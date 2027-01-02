@@ -20,7 +20,7 @@ import (
 // 所以未创建的包不报错，创建后立即受表约束。
 var internalAllowedImports = map[string][]string{
 	"archtest":  nil,
-	"cli":       {"config", "decisions", "disk", "fslock", "ipc", "jscompat", "mem", "spec", "specrune", "tracker", "ui"},
+	"cli":       {"config", "decisions", "disk", "fslock", "ipc", "jscompat", "mem", "spec", "specrune", "task", "tracker", "ui"},
 	"config":    {"disk", "tracker"},
 	"decisions": {"disk", "specrune"},
 	"disk":      {"fslock", "jscompat"},
@@ -33,7 +33,7 @@ var internalAllowedImports = map[string][]string{
 	"project":   {"config", "disk"},
 	"session":   {"config", "disk"},
 	"spec":      {"config", "disk"},
-	"specrune":  {"config", "disk", "fslock", "jscompat", "spec", "tracker"},
+	"specrune":  {"config", "disk", "fslock", "jscompat", "spec", "task", "tracker"},
 	"task":      {"config", "disk"},
 	"tracker":   nil,
 	"ui":        nil,

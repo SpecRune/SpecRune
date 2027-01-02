@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // dispatch.go 实现 `specrune dispatch`（req:injection-chain#research-package-priority）：为一次 research
@@ -108,7 +109,7 @@ func codexDispatchTask(root, platform, contextKey, target string) (string, error
 }
 
 func dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error) {
-	dir, err := specrune.ResolveTaskDir(ref, root)
+	dir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return "", nil, err
 	}
@@ -119,15 +120,15 @@ func dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error) {
 	if !info.IsDir() {
 		return "", nil, fmt.Errorf("不是任务目录：%s", dir)
 	}
-	task, err := specrune.LoadTask(dir)
+	ti, err := task.LoadTask(dir)
 	if err != nil {
 		return "", nil, err
 	}
 	// Status defaults to "unknown" when the field is missing. Inspect the raw
 	// field instead; the read contract still allows legacy and custom statuses.
 	status := ""
-	if task != nil {
-		status, _ = task.Raw["status"].(string)
+	if ti != nil {
+		status, _ = ti.Raw["status"].(string)
 	}
 	if strings.TrimSpace(status) == "" {
 		return "", nil, fmt.Errorf("task.json 缺失或状态无效：%s", dir)

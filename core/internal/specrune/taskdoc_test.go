@@ -9,39 +9,40 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
 func TestSplitDocSectionsTreatsPreambleAsPRD(t *testing.T) {
 	body := "手写的开头\n\n" +
-		DocSectionMarker(DocDesign) + "\n设计正文\n"
-	got := SplitDocSections(body)
-	if got[DocPRD] != "手写的开头" {
-		t.Errorf("首个 marker 之前的文本应算 prd，得到 %q", got[DocPRD])
+		task.DocSectionMarker(task.DocDesign) + "\n设计正文\n"
+	got := task.SplitDocSections(body)
+	if got[task.DocPRD] != "手写的开头" {
+		t.Errorf("首个 marker 之前的文本应算 prd，得到 %q", got[task.DocPRD])
 	}
-	if got[DocDesign] != "设计正文" {
-		t.Errorf("design 分节 = %q", got[DocDesign])
+	if got[task.DocDesign] != "设计正文" {
+		t.Errorf("design 分节 = %q", got[task.DocDesign])
 	}
-	if _, ok := got[DocImplement]; ok {
+	if _, ok := got[task.DocImplement]; ok {
 		t.Error("没有 implement 标记时不该出现该分节")
 	}
 }
 
 func TestUpsertDocSectionPreservesUnknownAndOrder(t *testing.T) {
 	body := "前言\n" +
-		DocSectionMarker(DocImplement) + "\n旧计划\n" +
-		DocSectionMarker(DocPRD) + "\n旧需求\n" +
+		task.DocSectionMarker(task.DocImplement) + "\n旧计划\n" +
+		task.DocSectionMarker(task.DocPRD) + "\n旧需求\n" +
 		"<!-- specrune:note -->\n别人的分节\n"
 
-	out, err := UpsertDocSection(body, DocDesign, "新设计")
+	out, err := task.UpsertDocSection(body, task.DocDesign, "新设计")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 顺序固定 前言 → prd → design → implement；未知名 marker 不单独切节，
 	// 但它的文本必须原样留在 body 里。
-	prdAt := strings.Index(out, DocSectionMarker(DocPRD))
-	designAt := strings.Index(out, DocSectionMarker(DocDesign))
-	implAt := strings.Index(out, DocSectionMarker(DocImplement))
+	prdAt := strings.Index(out, task.DocSectionMarker(task.DocPRD))
+	designAt := strings.Index(out, task.DocSectionMarker(task.DocDesign))
+	implAt := strings.Index(out, task.DocSectionMarker(task.DocImplement))
 	prefaceAt := strings.Index(out, "前言")
 	found := strings.Contains(out, "<!-- specrune:note -->")
 	if prefaceAt >= prdAt || prdAt >= designAt || designAt >= implAt {
@@ -57,11 +58,11 @@ func TestUpsertDocSectionPreservesUnknownAndOrder(t *testing.T) {
 		t.Error("未改动的分节内容被覆盖")
 	}
 	// 再写一次同一节是替换而不是追加。
-	again, err := UpsertDocSection(out, DocDesign, "更新后的设计")
+	again, err := task.UpsertDocSection(out, task.DocDesign, "更新后的设计")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(again, DocSectionMarker(DocDesign)) != 1 {
+	if strings.Count(again, task.DocSectionMarker(task.DocDesign)) != 1 {
 		t.Errorf("design 标记应只有一个:\n%s", again)
 	}
 	if strings.Contains(again, "新设计") {
@@ -70,18 +71,18 @@ func TestUpsertDocSectionPreservesUnknownAndOrder(t *testing.T) {
 }
 
 func TestUpsertDocSectionRejectsUnknownName(t *testing.T) {
-	if _, err := UpsertDocSection("", "prdx", "x"); err == nil {
+	if _, err := task.UpsertDocSection("", "prdx", "x"); err == nil {
 		t.Fatal("未知文档名应报错")
 	}
 }
 
 func TestBodyHashIgnoresLineEndingsAndTrailingSpace(t *testing.T) {
-	a := BodyHash("line1\nline2")
-	b := BodyHash("line1  \r\nline2\r\n")
+	a := task.BodyHash("line1\nline2")
+	b := task.BodyHash("line1  \r\nline2\r\n")
 	if a != b {
 		t.Errorf("规范化后应同指纹: %s vs %s", a, b)
 	}
-	if a == BodyHash("line1\nline3") {
+	if a == task.BodyHash("line1\nline3") {
 		t.Error("内容变化应改变指纹")
 	}
 	if !strings.HasPrefix(a, "sha256:") {
@@ -91,13 +92,13 @@ func TestBodyHashIgnoresLineEndingsAndTrailingSpace(t *testing.T) {
 
 func TestCachedBodyRoundTrip(t *testing.T) {
 	root := t.TempDir()
-	if _, ok := ReadCachedBody(root, "01-01-demo"); ok {
+	if _, ok := task.ReadCachedBody(root, "01-01-demo"); ok {
 		t.Fatal("没写过时不该读到缓存")
 	}
-	if err := WriteCachedBody(root, "01-01-demo", "正文\n", "github:o/r#7"); err != nil {
+	if err := task.WriteCachedBody(root, "01-01-demo", "正文\n", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	cached, ok := ReadCachedBody(root, "01-01-demo")
+	cached, ok := task.ReadCachedBody(root, "01-01-demo")
 	if !ok {
 		t.Fatal("写过的缓存读不到")
 	}
@@ -107,33 +108,33 @@ func TestCachedBodyRoundTrip(t *testing.T) {
 	if cached.Source != "github:o/r#7" || cached.Fetched == "" {
 		t.Errorf("front matter 不完整: %+v", cached)
 	}
-	if cached.Hash != BodyHash("正文") {
+	if cached.Hash != task.BodyHash("正文") {
 		t.Errorf("hash = %q", cached.Hash)
 	}
-	if rel := TaskDocCacheRel(root, "01-01-demo"); !strings.HasPrefix(rel, ".specrune/.runtime/tasks/") {
+	if rel := task.TaskDocCacheRel(root, "01-01-demo"); !strings.HasPrefix(rel, ".specrune/.runtime/tasks/") {
 		t.Errorf("缓存路径应在 .runtime 下: %q", rel)
 	}
-	if err := RemoveCachedBody(root, "01-01-demo"); err != nil {
+	if err := task.RemoveCachedBody(root, "01-01-demo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedBody(root, "01-01-demo"); ok {
+	if _, ok := task.ReadCachedBody(root, "01-01-demo"); ok {
 		t.Fatal("删除后还能读到")
 	}
-	if err := RemoveCachedBody(root, "01-01-demo"); err != nil {
+	if err := task.RemoveCachedBody(root, "01-01-demo"); err != nil {
 		t.Errorf("删除不存在的缓存不该报错: %v", err)
 	}
 }
 
 func TestCachedBodyToleratesMissingHeader(t *testing.T) {
 	root := t.TempDir()
-	path := TaskDocCachePath(root, "01-01-demo")
+	path := task.TaskDocCachePath(root, "01-01-demo")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("裸正文\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cached, ok := ReadCachedBody(root, "01-01-demo")
+	cached, ok := task.ReadCachedBody(root, "01-01-demo")
 	if !ok || cached.Body != "裸正文" {
 		t.Fatalf("没有头的缓存应整份当正文: %+v ok=%v", cached, ok)
 	}
@@ -154,7 +155,7 @@ func TestCreateTaskOnlineSkipsMarkdown(t *testing.T) {
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
 
-	res, err := CreateTask(root, CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestCreateTaskLocalModeKeepsMarkdown(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := CreateTask(root, CreateParams{Title: "本地任务", Description: "描述", Slug: "local-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "本地任务", Description: "描述", Slug: "local-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestCreateTaskLocalModeKeepsMarkdown(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{"prd.md", "task.json"}
-	if HasSubagentPlatform(root) {
+	if task.HasSubagentPlatform(root) {
 		want = []string{"check.jsonl", "implement.jsonl", "prd.md", "task.json"}
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -212,7 +213,7 @@ func TestArtifactCandidatesFallBackToCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
-	res, err := CreateTask(root, CreateParams{Title: "在线任务", Description: "描述", Slug: "cache-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "cache-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,15 +222,15 @@ func TestArtifactCandidatesFallBackToCache(t *testing.T) {
 	if got := artifactCandidates(root, res.TaskDir); len(got) != 0 {
 		t.Fatalf("没有缓存时不该有产物候选: %+v", got)
 	}
-	body := DocSectionMarker(DocPRD) + "\n需求正文\n" + DocSectionMarker(DocDesign) + "\n设计正文\n"
-	if err := WriteCachedBody(root, slug, body, "github:o/r#7"); err != nil {
+	body := task.DocSectionMarker(task.DocPRD) + "\n需求正文\n" + task.DocSectionMarker(task.DocDesign) + "\n设计正文\n"
+	if err := task.WriteCachedBody(root, slug, body, "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
 	got := artifactCandidates(root, res.TaskDir)
 	if len(got) != 1 {
 		t.Fatalf("在线模式应注入一个缓存块，得到 %+v", got)
 	}
-	if got[0].Rel != TaskDocCacheRel(root, slug) {
+	if got[0].Rel != task.TaskDocCacheRel(root, slug) {
 		t.Errorf("候选路径 = %q", got[0].Rel)
 	}
 	if !got[0].IsArtifact || got[0].Source != "artifact" {
@@ -247,24 +248,24 @@ func TestTaskComplexityForUsesCachedPRD(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
-	res, err := CreateTask(root, CreateParams{Title: "在线任务", Description: "描述", Slug: "complex-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "complex-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slug := filepath.Base(res.TaskDir)
-	task, err := LoadTask(res.TaskDir)
+	ti, err := task.LoadTask(res.TaskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := TaskComplexityFor(task); c.Acceptance != 0 {
+	if c := task.TaskComplexityFor(ti); c.Acceptance != 0 {
 		t.Fatalf("缓存缺失时应计 0，得到 %d", c.Acceptance)
 	}
 
 	prd := "## 验收标准\n\n- [ ] 一\n- [ ] 二\n- [ ] 三\n\n## 交付物\n\n- a\n- b\n"
-	if err := WriteCachedBody(root, slug, DocSectionMarker(DocPRD)+"\n"+prd, "github:o/r#7"); err != nil {
+	if err := task.WriteCachedBody(root, slug, task.DocSectionMarker(task.DocPRD)+"\n"+prd, "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	if c := TaskComplexityFor(task); c.Acceptance != 3 {
+	if c := task.TaskComplexityFor(ti); c.Acceptance != 3 {
 		t.Errorf("应从缓存 prd 分节数出 3 条验收，得到 %d", c.Acceptance)
 	}
 }
@@ -349,12 +350,12 @@ func TestSetTrackerModeOnlyRewritesModeLine(t *testing.T) {
 // TestSplitDocSectionsKeepsPreambleOutOfPRDWhenMarked：已有 prd marker 时，marker 之前的
 // 文本只是 issue 自己的描述，不能算进 prd 分节——否则 `--set prd` 会吞掉它（R1-08）。
 func TestSplitDocSectionsKeepsPreambleOutOfPRDWhenMarked(t *testing.T) {
-	body := "issue 描述\n\n" + DocSectionMarker(DocPRD) + "\n真正的 prd\n"
-	got := SplitDocSections(body)
-	if strings.TrimSpace(got[DocPRD]) != "真正的 prd" {
-		t.Errorf("prd 分节 = %q", got[DocPRD])
+	body := "issue 描述\n\n" + task.DocSectionMarker(task.DocPRD) + "\n真正的 prd\n"
+	got := task.SplitDocSections(body)
+	if strings.TrimSpace(got[task.DocPRD]) != "真正的 prd" {
+		t.Errorf("prd 分节 = %q", got[task.DocPRD])
 	}
-	if strings.Contains(got[DocPRD], "issue 描述") {
+	if strings.Contains(got[task.DocPRD], "issue 描述") {
 		t.Error("marker 之前的描述不该并进 prd 分节")
 	}
 }
@@ -366,17 +367,17 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := CreateTask(root, CreateParams{Title: "本地任务", Description: "描述", Slug: "local-cache"})
+	res, err := CreateTask(root, task.CreateParams{Title: "本地任务", Description: "描述", Slug: "local-cache"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slug := filepath.Base(res.TaskDir)
 	// 本地模式下存在一份陈旧缓存（例如从在线模式回滚过来）。
-	if err := WriteCachedBody(root, slug, DocSectionMarker(DocPRD)+"\n旧缓存\n", "github:o/r#9"); err != nil {
+	if err := task.WriteCachedBody(root, slug, task.DocSectionMarker(task.DocPRD)+"\n旧缓存\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range artifactCandidates(root, res.TaskDir) {
-		if c.Rel == TaskDocCacheRel(root, slug) {
+		if c.Rel == task.TaskDocCacheRel(root, slug) {
 			t.Error("本地模式不该注入缓存")
 		}
 	}
@@ -387,7 +388,7 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root2, tracker.ModeOnline)
-	res2, err := CreateTask(root2, CreateParams{Title: "在线任务", Description: "描述", Slug: "online-residue"})
+	res2, err := CreateTask(root2, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-residue"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,11 +396,11 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(res2.TaskDir, "prd.md"), []byte("残留\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteCachedBody(root2, slug2, DocSectionMarker(DocPRD)+"\n权威\n", "github:o/r#9"); err != nil {
+	if err := task.WriteCachedBody(root2, slug2, task.DocSectionMarker(task.DocPRD)+"\n权威\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
 	cands := artifactCandidates(root2, res2.TaskDir)
-	if len(cands) != 1 || cands[0].Rel != TaskDocCacheRel(root2, slug2) {
+	if len(cands) != 1 || cands[0].Rel != task.TaskDocCacheRel(root2, slug2) {
 		t.Errorf("在线模式应只注入缓存块，得到 %+v", cands)
 	}
 }
@@ -412,43 +413,43 @@ func TestTaskHasPRDLooksAtRemoteBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
-	res, err := CreateTask(root, CreateParams{Title: "在线", Description: "描述", Slug: "has-prd"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线", Description: "描述", Slug: "has-prd"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slug := filepath.Base(res.TaskDir)
 	// 只有已关联 issue 的任务才把正文交给远端（未关联的老任务仍看本地 md）。
-	if err := SetTaskMeta(res.TaskDir, "tracker", "github:o/r#9"); err != nil {
+	if err := task.SetTaskMeta(res.TaskDir, "tracker", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	task, err := LoadTask(res.TaskDir)
+	ti, err := task.LoadTask(res.TaskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if taskHasPRD(root, task) {
+	if task.TaskHasPRD(root, ti) {
 		t.Error("没有缓存时不该认为有 PRD")
 	}
-	if err := WriteCachedBody(root, slug, DocSectionMarker(DocDesign)+"\n只有设计\n", "github:o/r#9"); err != nil {
+	if err := task.WriteCachedBody(root, slug, task.DocSectionMarker(task.DocDesign)+"\n只有设计\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	if taskHasPRD(root, task) {
+	if task.TaskHasPRD(root, ti) {
 		t.Error("缓存里没有 prd 分节时不该认为有 PRD")
 	}
-	if err := WriteCachedBody(root, slug, DocSectionMarker(DocPRD)+"\n需求\n", "github:o/r#9"); err != nil {
+	if err := task.WriteCachedBody(root, slug, task.DocSectionMarker(task.DocPRD)+"\n需求\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	if !taskHasPRD(root, task) {
+	if !task.TaskHasPRD(root, ti) {
 		t.Error("缓存里有 prd 分节应认为有 PRD")
 	}
 	// 缓存来自另一个 issue（re-link 过）→ 不算。
-	if err := SetTaskMeta(res.TaskDir, "tracker", "github:o/r#10"); err != nil {
+	if err := task.SetTaskMeta(res.TaskDir, "tracker", "github:o/r#10"); err != nil {
 		t.Fatal(err)
 	}
-	task, err = LoadTask(res.TaskDir)
+	ti, err = task.LoadTask(res.TaskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if taskHasPRD(root, task) {
+	if task.TaskHasPRD(root, ti) {
 		t.Error("缓存来源与关联 issue 不符时不该认为有 PRD")
 	}
 }
@@ -482,7 +483,7 @@ func TestTaskDocCacheIsGitignored(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	rel := TaskDocCacheRel(root, "12-01-demo")
+	rel := task.TaskDocCacheRel(root, "12-01-demo")
 	if !strings.HasPrefix(rel, ".specrune/.runtime/") {
 		t.Fatalf("缓存路径 = %q，应落在 .specrune/.runtime/ 下", rel)
 	}
@@ -495,10 +496,10 @@ func TestTaskDocCacheIsGitignored(t *testing.T) {
 // 当成「没缓存」会让 --refresh 永远「缺失」（R1-14）。
 func TestReadCachedBodyAcceptsEmptyBody(t *testing.T) {
 	root := t.TempDir()
-	if err := WriteCachedBody(root, "t", "", "github:o/r#1"); err != nil {
+	if err := task.WriteCachedBody(root, "t", "", "github:o/r#1"); err != nil {
 		t.Fatal(err)
 	}
-	cached, ok := ReadCachedBody(root, "t")
+	cached, ok := task.ReadCachedBody(root, "t")
 	if !ok {
 		t.Fatal("空 body 也应算有缓存")
 	}
@@ -516,7 +517,7 @@ func onlineTaskFixture(t *testing.T, slug string) (root, taskDir string) {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
-	res, err := CreateTask(root, CreateParams{Title: "在线任务", Description: "描述", Slug: slug})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: slug})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,21 +532,21 @@ func TestTaskHasPRDOnlyForTrackerTask(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte("## 验收标准\n\n- [ ] 一\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !taskHasPRD(root, task) {
+	if !task.TaskHasPRD(root, ti) {
 		t.Error("未关联 issue 的在线任务应把本地 prd.md 算作正文")
 	}
-	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	task, err = LoadTask(taskDir)
+	ti, err = task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if taskHasPRD(root, task) {
+	if task.TaskHasPRD(root, ti) {
 		t.Error("已关联 issue 但缓存缺失时不得把残留 md 算作正文")
 	}
 }
@@ -562,7 +563,7 @@ func TestInjectionRejectsResidueMarkdownForTrackerTask(t *testing.T) {
 	if got := artifactCandidates(root, taskDir); len(got) == 0 {
 		t.Fatal("还没关联 issue 的在线任务仍应注入本地 md，得到空")
 	}
-	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
 	if got := artifactCandidates(root, taskDir); len(got) != 0 {
@@ -583,7 +584,7 @@ func TestOnlineBodyNoticeOnlyForTrackerTask(t *testing.T) {
 		t.Errorf("已注入本地 md 时不该说缓存缺失:\n%s", res.Block)
 	}
 
-	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
 	res = compileFor(t, root, taskDir, "implement")
@@ -607,20 +608,20 @@ func TestTaskComplexityForIgnoresResidueMarkdown(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte(prd), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := TaskComplexityFor(task); c.Acceptance != 3 {
+	if c := task.TaskComplexityFor(ti); c.Acceptance != 3 {
 		t.Fatalf("未关联 issue 时应数本地 md，得到 %d", c.Acceptance)
 	}
-	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	if task, err = LoadTask(taskDir); err != nil {
+	if ti, err = task.LoadTask(taskDir); err != nil {
 		t.Fatal(err)
 	}
-	if c := TaskComplexityFor(task); c.Acceptance != 0 {
+	if c := task.TaskComplexityFor(ti); c.Acceptance != 0 {
 		t.Errorf("已关联 issue 且缓存缺失时应计 0，得到 %d", c.Acceptance)
 	}
 }
@@ -663,18 +664,18 @@ func TestArchiveTaskDropsBodyCache(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := CreateTask(root, CreateParams{Title: "归档任务", Description: "描述", Slug: "archive-cache"})
+	res, err := CreateTask(root, task.CreateParams{Title: "归档任务", Description: "描述", Slug: "archive-cache"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	slug := filepath.Base(res.TaskDir)
-	if err := WriteCachedBody(root, slug, "正文\n", "github:o/r#1"); err != nil {
+	if err := task.WriteCachedBody(root, slug, "正文\n", "github:o/r#1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ArchiveTask(root, ArchiveParams{Ref: slug, SkipBranchValidation: true, NoCommit: true}); err != nil {
+	if _, err := ArchiveTask(root, task.ArchiveParams{Ref: slug, SkipBranchValidation: true, NoCommit: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadCachedBody(root, slug); ok {
+	if _, ok := task.ReadCachedBody(root, slug); ok {
 		t.Error("归档后应清掉正文缓存")
 	}
 }

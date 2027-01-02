@@ -3,6 +3,7 @@ package specrune
 import (
 	"os"
 	"path/filepath"
+	"specrune/internal/task"
 	"strings"
 	"testing"
 )
@@ -150,7 +151,7 @@ func TestBrainstormSkillDesignHeadingPassesGate(t *testing.T) {
 		t.Fatalf("design.md 条目没声明任何标题字面量，写入侧又变回无指引:\n%s", bullet)
 	}
 	for _, h := range declared {
-		if !hasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
+		if !task.HasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
 			t.Errorf("skill 声明的标题 %q 过不了闸，照权威写仍被判红:\n%s", h, bullet)
 		}
 	}

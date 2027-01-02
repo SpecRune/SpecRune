@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // req:task-lifecycle#terminal-state-done-merge 的端到端守护：终态语义改动必须让
@@ -49,7 +50,7 @@ func newReachRepo(t *testing.T) string {
 
 func createBoundTask(t *testing.T, root, slug, contextKey string) string {
 	t.Helper()
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "收尾可达性",
 		Description: "d",
 		Slug:        slug,
@@ -62,7 +63,7 @@ func createBoundTask(t *testing.T, root, slug, contextKey string) string {
 	if err := SetActiveTask(root, res.TaskRef, ResolveOptions{ContextKeyOverride: contextKey}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
-	if _, err := SetTaskStatus(root, filepath.Join(root, filepath.FromSlash(res.TaskRef)), StatusInProgress, ""); err != nil {
+	if _, err := SetTaskStatus(root, filepath.Join(root, filepath.FromSlash(res.TaskRef)), task.StatusInProgress, ""); err != nil {
 		t.Fatalf("置 in_progress: %v", err)
 	}
 	return res.TaskRef
@@ -75,7 +76,7 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 	createBoundTask(t, root, "reach", key)
 
 	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
-	if got := DeriveWorkflowStatus(active); got != StatusInProgress {
+	if got := DeriveWorkflowStatus(active); got != task.StatusInProgress {
 		t.Fatalf("前置状态 = %q, want in_progress", got)
 	}
 
@@ -90,7 +91,7 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 	}
 
 	// ② 状态必须真的变成 completed。
-	if got := DeriveWorkflowStatus(active); got != StatusCompleted {
+	if got := DeriveWorkflowStatus(active); got != task.StatusCompleted {
 		t.Fatalf("finish 后 workflow status = %q, want completed", got)
 	}
 
@@ -110,7 +111,7 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 		t.Errorf("面包屑未带出 Phase 3 的 spec 更新指引:\n%s", crumb)
 	}
 	// 头部也要如实显示状态，模型据此知道自己在 Phase 3。
-	if !strings.Contains(crumb, "("+StatusCompleted+")") {
+	if !strings.Contains(crumb, "("+task.StatusCompleted+")") {
 		t.Errorf("面包屑头部未标出 completed 状态:\n%s", crumb)
 	}
 	// 不该退回 no_task —— 那正是缺陷本身。
@@ -133,7 +134,7 @@ func TestArchiveIsWhatClearsThePointer(t *testing.T) {
 		t.Fatal("finish 后指针应仍在")
 	}
 
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref:                  taskRef,
 		SkipBranchValidation: true,
 		NoCommit:             true,
@@ -177,7 +178,7 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 	}
 
 	// ② set-status 重写同一终态。
-	if _, err := SetTaskStatus(root, taskDir, StatusCompleted, ""); err != nil {
+	if _, err := SetTaskStatus(root, taskDir, task.StatusCompleted, ""); err != nil {
 		t.Fatalf("SetTaskStatus: %v", err)
 	}
 	if got := read(); got != first {
@@ -186,18 +187,18 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 
 	// ③ 归档（req:task-lifecycle#cancel-decision-record 判据 2 曾用 !IsUnboundStatus，收窄后会覆盖日期——
 	// 这条断言就是那道回归的护栏）。
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref:                  taskRef,
 		SkipBranchValidation: true,
 		NoCommit:             true,
 	}); err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
 	}
-	archived := readTaskJSONOrFail(t, ArchiveDestinationFor(taskDir))
+	archived := readTaskJSONOrFail(t, task.ArchiveDestinationFor(taskDir))
 	if got := str(archived["completedAt"]); got != first {
 		t.Errorf("归档把 completedAt 从 %q 覆盖成 %q（首次日期不可变）", first, got)
 	}
-	if got := str(archived["status"]); got != StatusCompleted {
+	if got := str(archived["status"]); got != task.StatusCompleted {
 		t.Errorf("归档后 status = %q, want completed", got)
 	}
 }
@@ -209,18 +210,18 @@ func TestArchivePreservesCanceledAndDate(t *testing.T) {
 	taskRef := createBoundTask(t, root, "keepcancel", "ws-cancel")
 	taskDir := filepath.Join(root, filepath.FromSlash(taskRef))
 
-	if _, err := SetTaskStatus(root, taskDir, StatusCanceled, "改方案了"); err != nil {
+	if _, err := SetTaskStatus(root, taskDir, task.StatusCanceled, "改方案了"); err != nil {
 		t.Fatalf("SetTaskStatus canceled: %v", err)
 	}
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref:                  taskRef,
 		SkipBranchValidation: true,
 		NoCommit:             true,
 	}); err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
 	}
-	got := readTaskJSONOrFail(t, ArchiveDestinationFor(taskDir))
-	if s := str(got["status"]); s != StatusCanceled {
+	got := readTaskJSONOrFail(t, task.ArchiveDestinationFor(taskDir))
+	if s := str(got["status"]); s != task.StatusCanceled {
 		t.Errorf("归档覆盖了 canceled：status = %q", s)
 	}
 	if v := got["completedAt"]; v != nil {
@@ -237,24 +238,24 @@ func TestLegacyDoneStatusStillReadable(t *testing.T) {
 	taskDir := filepath.Join(root, filepath.FromSlash(taskRef))
 
 	data := readTaskJSONOrFail(t, taskDir)
-	data["status"] = StatusDone
-	if err := WriteTaskJSON(filepath.Join(taskDir, disk.FileTaskJSON), data); err != nil {
+	data["status"] = task.StatusDone
+	if err := disk.WriteTaskJSON(filepath.Join(taskDir, disk.FileTaskJSON), data); err != nil {
 		t.Fatalf("写 legacy done: %v", err)
 	}
 
 	// 算完成 —— [n/m done] 靠它，退化会让父任务进度倒退。
-	if !IsTerminalStatus(StatusDone) {
+	if !task.IsTerminalStatus(task.StatusDone) {
 		t.Error("done 必须继续算完成（读侧兼容）")
 	}
-	if IsActiveTask(StatusDone) {
+	if task.IsActiveTask(task.StatusDone) {
 		t.Error("done 不应算在手工作")
 	}
-	if got, want := ChildrenProgress([]string{"legacy"}, map[string]string{"legacy": StatusDone}), " [1/1 done]"; got != want {
+	if got, want := task.ChildrenProgress([]string{"legacy"}, map[string]string{"legacy": task.StatusDone}), " [1/1 done]"; got != want {
 		t.Errorf("含 legacy done 子任务时进度 = %q, want %q", got, want)
 	}
 
 	// 写侧已拒：done 不在白名单。
-	if ValidTaskStatus(StatusDone) {
+	if task.ValidTaskStatus(task.StatusDone) {
 		t.Error("done 不应再出现在写入口白名单")
 	}
 }

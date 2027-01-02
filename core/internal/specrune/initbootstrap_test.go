@@ -166,13 +166,13 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 规范 24 字段一个都不能少：`字段缺失` 与 `字段为 null` 在读取侧是两回事。
-	for _, key := range taskFieldOrder {
+	for _, key := range disk.TaskFieldOrder {
 		if _, ok := task[key]; !ok {
 			t.Errorf("task.json 缺字段 %q", key)
 		}
 	}
-	if n := len(task); n != len(taskFieldOrder) {
-		t.Errorf("task.json 有 %d 个字段，期望 %d（规范形状）", n, len(taskFieldOrder))
+	if n := len(task); n != len(disk.TaskFieldOrder) {
+		t.Errorf("task.json 有 %d 个字段，期望 %d（规范形状）", n, len(disk.TaskFieldOrder))
 	}
 	if task["assignee"] != "Bob Lee" {
 		t.Errorf("assignee = %v, 期望原始拼写 Bob Lee", task["assignee"])

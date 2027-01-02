@@ -12,6 +12,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // JoinerTaskPrefix 是新开发者加入已有项目时的任务前缀，后接开发者 slug。
@@ -70,7 +71,7 @@ func joinerTaskJSON(developer, taskName string) map[string]any {
 	data["title"] = fmt.Sprintf("Joining: Onboard to this project (%s)", developer)
 	data["description"] = "Onboard a new developer to an existing project: learn the workflow, " +
 		"conventions, and find assigned work"
-	data["status"] = StatusInProgress
+	data["status"] = task.StatusInProgress
 	data["dev_type"] = "docs"
 	data["priority"] = "P1"
 	data["creator"] = developer
@@ -94,7 +95,7 @@ func emptyTaskJSON() map[string]any {
 		"name":             "",
 		"title":            "",
 		"description":      "",
-		"status":           StatusPlanning,
+		"status":           task.StatusPlanning,
 		"dev_type":         nil,
 		"scope":            nil,
 		"package":          nil,
@@ -142,7 +143,7 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 	// 这与 `specrune task create` 的产物不同——那条路径对应上游的 Python
 	// task_store，Windows 上是 CRLF。两条路径的写入者不同，换行语义也就不同；
 	// 把它们统一成一种，会让其中一条与上游产生整篇 diff。
-	enc, err := MarshalTaskJSON(taskJSON)
+	enc, err := disk.MarshalTaskJSON(taskJSON)
 	if err != nil {
 		_ = os.RemoveAll(taskDir)
 		return false, err

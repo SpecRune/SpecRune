@@ -15,6 +15,7 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/spec"
 	"specrune/internal/specrune/assets"
+	"specrune/internal/task"
 )
 
 // 闸门测试的运行契约（design.md D4，2026-10-06 check 阶段实测）：
@@ -375,7 +376,7 @@ func activeManifestOversizeOffenders(t *testing.T, root string, cap int) ([]stri
 			continue
 		}
 		taskDir := filepath.Join(tasksDir, entry.Name())
-		if task, err := LoadTask(taskDir); err == nil && task != nil && !IsActiveTask(task.Status) {
+		if ti, err := task.LoadTask(taskDir); err == nil && ti != nil && !task.IsActiveTask(ti.Status) {
 			continue
 		}
 
@@ -467,7 +468,7 @@ func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName 
 func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 	root := t.TempDir()
 	cap := config.DefaultContextInjectionMaxFileBytes
-	rel := writeOversizedTaskFixture(t, root, "fixture-task", StatusPlanning, "oversized.md", cap)
+	rel := writeOversizedTaskFixture(t, root, "fixture-task", task.StatusPlanning, "oversized.md", cap)
 
 	offenders, err := activeManifestOversizeOffenders(t, root, cap)
 	if err != nil {
@@ -484,10 +485,10 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 func TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks(t *testing.T) {
 	root := t.TempDir()
 	cap := config.DefaultContextInjectionMaxFileBytes
-	active := writeOversizedTaskFixture(t, root, "active", StatusInProgress, "active.md", cap)
-	completed := writeOversizedTaskFixture(t, root, "completed", StatusCompleted, "completed.md", cap)
-	canceled := writeOversizedTaskFixture(t, root, "canceled", StatusCanceled, "canceled.md", cap)
-	done := writeOversizedTaskFixture(t, root, "done", StatusDone, "done.md", cap)
+	active := writeOversizedTaskFixture(t, root, "active", task.StatusInProgress, "active.md", cap)
+	completed := writeOversizedTaskFixture(t, root, "completed", task.StatusCompleted, "completed.md", cap)
+	canceled := writeOversizedTaskFixture(t, root, "canceled", task.StatusCanceled, "canceled.md", cap)
+	done := writeOversizedTaskFixture(t, root, "done", task.StatusDone, "done.md", cap)
 	missing := writeOversizedTaskFixture(t, root, "missing-meta", "", "missing.md", cap)
 	malformed := writeOversizedTaskFixture(t, root, "malformed-meta", "malformed", "malformed.md", cap)
 

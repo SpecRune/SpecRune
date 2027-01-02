@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"specrune/internal/config"
+	"specrune/internal/task"
 )
 
 func myTasksDirs(t *testing.T, root, contextKey string) []string {
@@ -42,7 +43,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	const key = "ws-revive"
 	root := timelineFixture(t, dev)
 
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "捡回可达性",
 		Description: "d",
 		Slug:        "revive",
@@ -59,7 +60,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	if err := SetActiveTask(root, res.TaskRef, ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
-	if _, err := SetTaskStatus(root, taskDir, StatusCanceled, "方案作废"); err != nil {
+	if _, err := SetTaskStatus(root, taskDir, task.StatusCanceled, "方案作废"); err != nil {
 		t.Fatalf("置 canceled: %v", err)
 	}
 
@@ -94,7 +95,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	if !strings.Contains(body, "## TASKS") {
 		t.Fatalf("渲染面缺 TASKS 段:\n%s", body)
 	}
-	if !strings.Contains(body, res.DirName) || !strings.Contains(body, "("+StatusInProgress+")") {
+	if !strings.Contains(body, res.DirName) || !strings.Contains(body, "("+task.StatusInProgress+")") {
 		t.Errorf("TASKS 段未列出捡回后的任务与状态:\n%s", body)
 	}
 }

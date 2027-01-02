@@ -1,4 +1,4 @@
-package specrune
+package task
 
 import (
 	"fmt"
@@ -105,7 +105,7 @@ func TaskComplexityFor(t *TaskInfo) Complexity {
 	// （与解析失败同纪律：闸门不因为读不到就误拦）。模式参与判定：本地模式
 	// 不读缓存（残留缓存不得污染计数），在线模式优先缓存（残留 md 不得压过权威）。
 	if root := disk.FindRepoRoot(t.Directory); root != "" && config.IsOnlineTracker(root) {
-		if taskHasTrackerIssue(t) {
+		if TaskHasTrackerIssue(t) {
 			// 已关联 issue 的任务：残留 md 不得参与计数，缓存缺失就是 0。
 			c = Complexity{}
 			if cached, ok := TaskCachedBody(root, t); ok {

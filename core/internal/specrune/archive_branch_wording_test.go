@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // 归档分支校验的文案契约：branch == base_branch 是两个 SpecRune 自己填的字段
@@ -46,7 +47,7 @@ func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 	if base == "" {
 		t.Fatal("git init 后应有检出的分支")
 	}
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "归档文案",
 		Description: "d",
 		Slug:        slug,
@@ -62,7 +63,7 @@ func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 		t.Fatalf("前置：base_branch = %q, want %q", got, base)
 	}
 	data["branch"] = str(data["base_branch"])
-	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 	return res.TaskRef, dir
@@ -72,7 +73,7 @@ func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 // 路径上出现（task.json 被手工改过时，start 看到的 branch 已非空）。
 func startedCollisionTask(t *testing.T, root, slug string) string {
 	t.Helper()
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "归档文案",
 		Description: "d",
 		Slug:        slug,
@@ -101,7 +102,7 @@ func TestArchiveBranchCollisionWording(t *testing.T) {
 	root := wordingRepo(t)
 	ref, dir := branchCollisionTask(t, root, "wording")
 
-	_, err := ArchiveTask(root, ArchiveParams{Ref: ref, NoCommit: true})
+	_, err := ArchiveTask(root, task.ArchiveParams{Ref: ref, NoCommit: true})
 	if err == nil {
 		t.Fatal("branch == base_branch 时归档必须被拒绝")
 	}
@@ -155,14 +156,14 @@ func TestArchiveBranchCollisionSkipSucceeds(t *testing.T) {
 	root := wordingRepo(t)
 	ref, dir := branchCollisionTask(t, root, "wording-skip")
 
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref:                  ref,
 		SkipBranchValidation: true,
 		NoCommit:             true,
 	}); err != nil {
 		t.Fatalf("SkipBranchValidation 必须放行: %v", err)
 	}
-	if _, err := os.Stat(ArchiveDestinationFor(dir)); err != nil {
+	if _, err := os.Stat(task.ArchiveDestinationFor(dir)); err != nil {
 		t.Errorf("任务应已移入归档目录: %v", err)
 	}
 }

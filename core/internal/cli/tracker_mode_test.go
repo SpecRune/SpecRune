@@ -13,6 +13,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
@@ -150,11 +151,11 @@ func onlineProject(t *testing.T, fx *bodyFixture) (root string, app *App, ref st
 	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatal(err)
 	}
-	res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
+	res, err := specrune.CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := specrune.SetTaskMeta(res.TaskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(res.TaskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 	app = &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
@@ -169,7 +170,7 @@ func (a *App) out() string { return a.Stdout.(*strings.Builder).String() }
 func TestTrackerCommentPrefersPRWhenLinked(t *testing.T) {
 	fx := newBodyFixture(t, "body")
 	_, app, ref, taskDir := onlineProject(t, fx)
-	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
 	app.Stdin = strings.NewReader("## Round 1\n\n绿灯\n")
@@ -188,7 +189,7 @@ func TestTrackerCommentPrefersPRWhenLinked(t *testing.T) {
 func TestTrackerCommentExplicitAndListFlags(t *testing.T) {
 	fx := newBodyFixture(t, "body")
 	_, app, ref, taskDir := onlineProject(t, fx)
-	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
 	app.Stdin = strings.NewReader("台账")
@@ -269,7 +270,7 @@ func TestTrackerCommentWithoutTrackerConfig(t *testing.T) {
 func TestTrackerCommentExplicitPRNumber(t *testing.T) {
 	fx := newBodyFixture(t, "body")
 	_, app, ref, taskDir := onlineProject(t, fx)
-	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
 	app.Stdin = strings.NewReader("## Round 2\n\n复审")
@@ -420,11 +421,11 @@ func gitlabOnlineProject(t *testing.T, fx *gitlabCommentsFixture) (root string, 
 	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatal(err)
 	}
-	res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "在线任务", Description: "描述", Slug: "gitlab-task"})
+	res, err := specrune.CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "gitlab-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := specrune.SetTaskMeta(res.TaskDir, "tracker", "gitlab:g/p#5"); err != nil {
+	if err := task.SetTaskMeta(res.TaskDir, "tracker", "gitlab:g/p#5"); err != nil {
 		t.Fatal(err)
 	}
 	app = &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
@@ -450,7 +451,7 @@ func TestTrackerCommentRejectsForeignPRRef(t *testing.T) {
 		t.Run(prRef, func(t *testing.T) {
 			fx := newBodyFixture(t, "body")
 			_, app, ref, taskDir := onlineProject(t, fx)
-			if err := specrune.SetTaskMeta(taskDir, "pr_ref", prRef); err != nil {
+			if err := task.SetTaskMeta(taskDir, "pr_ref", prRef); err != nil {
 				t.Fatal(err)
 			}
 			app.Stdin = strings.NewReader("正文")
@@ -526,11 +527,11 @@ func TestTrackerLinkPRWritesMetaAndRejectsForeignRepo(t *testing.T) {
 	if err := app.cmdTask([]string{"tracker", "link-pr", ref, "https://github.com/o/r/pull/9"}); err != nil {
 		t.Fatalf("link-pr 失败: %v", err)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := task.Meta()["pr_ref"].(string); got != "github:o/r#9" {
+	if got, _ := ti.Meta()["pr_ref"].(string); got != "github:o/r#9" {
 		t.Errorf("meta.pr_ref = %q", got)
 	}
 	if err := app.cmdTask([]string{"tracker", "link-pr", ref, "https://github.com/other/repo/pull/3"}); err == nil {

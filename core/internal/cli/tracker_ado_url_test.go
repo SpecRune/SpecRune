@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
@@ -181,11 +181,11 @@ func TestTrackerLinkAzureServerWorkItemURL(t *testing.T) {
 	if err := app.cmdTask([]string{"tracker", "link", ref, url}); err != nil {
 		t.Fatalf("link: %v", err)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker"]; got != "azure-devops:DefaultCollection/proj#42" {
+	if got := ti.Meta()["tracker"]; got != "azure-devops:DefaultCollection/proj#42" {
 		t.Errorf("meta.tracker = %v", got)
 	}
 

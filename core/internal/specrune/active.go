@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 const (
@@ -122,7 +123,7 @@ func (a ActiveTask) BreadcrumbID(repoRoot string) string {
 	if err != nil {
 		return base
 	}
-	if t, lerr := LoadTask(abs); lerr == nil && t != nil {
+	if t, lerr := task.LoadTask(abs); lerr == nil && t != nil {
 		if id := strings.TrimSpace(disk.StringValue(t.Raw["id"])); id != "" {
 			return id
 		}
@@ -499,114 +500,9 @@ func ticketMatchesArgs(data map[string]any, repoRoot string, o ResolveOptions) b
 		if want != "start" {
 			return true
 		}
-		return taskRefsMatch(disk.StringValue(m["task_ref"]), o.TicketTaskRef, repoRoot)
+		return task.RefsMatch(disk.StringValue(m["task_ref"]), o.TicketTaskRef, repoRoot)
 	}
 	return false
-}
-
-// taskRefsMatch 比较两个任务引用是否指向同一个目录。
-//
-// 先尝试路径比较（能吸收 `./` 与符号链接差异），失败再退化为字符串比较
-// ——rename 场景下会有一侧不存在，路径解析不出来。
-func taskRefsMatch(left, right, repoRoot string) bool {
-	if left == "" || right == "" {
-		return false
-	}
-	lp, lerr := disk.ResolveTaskRef(left, repoRoot)
-	rp, rerr := disk.ResolveTaskRef(right, repoRoot)
-	if lerr == nil && rerr == nil {
-		return sameFileish(lp, rp)
-	}
-	return disk.NormalizeTaskRef(left) == disk.NormalizeTaskRef(right)
-}
-
-func sameFileish(a, b string) bool {
-	if a == b {
-		return true
-	}
-	ra, ea := filepath.EvalSymlinks(a)
-	rb, eb := filepath.EvalSymlinks(b)
-	if ea == nil && eb == nil {
-		return ra == rb
-	}
-	return false
-}
-
-// CanonicalTaskRef 把任务引用规范成仓库内相对 POSIX 路径。
-//
-// 与 RelativeTaskRef 的区别是**要求目录真实存在**：它要经过文件系统解析，
-// 因此一个已被移走的目录会返回错误。这正是我们想要的——会话指针里存的
-// 必须是当前有效的引用；存储一个指向已消失目录的绝对路径，就是让那个
-// 坏指针在之后的每一轮里被重放。
-func CanonicalTaskRef(taskRef, repoRoot string) (string, error) {
-	norm := disk.NormalizeTaskRef(taskRef)
-	if norm == "" {
-		return "", fmt.Errorf("任务引用为空")
-	}
-	full, err := disk.ResolveTaskRef(norm, repoRoot)
-	if err != nil {
-		return "", err
-	}
-	if info, serr := os.Stat(full); serr != nil || !info.IsDir() {
-		return "", fmt.Errorf("任务目录不存在: %s", taskRef)
-	}
-	rel, err := relWithin(full, repoRoot)
-	if err != nil {
-		// ResolveTaskRef 已经拒绝了一切越界引用，理论上到不了这里。
-		// 到了也不能退化成绝对路径——那条退化路径正是「越界引用写进
-		// 会话指针」的成因。
-		return "", err
-	}
-	return rel, nil
-}
-
-// RelativeTaskRef 返回仓库内相对 POSIX 引用；**不要求路径存在**。
-//
-// rename 需要同时命名移动的两侧，而其中一侧必然已经不存在。
-func RelativeTaskRef(taskRef, repoRoot string) string {
-	norm := disk.NormalizeTaskRef(taskRef)
-	if norm == "" {
-		return ""
-	}
-	if !filepath.IsAbs(norm) {
-		return norm
-	}
-	if rel, err := relWithin(norm, repoRoot); err == nil {
-		return rel
-	}
-	// `.specrune` 是指向外部的符号链接时，它的真实位置是第二个合理基准；
-	// 落在两个基准之外的引用一律拒绝，而不是存成绝对路径。
-	workflowReal := disk.WorkflowDir(repoRoot)
-	if w, err := filepath.EvalSymlinks(workflowReal); err == nil {
-		workflowReal = w
-	}
-	resolved := norm
-	if r, err := filepath.EvalSymlinks(norm); err == nil {
-		resolved = r
-	}
-	rel, err := filepath.Rel(workflowReal, resolved)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	return filepath.ToSlash(filepath.Join(disk.DirWorkflow, rel))
-}
-
-// relWithin 求 path 相对 root 的 POSIX 相对路径，越界报错。
-//
-// 与 `pathWithin` 共用同一条解析规则（`resolveForContainment`，含「Abs 先于
-// Eval」的顺序契约），差别只在返回形态：这里要的是**越界时的具体错误**，
-// 不只是布尔。
-func relWithin(path, root string) (string, error) {
-	resolved := disk.ResolveForContainment(path)
-	realRoot := disk.ResolveForContainment(root)
-	if !disk.Within(resolved, realRoot) {
-		return "", fmt.Errorf("路径逃出了仓库范围: %s", path)
-	}
-	rel, err := filepath.Rel(realRoot, resolved)
-	if err != nil {
-		return "", err
-	}
-	return filepath.ToSlash(rel), nil
 }
 
 // SessionPath 返回会话文件路径。
@@ -712,7 +608,7 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 // start 捡回任务时先写指针，再更新 canceled 状态。等状态写完才投递，
 // 仍只认本次实际写入的绑定。
 func bindActiveTask(repoRoot, taskRef string, o ResolveOptions) (func(), error) {
-	canonical, err := CanonicalTaskRef(taskRef, repoRoot)
+	canonical, err := task.CanonicalTaskRef(taskRef, repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -769,7 +665,7 @@ func ErrNoSessionIdentity() error { return errNoSessionIdentity }
 // 是**删除文件**而不是清掉文件里的键：会话文件的存在本身就是「这个会话
 // 还有个活跃任务」的载体，留一个空壳只会让 `current` 的输出更难解释。
 func ClearTaskFromSessions(repoRoot, taskRef string) int {
-	target, err := CanonicalTaskRef(taskRef, repoRoot)
+	target, err := task.CanonicalTaskRef(taskRef, repoRoot)
 	if err != nil {
 		target = disk.NormalizeTaskRef(taskRef)
 	}
@@ -795,7 +691,7 @@ func ClearTaskFromSessions(repoRoot, taskRef string) int {
 		if current == "" {
 			continue
 		}
-		currentRef, cerr := CanonicalTaskRef(current, repoRoot)
+		currentRef, cerr := task.CanonicalTaskRef(current, repoRoot)
 		if cerr != nil {
 			currentRef = disk.NormalizeTaskRef(current)
 		}
@@ -818,8 +714,8 @@ func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
 	// 这里**不能**用 CanonicalTaskRef：调用方是在目录已经移走之后才来
 	// 改指针的，而 canonical 化要求目录存在——它会恰好在我们最需要的那
 	// 个引用上返回错误。
-	target := RelativeTaskRef(oldRef, repoRoot)
-	replacement := RelativeTaskRef(newRef, repoRoot)
+	target := task.RelativeTaskRef(oldRef, repoRoot)
+	replacement := task.RelativeTaskRef(newRef, repoRoot)
 	if target == "" || replacement == "" {
 		return 0
 	}
@@ -847,9 +743,9 @@ func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
 		if current == "" {
 			continue
 		}
-		currentRef, cerr := CanonicalTaskRef(current, repoRoot)
+		currentRef, cerr := task.CanonicalTaskRef(current, repoRoot)
 		if cerr != nil {
-			currentRef = RelativeTaskRef(current, repoRoot)
+			currentRef = task.RelativeTaskRef(current, repoRoot)
 		}
 		if currentRef != target {
 			continue
@@ -919,7 +815,7 @@ func taskStatusHint(a ActiveTask, repoRoot string) string {
 	if err != nil {
 		return ""
 	}
-	t, err := LoadTask(abs)
+	t, err := task.LoadTask(abs)
 	if err != nil || t == nil {
 		return ""
 	}
