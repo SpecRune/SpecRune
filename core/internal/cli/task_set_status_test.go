@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -180,7 +180,7 @@ func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
 	}
-	if active := specrune.ResolveActiveTask(root, "ws-a"); active.TaskRef == "" {
+	if active := session.ResolveActiveTask(root, "ws-a"); active.TaskRef == "" {
 		t.Error("原会话应仍解析到活跃任务")
 	}
 }
@@ -367,7 +367,7 @@ func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("finish 应保留本会话指针，实际剩余: %v", got)
 	}
-	if active := specrune.ResolveActiveTask(root, "ws-f"); active.TaskRef == "" {
+	if active := session.ResolveActiveTask(root, "ws-f"); active.TaskRef == "" {
 		t.Error("finish 后原会话应仍解析到活跃任务")
 	}
 

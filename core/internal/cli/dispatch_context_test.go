@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 )
 
 func strictDispatchFixture(t *testing.T) (string, *App, string, string) {
@@ -27,7 +27,7 @@ func strictDispatchFixture(t *testing.T) (string, *App, string, string) {
 			t.Fatal(err)
 		}
 	}
-	if err := specrune.SetActiveTask(root, a, specrune.ResolveOptions{ContextKeyOverride: "codex_parent"}); err != nil {
+	if err := session.SetActiveTask(root, a, session.ResolveOptions{ContextKeyOverride: "codex_parent"}); err != nil {
 		t.Fatal(err)
 	}
 	return root, app, a, b
@@ -96,7 +96,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 			if target != "" {
 				args = append(args, "--task", target)
 			}
-			beforeSession, err := os.ReadFile(specrune.SessionPath(root, "codex_parent"))
+			beforeSession, err := os.ReadFile(disk.SessionPath(root, "codex_parent"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 			if !strings.Contains(out, filepath.Join(realA, ".dispatch", "topic.json")) {
 				t.Fatalf("record not under A: %s", out)
 			}
-			afterSession, _ := os.ReadFile(specrune.SessionPath(root, "codex_parent"))
+			afterSession, _ := os.ReadFile(disk.SessionPath(root, "codex_parent"))
 			afterTask, _ := os.ReadFile(filepath.Join(a, "task.json"))
 			if string(afterSession) != string(beforeSession) || string(afterTask) != string(beforeTask) {
 				t.Fatal("dispatch changed binding or planning status")
@@ -150,11 +150,11 @@ func TestCodexDispatchInvalidBindingAndIdentity(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "bad session":
-				if err := os.WriteFile(specrune.SessionPath(root, "codex_parent"), []byte("{"), 0o644); err != nil {
+				if err := os.WriteFile(disk.SessionPath(root, "codex_parent"), []byte("{"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "current outside":
-				if err := os.WriteFile(specrune.SessionPath(root, "codex_parent"), []byte(`{"current_task":".specrune/spec"}`), 0o644); err != nil {
+				if err := os.WriteFile(disk.SessionPath(root, "codex_parent"), []byte(`{"current_task":".specrune/spec"}`), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "conflict":
@@ -231,7 +231,7 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 			if want == 1 && dispatchFingerprint(t, root) != before {
 				t.Fatal("rejected override wrote files")
 			}
-			active := specrune.ResolveActiveTask(root, "codex_parent")
+			active := session.ResolveActiveTask(root, "codex_parent")
 			resolved, err := disk.ResolveTaskRef(active.TaskRef, root)
 			realA, _ := filepath.EvalSymlinks(a)
 			if err != nil || resolved != realA {

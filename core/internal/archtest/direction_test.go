@@ -20,24 +20,24 @@ import (
 // 所以未创建的包不报错，创建后立即受表约束。
 var internalAllowedImports = map[string][]string{
 	"archtest":  nil,
-	"cli":       {"config", "decisions", "disk", "fslock", "ipc", "jscompat", "mem", "spec", "specrune", "task", "tracker", "ui"},
+	"cli":       {"config", "decisions", "disk", "fslock", "ipc", "jscompat", "mem", "session", "spec", "specrune", "task", "tracker", "ui", "workflow"},
 	"config":    {"disk", "tracker"},
 	"decisions": {"disk", "specrune"},
 	"disk":      {"fslock", "jscompat"},
 	"doctor":    {"config", "disk"},
 	"fslock":    nil,
 	"install":   {"config", "disk"},
-	"ipc":       {"specrune"},
+	"ipc":       {"session", "workflow"},
 	"jscompat":  nil,
-	"mem":       {"jscompat", "specrune"},
+	"mem":       {"jscompat", "session"},
 	"project":   {"config", "disk"},
-	"session":   {"config", "disk"},
+	"session":   {"config", "disk", "fslock", "jscompat", "spec", "task", "workflow"},
 	"spec":      {"config", "disk"},
-	"specrune":  {"config", "disk", "fslock", "jscompat", "spec", "task", "tracker"},
+	"specrune":  {"config", "disk", "fslock", "session", "spec", "task", "tracker", "workflow"},
 	"task":      {"config", "disk"},
 	"tracker":   nil,
 	"ui":        nil,
-	"workflow":  {"config", "disk"},
+	"workflow":  {"config", "disk", "fslock", "task"},
 }
 
 func TestInternalImportDirection(t *testing.T) {

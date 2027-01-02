@@ -10,9 +10,10 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
+	"specrune/internal/session"
 	"specrune/internal/spec"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 // 会话启动时由钩子调用，把「我是谁、仓库在哪、任务长什么样」一次性交给模型。
@@ -46,9 +47,9 @@ func (a *App) cmdContext(args []string) error {
 	}
 
 	step, wantJSON := flags.flag("step"), flags.boolFlag("json")
-	var recordGuide func(*specrune.Workflow)
+	var recordGuide func(*workflow.Workflow)
 	if mode == "phase" && step != "" && !wantJSON {
-		recordGuide = specrune.PrepareWorkflowGuide(root, contextKey, step)
+		recordGuide = workflow.PrepareWorkflowGuide(root, contextKey, step)
 	}
 	var res ipc.SessionContextResult
 	if err := localSessionContext(root, mode, step, contextKey, wantJSON, &res); err != nil {
@@ -144,7 +145,7 @@ func localSessionContextObserved(root, mode, step, contextKey string, wantJSON b
 	// current 同理：它只回答「我在哪个任务上」，git 是纯浪费。
 	skipGit := (mode == "stable" || mode == "current") && !wantJSON
 	buildStart := time.Now()
-	ctx, err := specrune.BuildSessionContext(root, contextKey, specrune.SessionBuildOptions{SkipGit: skipGit})
+	ctx, err := session.BuildSessionContext(root, contextKey, session.SessionBuildOptions{SkipGit: skipGit})
 	buildDuration := time.Since(buildStart)
 	if err != nil {
 		if observe != nil {
@@ -179,7 +180,7 @@ func localSessionContextObserved(root, mode, step, contextKey string, wantJSON b
 //
 // best-effort：这是纯观测，失败绝不能把「注入成功」变成「注入失败」，也不在热路径
 // 写 stderr——变化门失败会每轮重复，刷屏比缺失更难归因（req:injection-runtime#round-snapshot-contract / logging-guidelines）。
-func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *specrune.SessionContext) {
+func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *session.SessionContext) {
 	var stable string
 	switch mode {
 	case "stable":
@@ -193,14 +194,14 @@ func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContex
 	if ctx.CurrentTask != nil {
 		taskRef, taskName = ctx.CurrentTask.Path, ctx.CurrentTask.Title
 	}
-	_, _ = specrune.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
+	_, _ = session.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
 }
 
 const sessionModeDefault = "default"
 
 // 签名覆盖全部分支需要的输入：
 // 只有 phase 用得到 step，多数分支用不到 root。
-type sessionModeRender func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, step string) error
+type sessionModeRender func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, root, step string) error
 
 // sessionModes 是 `--mode` 取值的**唯一来源**：合法值清单（validateSessionMode
 // 的报错）与渲染分发（renderSessionMode）读同一张表，所以不存在「加了 case 却没
@@ -212,44 +213,44 @@ var sessionModes = []struct {
 	name   string
 	render sessionModeRender
 }{
-	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
-		res.Text = specrune.RenderSessionText(ctx, cfg)
+	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, _, _ string) error {
+		res.Text = session.RenderSessionText(ctx, cfg)
 		return nil
 	}},
-	{"current", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *config.Config, _, _ string) error {
+	{"current", func(res *ipc.SessionContextResult, ctx *session.SessionContext, _ *config.Config, _, _ string) error {
 		// 「我在哪」的最小答案：当前任务 + 状态。不渲染 git、包与任务树，
 		// 也不构建逐轮注入面——给只要一句定位的 agent 用（PRD R4）。
-		res.Text = specrune.RenderSessionCurrent(ctx)
+		res.Text = session.RenderSessionCurrent(ctx)
 		return nil
 	}},
-	{"stable", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
+	{"stable", func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, _, _ string) error {
 		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（req:injection-chain#injection-pipeline-hard-constraints）。
-		res.Text = specrune.RenderSessionStable(ctx, cfg)
+		res.Text = session.RenderSessionStable(ctx, cfg)
 		return nil
 	}},
-	{"volatile", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
+	{"volatile", func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, _, _ string) error {
 		// 逐轮可能变化的 git / 任务 / 会话时间线，供逐轮增量注入。
-		res.Text = specrune.RenderSessionVolatile(ctx, cfg)
+		res.Text = session.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"split", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
+	{"split", func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, _, _ string) error {
 		// 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection）：调用方要的是「两段分开」，
 		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
-		res.Stable = specrune.RenderSessionStable(ctx, cfg)
-		res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
+		res.Stable = session.RenderSessionStable(ctx, cfg)
+		res.Volatile = session.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"record", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *config.Config, root, _ string) error {
+	{"record", func(res *ipc.SessionContextResult, ctx *session.SessionContext, _ *config.Config, root, _ string) error {
 		tasks, _ := task.IterActiveTasks(disk.TasksDir(root))
-		res.Text = specrune.RenderRecordModeText(ctx, task.StatusMap(tasks))
+		res.Text = session.RenderRecordModeText(ctx, task.StatusMap(tasks))
 		return nil
 	}},
-	{"packages", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, _ string) error {
-		res.Text = specrune.GetPackagesText(root, cfg, ctx.ContextKey)
+	{"packages", func(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, root, _ string) error {
+		res.Text = session.GetPackagesText(root, cfg, ctx.ContextKey)
 		return nil
 	}},
-	{"phase", func(res *ipc.SessionContextResult, _ *specrune.SessionContext, _ *config.Config, root, step string) error {
-		w, werr := specrune.LoadWorkflow(root)
+	{"phase", func(res *ipc.SessionContextResult, _ *session.SessionContext, _ *config.Config, root, step string) error {
+		w, werr := workflow.LoadWorkflow(root)
 		if werr != nil {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
 		}
@@ -289,7 +290,7 @@ func validateSessionMode(mode string) error {
 // 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection），调用方要
 // 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
 // hook-serve 桥共用它，渲染语义只有一份。
-func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, mode, step string) error {
+func renderSessionMode(res *ipc.SessionContextResult, ctx *session.SessionContext, cfg *config.Config, root, mode, step string) error {
 	for _, m := range sessionModes {
 		if m.name == mode {
 			return m.render(res, ctx, cfg, root, step)
@@ -300,7 +301,7 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionConte
 	// session.context）直调 localSessionContext、不经 CLI 校验。让它在这里报错
 	// 等于把桥侧一个拼错的 mode 变成整个请求失败——桥没有退出码契约可退回，
 	// 报错的代价（宿主会话丢上下文）远大于回退到 default 渲染。
-	res.Text = specrune.RenderSessionText(ctx, cfg)
+	res.Text = session.RenderSessionText(ctx, cfg)
 	return nil
 }
 
@@ -353,7 +354,7 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 }
 
 // 未传返回 0，表示沿用配置的
-// `context_injection.max_total_bytes`（specrune.CompileParams.Budget 的 0 = 默认约定）。
+// `context_injection.max_total_bytes`（session.CompileParams.Budget 的 0 = 默认约定）。
 func parseByteBudgetFlag(flags *argSet) (int, error) {
 	raw, present := flags.raw("budget")
 	if !present {
@@ -410,7 +411,7 @@ func (a *App) compileContext(root, role, taskRef, contextKey string, priority []
 
 // localContextCompile 是 compileContext 的进程内兜底路径。
 func localContextCompile(root, role, taskRef, contextKey string, priority []string, budget int, res *ipc.CompileResult) error {
-	compiled, err := specrune.CompileContext(specrune.CompileParams{
+	compiled, err := session.CompileContext(session.CompileParams{
 		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
 		PriorityPkgs: priority,
 		// budget 为 0 时 CompileContext 用配置的 max_total_bytes；非 0 则整体覆盖。
@@ -729,31 +730,31 @@ func (a *App) cmdInject(args []string) error {
 // localWorkflowState 是逐轮面包屑的进程内实现（CLI `inject` 与 hook-serve 共用）。
 //
 // role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision）：宿主插件经 parentID 判定本会话是子代理时
-// 传 specrune.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
-// specrune.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
+// 传 workflow.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
+// session.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
 func localWorkflowState(root, contextKey, platform, prompt, role string, res *ipc.WorkflowStateResult) error {
 	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return err
 	}
-	active := specrune.ResolveActiveTask(root, contextKey)
-	res.Status = specrune.DeriveWorkflowStatusForRole(active, role)
+	active := session.ResolveActiveTask(root, contextKey)
+	res.Status = session.DeriveWorkflowStatusForRole(active, role)
 
 	// 跳过词至多一个生效值（PromptInjectionSkipKeywords 返回空集 = 显式禁用逃生口）。
-	if keywords := cfg.PromptInjectionSkipKeywords(); len(keywords) > 0 && specrune.ShouldSkipBreadcrumb(prompt, keywords[0]) {
+	if keywords := cfg.PromptInjectionSkipKeywords(); len(keywords) > 0 && workflow.ShouldSkipBreadcrumb(prompt, keywords[0]) {
 		res.Skipped = true
 		res.Reason = "提示里包含跳过关键字 " + keywords[0]
 		return nil
 	}
 
-	w, err := specrune.LoadWorkflow(root)
+	w, err := workflow.LoadWorkflow(root)
 	if err != nil {
 		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉——「没有面包屑」
 		// 的会话会静默失去任务上下文。delegated 是唯一例外：纯状态标记对子代理零信息，
 		// 走内建兜底整块（req:injection-runtime#workflow-state-decision——改过 workflow.md 的存量
 		// 用户没有 delegated 块，内建兜底是唯一到达路径）。
-		if res.Status == specrune.StatusDelegated {
-			res.Block = specrune.DelegatedFallbackBreadcrumb()
+		if res.Status == workflow.StatusDelegated {
+			res.Block = workflow.DelegatedFallbackBreadcrumb()
 			res.Reason = "workflow.md 不存在，delegated 走内建兜底"
 		} else {
 			res.Block = fmt.Sprintf("[workflow-state:%s]", res.Status)
@@ -761,7 +762,7 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 		}
 		return nil
 	}
-	block, ok := specrune.BuildBreadcrumb(w, specrune.BreadcrumbInput{
+	block, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 		TaskID:   active.BreadcrumbID(root),
 		Status:   res.Status,
 		Source:   active.Describe(),
@@ -812,13 +813,13 @@ func (a *App) cmdPackages(args []string) error {
 		return cerr
 	}
 	contextKey := ""
-	if specrune.PackageScopeUsesSession(cfg) {
+	if session.PackageScopeUsesSession(cfg) {
 		_, contextKey, err = a.session(flags)
 		if err != nil {
 			return err
 		}
 	}
-	out.Text = specrune.GetPackagesText(root, cfg, contextKey)
+	out.Text = session.GetPackagesText(root, cfg, contextKey)
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}

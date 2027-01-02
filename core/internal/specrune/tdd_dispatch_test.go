@@ -12,10 +12,11 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func TestTDDDispatchRoutingMatrix(t *testing.T) {
-	_, w := writeSlotWorkflowMD(t, tddWorkflowMD())
+	_, w := writeSlotWorkflowMD(t, workflow.TDDWorkflowMD())
 	const taskID = "11-08-tdd-dispatch-demo"
 
 	cases := []struct {
@@ -37,7 +38,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 			name:    "check inline with implement subagent",
 			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"check": "inline", "implement": "subagent"}),
-			wantKey: StatusInProgressCheckInline,
+			wantKey: workflow.StatusInProgressCheckInline,
 			want:    "no specrune-check sub-agent",
 			absent:  "Step 2.4 dispatch specrune-check",
 		},
@@ -45,7 +46,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 			name:    "all inline",
 			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"mode": "inline"}),
-			wantKey: StatusInProgressInline,
+			wantKey: workflow.StatusInProgressInline,
 			want:    "TDD, inline mode",
 			absent:  "Step 2.4 dispatch specrune-check",
 		},
@@ -53,7 +54,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 			name:    "implement inline with check subagent falls back",
 			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"implement": "inline", "check": "subagent"}),
-			wantKey: StatusInProgressImplementInline,
+			wantKey: workflow.StatusInProgressImplementInline,
 			want:    "Step 2.4 dispatch specrune-check",
 			absent:  "no specrune-check sub-agent",
 		},
@@ -61,7 +62,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 			name:    "research inline falls back to planning",
 			status:  task.StatusPlanning,
 			cfg:     dispatchConfig(map[string]any{"research": "inline"}),
-			wantKey: StatusPlanningInline,
+			wantKey: workflow.StatusPlanningInline,
 			want:    "Phase 1 — Plan. Active task:",
 			absent:  "(inline mode)",
 		},
@@ -69,10 +70,10 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := ResolveBreadcrumbKey(c.status, c.cfg); got != c.wantKey {
+			if got := workflow.ResolveBreadcrumbKey(c.status, c.cfg); got != c.wantKey {
 				t.Errorf("ResolveBreadcrumbKey(%q) = %q, want %q", c.status, got, c.wantKey)
 			}
-			crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{TaskID: taskID, Status: c.status}, c.cfg)
+			crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{TaskID: taskID, Status: c.status}, c.cfg)
 			if !ok {
 				t.Fatal("BuildBreadcrumb 未产出")
 			}
@@ -90,14 +91,14 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 }
 
 func TestTDDTemplateHasOnlyCheckSideInlineBlocks(t *testing.T) {
-	blocks := blocksFrom(t, tddWorkflowMD())
+	blocks := blocksFrom(t, workflow.TDDWorkflowMD())
 
-	for _, want := range []string{StatusInProgressInline, StatusInProgressCheckInline} {
+	for _, want := range []string{workflow.StatusInProgressInline, workflow.StatusInProgressCheckInline} {
 		if _, ok := blocks[want]; !ok {
 			t.Errorf("tdd 模板缺 %s 块", want)
 		}
 	}
-	for _, banned := range []string{StatusPlanningInline, StatusInProgressImplementInline} {
+	for _, banned := range []string{workflow.StatusPlanningInline, workflow.StatusInProgressImplementInline} {
 		if _, ok := blocks[banned]; ok {
 			t.Errorf("tdd 模板不应含 %s 块：tdd 的 implement 与 Phase 1 都没有可切换的派发行为", banned)
 		}
@@ -108,8 +109,8 @@ func TestTDDTemplateHasOnlyCheckSideInlineBlocks(t *testing.T) {
 // 2.1-2.3 由本会话执行，2.4 由本会话跑完整 check，不派 specrune-check 子代理；
 // 全 inline 时 2.5 的 fix 也由本会话执行。
 func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
-	blocks := blocksFrom(t, tddWorkflowMD())
-	for _, name := range []string{StatusInProgressInline, StatusInProgressCheckInline} {
+	blocks := blocksFrom(t, workflow.TDDWorkflowMD())
+	for _, name := range []string{workflow.StatusInProgressInline, workflow.StatusInProgressCheckInline} {
 		body, ok := blocks[name]
 		if !ok {
 			t.Errorf("缺 %s 块", name)
@@ -133,8 +134,8 @@ func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 // TestTDDPhase2BreadcrumbsCarryReviewLoop 把 native 的 review 闭环断言施加到 tdd：
 // 只测一份正是 D1 漏掉的成因（req:workflow-surface-consistency#guard）。
 func TestTDDPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
-	blocks := blocksFrom(t, tddWorkflowMD())
-	for _, name := range []string{task.StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {
+	blocks := blocksFrom(t, workflow.TDDWorkflowMD())
+	for _, name := range []string{task.StatusInProgress, workflow.StatusInProgressInline, workflow.StatusInProgressCheckInline} {
 		body, ok := blocks[name]
 		if !ok {
 			t.Errorf("缺 %s 块", name)

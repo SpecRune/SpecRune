@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/spec"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
@@ -477,9 +478,9 @@ func (a *App) cmdSnapshot(args []string) error {
 			return err
 		}
 		var out struct {
-			Snapshots []specrune.SnapshotMeta `json:"snapshots"`
+			Snapshots []session.SnapshotMeta `json:"snapshots"`
 		}
-		out.Snapshots = specrune.ListSnapshots(root)
+		out.Snapshots = session.ListSnapshots(root)
 		if flags.boolFlag("json") {
 			return a.printJSON(out)
 		}
@@ -512,7 +513,7 @@ func (a *App) cmdSnapshot(args []string) error {
 		if id == "" {
 			return usagef("用法: specrune snapshot show <id>")
 		}
-		rec, err := specrune.LoadSnapshot(root, id)
+		rec, err := session.LoadSnapshot(root, id)
 		if err != nil {
 			return err
 		}
@@ -540,7 +541,7 @@ func (a *App) cmdSnapshot(args []string) error {
 		fmt.Fprintf(a.Stdout, "\n注入条目 (%d):\n", len(rec.Entries))
 		for _, e := range rec.Entries {
 			flag := ""
-			if e.Kind == specrune.EntryKindNavigation {
+			if e.Kind == session.EntryKindNavigation {
 				flag = " [导航，正文按需读取]"
 			} else if e.Truncated {
 				flag = " [已截断]"
@@ -569,15 +570,15 @@ func (a *App) cmdSnapshot(args []string) error {
 		if fromID == "" || toID == "" {
 			return usagef("用法: specrune snapshot diff <旧id> <新id>")
 		}
-		from, err := specrune.LoadSnapshot(root, fromID)
+		from, err := session.LoadSnapshot(root, fromID)
 		if err != nil {
 			return err
 		}
-		to, err := specrune.LoadSnapshot(root, toID)
+		to, err := session.LoadSnapshot(root, toID)
 		if err != nil {
 			return err
 		}
-		diff := specrune.DiffSnapshots(from, to)
+		diff := session.DiffSnapshots(from, to)
 		if flags.boolFlag("json") {
 			return a.printJSON(diff)
 		}
@@ -638,7 +639,7 @@ func (a *App) snapshotHelp() {
 // snapshotKindLabel 把快照来源渲染成人读标签（req:injection-runtime#per-round-session-snapshot）：会话快照与会话内逐轮注入
 // 对应，子代理快照对应 context.compile；升级前的旧记录无 Kind，按子代理处理。
 func snapshotKindLabel(kind string) string {
-	if kind == specrune.SnapshotKindSession {
+	if kind == session.SnapshotKindSession {
 		return "会话"
 	}
 	return "子代理"

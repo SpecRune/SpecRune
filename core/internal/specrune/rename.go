@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -17,7 +18,7 @@ func RenameTask(repoRoot string, p task.RenameParams) (*task.RenameResult, error
 		return nil, err
 	}
 	if !p.DryRun {
-		res.SessionsMoved = RepointTaskInSessions(repoRoot, res.OldRel, res.NewRel)
+		res.SessionsMoved = session.RepointTaskInSessions(repoRoot, res.OldRel, res.NewRel)
 		res.Applied = true
 	}
 	return res, nil

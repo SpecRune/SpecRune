@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/workflow"
 )
 
 // req:task-workflow#validate-workflow-invariant 的守护：ValidateWorkflow 自己。
@@ -29,7 +30,7 @@ var refRe = regexp.MustCompile(`(?i)\bsteps?\s+(\d+)\.(\d+)(?:\s*[-–—]\s*(\d
 
 func templateContent(t *testing.T, id string) string {
 	t.Helper()
-	tpl, ok := ResolveWorkflowTemplate(id)
+	tpl, ok := workflow.ResolveWorkflowTemplate(id)
 	if !ok {
 		t.Fatalf("没有内置模板 %s", id)
 	}
@@ -42,7 +43,7 @@ func templateContent(t *testing.T, id string) string {
 // 于是每个用例的差异就是它宣称的那一处。
 func replaceBlockBody(t *testing.T, content, name, body string) string {
 	t.Helper()
-	for _, blk := range findStateBlocks(content) {
+	for _, blk := range workflow.FindStateBlocks(content) {
 		if blk.Name != name {
 			continue
 		}
@@ -57,7 +58,7 @@ func replaceBlockBody(t *testing.T, content, name, body string) string {
 // dropAllBlocks 去掉全部面包屑块（标签与正文一起）。
 func dropAllBlocks(t *testing.T, content string) string {
 	t.Helper()
-	blocks := findStateBlocks(content)
+	blocks := workflow.FindStateBlocks(content)
 	if len(blocks) == 0 {
 		t.Fatal("模板里本来就没有面包屑块")
 	}
@@ -136,14 +137,14 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 	}{
 		{
 			name:       "干净的模板不该报出任何 workflow 问题",
-			workflow:   DefaultWorkflowMD(),
+			workflow:   workflow.DefaultWorkflowMD(),
 			wantSilent: true,
 		},
 		{
 			name: "Phase 2 引用被删光——必做步在逐轮通道里无人引用",
 			// 四个 Phase 2 块的内容一起换掉：base、全 inline 与两个混合变体
 			// 都要处理，否则任意一块的引用仍然兜住（正是 C5 修过的那处偶然耦合）。
-			workflow: blankStateBlocks(t, DefaultWorkflowMD(),
+			workflow: blankStateBlocks(t, workflow.DefaultWorkflowMD(),
 				"in_progress", "in_progress-inline",
 				"in_progress-implement-inline", "in_progress-check-inline"),
 			wantSilent: false,
@@ -161,7 +162,7 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 			}
 
 			// 前置条件自证：改写确实生效，否则 wantSilent 会在断言另一件事。
-			if c.wantSilent != (len(reportedSteps(ValidateWorkflow(&Workflow{Text: c.workflow}))) == 0) {
+			if c.wantSilent != (len(reportedSteps(workflow.ValidateWorkflow(&workflow.Workflow{Text: c.workflow}))) == 0) {
 				t.Fatalf("前置条件不成立：ValidateWorkflow 层的结论与用例声明相反")
 			}
 
@@ -211,15 +212,15 @@ func reportedSteps(issues []string) map[string]bool {
 func TestValidateWorkflow_CleanOnEveryShippedWorkflow(t *testing.T) {
 	for _, tpl := range allTemplates(t) {
 		t.Run(tpl.ID, func(t *testing.T) {
-			if issues := ValidateWorkflow(&Workflow{Text: tpl.Content}); len(issues) > 0 {
+			if issues := workflow.ValidateWorkflow(&workflow.Workflow{Text: tpl.Content}); len(issues) > 0 {
 				t.Errorf("内置模板 %s 被自己的校验器判为有问题：\n  %s",
 					tpl.ID, strings.Join(issues, "\n  "))
 			}
 		})
 	}
 	t.Run("installed", func(t *testing.T) {
-		w := &Workflow{Text: installedWorkflowMD(t)}
-		if issues := ValidateWorkflow(w); len(issues) > 0 {
+		w := &workflow.Workflow{Text: installedWorkflowMD(t)}
+		if issues := workflow.ValidateWorkflow(w); len(issues) > 0 {
 			t.Errorf("安装副本 .specrune/workflow.md 被判为有问题：\n  %s",
 				strings.Join(issues, "\n  "))
 		}
@@ -263,7 +264,7 @@ func TestValidateWorkflow_ReportsTheFourStructuralDefects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			issues := ValidateWorkflow(&Workflow{Text: c.text})
+			issues := workflow.ValidateWorkflow(&workflow.Workflow{Text: c.text})
 			for _, issue := range issues {
 				if strings.Contains(issue, c.want) {
 					return
@@ -399,7 +400,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			if want := c.wantRefs; want != nil {
 				assertBlockRefs(t, c.text, "in_progress", want)
 			}
-			got := reportedSteps(ValidateWorkflow(&Workflow{Text: c.text}))
+			got := reportedSteps(workflow.ValidateWorkflow(&workflow.Workflow{Text: c.text}))
 			for _, id := range c.wantReported {
 				if !got[id] {
 					t.Errorf("步骤 %s 应被报出（必做步在逐轮通道里无人引用 / 被引用的块状态与阶段不符），实际报出：%v",
@@ -436,7 +437,7 @@ func TestValidateWorkflow_UnknownPhaseIsNotReported(t *testing.T) {
 	if !strings.Contains(text, "#### 4.2 Spec update `[required · once]`") {
 		t.Fatal("前置条件不成立：改后的 4.2 不再是 [required] 步骤")
 	}
-	if issues := ValidateWorkflow(&Workflow{Text: text}); len(issues) > 0 {
+	if issues := workflow.ValidateWorkflow(&workflow.Workflow{Text: text}); len(issues) > 0 {
 		t.Errorf("映射表里没有 Phase 4，不该对它下判据，实际报出：\n  %s",
 			strings.Join(issues, "\n  "))
 	}
@@ -509,7 +510,7 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := citesStep(c.text, c.step); got != c.want {
+			if got := workflow.CitesStep(c.text, c.step); got != c.want {
 				t.Errorf("citesStep(%q, %q) = %v, want %v", c.text, c.step, got, c.want)
 			}
 		})
@@ -523,16 +524,16 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 // `Step 2.2` 一旦没了，并列写法立刻变成假缺陷。
 func TestCitationFormsSurviveWithoutTheRescuingBlock(t *testing.T) {
 	// 其余三个 Phase 2 变体都换成无关正文，只留 in_progress-inline 的并列写法。
-	text := blankStateBlocks(t, DefaultWorkflowMD(),
+	text := blankStateBlocks(t, workflow.DefaultWorkflowMD(),
 		"in_progress", "in_progress-implement-inline", "in_progress-check-inline")
-	if citesStep(blockBodyOf(t, text, "in_progress"), "2.2") {
+	if workflow.CitesStep(blockBodyOf(t, text, "in_progress"), "2.2") {
 		t.Fatal("前置条件不成立：base in_progress 块仍引用 2.2")
 	}
 	// 前置条件自证：inline 块确实只剩并列写法这一处 Phase 2 引用。
-	if !citesStep(blockBodyOf(t, text, "in_progress-inline"), "2.2") {
+	if !workflow.CitesStep(blockBodyOf(t, text, "in_progress-inline"), "2.2") {
 		t.Fatal("前置条件不成立：inline 块的并列写法没能引用到 2.2")
 	}
-	if got := reportedSteps(ValidateWorkflow(&Workflow{Text: text})); got["2.2"] {
+	if got := reportedSteps(workflow.ValidateWorkflow(&workflow.Workflow{Text: text})); got["2.2"] {
 		t.Errorf("步骤 2.2 被误报成「无人引用」——并列写法没被认出来。报出：%v", keysOf(got))
 	}
 }
@@ -540,7 +541,7 @@ func TestCitationFormsSurviveWithoutTheRescuingBlock(t *testing.T) {
 // blockBodyOf 取某状态块当前正文（用于在保留其余文字的前提下做局部替换）。
 func blockBodyOf(t *testing.T, content, name string) string {
 	t.Helper()
-	for _, blk := range findStateBlocks(content) {
+	for _, blk := range workflow.FindStateBlocks(content) {
 		if blk.Name == name {
 			return strings.Trim(blk.Body, "\n")
 		}

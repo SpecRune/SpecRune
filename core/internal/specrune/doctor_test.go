@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 )
 
 // doctor_test.go 覆盖 req:codex-host#codex-scope-assets：manifest 引用悬空、坏卡、证据悬空、
@@ -344,42 +345,42 @@ func TestParseEvidenceCard(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
-		want evidenceCard
+		want session.EvidenceCard
 	}{
 		{
 			name: "模板示例卡（带行内注释）",
 			in:   "---\nstatus: VERIFIED            # VERIFIED | INCONCLUSIVE | NOT_FOUND\nsources:                    # files\n  - path: core/x.go\n    lines: 654-682\nrevision: a1b2c3d           # git rev\n---\n",
-			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}},
+			want: session.EvidenceCard{Has: true, Status: "VERIFIED", Revision: "a1b2c3d", Paths: []string{"core/x.go"}},
 		},
 		{
 			name: "无 frontmatter",
 			in:   "# 标题\n正文\n",
-			want: evidenceCard{},
+			want: session.EvidenceCard{},
 		},
 		{
 			name: "未闭合 --- 不算卡",
 			in:   "---\nstatus: VERIFIED\n正文没有闭合线\n",
-			want: evidenceCard{},
+			want: session.EvidenceCard{},
 		},
 		{
 			name: "开头带 U+FEFF BOM 的卡",
 			in:   "\uFEFF---\nstatus: VERIFIED\nsources:\n  - path: core/x.go\nrevision: a1b2c3d\n---\n",
-			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}},
+			want: session.EvidenceCard{Has: true, Status: "VERIFIED", Revision: "a1b2c3d", Paths: []string{"core/x.go"}},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := parseEvidenceCard(tc.in)
-			if got.has != tc.want.has || got.status != tc.want.status || got.revision != tc.want.revision ||
-				got.badEntry != tc.want.badEntry {
+			got := session.ParseEvidenceCard(tc.in)
+			if got.Has != tc.want.Has || got.Status != tc.want.Status || got.Revision != tc.want.Revision ||
+				got.BadEntry != tc.want.BadEntry {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
-			if len(got.paths) != len(tc.want.paths) {
-				t.Fatalf("paths got %v, want %v", got.paths, tc.want.paths)
+			if len(got.Paths) != len(tc.want.Paths) {
+				t.Fatalf("paths got %v, want %v", got.Paths, tc.want.Paths)
 			}
-			for i := range got.paths {
-				if got.paths[i] != tc.want.paths[i] {
-					t.Fatalf("paths got %v, want %v", got.paths, tc.want.paths)
+			for i := range got.Paths {
+				if got.Paths[i] != tc.want.Paths[i] {
+					t.Fatalf("paths got %v, want %v", got.Paths, tc.want.Paths)
 				}
 			}
 		})

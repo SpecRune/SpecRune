@@ -111,8 +111,7 @@ func TestActiveSkillSurfacesUseRetroName(t *testing.T) {
 		"plugins/dsh/skills",
 		".specrune/spec",
 		".specrune/workflow.md",
-		"core/internal/specrune/scaffold.go",
-		"core/internal/specrune/workflowtemplates.go",
+		"core/internal/workflow/workflowtemplates.go",
 	})
 	checked := 0
 	for _, doc := range docs {
@@ -130,8 +129,7 @@ func TestActiveSkillSurfacesUseRetroName(t *testing.T) {
 		"core/internal/specrune/assets/skills/specrune-review/SKILL.md",
 		".agents/skills/specrune-review/SKILL.md",
 		"plugins/dsh/skills/specrune-goal/SKILL.md",
-		"core/internal/specrune/workflowtemplates.go",
-		"core/internal/specrune/scaffold.go",
+		"core/internal/workflow/workflowtemplates.go",
 		".specrune/workflow.md",
 		".specrune/spec/task-workflow.md",
 		".specrune/spec/phase2-review.md",

@@ -11,7 +11,8 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
+	"specrune/internal/workflow"
 )
 
 const (
@@ -85,7 +86,7 @@ func (a *App) cmdCodexHook(args []string) error {
 	if config.ProjectDisabled(root) {
 		return nil
 	}
-	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
+	key := session.ResolveContextKeyFull(session.ResolveOptions{
 		Platform: "codex", PlatformInput: map[string]any{"session_id": input.SessionID},
 		AllowEnvironmentContext: false,
 	})
@@ -113,14 +114,14 @@ func (a *App) cmdCodexHook(args []string) error {
 			if workflowProject(cwd) != root {
 				return "", nil
 			}
-			return "", specrune.RecordWorkflowEvent(root, key, specrune.WorkflowInput{Kind: "active"})
+			return "", workflow.RecordWorkflowEvent(root, key, workflow.WorkflowInput{Kind: "active"})
 		})
 	case "SubagentStart":
 		role := strings.TrimPrefix(input.AgentType, "specrune_")
 		text, err = waitCodexHook("context.compile", codexHookCompileBudget, func() (string, error) {
 			// Use the same compiler as CLI/Pi, including its path checks and snapshots.
 			// Its richer result is needed to distinguish received from complete context.
-			compiled, err := specrune.CompileContext(specrune.CompileParams{RepoRoot: root, Agent: role, ContextKey: key})
+			compiled, err := session.CompileContext(session.CompileParams{RepoRoot: root, Agent: role, ContextKey: key})
 			if err != nil {
 				return "", err
 			}
@@ -177,7 +178,7 @@ func readCodexHookInput(reader io.Reader) (codexHookInput, error) {
 	return input, nil
 }
 
-func renderCodexCompiledContext(result *specrune.CompileResult) string {
+func renderCodexCompiledContext(result *session.CompileResult) string {
 	task := result.TaskRef
 	if task == "" {
 		// req:codex-host#codex-empty-task-label: only research can use an overview without a task.

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 )
 
 // R1 归并的等价性证据。
@@ -93,8 +94,8 @@ func TestResolvedContainmentMatchesLexicalWithoutSymlinks(t *testing.T) {
 		{"根之外", outside, false},
 		{"根的父目录", base, false},
 	} {
-		if got := pathWithin(tc.path, root); got != tc.want {
-			t.Errorf("%s：pathWithin(%q) = %v，期望 %v", tc.name, tc.path, got, tc.want)
+		if got := session.PathWithin(tc.path, root); got != tc.want {
+			t.Errorf("%s：session.PathWithin(%q) = %v，期望 %v", tc.name, tc.path, got, tc.want)
 		}
 		if got := disk.Within(tc.path, root); got != tc.want {
 			t.Errorf("%s：within(%q) = %v，期望 %v", tc.name, tc.path, got, tc.want)
@@ -129,7 +130,7 @@ func TestResolvedContainmentMatchesLexicalWithoutSymlinks(t *testing.T) {
 // 为什么相对路径能分岔（这就是 Abs 必须先于 Eval 的原因）：
 // `filepath.EvalSymlinks("root/sub")` 返回**相对**结果 `"root\sub"`，
 // 只有先 `Abs` 才能与绝对形态的 root 比。反过来，调换顺序后
-// `pathWithin("root/sub", <绝对 root>)` 会从 true 变成 false——把仓库内的
+// `session.PathWithin("root/sub", <绝对 root>)` 会从 true 变成 false——把仓库内的
 // 路径判成越界。2026-10-06 差分实测确认过这个方向。
 func TestPathWithinResolvesBeforeComparing(t *testing.T) {
 	base := t.TempDir()
@@ -148,7 +149,7 @@ func TestPathWithinResolvesBeforeComparing(t *testing.T) {
 		t.Fatalf("前提不成立：未解析的 %q 不应与绝对 root %q 构成包含关系", relInside, root)
 	}
 	// 解析之后必须判在内——这就是「先解析再判定」的可观测后果。
-	if !pathWithin(relInside, root) {
+	if !session.PathWithin(relInside, root) {
 		t.Errorf("pathWithin 必须先解析 %q 再判定，它确实在 %q 之内", relInside, root)
 	}
 	rel, err := disk.RelWithin(relInside, root)

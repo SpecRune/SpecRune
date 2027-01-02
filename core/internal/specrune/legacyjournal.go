@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 )
 
 // 旧 journal 的解析原语（req:sessions-memory#read-side-single-generation）。
@@ -24,8 +25,6 @@ import (
 var (
 	// sessionHeadingRe 把文件切成 `## Session N:` 条目。只读旧 journal。
 	sessionHeadingRe = regexp.MustCompile(`^## Session (\d+):`)
-	// journalTrailingRe 从 `journal-<N>` 取编号。
-	journalTrailingRe = regexp.MustCompile(`(\d+)$`)
 	// 字段抽取用的行首锚。**刻意不复用** `sessionHeadingRe`：`(?m)` 下的 `$` 在
 	// Go 里只匹配 `\n` 前，CRLF 文件的 `\r` 会留在末尾，把 commit oid 粘上回车。
 	timelineDateRe    = regexp.MustCompile(`^\*\*Date\*\*:[ \t]*(.*)$`)
@@ -37,7 +36,7 @@ var (
 // journalFileNum 从 `journal-<N>.md` 取编号；取不到时返回 0。
 func journalFileNum(base string) int {
 	stem := strings.TrimSuffix(base, ".md")
-	if m := journalTrailingRe.FindStringSubmatch(stem); m != nil {
+	if m := session.JournalTrailingRe.FindStringSubmatch(stem); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil {
 			return n
 		}
@@ -83,8 +82,8 @@ func entryTimelineNum(heading string) int {
 	return n
 }
 
-func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
-	e := TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
+func parseTimelineEntry(chunk timelineChunk) session.TimelineEntry {
+	e := session.TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
 	if e.Num == 0 {
 		return e
 	}
@@ -92,13 +91,13 @@ func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 		e.Title = strings.TrimSpace(after)
 	}
 
-	e.Commits, e.Status, e.NextStep = timelineSections(chunk.lines[1:])
+	e.Commits, e.Status, e.NextStep = session.TimelineSections(chunk.lines[1:])
 
 	section := ""
 	for _, line := range chunk.lines[1:] {
 		if h, ok := strings.CutPrefix(line, "### "); ok {
 			name := strings.TrimSpace(h)
-			if timelineSectionEnds[name] {
+			if session.TimelineSectionEnds[name] {
 				section = name
 			} else {
 				section = "" // 未知小节：里面的行不该被字段正则误吃
@@ -143,7 +142,7 @@ func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 // 源 journal 在转换成功后移除——原件已在 import 全量备份中，工作区旧
 // journal 因此为空，运行期读路径不会再读到两份（AC 5）。
 //
-// 解析复用 legacy 读侧的 `journalFiles` / `splitTimelineEntries` /
+// 解析复用 legacy 读侧的 `session.JournalFiles` / `splitTimelineEntries` /
 // `parseTimelineEntry`，保证「什么算一个条目」与迁移前读侧**同一份定义**，
 // 两侧各判一次必然分叉。Phase 4 删除 legacy 读代码时，这些函数会从
 // timeline.go / session.go 移入本文件（本文件即为它们的下一个归宿）。
@@ -182,7 +181,7 @@ type legacyJournalCandidate struct {
 	fileNum   int
 	seq       int // 块在文件内的序（0 起，与 collectTimeline 的 legacy seq 一致）
 	source    string
-	entry     TimelineEntry
+	entry     session.TimelineEntry
 	body      string // 旧 journal 块原文（逐字）
 	when      time.Time
 	hasWhen   bool
@@ -211,10 +210,10 @@ func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 	// 存量记录：ID 查重集 + 来源键集（幂等重入）。
 	existingIDs := map[string]bool{}
 	existingSources := map[string]bool{}
-	for _, path := range sessionRecordFiles(root) {
+	for _, path := range session.SessionRecordFiles(root) {
 		existingIDs[strings.TrimSuffix(filepath.Base(path), ".md")] = true
 		if raw, err := os.ReadFile(path); err == nil {
-			if fields, _, ok := parseSessionRecordFrontmatter(PyReadLines(string(raw))); ok {
+			if fields, _, ok := session.ParseSessionRecordFrontmatter(session.PyReadLines(string(raw))); ok {
 				if src := fields["legacy_source"]; src != "" {
 					existingSources[src] = true
 				}
@@ -233,11 +232,11 @@ func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 	}
 	assignLegacyCreated(pending)
 
-	sessionsDir := SessionRecordsDir(root)
+	sessionsDir := session.SessionRecordsDir(root)
 	for _, c := range pending {
 		id := legacyRecordID(c, existingIDs)
 		existingIDs[id] = true
-		rec := SessionRecord{
+		rec := session.SessionRecord{
 			ID:           id,
 			Created:      c.created.UTC().Format(time.RFC3339),
 			Developer:    c.developer,
@@ -248,7 +247,7 @@ func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 			LegacySource: legacySourceKey(c.developer, c.fileNum, c.seq),
 			RawBody:      c.body,
 		}
-		if err := disk.WriteTextHostNewline(filepath.Join(sessionsDir, id+".md"), renderSessionRecord(rec), 0o644); err != nil {
+		if err := disk.WriteTextHostNewline(filepath.Join(sessionsDir, id+".md"), session.RenderSessionRecord(rec), 0o644); err != nil {
 			return report, fmt.Errorf("写记录失败 %s: %w", id, err)
 		}
 		report.Converted++
@@ -278,13 +277,13 @@ func scanLegacyJournals(root, workspaceDir string) ([]legacyJournalCandidate, []
 		}
 		dev := de.Name()
 		devDir := filepath.Join(workspaceDir, dev)
-		for _, f := range journalFiles(devDir) {
+		for _, f := range session.JournalFiles(devDir) {
 			raw, err := os.ReadFile(f)
 			if err != nil {
 				bad = append(bad, LegacyBadBlock{Source: relPosix(root, f), Seq: 0, Reason: "读取失败: " + err.Error()})
 				continue
 			}
-			chunks := splitTimelineEntries(PyReadLines(string(raw)))
+			chunks := splitTimelineEntries(session.PyReadLines(string(raw)))
 			if len(chunks) == 0 {
 				if strings.TrimSpace(string(raw)) != "" {
 					bad = append(bad, LegacyBadBlock{Source: relPosix(root, f), Seq: 0, Reason: "文件内无 `## Session N:` 块"})
@@ -374,22 +373,22 @@ func legacyCandidateLess(a, b legacyJournalCandidate) bool {
 // (developer, fileNum, seq) 确定性派生（同一来源重复转换得同一 ID）；
 // 命中存量或本批已用 ID 时换随机位，仍冲突则加长随机位兜底。
 func legacyRecordID(c legacyJournalCandidate, exists map[string]bool) string {
-	base := c.created.UTC().Format(sessionRecordIDLayout)
+	base := c.created.UTC().Format(session.SessionRecordIDLayout)
 	if id := base + "-" + legacySourceHex(c.developer, c.fileNum, c.seq); !exists[id] {
 		return id
 	}
 	for range 64 {
-		if id := base + "-" + randomHex(sessionRecordIDHexLen); !exists[id] {
+		if id := base + "-" + session.RandomHex(session.SessionRecordIDHexLen); !exists[id] {
 			return id
 		}
 	}
-	return base + "-" + randomHex(16)
+	return base + "-" + session.RandomHex(16)
 }
 
 // legacySourceHex 从 (developer, fileNum, seq) 确定性派生 4 位 hex。
 func legacySourceHex(dev string, fileNum, seq int) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", dev, fileNum, seq)))
-	return hex.EncodeToString(sum[:])[:sessionRecordIDHexLen]
+	return hex.EncodeToString(sum[:])[:session.SessionRecordIDHexLen]
 }
 
 // legacySourceKey 是记录 frontmatter `legacy_source` 的取值，幂等重入的判据。
@@ -416,7 +415,7 @@ func removeLegacyJournalFiles(root, workspaceDir string, bad []LegacyBadBlock) (
 		if !de.IsDir() {
 			continue
 		}
-		for _, f := range journalFiles(filepath.Join(workspaceDir, de.Name())) {
+		for _, f := range session.JournalFiles(filepath.Join(workspaceDir, de.Name())) {
 			rel := relPosix(root, f)
 			if keep[rel] {
 				retained = append(retained, rel)

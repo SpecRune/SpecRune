@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 )
 
 func TestSnapshotShowDistinguishesNavigationFromLegacyBody(t *testing.T) {
@@ -41,7 +41,7 @@ func TestSnapshotShowDistinguishesNavigationFromLegacyBody(t *testing.T) {
 }
 
 func TestCodexResearchNavigationDeliveryMetadata(t *testing.T) {
-	result := &specrune.CompileResult{Agent: "research", Block: "navigation-block", Entries: []specrune.SnapshotEntry{{File: "topic.md", Kind: specrune.EntryKindNavigation}}}
+	result := &session.CompileResult{Agent: "research", Block: "navigation-block", Entries: []session.SnapshotEntry{{File: "topic.md", Kind: session.EntryKindNavigation}}}
 	text := renderCodexCompiledContext(result)
 	for _, want := range []string{"Navigation entries: 1", "not specification bodies already read", "Select relevant originals on demand", "navigation-block"} {
 		if !strings.Contains(text, want) {

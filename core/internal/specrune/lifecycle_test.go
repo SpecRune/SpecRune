@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
+	"specrune/internal/workflow"
 )
 
 // 本文件的测试集中在「所有权」上。
@@ -346,7 +347,7 @@ func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 	rel := disk.DirWorkflow + "/" + disk.FileWorkflowMD
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 
-	writeFile(t, abs, tddWorkflowMD())
+	writeFile(t, abs, workflow.TDDWorkflowMD())
 	if err := RemoveHash(root, rel); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +359,7 @@ func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 	if _, ok := LoadHashes(root)[rel]; ok {
 		t.Fatal("重跑 init 把非 native 变体的条目填回了清单——update 会把它静默覆盖回 native")
 	}
-	if got := readFile(t, abs); got != tddWorkflowMD() {
+	if got := readFile(t, abs); got != workflow.TDDWorkflowMD() {
 		t.Errorf("重跑 init 改动了 tdd 变体: %q", got)
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func writeWorkflowForSync(t *testing.T, content string) string {
@@ -32,7 +33,7 @@ func dropStateBlocks(t *testing.T, content string, names ...string) string {
 	}
 	var b strings.Builder
 	last := 0
-	for _, blk := range findStateBlocks(content) {
+	for _, blk := range workflow.FindStateBlocks(content) {
 		if !drop[blk.Name] {
 			continue
 		}
@@ -44,20 +45,20 @@ func dropStateBlocks(t *testing.T, content string, names ...string) string {
 }
 
 func TestPlanWorkflowSyncFindsMissingBlocksInTemplateOrder(t *testing.T) {
-	oldTpl := dropStateBlocks(t, DefaultWorkflowMD(),
-		StatusInProgressImplementInline, StatusInProgressCheckInline)
+	oldTpl := dropStateBlocks(t, workflow.DefaultWorkflowMD(),
+		workflow.StatusInProgressImplementInline, workflow.StatusInProgressCheckInline)
 	root := writeWorkflowForSync(t, oldTpl)
 
-	plan, err := PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
-	want := []string{StatusInProgressImplementInline, StatusInProgressCheckInline}
+	want := []string{workflow.StatusInProgressImplementInline, workflow.StatusInProgressCheckInline}
 	if strings.Join(plan.Missing, ",") != strings.Join(want, ",") {
 		t.Fatalf("缺失块 = %v, want %v（应按 native 模板顺序）", plan.Missing, want)
 	}
-	if !strings.Contains(plan.Append, WorkflowSyncComment) {
-		t.Errorf("追加内容缺迁移注释 %q:\n%s", WorkflowSyncComment, plan.Append)
+	if !strings.Contains(plan.Append, workflow.WorkflowSyncComment) {
+		t.Errorf("追加内容缺迁移注释 %q:\n%s", workflow.WorkflowSyncComment, plan.Append)
 	}
 	for _, name := range want {
 		if !strings.Contains(plan.Append, "[workflow-state:"+name+"]") ||
@@ -68,8 +69,8 @@ func TestPlanWorkflowSyncFindsMissingBlocksInTemplateOrder(t *testing.T) {
 }
 
 func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) {
-	oldTpl := dropStateBlocks(t, DefaultWorkflowMD(),
-		StatusInProgressImplementInline, StatusInProgressCheckInline)
+	oldTpl := dropStateBlocks(t, workflow.DefaultWorkflowMD(),
+		workflow.StatusInProgressImplementInline, workflow.StatusInProgressCheckInline)
 	const userNote = "\n# my own note\n"
 	root := writeWorkflowForSync(t, oldTpl+userNote)
 	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
@@ -78,11 +79,11 @@ func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(before), "[workflow-state:"+StatusInProgressImplementInline+"]") {
+	if strings.Contains(string(before), "[workflow-state:"+workflow.StatusInProgressImplementInline+"]") {
 		t.Fatal("前置条件不成立：待补块仍在文件里")
 	}
 
-	applied, err := ApplyWorkflowSync(root)
+	applied, err := workflow.ApplyWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("ApplyWorkflowSync: %v", err)
 	}
@@ -101,13 +102,13 @@ func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) 
 	if !strings.Contains(got, userNote) {
 		t.Error("用户正文被覆盖")
 	}
-	for _, name := range []string{StatusInProgressImplementInline, StatusInProgressCheckInline} {
+	for _, name := range []string{workflow.StatusInProgressImplementInline, workflow.StatusInProgressCheckInline} {
 		if n := strings.Count(got, "[workflow-state:"+name+"]"); n != 1 {
 			t.Errorf("%s 开块 %d 处，want 1", name, n)
 		}
 	}
 
-	second, err := ApplyWorkflowSync(root)
+	second, err := workflow.ApplyWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("第二次 ApplyWorkflowSync: %v", err)
 	}
@@ -124,8 +125,8 @@ func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) 
 }
 
 func TestPlanWorkflowSyncCompleteTemplateHasNoMissing(t *testing.T) {
-	root := writeWorkflowForSync(t, DefaultWorkflowMD())
-	plan, err := PlanWorkflowSync(root)
+	root := writeWorkflowForSync(t, workflow.DefaultWorkflowMD())
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
@@ -139,7 +140,7 @@ func TestPlanWorkflowSyncCompleteTemplateHasNoMissing(t *testing.T) {
 
 func TestPlanWorkflowSyncMissingFile(t *testing.T) {
 	root := t.TempDir()
-	if _, err := PlanWorkflowSync(root); !os.IsNotExist(err) {
+	if _, err := workflow.PlanWorkflowSync(root); !os.IsNotExist(err) {
 		t.Fatalf("workflow.md 缺失应返回 os.ErrNotExist，实际 %v", err)
 	}
 }
@@ -148,8 +149,8 @@ func TestPlanWorkflowSyncMissingFile(t *testing.T) {
 // native 不同，sync 必须按 tdd 自身补齐，不能把 native 的 inline 块追进去
 // ——那会让 tdd 项目在 dispatch inline 时执行 native 的 Phase 2 步骤。
 func TestPlanWorkflowSyncUsesMatchingTemplate(t *testing.T) {
-	root := writeWorkflowForSync(t, tddWorkflowMD())
-	plan, err := PlanWorkflowSync(root)
+	root := writeWorkflowForSync(t, workflow.TDDWorkflowMD())
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
@@ -167,11 +168,11 @@ func TestPlanWorkflowSyncUsesMatchingTemplate(t *testing.T) {
 // TestPlanWorkflowSyncFillsMissingTDDBlocksFromTDDTemplate：tdd 缺块时按 tdd
 // 自己的正文补，而不是 native 的对应块。
 func TestPlanWorkflowSyncFillsMissingTDDBlocksFromTDDTemplate(t *testing.T) {
-	tdd := tddWorkflowMD()
+	tdd := workflow.TDDWorkflowMD()
 	oldTDD := dropStateBlocks(t, tdd, "in_progress")
 	root := writeWorkflowForSync(t, oldTDD)
 
-	plan, err := PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
@@ -192,22 +193,22 @@ func TestPlanWorkflowSyncFillsMissingTDDBlocksFromTDDTemplate(t *testing.T) {
 // TestApplyWorkflowSyncHandlesMissingTrailingNewline：文件末尾没有换行时，
 // 追加段必须与已有内容隔开，且再次运行仍然幂等。
 func TestApplyWorkflowSyncHandlesMissingTrailingNewline(t *testing.T) {
-	oldTpl := strings.TrimRight(dropStateBlocks(t, DefaultWorkflowMD(),
-		StatusInProgressImplementInline, StatusInProgressCheckInline), "\n")
+	oldTpl := strings.TrimRight(dropStateBlocks(t, workflow.DefaultWorkflowMD(),
+		workflow.StatusInProgressImplementInline, workflow.StatusInProgressCheckInline), "\n")
 	root := writeWorkflowForSync(t, oldTpl)
 	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 
-	if _, err := ApplyWorkflowSync(root); err != nil {
+	if _, err := workflow.ApplyWorkflowSync(root); err != nil {
 		t.Fatalf("ApplyWorkflowSync: %v", err)
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(got), "\n\n"+WorkflowSyncComment+"\n") {
+	if !strings.Contains(string(got), "\n\n"+workflow.WorkflowSyncComment+"\n") {
 		t.Errorf("末尾无换行时追加段未与已有内容隔开：\n%s", got)
 	}
-	plan, err := PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
@@ -219,13 +220,13 @@ func TestApplyWorkflowSyncHandlesMissingTrailingNewline(t *testing.T) {
 // TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited：用户把 tdd 的块正文
 // 全部改掉时，块正文投票会平票；标题仍在，必须仍按 tdd 自己的模板补齐。
 func TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited(t *testing.T) {
-	edited := tddWorkflowMD()
+	edited := workflow.TDDWorkflowMD()
 	for _, name := range []string{"no_task", "delegated", "planning", "in_progress",
 		"in_progress-inline", "in_progress-check-inline", "completed", "canceled"} {
 		edited = replaceBlockBody(t, edited, name, "custom "+name)
 	}
 	root := writeWorkflowForSync(t, edited)
-	plan, err := PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
@@ -240,13 +241,13 @@ func TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited(t *testing.T) {
 // TestWorkflowSyncTemplateIgnoresEditedNativeBodies：用户改过个别块正文的
 // native 文件仍按 native 补齐，不能因为标题或正文改动误判成其它变体。
 func TestWorkflowSyncTemplateIgnoresEditedNativeBodies(t *testing.T) {
-	edited := replaceBlockBody(t, DefaultWorkflowMD(), task.StatusPlanning, "My own planning text.")
+	edited := replaceBlockBody(t, workflow.DefaultWorkflowMD(), task.StatusPlanning, "My own planning text.")
 	root := writeWorkflowForSync(t, edited)
-	plan, err := PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("PlanWorkflowSync: %v", err)
 	}
-	if plan.TemplateID != NativeWorkflowID {
+	if plan.TemplateID != workflow.NativeWorkflowID {
 		t.Fatalf("TemplateID = %q, want native", plan.TemplateID)
 	}
 	if plan.HasMissing() {

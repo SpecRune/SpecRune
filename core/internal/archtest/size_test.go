@@ -25,7 +25,6 @@ var (
 	exemptFileLines = map[string]bool{
 		"core/internal/specrune/skillsinstall.go": true,
 		"core/internal/specrune/updater.go":       true,
-		"core/internal/specrune/scaffold.go":      true,
 		"core/internal/cli/task.go":               true,
 		"core/internal/cli/lifecycle.go":          true,
 	}

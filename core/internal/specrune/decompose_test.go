@@ -15,6 +15,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func writePRD(t *testing.T, dir, body string) string {
@@ -564,7 +565,7 @@ func TestDependencyProblems(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD),
-			[]byte(DefaultWorkflowMD()), 0o644); err != nil {
+			[]byte(workflow.DefaultWorkflowMD()), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		seedGraph(t, root, "10-25-p", []string{"10-25-a", "10-25-b"}, map[string][]string{

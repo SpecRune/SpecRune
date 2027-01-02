@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -47,7 +47,7 @@ func TestTaskSetStatusCanceledUnbindsWithoutCompleting(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 0 {
 		t.Errorf("canceled 后仍残留会话指针: %v", got)
 	}
-	if active := specrune.ResolveActiveTask(root, "ws-c"); active.TaskRef != "" {
+	if active := session.ResolveActiveTask(root, "ws-c"); active.TaskRef != "" {
 		t.Errorf("原会话仍解析到活跃任务: %+v", active)
 	}
 }
@@ -126,7 +126,7 @@ func TestMyTasksExcludesCanceledAndCompleted(t *testing.T) {
 		}
 	}
 
-	ctx, err := specrune.BuildSessionContext(root, "", specrune.SessionBuildOptions{SkipGit: true})
+	ctx, err := session.BuildSessionContext(root, "", session.SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
