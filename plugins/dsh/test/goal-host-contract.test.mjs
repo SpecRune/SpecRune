@@ -6,14 +6,14 @@
  * 自己的代码，读文档读不出来，只能把运行版的 goal 包拉起来实测。
  *
  * 这里直接从 DSH 的 app.asar 里解出 goal 相关包再 import——冷启动半秒、71MB，
- * 缓存在 tmpdir 里按 asar 的 mtime 复用。本机没有 DSH 时整组 skip：CI 上不装 DSH 是正常的，
+ * 缓存在 tmpdir 里按 asar 的 mtime 复用。本机没有 DSH 时仅跳过宿主组，技能和 CLI 仍核验。
  * 这不是 SpecRune 的单元测试，而是对宿主的一次契约核验。
  *
  * 换 DSH 版本后这组会红——那是它该做的事：技能正文引用的行号和阈值需要重新核对。
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -62,37 +62,44 @@ const NEEDED = [
 function extractHost(asarPath) {
   // 缓存键带上 mtime：DSH 升级后旧的解包结果必须失效，否则测的是上一版宿主。
   const stat = statSync(asarPath);
-  const root = join(tmpdir(), "specrune-dsh-goal-host", `${stat.size}-${Math.trunc(stat.mtimeMs)}`);
+  // 旧缓存可能只有外层依赖和 .complete，不能复用。
+  const root = join(tmpdir(), "specrune-dsh-goal-host", `v2-${stat.size}-${Math.trunc(stat.mtimeMs)}`);
   // 用独立标记而不是探某个包：解包中途被打断时，半成品目录不能被当成可用缓存。
   const done = join(root, ".complete");
   if (existsSync(done)) return root;
 
   const { dataStart, files } = readAsarIndex(asarPath);
+  // DeepSeek Harness 的桌面壳也带有 node_modules，只取 goal 工具所在的依赖树。
+  const entry = "node_modules/@deepseek-ai/dsh-tool-goal/lib/index.js";
+  const prefix = files.some((file) => file.path === "dsh/" + entry) ? "dsh/" : "";
   const fd = openSync(asarPath, "r");
   try {
     for (const file of files) {
       if (!Number.isInteger(file.offset) || !(file.size > 0)) continue;
-      if (!NEEDED.some((re) => re.test(file.path))) continue;
+      if (!file.path.startsWith(prefix)) continue;
+      const path = file.path.slice(prefix.length);
+      if (!NEEDED.some((re) => re.test(path))) continue;
       const buf = Buffer.alloc(file.size);
       readSync(fd, buf, 0, file.size, dataStart + file.offset);
-      const dest = join(root, file.path);
+      const dest = join(root, path);
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, buf);
     }
   } finally {
     closeSync(fd);
   }
+  assert.ok(existsSync(join(root, entry)), `找不到 ${asarPath} 中的 ${entry}`);
   writeFileSync(done, String(stat.mtimeMs));
   return root;
 }
 
 /** 本机 DSH 的 asar；DSH_ASAR 可以指向别的安装。 */
 function findAsar() {
-  const candidates = [
-    process.env.DSH_ASAR,
-    "/Applications/DSH NEXT.app/Contents/Resources/app.asar",
-    join(homedir(), "Applications", "DSH NEXT.app", "Contents", "Resources", "app.asar"),
-  ].filter(Boolean);
+  const candidates = process.env.DSH_ASAR ? [process.env.DSH_ASAR]
+    : ["DSH NEXT.app", "DeepSeek Harness.app"].flatMap((app) => [
+      join("/Applications", app, "Contents", "Resources", "app.asar"),
+      join(homedir(), "Applications", app, "Contents", "Resources", "app.asar"),
+    ]);
   return candidates.find((path) => existsSync(path));
 }
 
@@ -115,7 +122,7 @@ if (!HOST) {
    * 工具层只测「权威判定」：domain 用 spy 记录调用，被拒时断言零调用。
    * domain 自己的规则（相位转移、预算）由 foldGoal 组覆盖——在那里用的是真实现。
    */
-  function harness({ goal } = {}) {
+  function harness({ goal, blockedAfterConsecutiveRounds } = {}) {
     const tools = new Map();
     const calls = [];
     const injected = [];
@@ -211,7 +218,7 @@ if (!HOST) {
         },
       },
     };
-    const registered = applyTools(ctx, {});
+    const registered = applyTools(ctx, { blockedAfterConsecutiveRounds });
     const exec = () => ({ agent, deferContext: (message) => injected.push(message) });
     const humanTurn = () => {
       state.events = [
@@ -289,21 +296,26 @@ if (!HOST) {
     assert.equal(complete.ok, true, "complete 必须在 goal 轮可用");
     assert.deepEqual(complete.calls, ["complete"]);
     assert.equal(h.injected.length, 1, "goal 轮的 complete 必须注入收尾指令");
+    assert.match(h.injected[0].content[0].text, /Do not call any more tools/);
   });
 
-  test("A. blocked 有 3 轮门槛，前两轮模型停不下来", async () => {
-    for (const [round, expected] of [
-      [1, false],
-      [2, false],
-      [3, true],
+  test("A. blocked 默认门槛为 3，部署可调整，成功后结束工具调用", async () => {
+    for (const [threshold, round, expected] of [
+      [undefined, 1, false],
+      [undefined, 2, false],
+      [undefined, 3, true],
+      [4, 3, false],
+      [4, 4, true],
     ]) {
-      const h = harness({ goal: liveGoal({ roundsStarted: round }) });
+      const h = harness({ goal: liveGoal({ roundsStarted: round }), blockedAfterConsecutiveRounds: threshold });
       h.goalRound(round);
       const r = await h.run("update_goal", { goal_id: "g1", revision: 1, action: "blocked", blocked_reason: "x" });
       assert.equal(r.ok, expected, `第 ${round} 轮 blocked 期望 ${expected}`);
-      if (!expected) {
+      if (expected) {
+        assert.match(h.injected[0].content[0].text, /Do not call any more tools/);
+      } else {
         assert.equal(r.code, "GOAL_TOOL_BLOCK_THRESHOLD");
-        assert.match(r.message, /at least 3 consecutive goal rounds/);
+        assert.ok(r.message.includes(`at least ${threshold ?? 3} consecutive goal rounds`));
         assert.deepEqual(r.calls, []);
       }
     }
@@ -423,7 +435,13 @@ if (!HOST) {
     assert.deepEqual(r.calls, []);
   });
 
-  test("A. 模型不能 resume 一个 paused 的目标", async () => {
+  test("A. 人类轮可以重启 active/disarmed，但模型不能恢复 paused", async () => {
+    const disarmed = harness({ goal: liveGoal({ activation: "disarmed" }) });
+    disarmed.humanTurn();
+    const resumed = await disarmed.run("update_goal", { goal_id: "g1", revision: 1, action: "resume" });
+    assert.deepEqual(resumed.calls, ["resume"]);
+    assert.equal(resumed.ok, true);
+
     const h = harness({ goal: liveGoal({ phase: "paused" }) });
     h.humanTurn();
     const r = await h.run("update_goal", { goal_id: "g1", revision: 1, action: "resume" });
@@ -701,9 +719,6 @@ test("E. 技能正文与 A–D、I 测出来的宿主事实一致", () => {
   assert.ok(SKILL.includes("direct human turn"), "必须写明 edit/pause/resume 需要人类轮");
   assert.ok(SKILL.includes("`/goal `"), "必须给出命令路径的兜底");
   assert.ok(SKILL.includes("Mark the goal complete only after"), "complete 必须排在归档之后");
-  // objective 每轮都注入，技能正文在长跑后可能被压缩掉。这条是唯一实测出
-  // 五次冲动的规则（第三组），所以把底线写进 objective，让它在压缩后仍在。
-  assert.ok(SKILL.includes("Never edit prd.md's acceptance criteria"), "objective 必须带防改验收标准的底线");
   assert.ok(SKILL.includes("ask_user_question"), "必须写明轮内唯一能停住的动作");
   assert.ok(/256/.test(SKILL), "必须写明默认轮数上限");
 });
@@ -828,6 +843,8 @@ test("G. 技能引用的 CLI 命令真实存在", (t) => {
   }
   for (const command of [
     "task current",
+    "task doc",
+    "workflow describe",
     "task next",
     "task start",
     "task finish",
@@ -889,31 +906,31 @@ test("H. 评审策略检查点与 specrune-review 技能一致", () => {
 
 /* ------------------------------------------------------------------ J/K */
 
-// J：goal 轮拿不到面包屑这件事，技能正文必须写明「主动取状态」而不是等注入。
-// 背景：实测 8 个 goal 轮全部只带 <goal_round>，没有 <workflow-state>；同时
-// `specrune context --mode phase` 的索引刻意剥离了 [workflow-state:*] 块体，
-// 所以 Step 2.x 的派发指令两边都看不到。技能若退回「面包屑每轮注入」，
-// 无人值守会把整个 Phase 2 派发模式跳过（主会话包办实现与检查）。
-test("J. 技能写明 goal 轮没有面包屑，且要求主动取状态", () => {
-  assert.match(SKILL, /No breadcrumb arrives/i, "必须明说 goal 轮不注入面包屑");
-  assert.ok(
-    SKILL.includes("specrune task current --json") && SKILL.includes("specrune context --mode phase"),
-    "必须给出每轮主动执行的命令",
-  );
-  // Phase 2 的派发指令只在 step 正文里，索引拿不到——三个步骤号都得写出来。
-  for (const step of ["--step 2.1", "--step 2.2", "--step 2.3"]) {
-    assert.ok(SKILL.includes(step), `必须写明从 ${step} 取派发指令`);
-  }
+test("J. 首次确认允许同一计划或尚未绑定，续轮和恢复不得自行重绑", () => {
+  const binding = SKILL.slice(SKILL.indexOf("## Check the binding"), SKILL.indexOf("## Existing goal"))
+    .replace(/\s+/g, " ");
+  assert.match(binding, /First activation only.*explicitly confirmed.*valid `contextKey`/);
+  assert.match(binding, /same `planning` task or `source: none` \(exit 1, no `taskRef`\)/);
+  assert.match(binding, /`specrune task start <full-ref>`.*`specrune task current --json`.*`in_progress`.*`create_goal`/);
+  assert.match(binding, /never applies on continuation or resume/i);
 });
 
-test("J. 不许再把「面包屑每轮注入」写回技能", () => {
-  for (const stale of [
-    "It is injected every turn",
-    "breadcrumb already carries the summary",
-    "Follow the breadcrumb only",
-  ]) {
-    assert.ok(!SKILL.includes(stale), `已证伪的旧表述回到技能里了：${stale}`);
+// 长对话可能只剩宿主回传的 objective。关键检查必须在创建时交给宿主。
+test("J. 续轮模板核对原任务、用户授权和项目步骤，不依赖提示", () => {
+  const objective = SKILL.match(/## Objective template[\s\S]*?```\n([\s\S]*?)\n```/)?.[1] ?? "";
+  for (const field of ["get_goal", "specrune task current --json", "contextKey", "worktree",
+    "taskRef", "directory ID", "instance_id", "delivery limits", "specrune workflow describe --json",
+    ".specrune/workflow.md", "review.md", "Never edit prd.md's acceptance criteria"]) {
+    assert.ok(objective.includes(field), `目标模板缺少 ${field}`);
   }
+  assert.doesNotMatch(SKILL, /--step \d+\.\d+|\bStep \d+\.\d+/i, "步骤编号由项目定义");
+  assert.doesNotMatch(SKILL, /No breadcrumb (arrives|is injected)|carries no workflow breadcrumb|It is injected every turn|breadcrumb already carries the summary|Follow the breadcrumb only/i);
+});
+
+test("J. 暂停由用户恢复，终态回复后不再调用工具", () => {
+  assert.match(SKILL, /\| .*paused.*\| .*user.*`\/goal resume`/i);
+  assert.match(SKILL, /`complete` or `blocked`[\s,]+call no more tools/i);
+  assert.doesNotMatch(SKILL, /re-read the goal\s+after every successful update/i);
 });
 
 test("J. 技能禁止 sleep 轮询等子代理", () => {
@@ -944,31 +961,29 @@ test("J. update-spec 的触发条件可判定", () => {
   assert.match(SKILL, /may skip/i, "要有「可不更新」的一组");
 });
 
-// K：技能里对 CLI 行为的断言必须可复现。这条比 J 硬——它跑真命令。
-test("K. 技能声明的事实可复现：索引无派发指令、step 正文有", (t) => {
+test("K. phase 索引不含步骤时，describe 按项目顺序给出原编号和指南", (t) => {
   const bin = join(REPO_ROOT, "bin", "specrune");
-  if (!existsSync(bin)) {
-    t.skip("bin/specrune 未构建，跳过行为核验");
-    return;
-  }
-  let index;
-  let step22;
+  if (!existsSync(bin)) return t.skip("bin/specrune 未构建，跳过行为核验");
+  const cwd = mkdtempSync(join(tmpdir(), "specrune-dsh-workflow-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, ".specrune"));
+  writeFileSync(join(cwd, ".specrune", "workflow.md"), [
+    "## Phase Index", "[workflow-state:in_progress]", "Step 9.8", "[/workflow-state:in_progress]",
+    "## Phase 1: Plan", "#### 9.8 Review", "Dispatch a fresh check.", "#### 2.05 Fix", "Verify fixes.",
+  ].join("\n"));
+  const env = { ...process.env, HOME: cwd, USERPROFILE: cwd };
+  delete env.SPECRUNE_REPO;
+  const run = (...args) => execFileSync(bin, args, { cwd, env, encoding: "utf8", timeout: 30_000 });
   try {
-    index = execFileSync(bin, ["context", "--mode", "phase"], { encoding: "utf8", timeout: 30_000 });
-    step22 = execFileSync(bin, ["context", "--mode", "phase", "--step", "2.2"], { encoding: "utf8", timeout: 30_000 });
+    assert.equal(run("context", "--mode", "phase").trim(), "## Phase Index");
+    const { steps } = JSON.parse(run("workflow", "describe", "--json"));
+    assert.deepEqual(steps.map((s) => s.id), ["9.8", "2.05"]);
+    assert.match(steps[0].guide, /Dispatch a fresh check/);
+    for (const { id, guide } of steps) {
+      assert.equal(run("context", "--mode", "phase", "--step", id).trim(), guide.trim());
+    }
   } catch (error) {
-    t.skip(`bin/specrune 无法执行：${error.message.split("\n")[0]}`);
-    return;
+    if (error.code !== "ENOEXEC") throw error;
+    t.skip("bin/specrune 不是本平台可执行文件");
   }
-  // 索引里不该出现派发指令（否则技能里「索引不含步骤正文」就是错的）
-  assert.ok(
-    !/dispatch (a )?(fresh )?specrune-check/i.test(index),
-    "phase 索引里出现了派发指令——技能里「索引不含步骤正文」的说法失效，需同时改技能与测试",
-  );
-  assert.match(step22, /Dispatch a \*\*fresh\*\* check sub-agent/i, "--step 2.2 必须返回派发指令正文");
-  // 索引里的面包屑块体必须已被剥离（只剩注释标签）
-  assert.ok(
-    !/\[workflow-state:in_progress\]\nPhase 2/.test(index),
-    "索引里出现了 workflow-state 块体——stripStateBlocks 行为变了",
-  );
 });

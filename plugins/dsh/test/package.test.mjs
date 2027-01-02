@@ -378,11 +378,11 @@ test("apply 的 subagent provider 与技能注册（假 ctx），不注册工作
   assert.equal(skills[0].resourceBase.kind, "directory");
   assert.ok(skills[0].resourceBase.path.endsWith(join("skills", "specrune-goal")));
   assert.ok(skills[0].description.length > 0);
-  assert.ok(skills[0].content.includes("specrune-goal"), "技能正文应随包内容加载");
+  assert.equal(skills[0].content, readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8"));
   assert.deepEqual(commands, [], "不应注册任何 SpecRune 工作流命令");
 });
 
-test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {
+test("goal 技能在用户确认激活的同轮创建，保留中英触发词和拒绝时的兜底", () => {
   const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8");
   const desc = skill.split("---")[1] ?? "";
   assert.ok(!desc.includes("/specrune-goal"), "description 不应再提斜杠命令");
@@ -390,7 +390,9 @@ test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲�
   const descValue = (desc.match(/^description:\s*(.+)$/m) ?? [])[1] ?? "";
   const quoted = descValue.startsWith('"') || descValue.startsWith("'");
   assert.ok(quoted || !descValue.includes(": "), "description 含未加引号的 `: ` 会被宿主静默丢弃");
-  assert.ok(skill.includes("Only if `create_goal` is refused"), "步骤应是「先建 goal，被拒才等确认」");
+  assert.match(descValue, /same human turn as `task start`/);
+  assert.ok(Buffer.byteLength(descValue) <= 1024);
+  assert.match(skill, /Only if `create_goal` is refused/);
   assert.ok(!skill.includes("Print the objective and wait"), "不该回到「固定先等确认」");
 });
 
