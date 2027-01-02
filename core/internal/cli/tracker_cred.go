@@ -85,7 +85,7 @@ func execCredentialCommand(ctx context.Context, stdin, name string, args ...stri
 
 // credentialWaitDelay 是 ctx 到期后等待 I/O 关闭的上限。
 //
-// 与 specrune.gitWaitDelay 同一个道理：超时只杀直接子进程，孙进程握着管道时
+// 与 disk.GitWaitDelay 同一个道理：超时只杀直接子进程，孙进程握着管道时
 // Wait 不会返回。WaitDelay 到期后 stdlib 强制关管道，把「挂死」变成「有界失败」。
 const credentialWaitDelay = 2 * time.Second
 

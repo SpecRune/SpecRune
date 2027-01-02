@@ -9,7 +9,6 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/session"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
 
@@ -155,7 +154,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	}
 	writeScope("spec_scope: active_task\n")
 	for _, fixture := range []struct{ pkg, key string }{{"alpha", "dsh_outer"}, {"beta", "codex_inner"}} {
-		ti, err := specrune.CreateTask(root, task.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
+		ti, err := CreateTask(root, task.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
 		if err != nil {
 			t.Fatal(err)
 		}

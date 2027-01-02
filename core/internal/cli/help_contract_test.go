@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"specrune/internal/session"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
 
@@ -234,7 +233,7 @@ func TestContextCompileFallsBackToActiveTask(t *testing.T) {
 	clearRoutingEnvironment(t)
 	root, app := initProject(t)
 	seedSpec(t, root)
-	created, err := specrune.CreateTask(root, task.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
+	created, err := CreateTask(root, task.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/install"
 	"specrune/internal/project"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
 
@@ -31,7 +30,7 @@ func initProject(t *testing.T) (string, *App) {
 // createTestTask 创建供会话/钩子路由测试使用的夹具任务（不绑定会话）。
 func createTestTask(t *testing.T, root string) string {
 	t.Helper()
-	res, err := specrune.CreateTask(root, task.CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "Fixture task",
 		Description: "Fixture task for session and hook routing tests",
 		Slug:        "fixture-task",
