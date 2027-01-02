@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func writeProjectWorkflow(t *testing.T, text string) string {
@@ -66,7 +67,7 @@ Step 1.1 uses the project route.
 		t.Fatalf("Step 未读取项目 workflow 内容: %q", got)
 	}
 
-	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusPlanning}, nil)
+	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: task.StatusPlanning}, nil)
 	if !ok {
 		t.Fatal("BuildBreadcrumb 未读取项目 workflow 块")
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // 2026-10-11 任务生命周期审计的回归。
@@ -35,7 +36,7 @@ func auditRepo(t *testing.T) string {
 
 func auditTask(t *testing.T, root, slug string) (ref, name, dir string) {
 	t.Helper()
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "审计回归",
 		Description: "d",
 		Slug:        slug,
@@ -126,14 +127,14 @@ func TestLinkSubtaskRefusesReparenting(t *testing.T) {
 	_, _, bDir := auditTask(t, root, "pb")
 	_, cName, cDir := auditTask(t, root, "pc")
 
-	if _, _, err := LinkSubtask(root, aDir, cDir, true); err != nil {
+	if _, _, err := task.LinkSubtask(root, aDir, cDir, true); err != nil {
 		t.Fatalf("首次挂载失败: %v", err)
 	}
 	if got := str(readTaskJSONOrFail(t, cDir)["parent"]); got != aName {
 		t.Fatalf("前置：c.parent = %q, want %q", got, aName)
 	}
 
-	_, _, err := LinkSubtask(root, bDir, cDir, true)
+	_, _, err := task.LinkSubtask(root, bDir, cDir, true)
 	if err == nil {
 		t.Fatal("把已有父任务的子任务改挂到第二个父必须被拒绝")
 	}
@@ -143,18 +144,18 @@ func TestLinkSubtaskRefusesReparenting(t *testing.T) {
 	if got := str(readTaskJSONOrFail(t, cDir)["parent"]); got != aName {
 		t.Errorf("被拒绝的挂载改动了 c.parent: %q, want %q", got, aName)
 	}
-	if bChildren := toStringSlice(readTaskJSONOrFail(t, bDir)["children"]); len(bChildren) != 0 {
+	if bChildren := task.ToStringSlice(readTaskJSONOrFail(t, bDir)["children"]); len(bChildren) != 0 {
 		t.Errorf("被拒绝的挂载污染了 b.children: %v", bChildren)
 	}
 
-	if _, _, err := LinkSubtask(root, aDir, cDir, true); err != nil {
+	if _, _, err := task.LinkSubtask(root, aDir, cDir, true); err != nil {
 		t.Fatalf("同父重复挂载应当幂等成功: %v", err)
 	}
 	if got := str(readTaskJSONOrFail(t, cDir)["parent"]); got != aName {
 		t.Errorf("重复挂载后 c.parent = %q, want %q", got, aName)
 	}
 	seen := 0
-	for _, c := range toStringSlice(readTaskJSONOrFail(t, aDir)["children"]) {
+	for _, c := range task.ToStringSlice(readTaskJSONOrFail(t, aDir)["children"]) {
 		if c == cName {
 			seen++
 		}
@@ -177,16 +178,16 @@ func TestArchiveKeepsChildParentThatPointsElsewhere(t *testing.T) {
 	// add-subtask 留下的状态）。
 	child := readTaskJSONOrFail(t, cDir)
 	child["parent"] = bName
-	if err := WriteTaskJSON(filepath.Join(cDir, disk.FileTaskJSON), child); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(cDir, disk.FileTaskJSON), child); err != nil {
 		t.Fatal(err)
 	}
 	aData := readTaskJSONOrFail(t, aDir)
 	aData["children"] = []any{filepath.Base(cDir)}
-	if err := WriteTaskJSON(filepath.Join(aDir, disk.FileTaskJSON), aData); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(aDir, disk.FileTaskJSON), aData); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref: aRef, SkipBranchValidation: true, NoCommit: true,
 	}); err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
@@ -195,7 +196,7 @@ func TestArchiveKeepsChildParentThatPointsElsewhere(t *testing.T) {
 	if got := str(readTaskJSONOrFail(t, cDir)["parent"]); got != bName {
 		t.Errorf("归档旧父 a 抹掉了 c 指向新父 b 的指针: parent = %q, want %q", got, bName)
 	}
-	if bChildren := toStringSlice(readTaskJSONOrFail(t, bDir)["children"]); len(bChildren) != 0 {
+	if bChildren := task.ToStringSlice(readTaskJSONOrFail(t, bDir)["children"]); len(bChildren) != 0 {
 		t.Errorf("归档 a 不应改动 b.children: %v", bChildren)
 	}
 	if _, err := os.Stat(aDir); !os.IsNotExist(err) {
@@ -209,11 +210,11 @@ func TestArchiveUnlinksChildrenThatPointToIt(t *testing.T) {
 	root := auditRepo(t)
 	aRef, _, aDir := auditTask(t, root, "ua")
 	_, _, cDir := auditTask(t, root, "uc")
-	if _, _, err := LinkSubtask(root, aDir, cDir, true); err != nil {
+	if _, _, err := task.LinkSubtask(root, aDir, cDir, true); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref: aRef, SkipBranchValidation: true, NoCommit: true,
 	}); err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
@@ -230,7 +231,7 @@ func TestArchiveFailureRollsBackChildLinksAndPointer(t *testing.T) {
 	root := auditRepo(t)
 	aRef, aName, aDir := auditTask(t, root, "fa")
 	_, _, cDir := auditTask(t, root, "fc")
-	if _, _, err := LinkSubtask(root, aDir, cDir, true); err != nil {
+	if _, _, err := task.LinkSubtask(root, aDir, cDir, true); err != nil {
 		t.Fatal(err)
 	}
 	const key = "ws-archive-fail"
@@ -239,7 +240,7 @@ func TestArchiveFailureRollsBackChildLinksAndPointer(t *testing.T) {
 	}
 
 	// 让 filepath.Dir(dest) 变成一个**文件**：os.MkdirAll 会返回 ENOTDIR。
-	monthDir := filepath.Dir(ArchiveDestinationFor(aDir))
+	monthDir := filepath.Dir(task.ArchiveDestinationFor(aDir))
 	if err := os.MkdirAll(filepath.Dir(monthDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,7 @@ func TestArchiveFailureRollsBackChildLinksAndPointer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := ArchiveTask(root, ArchiveParams{
+	if _, err := ArchiveTask(root, task.ArchiveParams{
 		Ref: aRef, SkipBranchValidation: true, NoCommit: true,
 	}); err == nil {
 		t.Fatal("移动阶段失败必须报错，否则会静默丢指针/链接")
@@ -271,11 +272,11 @@ func TestArchiveWarnsWhenRecordedBranchIsGone(t *testing.T) {
 	ref, _, dir := auditTask(t, root, "bw")
 	data := readTaskJSONOrFail(t, dir)
 	data["branch"] = "feature/already-deleted"
-	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := ArchiveTask(root, ArchiveParams{
+	res, err := ArchiveTask(root, task.ArchiveParams{
 		Ref: ref, SkipBranchValidation: true, NoCommit: true,
 	})
 	if err != nil {

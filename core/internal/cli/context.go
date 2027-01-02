@@ -12,6 +12,7 @@ import (
 	"specrune/internal/ipc"
 	"specrune/internal/spec"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // 会话启动时由钩子调用，把「我是谁、仓库在哪、任务长什么样」一次性交给模型。
@@ -239,8 +240,8 @@ var sessionModes = []struct {
 		return nil
 	}},
 	{"record", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *config.Config, root, _ string) error {
-		tasks, _ := specrune.IterActiveTasks(disk.TasksDir(root))
-		res.Text = specrune.RenderRecordModeText(ctx, specrune.StatusMap(tasks))
+		tasks, _ := task.IterActiveTasks(disk.TasksDir(root))
+		res.Text = specrune.RenderRecordModeText(ctx, task.StatusMap(tasks))
 		return nil
 	}},
 	{"packages", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, _ string) error {

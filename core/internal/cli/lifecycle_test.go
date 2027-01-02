@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // 本文件是对四个生命周期命令的端到端冒烟。
@@ -28,7 +29,7 @@ func initProject(t *testing.T) (string, *App) {
 // createTestTask 创建供会话/钩子路由测试使用的夹具任务（不绑定会话）。
 func createTestTask(t *testing.T, root string) string {
 	t.Helper()
-	res, err := specrune.CreateTask(root, specrune.CreateParams{
+	res, err := specrune.CreateTask(root, task.CreateParams{
 		Title:       "Fixture task",
 		Description: "Fixture task for session and hook routing tests",
 		Slug:        "fixture-task",
@@ -44,10 +45,10 @@ func createTestTask(t *testing.T, root string) string {
 	}
 	data["id"] = res.DirName
 	data["name"] = res.DirName
-	if err := specrune.WriteTaskJSON(path, data); err != nil {
+	if err := disk.WriteTaskJSON(path, data); err != nil {
 		t.Fatalf("改写夹具 task.json 失败: %v", err)
 	}
-	if err := specrune.SetTaskDecomposeReason(res.TaskDir, "测试夹具：单点改动，不拆分"); err != nil {
+	if err := task.SetTaskDecomposeReason(res.TaskDir, "测试夹具：单点改动，不拆分"); err != nil {
 		t.Fatalf("设置夹具拆分理由失败: %v", err)
 	}
 	return res.DirName

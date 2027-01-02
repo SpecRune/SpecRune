@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // import：把存量上游项目接管进 SpecRune（req:engineering#import-unified-migration）。
@@ -137,13 +138,13 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		version = "未知（缺失 .version）"
 	}
 	tasksDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks)
-	active, aerr := specrune.IterActiveTasks(tasksDir)
-	archived, rerr := specrune.IterArchivedTasks(root)
+	active, aerr := task.IterActiveTasks(tasksDir)
+	archived, rerr := task.IterArchivedTasks(root)
 	if aerr != nil || rerr != nil {
 		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续导入。", aerr, rerr)
 	}
 	noTitle := 0
-	for _, list := range [][]*specrune.TaskInfo{active, archived} {
+	for _, list := range [][]*task.TaskInfo{active, archived} {
 		for _, t := range list {
 			if s, ok := t.Raw["title"].(string); !ok || strings.TrimSpace(s) == "" {
 				noTitle++
@@ -345,13 +346,13 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	legacyVer := importLegacyVersionBefore(root)
 
 	tasksDir := filepath.Join(legacyRoot, disk.DirTasks)
-	active, aerr := specrune.IterActiveTasks(tasksDir)
-	archived, rerr := specrune.IterArchivedTasksAt(filepath.Join(tasksDir, disk.DirArchive))
+	active, aerr := task.IterActiveTasks(tasksDir)
+	archived, rerr := task.IterArchivedTasksAt(filepath.Join(tasksDir, disk.DirArchive))
 	if aerr != nil || rerr != nil {
 		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续迁移。", aerr, rerr)
 	}
 	noTitle := 0
-	for _, list := range [][]*specrune.TaskInfo{active, archived} {
+	for _, list := range [][]*task.TaskInfo{active, archived} {
 		for _, t := range list {
 			if s, ok := t.Raw["title"].(string); !ok || strings.TrimSpace(s) == "" {
 				noTitle++

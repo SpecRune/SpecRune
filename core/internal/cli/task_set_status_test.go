@@ -18,6 +18,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // newStatusTestTask 造一个只建不绑的任务。
@@ -110,7 +111,7 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 	if code := app.Run([]string{"task", "set-status", "fin", "done"}); code != 2 {
 		t.Errorf("退出码 = %d, want 2", code)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -125,15 +126,15 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 // 读侧承诺不留测试，就等于没有承诺。
 func TestLegacyDoneDisplaysAsCompleted(t *testing.T) {
 	// 展示映射本身就是契约：done 折叠成 completed（cli.go statusLabel）。
-	if got := statusLabel(specrune.StatusDone); got != "completed" {
+	if got := statusLabel(task.StatusDone); got != "completed" {
 		t.Errorf("statusLabel(done) = %q, want completed", got)
 	}
 
 	app, _, dir, out := newStatusTestTask(t, "legacy")
 	// 绕过写入口直接改盘，模拟老仓库留下的文件（set-status done 已于 req:task-lifecycle#terminal-state-done-merge 被拒）。
 	data := readTaskJSON(t, dir)
-	data["status"] = specrune.StatusDone
-	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	data["status"] = task.StatusDone
+	if err := disk.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("写 legacy done: %v", err)
 	}
 
@@ -164,7 +165,7 @@ func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 
 	today := time.Now().Format("2006-01-02")
 	data := readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusCompleted {
+	if data["status"] != task.StatusCompleted {
 		t.Errorf("status = %v, want completed", data["status"])
 	}
 	if data["completedAt"] != today {
@@ -195,7 +196,7 @@ func TestTaskSetStatusAppendsNotesWithoutClobbering(t *testing.T) {
 		t.Fatalf("读 task.json: %v", err)
 	}
 	preset["notes"] = "手工写的老条目"
-	if err := specrune.WriteTaskJSON(path, preset); err != nil {
+	if err := disk.WriteTaskJSON(path, preset); err != nil {
 		t.Fatalf("预置 notes: %v", err)
 	}
 
@@ -256,7 +257,7 @@ func TestTaskSetStatusRejectsUnknownStatus(t *testing.T) {
 		t.Errorf("缺状态参数退出码 = %d, want 2", code)
 	}
 
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -271,7 +272,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Fatalf("set-status in_progress: %v", err)
 	}
 	data := readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusInProgress {
+	if data["status"] != task.StatusInProgress {
 		t.Errorf("status = %v, want in_progress", data["status"])
 	}
 	if data["completedAt"] != nil {
@@ -308,7 +309,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Fatalf("复原 in_progress: %v", err)
 	}
 	data = readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusInProgress {
+	if data["status"] != task.StatusInProgress {
 		t.Errorf("复原后 status = %v, want in_progress", data["status"])
 	}
 	if data["completedAt"] != nil {
@@ -339,7 +340,7 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 	if err := app.cmdTask([]string{"set-status", "noid", "completed"}); err != nil {
 		t.Fatalf("无会话身份时 set-status 应成功: %v", err)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCompleted {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusCompleted {
 		t.Errorf("status = %v, want completed", data["status"])
 	}
 }
@@ -356,7 +357,7 @@ func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 		t.Fatalf("finish: %v", err)
 	}
 	data := readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusCompleted {
+	if data["status"] != task.StatusCompleted {
 		t.Errorf("finish 未标记完成，status = %v", data["status"])
 	}
 	if data["completedAt"] == nil {
@@ -408,11 +409,11 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 	// canceled 捡回 in_progress，那条路不再产生这个形状——守卫改为直写
 	// task.json（手工编辑或旧版本写下的文件），这才是它剩下的真实可达路径。
 	data := readTaskJSON(t, dir)
-	data["status"] = specrune.StatusCanceled
-	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	data["status"] = task.StatusCanceled
+	if err := disk.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("写 canceled 前提: %v", err)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCanceled {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusCanceled {
 		t.Fatalf("前提不成立：status = %v, want canceled", data["status"])
 	}
 
@@ -420,7 +421,7 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 	if err == nil {
 		t.Fatal("finish 对 canceled 任务应报错")
 	}
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCanceled {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusCanceled {
 		t.Errorf("被拒的 finish 改写了 status: %v", data["status"])
 	}
 	if data := readTaskJSON(t, dir); data["completedAt"] != nil {
@@ -453,7 +454,7 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 		}
 	}
 
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -479,7 +480,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 			t.Errorf("--json 输出缺字段 %q: %v", k, payload)
 		}
 	}
-	if payload["status"] != specrune.StatusCompleted {
+	if payload["status"] != task.StatusCompleted {
 		t.Errorf("status = %v, want completed", payload["status"])
 	}
 	// completed 不清指针（req:task-lifecycle#terminal-state-done-merge），所以这里是 0；清理由 archive / canceled 负责。
@@ -490,7 +491,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 	if strings.Contains(out.String(), "✓") {
 		t.Errorf("--json 输出混入人读文案: %s", out.String())
 	}
-	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCompleted {
+	if data := readTaskJSON(t, dir); data["status"] != task.StatusCompleted {
 		t.Errorf("status = %v, want completed（JSON 模式也必须真写盘）", data["status"])
 	}
 }

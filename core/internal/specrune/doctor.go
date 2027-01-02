@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // doctor.go 实现 `specrune doctor`（req:codex-host#codex-scope-assets）：把 req:cli-commands#option-registration-cleanup 的提示词层
@@ -106,16 +107,16 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	//
 	// 坏行同级：读取时就被跳过，清单看起来比子代理实际拿到的多一条。
 	for _, jf := range []string{disk.FileImplementJL, disk.FileCheckJL} {
-		rows, err := ReadContextFile(filepath.Join(taskDir, jf))
+		rows, err := task.ReadContextFile(filepath.Join(taskDir, jf))
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s: 读取失败: %v", disk.DirWorkflow, disk.DirTasks, name, err))
 			continue
 		}
-		for _, row := range SkippedEntries(rows) {
+		for _, row := range task.SkippedEntries(rows) {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: 第 %d 行格式坏了，没有生效：%s",
 				disk.DirWorkflow, disk.DirTasks, name, jf, row.Line, row.Skipped))
 		}
-		for _, row := range RealEntries(rows) {
+		for _, row := range task.RealEntries(rows) {
 			if !repoFileExists(repoRoot, row.File) {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: manifest 引用悬空: %s", disk.DirWorkflow, disk.DirTasks, name, jf, row.File))
 			}

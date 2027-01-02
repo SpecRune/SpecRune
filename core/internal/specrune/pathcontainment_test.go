@@ -101,14 +101,14 @@ func TestResolvedContainmentMatchesLexicalWithoutSymlinks(t *testing.T) {
 		}
 	}
 
-	rel, err := relWithin(inside, root)
+	rel, err := disk.RelWithin(inside, root)
 	if err != nil {
 		t.Fatalf("relWithin 应当成功：%v", err)
 	}
 	if filepath.FromSlash(rel) != filepath.Join("a", "b") {
 		t.Errorf("relWithin 相对路径不对：%q", rel)
 	}
-	if _, err := relWithin(outside, root); err == nil {
+	if _, err := disk.RelWithin(outside, root); err == nil {
 		t.Error("relWithin 对越界路径必须报错")
 	}
 }
@@ -151,7 +151,7 @@ func TestPathWithinResolvesBeforeComparing(t *testing.T) {
 	if !pathWithin(relInside, root) {
 		t.Errorf("pathWithin 必须先解析 %q 再判定，它确实在 %q 之内", relInside, root)
 	}
-	rel, err := relWithin(relInside, root)
+	rel, err := disk.RelWithin(relInside, root)
 	if err != nil {
 		t.Fatalf("relWithin 解析后应当成功：%v", err)
 	}

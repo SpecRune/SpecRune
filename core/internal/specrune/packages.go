@@ -11,6 +11,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/spec"
+	"specrune/internal/task"
 )
 
 // ScanSpecLayers 扫描某个包下的规范层（子目录），排除 guides。
@@ -157,7 +158,7 @@ func ReadActiveTaskPackage(repoRoot, contextKey string) string {
 	if active.TaskRef == "" {
 		return ""
 	}
-	t, err := LoadTask(mustAbs(repoRoot, active.TaskRef))
+	t, err := task.LoadTask(mustAbs(repoRoot, active.TaskRef))
 	if err != nil || t == nil {
 		return ""
 	}

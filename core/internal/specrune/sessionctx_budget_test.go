@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"specrune/internal/config"
+	"specrune/internal/task"
 )
 
 const (
@@ -69,16 +70,16 @@ func TestActiveTaskInjectionStaysUnderBudget(t *testing.T) {
 	}
 	ctx.CurrentTask = &CurrentTask{
 		Path: "10-28-per-turn-injection-slim", Name: "per-turn-injection-slim",
-		Status: StatusInProgress, Source: "session:ck", CreatedAt: "2026-10-28",
+		Status: task.StatusInProgress, Source: "session:ck", CreatedAt: "2026-10-28",
 		Description: "P0: 每轮注入瘦身（volatile + 面包屑 + stable）", HasPRD: true,
 	}
 	ctx.Tasks.Active = []TaskBrief{{
 		Dir: "10-28-per-turn-injection-slim", Name: "per-turn-injection-slim",
-		Status: StatusInProgress, Assignee: ctx.Developer,
+		Status: task.StatusInProgress, Assignee: ctx.Developer,
 	}}
 
 	volatile := RenderSessionVolatile(ctx, &config.Config{})
-	crumb := renderedBreadcrumb(t, StatusInProgress, "per-turn-injection-slim")
+	crumb := renderedBreadcrumb(t, task.StatusInProgress, "per-turn-injection-slim")
 	total := len(volatile) + len(crumb)
 	limit := budgetBytes(activeTaskInjectionTokens)
 	t.Logf("有任务注入：volatile=%d + 面包屑=%d = %d 字节（上限 %d），约 %.0f tok",

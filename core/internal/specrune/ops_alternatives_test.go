@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func newAlternativesRepo(t *testing.T, name string) (root, taskDir string) {
@@ -38,7 +39,7 @@ func newAlternativesRepo(t *testing.T, name string) (root, taskDir string) {
 func alternativesProblems(problems []string) []string {
 	var out []string
 	for _, p := range problems {
-		if p == designAlternativesProblem() {
+		if p == task.DesignAlternativesProblem() {
 			out = append(out, p)
 		}
 	}
@@ -158,7 +159,7 @@ func TestValidateProject_StartTaskRejectSameAsValidate(t *testing.T) {
 
 	if _, err := StartTask(root, "10-05-both", "ctx-1", "test", false); err == nil {
 		t.Fatalf("task start 应被备选章节闸门拒绝")
-	} else if !strings.Contains(err.Error(), designAlternativesProblem()) {
+	} else if !strings.Contains(err.Error(), task.DesignAlternativesProblem()) {
 		t.Errorf("start 报错与 validate 的文案不同源: %v", err)
 	}
 	if got := alternativesProblems(ValidateProject(root, "10-05-both", "")); len(got) != 1 {
@@ -204,8 +205,8 @@ func TestStartTask_GateHasNoSideEffect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}
-	if got := str(data["status"]); got != StatusPlanning {
-		t.Errorf("被拒后 status = %q, want %q（闸门必须早于 recordStartState）", got, StatusPlanning)
+	if got := str(data["status"]); got != task.StatusPlanning {
+		t.Errorf("被拒后 status = %q, want %q（闸门必须早于 recordStartState）", got, task.StatusPlanning)
 	}
 	if v, ok := data["branch"]; ok && v != nil && str(v) != "" {
 		t.Errorf("被拒后 branch = %v, want null（闸门必须早于 recordStartState）", v)
@@ -255,7 +256,7 @@ func TestValidateProject_UnknownBareSlugIsNotGreen(t *testing.T) {
 // 断言取指引里出现的**每一个二级标题字面量**喂给 hasAlternativesSection，不快照
 // 文案——要守住的是「指引与判据不冲突」这条关系，不是某几个字。
 func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
-	guidance := designAlternativesGuidance("10-05-guide")
+	guidance := task.DesignAlternativesGuidance("10-05-guide")
 
 	var headings []string
 	for line := range strings.SplitSeq(guidance, "\n") {
@@ -268,7 +269,7 @@ func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
 		t.Fatalf("修复指引没给出任何标题字面量:\n%s", guidance)
 	}
 	for _, h := range headings {
-		if !hasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
+		if !task.HasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
 			t.Errorf("指引给的标题 %q 过不了闸，照着写仍被判红:\n%s", h, guidance)
 		}
 	}
@@ -283,7 +284,7 @@ func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
 // 末尾**而不止行尾：4eec1f2 恰恰是把括号从标题那行挪到下一行，只看标题这一行就漏掉了
 // 它搬家之后的位置。
 func TestAlternativesGuidanceTitleEntryHasNoParenthetical(t *testing.T) {
-	guidance := designAlternativesGuidance("10-05-guide")
+	guidance := task.DesignAlternativesGuidance("10-05-guide")
 
 	i := strings.Index(guidance, "## ")
 	if i < 0 {

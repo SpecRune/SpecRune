@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // TestCreateTaskInitialKeys 钉 task.json 的初始键集与缺省值（req:core/disk-format#task-json-keys）：
@@ -20,7 +21,7 @@ import (
 func TestCreateTaskInitialKeys(t *testing.T) {
 	root := t.TempDir()
 	initTaskRepo(t, root)
-	res, err := CreateTask(root, CreateParams{Title: "t", Slug: "keys", Description: "d", NoStart: true})
+	res, err := CreateTask(root, task.CreateParams{Title: "t", Slug: "keys", Description: "d", NoStart: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -35,7 +36,7 @@ func TestCreateTaskInitialKeys(t *testing.T) {
 		t.Fatalf("初始键集变了：\n得到 %v\n期望 %v（depends_on / decompose_reason 应缺键）", got, want)
 	}
 	for k, want := range map[string]any{"id": "keys", "name": "keys", "title": "t", "description": "d",
-		"status": StatusPlanning, "priority": "P2", "notes": "", "createdAt": disk.Today(), "completedAt": nil,
+		"status": task.StatusPlanning, "priority": "P2", "notes": "", "createdAt": disk.Today(), "completedAt": nil,
 		"creator": "tester", "assignee": "tester", "dev_type": nil, "scope": nil, "branch": nil, "commit": nil,
 		"pr_url": nil, "parent": nil, "worktree_path": nil, "package": nil} {
 		if data[k] != want {
@@ -57,15 +58,15 @@ func TestCreateTaskInitialKeys(t *testing.T) {
 func TestArchiveMonthIsNotPersisted(t *testing.T) {
 	root := t.TempDir()
 	initTaskRepo(t, root)
-	res, err := CreateTask(root, CreateParams{Title: "t", Slug: "am", Description: "d", NoStart: true})
+	res, err := CreateTask(root, task.CreateParams{Title: "t", Slug: "am", Description: "d", NoStart: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	arch, err := ArchiveTask(root, ArchiveParams{Ref: res.TaskRef, SkipBranchValidation: true, NoCommit: true})
+	arch, err := ArchiveTask(root, task.ArchiveParams{Ref: res.TaskRef, SkipBranchValidation: true, NoCommit: true})
 	if err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
 	}
-	tasks, err := IterArchivedTasks(root)
+	tasks, err := task.IterArchivedTasks(root)
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("归档后应恰有 1 个归档任务：err=%v n=%d", err, len(tasks))
 	}
@@ -148,7 +149,7 @@ func TestNewSnapshotIDIsUTCTimestampPrefixed(t *testing.T) {
 // TestReadContextFileAcceptsPathDescriptionAlias 钉解析侧容忍别名
 // （req:core/disk-format#artifacts-and-manifest）：别名是手改清单的容错，不生效就该在这里红。
 func TestReadContextFileAcceptsPathDescriptionAlias(t *testing.T) {
-	rows, err := ReadContextFile(writeBadRowManifest(t, "{\"path\":\"docs/x.md\",\"description\":\"别名\"}\n"))
+	rows, err := task.ReadContextFile(writeBadRowManifest(t, "{\"path\":\"docs/x.md\",\"description\":\"别名\"}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestReadContextFileAcceptsPathDescriptionAlias(t *testing.T) {
 // （req:core/disk-format#artifacts-and-manifest）：别名是容错，不是第二种规范形态。
 func TestAppendContextEntryWritesCanonicalKeys(t *testing.T) {
 	dir := t.TempDir()
-	if err := AppendContextEntry(dir, disk.FileImplementJL, "a.md", "why"); err != nil {
+	if err := task.AppendContextEntry(dir, disk.FileImplementJL, "a.md", "why"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, disk.FileImplementJL))
@@ -181,4 +182,14 @@ func TestGenerateSessionRecordIDUsesUTCInstant(t *testing.T) {
 	if id := generateSessionRecordID(now, func(string) bool { return false }); !strings.HasPrefix(id, "20261007T173045-") {
 		t.Fatalf("ID 应取 UTC 时刻 20261007T173045，实际 %q", id)
 	}
+}
+
+// writeBadRowManifest 在临时目录写一份 implement.jsonl 夹具（task 包测试有同名夹具，各自持有）。
+func writeBadRowManifest(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), disk.FileImplementJL)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

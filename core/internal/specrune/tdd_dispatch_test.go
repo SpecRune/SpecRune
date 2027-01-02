@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"specrune/internal/config"
+	"specrune/internal/task"
 )
 
 func TestTDDDispatchRoutingMatrix(t *testing.T) {
@@ -27,14 +28,14 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 	}{
 		{
 			name:    "default dispatches specrune-check",
-			status:  StatusInProgress,
-			wantKey: StatusInProgress,
+			status:  task.StatusInProgress,
+			wantKey: task.StatusInProgress,
 			want:    "Step 2.4 dispatch specrune-check",
 			absent:  "no specrune-check sub-agent",
 		},
 		{
 			name:    "check inline with implement subagent",
-			status:  StatusInProgress,
+			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"check": "inline", "implement": "subagent"}),
 			wantKey: StatusInProgressCheckInline,
 			want:    "no specrune-check sub-agent",
@@ -42,7 +43,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 		},
 		{
 			name:    "all inline",
-			status:  StatusInProgress,
+			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"mode": "inline"}),
 			wantKey: StatusInProgressInline,
 			want:    "TDD, inline mode",
@@ -50,7 +51,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 		},
 		{
 			name:    "implement inline with check subagent falls back",
-			status:  StatusInProgress,
+			status:  task.StatusInProgress,
 			cfg:     dispatchConfig(map[string]any{"implement": "inline", "check": "subagent"}),
 			wantKey: StatusInProgressImplementInline,
 			want:    "Step 2.4 dispatch specrune-check",
@@ -58,7 +59,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 		},
 		{
 			name:    "research inline falls back to planning",
-			status:  StatusPlanning,
+			status:  task.StatusPlanning,
 			cfg:     dispatchConfig(map[string]any{"research": "inline"}),
 			wantKey: StatusPlanningInline,
 			want:    "Phase 1 — Plan. Active task:",
@@ -133,7 +134,7 @@ func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 // 只测一份正是 D1 漏掉的成因（req:workflow-surface-consistency#guard）。
 func TestTDDPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
 	blocks := blocksFrom(t, tddWorkflowMD())
-	for _, name := range []string{StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {
+	for _, name := range []string{task.StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {
 		body, ok := blocks[name]
 		if !ok {
 			t.Errorf("缺 %s 块", name)

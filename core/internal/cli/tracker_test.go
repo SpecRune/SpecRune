@@ -15,6 +15,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // trackerFixture 组装一个假的 GitHub：/repos/o/r 探测、/issues/{n} get/patch、/issues POST。
@@ -102,7 +103,7 @@ func initTrackerTestProject(t *testing.T) (string, *App) {
 // writeTaskJSON 创建一个任务（slug 为主体，日期前缀由 create 用今天的日期补），
 func writeTaskJSON(t *testing.T, root, slug, status string) (taskDir, ref string) {
 	t.Helper()
-	res, err := specrune.CreateTask(root, specrune.CreateParams{
+	res, err := specrune.CreateTask(root, task.CreateParams{
 		Title:       "测试任务",
 		Description: "测试任务描述",
 		Slug:        slug,
@@ -131,11 +132,11 @@ func TestTrackerInitWritesConfigAndProbes(t *testing.T) {
 		t.Fatalf("tracker init failed: %v", err)
 	}
 
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker"]; got != "github:o/r" {
+	if got := ti.Meta()["tracker"]; got != "github:o/r" {
 		t.Errorf("meta.tracker = %v, want github:o/r", got)
 	}
 }
@@ -247,14 +248,14 @@ func TestTrackerLinkWritesMetaAndPRURL(t *testing.T) {
 	if err := app.cmdTask([]string{"tracker", "link", ref, url}); err != nil {
 		t.Fatalf("tracker link failed: %v", err)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker"]; got != "github:o/r#5" {
+	if got := ti.Meta()["tracker"]; got != "github:o/r#5" {
 		t.Errorf("meta.tracker = %v, want github:o/r#5", got)
 	}
-	if got := task.Raw["pr_url"]; got != url {
+	if got := ti.Raw["pr_url"]; got != url {
 		t.Errorf("pr_url = %v, want %s", got, url)
 	}
 }
@@ -283,14 +284,14 @@ func TestTrackerPushCreatesIssue(t *testing.T) {
 	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
 		t.Fatalf("tracker push failed: %v", err)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker"]; got != "github:o/r#42" {
+	if got := ti.Meta()["tracker"]; got != "github:o/r#42" {
 		t.Errorf("meta.tracker = %v, want github:o/r#42", got)
 	}
-	if got := task.Raw["pr_url"]; got != "https://github.com/o/r/issues/42" {
+	if got := ti.Raw["pr_url"]; got != "https://github.com/o/r/issues/42" {
 		t.Errorf("pr_url = %v", got)
 	}
 	if *fixture.created == nil || (*fixture.created)["title"] != "测试任务" {
@@ -303,7 +304,7 @@ func TestTrackerPushUpdatesExistingIssue(t *testing.T) {
 	fixture := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fixture.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "tracker-update", "completed")
-	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -316,11 +317,11 @@ func TestTrackerPushUpdatesExistingIssue(t *testing.T) {
 	if (*fixture.updated)["state_reason"] != "completed" {
 		t.Errorf("push did not set state_reason=completed: %v", *fixture.updated)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker_remote_state"]; got != "closed" {
+	if got := ti.Meta()["tracker_remote_state"]; got != "closed" {
 		t.Errorf("tracker_remote_state = %v, want closed", got)
 	}
 }
@@ -331,7 +332,7 @@ func TestTrackerPushPlanningKeepsOpen(t *testing.T) {
 	fixture := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fixture.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "tracker-planning", "in_progress")
-	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -352,7 +353,7 @@ func TestTrackerPushCanceledMapsToClosedNotPlanned(t *testing.T) {
 	fixture := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fixture.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "tracker-canceled", "canceled")
-	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -372,22 +373,22 @@ func TestTrackerPullReadsRemoteState(t *testing.T) {
 	fixture := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fixture.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "tracker-pull", "in_progress")
-	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := app.cmdTask([]string{"tracker", "pull", ref}); err != nil {
 		t.Fatalf("tracker pull failed: %v", err)
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := task.Meta()["tracker_remote_state"]; got != "open" {
+	if got := ti.Meta()["tracker_remote_state"]; got != "open" {
 		t.Errorf("tracker_remote_state = %v, want open", got)
 	}
-	if task.Status != "in_progress" {
-		t.Errorf("local status changed: %s", task.Status)
+	if ti.Status != "in_progress" {
+		t.Errorf("local status changed: %s", ti.Status)
 	}
 }
 

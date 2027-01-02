@@ -14,6 +14,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // 本文件解析 `.specrune/workflow.md` 并把实时任务状态映射成逐轮面包屑。
@@ -348,9 +349,9 @@ func ResolveEffectivePlatform(platform, status string, cfg *config.Config) strin
 // phaseInlineForStatus 报告该状态对应的阶段是否整体内联。
 func phaseInlineForStatus(status string, cfg *config.Config) bool {
 	switch status {
-	case StatusPlanning:
+	case task.StatusPlanning:
 		return cfg.DispatchPhase("research") == "inline"
-	case StatusInProgress:
+	case task.StatusInProgress:
 		return cfg.DispatchPhase("implement") == "inline" && cfg.DispatchPhase("check") == "inline"
 	}
 	return false
@@ -359,10 +360,10 @@ func phaseInlineForStatus(status string, cfg *config.Config) bool {
 // 派发模式产生的面包屑块名。基础块由 task status 直接命名；带后缀的变体
 // 只在对应阶段内联时才会被 ResolveBreadcrumbKey 选中。
 const (
-	StatusPlanningInline            = StatusPlanning + "-inline"
-	StatusInProgressInline          = StatusInProgress + "-inline"
-	StatusInProgressImplementInline = StatusInProgress + "-implement-inline"
-	StatusInProgressCheckInline     = StatusInProgress + "-check-inline"
+	StatusPlanningInline            = task.StatusPlanning + "-inline"
+	StatusInProgressInline          = task.StatusInProgress + "-inline"
+	StatusInProgressImplementInline = task.StatusInProgress + "-implement-inline"
+	StatusInProgressCheckInline     = task.StatusInProgress + "-check-inline"
 )
 
 // DerivedStatuses 是推导出来（而非 task.json 声明）的面包屑状态。
@@ -435,11 +436,11 @@ func DeriveWorkflowStatusForRole(active ActiveTask, role string) string {
 // workflow.md 不会拿到空面包屑。
 func ResolveBreadcrumbKey(status string, cfg *config.Config) string {
 	switch status {
-	case StatusPlanning:
+	case task.StatusPlanning:
 		if cfg.DispatchPhase("research") == "inline" {
 			return StatusPlanningInline
 		}
-	case StatusInProgress:
+	case task.StatusInProgress:
 		implementInline := cfg.DispatchPhase("implement") == "inline"
 		checkInline := cfg.DispatchPhase("check") == "inline"
 		switch {
@@ -687,12 +688,12 @@ func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
 func phaseStatuses(phase string) []string {
 	switch phase {
 	case "1":
-		return []string{StatusPlanning, StatusPlanningInline}
+		return []string{task.StatusPlanning, StatusPlanningInline}
 	case "2":
-		return []string{StatusInProgress, StatusInProgressInline,
+		return []string{task.StatusInProgress, StatusInProgressInline,
 			StatusInProgressImplementInline, StatusInProgressCheckInline}
 	case "3":
-		return []string{StatusCompleted}
+		return []string{task.StatusCompleted}
 	default:
 		return nil
 	}

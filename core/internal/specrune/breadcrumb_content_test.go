@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"specrune/internal/task"
 	"strings"
 	"testing"
 )
@@ -351,11 +352,11 @@ func TestBreadcrumbRendersEachBlock(t *testing.T) {
 	}
 
 	want := map[string]string{
-		StatusNoTask:     "specrune-brainstorm",
-		StatusPlanning:   "specrune-brainstorm",
-		StatusInProgress: "specrune-before-dev",
-		StatusCompleted:  "specrune-update-spec",
-		StatusCanceled:   "specrune task show",
+		StatusNoTask:          "specrune-brainstorm",
+		task.StatusPlanning:   "specrune-brainstorm",
+		task.StatusInProgress: "specrune-before-dev",
+		task.StatusCompleted:  "specrune-update-spec",
+		task.StatusCanceled:   "specrune task show",
 	}
 	for status, must := range want {
 		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: status}, nil)
