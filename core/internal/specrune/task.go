@@ -375,9 +375,9 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		// 这两个键是无子任务任务的进度来源（total==0 即「无进度数据」）。
 		"implDone":   implDone,
 		"implTotal":  implTotal,
-		"hasPrd":     fileExists(filepath.Join(dir, disk.FilePRD)),
-		"hasDesign":  fileExists(filepath.Join(dir, disk.FileDesign)),
-		"hasImpl":    fileExists(filepath.Join(dir, disk.FileImplement)),
+		"hasPrd":     disk.FileExists(filepath.Join(dir, disk.FilePRD)),
+		"hasDesign":  disk.FileExists(filepath.Join(dir, disk.FileDesign)),
+		"hasImpl":    disk.FileExists(filepath.Join(dir, disk.FileImplement)),
 		"path":       dir,
 		"active":     t.DirName == activeRef,
 		"contextCnt": countEffectiveRows(implRows) + countEffectiveRows(checkRows),
@@ -617,7 +617,8 @@ func toStringSlice(v any) []string {
 	return out
 }
 
-func fileExists(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && !info.IsDir()
+// pathExists 报告 p 是否存在（文件或目录皆可）。
+func pathExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

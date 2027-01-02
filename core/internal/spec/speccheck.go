@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"fmt"
@@ -41,8 +41,8 @@ var gateExcludedTrees = []string{
 	".git",
 }
 
-// isGateExcluded 报告仓库相对路径是否落在显式排除的树内。
-func isGateExcluded(rel string) bool {
+// IsGateExcluded 报告仓库相对路径是否落在显式排除的树内。
+func IsGateExcluded(rel string) bool {
 	rel = filepath.ToSlash(rel)
 	for _, tree := range gateExcludedTrees {
 		if rel == tree || strings.HasPrefix(rel, tree+"/") {
@@ -71,7 +71,7 @@ const (
 	RefKindAssertion = "assertion"
 	// RefKindAnchorDuplicate 是同一文件里同一个 `{#slug}` 被声明了两次（req:consistency#anchor-duplicate）。
 	//
-	// 重复声明**不**破坏解析——anchorTargetExists 命中第一个就返回 true，所以悬空类检查
+	// 重复声明**不**破坏解析——AnchorTargetExists 命中第一个就返回 true，所以悬空类检查
 	// 对它完全无感。它坏在别处：两份正文都在、引用方永远只看到其中一份、删掉哪一份都可能
 	// 让另一个引用方的语义悄悄改变。真错误：它只会在合并/迁移时被写出来，没有合法场景。
 	RefKindAnchorDuplicate = "anchor-duplicate"
@@ -148,11 +148,11 @@ type TreeStats struct {
 
 var (
 	// 显式机器可读标记：req: 前缀 + <file>#<slug>（可跨层写 <layer>/<file>#<slug>）
-	reqMarkerRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)#([a-z0-9-]+)`)
-	// 一切 req: 标记，锚点段可选。必须比 reqMarkerRe 宽：只认带 `#` 的写法会让
+	ReqMarkerRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)#([a-z0-9-]+)`)
+	// 一切 req: 标记，锚点段可选。必须比 ReqMarkerRe 宽：只认带 `#` 的写法会让
 	// 「req:<file>」这种只指文件、不指块的标记完全不被校验，指向的文件被搬走后门禁
 	// 依然全绿（req:consistency#check-scope-classes）。
-	reqAnyRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)(?:#([a-z0-9-]+))?`)
+	ReqAnyRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)(?:#([a-z0-9-]+))?`)
 	// splitReqTailRe 识别行尾截断的 req:<file>#：`#` 后只剩空白或包裹定界符。
 	// 这种标记改行后的 slug 不会被按行扫描看见，必须报出来（req:consistency#check-scope-classes）。
 	splitReqTailRe = regexp.MustCompile("^#[`'\"\\)\\]\\}]*\\s*$")
@@ -256,7 +256,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	for _, sf := range specs {
 		// 显式排除的历史 / 运行期树（req:consistency#check-scope-classes）：ListSpecs 只走
 		// .specrune/spec/**，这些树当前进不来，跳过写在这里是为了让排除成为可断言的事实。
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		// index-ref：index 表行里的链接（结构判据，见 req:consistency#index-orphan）是「这个层有哪些
@@ -367,7 +367,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 				}
 			}
-			for _, m := range reqAnyRe.FindAllStringSubmatchIndex(line, -1) {
+			for _, m := range ReqAnyRe.FindAllStringSubmatchIndex(line, -1) {
 				file := line[m[2]:m[3]]
 				var slug string
 				if m[4] >= 0 {
@@ -396,7 +396,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 					continue
 				}
-				if anchorTargetExists(repoRoot, file+"#"+slug) {
+				if AnchorTargetExists(repoRoot, file+"#"+slug) {
 					continue
 				}
 				problems = append(problems, RefProblem{
@@ -454,7 +454,7 @@ func isRootProse(relPath string) bool {
 //   - 协议相对（`//host/a.md`）与绝对路径（`/etc/hosts`）：不相对本文件目录；
 //   - 纯锚点（#slug）与纯查询串（?raw=1）：指向本文档自身，由调用方剥掉后判空；
 //   - 含 `<` `>` 的占位目标（`archive/<YYYY-MM>/`）：模板不是引用；
-//   - `req:` 锚点引用：req:<file>#<slug> 由 reqMarkerRe 全量校验，这里查会重复报。
+//   - `req:` 锚点引用：req:<file>#<slug> 由 ReqMarkerRe 全量校验，这里查会重复报。
 func proseLinkSkippable(target string) bool {
 	lower := strings.ToLower(target)
 	if strings.Contains(lower, "://") || strings.HasPrefix(lower, "mailto:") {
@@ -467,7 +467,7 @@ func proseLinkSkippable(target string) bool {
 	return strings.ContainsAny(target, "<>")
 }
 
-// anchorTargetExists 报告 <file>#<slug> 目标是否存在。
+// AnchorTargetExists 报告 <file>#<slug> 目标是否存在。
 //
 // 单层规格树下的解析顺序：
 //   - 裸 `<file>#<slug>`（今天推荐的写法）→ `spec/<file>.md`
@@ -477,7 +477,7 @@ func proseLinkSkippable(target string) bool {
 //   - 同名不同义的两个文件（`injection-chain` 是行为契约、`injection-chain-impl` 是实现）：
 //     带层前缀的引用如果在指定层里没命中，**优先在子目录里找那个锚点真正所在的文件**，
 //     再退回根目录。否则「`backend/injection-chain` 指向实现」这条历史意图会被同名散文抢走。
-func anchorTargetExists(repoRoot, val string) bool {
+func AnchorTargetExists(repoRoot, val string) bool {
 	file, slug, ok := strings.Cut(val, "#")
 	if !ok || file == "" || slug == "" {
 		return false
@@ -486,9 +486,9 @@ func anchorTargetExists(repoRoot, val string) bool {
 	if strings.Contains(file, "..") {
 		return false
 	}
-	for _, cand := range specRefCandidates(repoRoot, file) {
+	for _, cand := range SpecRefCandidates(repoRoot, file) {
 		if raw, err := os.ReadFile(cand); err == nil {
-			if fileHasAnchor(raw, slug) {
+			if FileHasAnchor(raw, slug) {
 				return true
 			}
 		}
@@ -496,11 +496,11 @@ func anchorTargetExists(repoRoot, val string) bool {
 	return false
 }
 
-// specRefCandidates 按优先级列出 `req:<file>` 的文件段可能落到的规格文件。
+// SpecRefCandidates 按优先级列出 `req:<file>` 的文件段可能落到的规格文件。
 //
-// 与 anchorTargetExists 共用同一张候选表：只指文件不指块的标记（`req:<file>`）若走另一套
+// 与 AnchorTargetExists 共用同一张候选表：只指文件不指块的标记（`req:<file>`）若走另一套
 // 解析，同一个路径会出现「锚点能解析、文件说没有」的矛盾结论。
-func specRefCandidates(repoRoot, file string) []string {
+func SpecRefCandidates(repoRoot, file string) []string {
 	root := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirSpec)
 	base := filepath.Base(file)
 	var cands []string
@@ -524,14 +524,14 @@ func specFileExists(repoRoot, file string) bool {
 	if file == "" || strings.Contains(file, "..") {
 		return false
 	}
-	return slices.ContainsFunc(specRefCandidates(repoRoot, file), pathExists)
+	return slices.ContainsFunc(SpecRefCandidates(repoRoot, file), pathExists)
 }
 
-// fileHasAnchor 报告 raw 里是否有标题行挂着 slug 锚点。
+// FileHasAnchor 报告 raw 里是否有标题行挂着 slug 锚点。
 // 锚点只认标题行上的标记：散文里的 `{#slug}`（示例、说明）不是锚点，否则指向它的
 // 引用会因目标文件正文提到过这个字面量而被误判为可解析。
 // 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
-func fileHasAnchor(raw []byte, slug string) bool {
+func FileHasAnchor(raw []byte, slug string) bool {
 	found := false
 	fencedLines(string(raw), func(_ int, rawLine string) {
 		if found {
@@ -632,7 +632,7 @@ func checkIndexOrphans(specs []SpecFile) []RefProblem {
 
 // checkDuplicateAnchors 报告同一文件里被声明了两次以上的锚点（req:consistency#anchor-duplicate）。
 //
-// 判据只认**标题行**上的 `{#slug}`，与 anchorTargetExists 同源——散文里提到的字面量
+// 判据只认**标题行**上的 `{#slug}`，与 AnchorTargetExists 同源——散文里提到的字面量
 // 不算锚点，重复提及也就不算重复声明。围栏内的伪标题同样跳过。
 //
 // 为什么它值得独立成一类真错误：重复声明不破坏解析（命中第一个就返回 true），悬空类
@@ -641,7 +641,7 @@ func checkIndexOrphans(specs []SpecFile) []RefProblem {
 func checkDuplicateAnchors(specs []SpecFile) []RefProblem {
 	problems := []RefProblem{}
 	for _, sf := range specs {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		seen := map[string]int{} // slug → 首次出现的行号
@@ -678,7 +678,7 @@ func checkDuplicateAnchors(specs []SpecFile) []RefProblem {
 func checkRetiredBudget(specs []SpecFile) []RefProblem {
 	problems := []RefProblem{}
 	for _, sf := range specs {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		lines := strings.Split(strings.ReplaceAll(sf.Content, "\r\n", "\n"), "\n")
@@ -771,7 +771,7 @@ func isRetiredBlock(block []string) bool {
 	return false
 }
 
-// fenceState 是围栏代码块的开合状态机，供检查器与各锚点判定**共用**。
+// FenceState 是围栏代码块的开合状态机，供检查器与各锚点判定**共用**。
 //
 // 旧实现每个消费者各写一份「行首是 ``` 或 ~~~ 就翻转」的布尔，四个同根 bug 随之各留一份：
 // 带信息串的开栏形态在围栏内被当关闭、短于开栏的标记被当关闭、`~~~` 围栏里的 ``` 行假关闭、
@@ -785,14 +785,14 @@ func isRetiredBlock(block []string) bool {
 //
 // 调用方必须先判围栏行再判内容：围栏行整行跳过，围栏外的行才做反引号剥离之类的加工。
 // 反过来做（先剥反引号）会把围栏行自己剥坏：行内代码 `x` 被剥成两个空反引号后行首不再是 ```。
-type fenceState struct {
+type FenceState struct {
 	char   byte
-	length int
+	Length int
 }
 
-// fenceLine 报告 line 是否是一行围栏标记，并翻转状态。开栏与关闭都返回 true：
+// FenceLine 报告 line 是否是一行围栏标记，并翻转状态。开栏与关闭都返回 true：
 // 两者都是「这一行本身不算内容」。
-func (f *fenceState) fenceLine(line string) bool {
+func (f *FenceState) FenceLine(line string) bool {
 	indent := 0
 	for indent < len(line) && line[indent] == ' ' {
 		indent++
@@ -806,13 +806,13 @@ func (f *fenceState) fenceLine(line string) bool {
 	for n < len(rest) && rest[n] == ch {
 		n++
 	}
-	if f.length > 0 {
+	if f.Length > 0 {
 		// 围栏内：只有同字符且不短于开栏、后随仅空白的标记才是关闭。后者是 CommonMark 口径
 		// ——关闭标记后不得有内容，所以 ```` ``` 尾注释 ```` 在围栏里仍是内容，不是关闭。
-		if ch != f.char || n < f.length || strings.TrimSpace(rest[n:]) != "" {
+		if ch != f.char || n < f.Length || strings.TrimSpace(rest[n:]) != "" {
 			return false
 		}
-		*f = fenceState{}
+		*f = FenceState{}
 		return true
 	}
 	// 反引号信息串不能含反引号（`` ```a`b `` 不是围栏，是行内代码）。波浪线没有信息串限制，
@@ -820,18 +820,18 @@ func (f *fenceState) fenceLine(line string) bool {
 	if n < 3 || (ch == '`' && strings.Contains(rest[n:], "`")) {
 		return false
 	}
-	*f = fenceState{char: ch, length: n}
+	*f = FenceState{char: ch, Length: n}
 	return true
 }
 
 // fencedLines 按围栏状态逐行回调：围栏行与围栏内的行都跳过，只把围栏外的行交给 fn。
 func fencedLines(content string, fn func(lineNo int, line string)) {
-	var f fenceState
+	var f FenceState
 	for i, line := range strings.Split(content, "\n") {
-		if f.fenceLine(line) {
+		if f.FenceLine(line) {
 			continue
 		}
-		if f.length > 0 {
+		if f.Length > 0 {
 			continue
 		}
 		fn(i+1, line)
@@ -871,7 +871,7 @@ func RetiredBlockLines(content string) int {
 func checkLineAnchors(specs []SpecFile) []RefProblem {
 	problems := []RefProblem{}
 	for _, sf := range specs {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		fencedLines(sf.Content, func(i int, raw string) {
@@ -1031,7 +1031,7 @@ func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *disk.GitIgnore
 	// 可能是文件，git 也不会拿目录型规则去圈它。
 	dirShaped := strings.HasSuffix(tok, "/")
 	for _, base := range bases {
-		rel := repoRelative(repoRoot, filepath.Join(base, filepath.FromSlash(tok)))
+		rel := disk.RepoRelative(repoRoot, filepath.Join(base, filepath.FromSlash(tok)))
 		if rel == "" {
 			continue
 		}

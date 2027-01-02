@@ -218,9 +218,9 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 // 文件系统（research 可能引用仓库外文档，req:cli-commands#option-registration-background）。
 func repoFileExists(repoRoot, p string) bool {
 	if filepath.IsAbs(p) {
-		return fileExists(p)
+		return disk.FileExists(p)
 	}
-	return fileExists(filepath.Join(repoRoot, p))
+	return disk.FileExists(filepath.Join(repoRoot, p))
 }
 
 // evidenceCard 是 research 报告头部的登记表（req:cli-commands#option-registration-background）。解析不求全：

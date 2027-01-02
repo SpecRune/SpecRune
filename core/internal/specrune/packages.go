@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
 // ScanSpecLayers 扫描某个包下的规范层（子目录），排除 guides。
@@ -246,33 +247,6 @@ func GetPackagesText(repoRoot string, cfg *config.Config, contextKey string) str
 	return strings.Join(lines, "\n")
 }
 
-// ListSpecs 列出全部规范文件及其元数据（控制台的规范覆盖视图用）。
-func ListSpecs(repoRoot string, cfg *config.Config, pkg string) []SpecFile {
-	var out []SpecFile
-	targets := []string{disk.SpecDir(repoRoot, "")}
-	if pkg != "" {
-		targets = []string{disk.SpecDir(repoRoot, pkg)}
-	}
-	for _, base := range targets {
-		_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				return nil
-			}
-			if !strings.HasSuffix(d.Name(), ".md") {
-				return nil
-			}
-			sf := LoadSpecFile(repoRoot, path)
-			out = append(out, sf)
-			return nil
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
-}
-
 // packagesLineRe 匹配 config.yaml 顶层的 `packages:` 行。
 //
 // 判决条件是「已经声明过就什么都不做」：用户手写的包声明比任何探测结果都
@@ -363,7 +337,7 @@ func EnsureMonorepoConfig(repoRoot string, packages map[string]string) error {
 	lines := []string{"", "# Auto-detected monorepo packages", "packages:"}
 	defaultPkg := ""
 	for _, name := range names {
-		dir := SanitizePkgName(name)
+		dir := spec.SanitizePkgName(name)
 		if dir == "" {
 			continue
 		}

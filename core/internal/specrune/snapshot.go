@@ -16,6 +16,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/fslock"
+	"specrune/internal/spec"
 )
 
 // 注入快照
@@ -64,17 +65,7 @@ type SnapshotEntry struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// Appendix 记录「末段附录被切出、未注入」这一事实；没有附录时不写这个键，
 	// 与 Dropped（没读到）和 Truncated（预算裁剪）区分开。
-	Appendix *SnapshotAppendix `json:"appendix,omitempty"`
-}
-
-// SnapshotAppendix 是被切出的附录段的段级事实。行号是全文 1-based、含 frontmatter 的绝对行号，
-// 不是相对段落的 0-based 偏移——子代理要拿它直接 `read <path>:start-end`。
-type SnapshotAppendix struct {
-	StartLine int `json:"startLine"`
-	EndLine   int `json:"endLine"`
-	Bytes     int `json:"bytes"`
-	// Reason 取 appendix-deferred（切出未注入）。未切分的情形只发告警，不挂事实。
-	Reason string `json:"reason"`
+	Appendix *spec.SnapshotAppendix `json:"appendix,omitempty"`
 }
 
 // DroppedEntry 是一条被裁掉的候选，附带被裁原因。

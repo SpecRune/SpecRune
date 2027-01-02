@@ -451,7 +451,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 			return nil, fmt.Errorf("父任务无法解析: %s\n  未创建任何任务。请传一个已存在的任务目录。", p.Parent)
 		}
 		parentJSON := filepath.Join(pd, disk.FileTaskJSON)
-		if !fileExists(parentJSON) {
+		if !disk.FileExists(parentJSON) {
 			return nil, fmt.Errorf("父任务的 task.json 不存在: %s\n  未创建任何任务。", p.Parent)
 		}
 		data, err := disk.ReadJSONMap(parentJSON)
@@ -565,7 +565,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	prdPath := filepath.Join(taskDir, disk.FilePRD)
-	if !online && !fileExists(prdPath) {
+	if !online && !disk.FileExists(prdPath) {
 		if err := disk.WriteTextHostNewline(prdPath, disk.DefaultPRDContent(p.Title, description), 0o644); err != nil {
 			return nil, fmt.Errorf("写入 prd.md 失败: %w", err)
 		}
@@ -575,7 +575,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	if HasSubagentPlatform(repoRoot) {
 		for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 			jl := filepath.Join(taskDir, name)
-			if !fileExists(jl) {
+			if !disk.FileExists(jl) {
 				if err := disk.WriteFileAtomic(jl, nil, 0o644); err != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", name, err)
 				}
@@ -718,7 +718,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		res.Warnings = append(res.Warnings,
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
 			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+disk.EnvContextID+"。")
-		if fileExists(taskJSON) {
+		if disk.FileExists(taskJSON) {
 			flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "（降级）")
 			res.StatusFlip, res.Revived = flip, revived
 			res.Branch, res.Worktree = branch, worktree
@@ -738,7 +738,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	if err != nil {
 		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
 	}
-	if fileExists(taskJSON) {
+	if disk.FileExists(taskJSON) {
 		flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "")
 		res.StatusFlip, res.Revived, res.Branch, res.Worktree = flip, revived, branch, worktree
 		res.Warnings = warns
@@ -912,7 +912,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 			active.TaskRef, rerr)
 	}
 	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
-	if !fileExists(taskJSON) {
+	if !disk.FileExists(taskJSON) {
 		// 指针指向的任务目录已经不在了。这是「指针陈旧」，不是一个可以顺手
 		// 悄悄修好的状态——清掉指针会让「谁删了这个任务」永远查不到
 		// （§Active Task：指针从不推断，坏状态要显式暴露）。
@@ -1029,7 +1029,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 必须把链接放回去。
 	unlinked := map[string]any{}
 
-	if fileExists(taskJSON) {
+	if disk.FileExists(taskJSON) {
 		data, err := disk.ReadJSONMap(taskJSON)
 		if err != nil {
 			// task.json 坏掉的任务仍然应该被归档——但要说出来，
@@ -1073,7 +1073,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 					continue
 				}
 				childJSON := filepath.Join(childDir, disk.FileTaskJSON)
-				if !fileExists(childJSON) {
+				if !disk.FileExists(childJSON) {
 					continue
 				}
 				childData, cErr := disk.ReadJSONMap(childJSON)

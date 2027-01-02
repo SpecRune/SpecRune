@@ -130,7 +130,7 @@ func taskHasPRD(repoRoot string, t *TaskInfo) bool {
 		_, has := DocSection(cached.Body, DocPRD)
 		return has
 	}
-	return fileExists(t.PRDPath())
+	return disk.FileExists(t.PRDPath())
 }
 
 // ReadCachedBody 读正文缓存。缺失或损坏都返回 ok=false——缓存可删、可重建，

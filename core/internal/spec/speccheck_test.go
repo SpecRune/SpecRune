@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"go/scanner"
@@ -1201,7 +1201,7 @@ func TestIndexListToleratesLinkVariants(t *testing.T) {
 }
 
 // 围栏代码块里的伪表格不参与识别（req:consistency#fence-state-single-source）：
-// 复用的 fenceState 必须真的被这条判据调用，否则围栏里的示例会被当清单。
+// 复用的 FenceState 必须真的被这条判据调用，否则围栏里的示例会被当清单。
 func TestParseIndexRefsSkipsFencedTable(t *testing.T) {
 	refs := parseIndexRefs(".specrune/spec/backend/index.md",
 		"# Backend\n\n## Guidelines Index\n\n```\n| [伪](./fake.md) | 围栏内 |\n```\n")
@@ -1779,21 +1779,21 @@ func TestTildeStrikethroughIsNotFence(t *testing.T) {
 	}
 }
 
-// fileHasAnchor 与检查器共用同一判定：`~~~` 围栏里的 ``` 行不能假关闭，
+// FileHasAnchor 与检查器共用同一判定：`~~~` 围栏里的 ``` 行不能假关闭，
 // 围栏内的伪标题 `### 伪 {#slug}` 不是可解析的锚点。
 func TestFileHasAnchorSharesFenceState(t *testing.T) {
 	raw := []byte("# t\n\n~~~\n```\n### 伪 {#inside}\n```\n~~~\n\n### 真 {#outside}\n")
-	if !fileHasAnchor(raw, "outside") {
+	if !FileHasAnchor(raw, "outside") {
 		t.Error("围栏外的标题锚点应命中")
 	}
-	if fileHasAnchor(raw, "inside") {
+	if FileHasAnchor(raw, "inside") {
 		t.Error("~~~ 围栏内的伪标题不应命中")
 	}
-	if !fileHasAnchor([]byte("    ```\n### 缩进块内 {#indented}\n    ```\n"), "indented") {
+	if !FileHasAnchor([]byte("    ```\n### 缩进块内 {#indented}\n    ```\n"), "indented") {
 		t.Error("缩进 4 格的 ``` 不构成围栏，中间标题应命中")
 	}
 	// 对照：同样内容的真围栏，内部标题必须被吞掉。
-	if fileHasAnchor([]byte("```\n### 被吞 {#swallowed}\n```\n"), "swallowed") {
+	if FileHasAnchor([]byte("```\n### 被吞 {#swallowed}\n```\n"), "swallowed") {
 		t.Error("真围栏内的标题不应命中")
 	}
 }
@@ -1906,7 +1906,7 @@ func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []RefProblem {
 		}
 		rel, _ := filepath.Rel(repoRoot, path)
 		if d.IsDir() {
-			if isGateExcluded(rel) {
+			if IsGateExcluded(rel) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -1920,9 +1920,9 @@ func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []RefProblem {
 			return nil
 		}
 		for _, c := range goCommentsInFile(raw) {
-			for _, m := range reqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
+			for _, m := range ReqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
 				file, slug := c.Text[m[2]:m[3]], c.Text[m[4]:m[5]]
-				if anchorTargetExists(repoRoot, file+"#"+slug) {
+				if AnchorTargetExists(repoRoot, file+"#"+slug) {
 					continue
 				}
 				problems = append(problems, RefProblem{
@@ -2026,7 +2026,7 @@ func TestCheckIndexOrphansEmptyShell(t *testing.T) {
 }
 
 // req:consistency#check-scope-classes 的补洞：只指文件、不指块的 `req:<file>` 过去不在
-// 任何校验范围内——它既不是反引号路径 token 也不是 markdown 链接，reqMarkerRe 又要求
+// 任何校验范围内——它既不是反引号路径 token 也不是 markdown 链接，ReqMarkerRe 又要求
 // `#<slug>`，于是指向的文件被搬走后门禁依然全绿（本仓实测 4 处断址静默存活）。这里钉住
 // 「无锚点也要解析」，并同时钉住两条刻意放过：占位写法与 `..` 穿越。
 func TestBareReqMarkerMustResolve(t *testing.T) {

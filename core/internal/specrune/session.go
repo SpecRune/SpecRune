@@ -175,19 +175,6 @@ func PyReadLines(raw string) []string {
 	return parts
 }
 
-// repoRelative 返回 path 相对仓库根的 POSIX 路径；不在仓库内时返回 ""。
-func repoRelative(repoRoot, path string) string {
-	rel, err := filepath.Rel(repoRoot, path)
-	if err != nil {
-		return ""
-	}
-	rel = filepath.ToSlash(rel)
-	if strings.HasPrefix(rel, "../") || rel == ".." {
-		return ""
-	}
-	return rel
-}
-
 // journalFiles 返回 devDir 下所有 journal-*.md，按编号升序。
 //
 // 仅供一次性转换器（legacyjournal.go）使用：保留在包内与转换器同处，保证「什么算一个
@@ -421,7 +408,7 @@ func (r *recorder) resolvePackageName(explicit string, task *TaskInfo) (string, 
 // repo_root——SpecRune 根是「最近的一个含 `.specrune/` 的目录」，可以位于 git 根之下。
 // 少了这个前缀，那种布局下每次查找都失败，已提交的记录会被误判成待完成。
 func contentAtHead(repoRoot, path string) string {
-	rel := repoRelative(repoRoot, path)
+	rel := disk.RepoRelative(repoRoot, path)
 	if rel == "" {
 		return ""
 	}
