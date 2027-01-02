@@ -3,9 +3,11 @@ package specrune
 import (
 	"os"
 	"path/filepath"
-	"specrune/internal/task"
 	"strings"
 	"testing"
+
+	"specrune/internal/install"
+	"specrune/internal/task"
 )
 
 // brainstormCoverageClasses 是 `## Coverage taxonomy` 必须逐类点名的最小类目集。
@@ -58,7 +60,7 @@ func readBrainstormCoverage(t *testing.T) string {
 	text := ""
 	linked := false
 	for _, ref := range referencedDocs(skill) {
-		raw, err := os.ReadFile(filepath.Join("assets", "skills", "specrune-brainstorm", filepath.FromSlash(ref)))
+		raw, err := os.ReadFile(filepath.Join("..", "install", "assets", "skills", "specrune-brainstorm", filepath.FromSlash(ref)))
 		if err != nil {
 			t.Fatalf("SKILL.md 引用的 %s 读不到（拆分后没落文件？）: %v", ref, err)
 		}
@@ -97,7 +99,7 @@ func TestBrainstormQuestionRulesAskIntentOpenEnded(t *testing.T) {
 // TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 守护，这里钉行为契约本身。
 func readBrainstormSkill(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("assets", "skills", "specrune-brainstorm", "SKILL.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "install", "assets", "skills", "specrune-brainstorm", "SKILL.md"))
 	if err != nil {
 		t.Fatalf("读 brainstorm skill 失败: %v", err)
 	}
@@ -241,7 +243,7 @@ func TestFinishDecisionPromotionChecklist(t *testing.T) {
 func TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy(t *testing.T) {
 	// 仓库根路径与 TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 同一写法。
 	installed := filepath.Join("..", "..", "..",
-		filepath.FromSlash(SharedSkillDir), "specrune-brainstorm", "SKILL.md")
+		filepath.FromSlash(install.SharedSkillDir), "specrune-brainstorm", "SKILL.md")
 
 	raw, err := os.ReadFile(installed)
 	if err != nil {

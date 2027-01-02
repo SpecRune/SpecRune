@@ -77,7 +77,7 @@ func TestWorkflowTemplatesListSkeletonSections(t *testing.T) {
 // TestPlatformTemplatesCoverInstallOutputs / TestInstallPiLandsSharedAssets 守护；
 // 这里要钉的是「章节契约」本身。
 func TestBrainstormSkillDeclaresSkeletonSections(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("assets", "skills", "specrune-brainstorm", "SKILL.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "install", "assets", "skills", "specrune-brainstorm", "SKILL.md"))
 	if err != nil {
 		t.Fatalf("读 brainstorm skill 失败: %v", err)
 	}

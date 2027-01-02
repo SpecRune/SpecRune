@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/install/assets"
 	"specrune/internal/spec"
-	"specrune/internal/specrune/assets"
 	"specrune/internal/workflow"
 )
 

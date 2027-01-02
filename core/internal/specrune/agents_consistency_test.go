@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune/assets"
+	"specrune/internal/install/assets"
 )
 
 // evidenceCardSection 抽 `## Evidence card` 节正文（到下一个二级标题）。

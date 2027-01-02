@@ -1,0 +1,2 @@
+{"file":".specrune/spec/architecture.md","reason":"核对包边界与组件描述是否同步"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"核对导入方向表与目录约定"}

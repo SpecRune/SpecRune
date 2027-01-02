@@ -7,7 +7,8 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/doctor"
+	"specrune/internal/install"
 )
 
 // cmdDoctor 实现 `specrune doctor`（req:codex-host#codex-scope-assets）：research 报告
@@ -22,7 +23,7 @@ func (a *App) cmdDoctor(args []string) error {
 	// doctor 本身是显式命令：即使 .specrune/ 不存在也要能回答「为什么这个
 	// 目录没有自动激活」，所以不走 requireRepo。
 	root := a.repoRoot(flags)
-	res, derr := specrune.Doctor(root, flags.boolFlag("fix"))
+	res, derr := doctor.Doctor(root, flags.boolFlag("fix"))
 	if derr != nil {
 		return derr
 	}
@@ -34,11 +35,11 @@ func (a *App) cmdDoctor(args []string) error {
 		res.SharedCLI = exe
 		res.SharedCLIVersion = a.Version
 	}
-	specrune.DoctorSharedCLI(root, &res)
+	doctor.DoctorSharedCLI(root, &res)
 	// doctor 是显式命令，可以在非项目目录运行；项目版本只在 .version 存在时比较。
 	projectVersion := config.ReadProjectVersion(root)
 	if projectVersion != "" && a.Version != "" &&
-		!specrune.IsPlaceholderVersion(a.Version) && !specrune.IsPlaceholderVersion(projectVersion) &&
+		!install.IsPlaceholderVersion(a.Version) && !install.IsPlaceholderVersion(projectVersion) &&
 		projectVersion != a.Version {
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
 			"项目 .specrune/.version=%s 与当前 CLI=%s 不一致；运行 specrune update 对齐",
@@ -78,7 +79,7 @@ func (a *App) cmdDoctor(args []string) error {
 		u.Println("技能 scope: 未安装")
 	}
 	if res.PromptSurface != nil {
-		fmt.Fprintln(a.Stdout, specrune.FormatPromptSurface(res.PromptSurface))
+		fmt.Fprintln(a.Stdout, doctor.FormatPromptSurface(res.PromptSurface))
 	}
 	if code == 0 && len(res.Warnings) == 0 && len(res.Fixed) == 0 {
 		u.OK("", "校验通过")

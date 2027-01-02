@@ -39,7 +39,7 @@
 - 每个模板 Phase 3 编号连续无洞；
 - 源码模板与安装副本块正文逐字一致；
 - 技能/入口中不再引用已删除或失实的 `anti-rationalization` 等内容。
-实现与断言见 `core/internal/specrune/workflow_consistency_test.go` 等工作流测试。
+实现与断言见 `core/internal/project/workflow_consistency_test.go` 等工作流测试。
 
 验证：go test ./internal/specrune ./internal/cli（工作流模板与流程表面一致性测试）。
 

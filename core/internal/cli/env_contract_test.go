@@ -200,7 +200,7 @@ func TestDynamicEnvReadsStayContracted(t *testing.T) {
 			`"SPECRUNE_ALLOW_HOMEDIR"`,
 			`"SPECRUNE_ALLOW_DIRTY_UNINSTALL"`,
 		},
-		"core/internal/specrune/installchannel.go": {
+		"core/internal/install/installchannel.go": {
 			// 常量 LauncherEnv 的字面量定义（npm 启动器注入的渠道信号）。
 			// 钉声明而不是裸串：文件注释里也写着这个名字，裸串断言在常量改名后仍会绿。
 			`LauncherEnv = "SPECRUNE_LAUNCHER"`,

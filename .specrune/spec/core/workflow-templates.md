@@ -95,7 +95,7 @@ has-count .specrune/workflow.md [/workflow-state: 10
 `specrune doctor` 的 `promptSurface` 报告三类只读体量：逐轮面包屑（每个唯一
 `[workflow-state:*]` 块正文去首尾空白的字节和与最大块）、受管技能主文档
 （项目清单相对项目根、全局清单相对共享根）与 `.specrune/spec/**/*.md`。
-口径与实现唯一落在 `core/internal/specrune/prompt_surface.go` 的 `BuildPromptSurface`；
+口径与实现唯一落在 `core/internal/doctor/prompt_surface.go` 的 `BuildPromptSurface`；
 缺失文件按零值降级，不影响 doctor 的 errors / warnings / 退出码。
 
 面包屑是唯一每轮都注入的文本，native 三份副本（两个模板源 + 安装副本）的 10 块正文合计
@@ -107,7 +107,7 @@ has-count .specrune/workflow.md [/workflow-state: 10
 守护为 `TestSkillMainDocsBudget`（`prompt_surface_test.go`）与 `TestAgentTextBudgets`
 （`agenttext_gate_test.go`）；三处副本逐字节一致由既有技能副本测试守护。
 
-验证：go test ./internal/specrune（`TestBreadcrumbSurfaceBudget`、`TestSkillMainDocsBudget`、`TestAgentTextBudgets`）。
+验证：go test ./internal/doctor ./internal/specrune（`TestBreadcrumbSurfaceBudget`、`TestSkillMainDocsBudget`、`TestAgentTextBudgets`）。
 
 ---
 
@@ -166,4 +166,4 @@ req:task-workflow#validate-workflow-contract R1。
 全绿**。见 `terminal_reachable_test.go`；模板三处副本逐字一致由 `workflow_consistency_test.go` 的
 `TestInstalledCanceledBlockMatchesTemplates` 锁住。
 
-验证：go test ./internal/specrune（`ValidateWorkflow` 必测项、`terminal_reachable_test.go` 与 `workflow_consistency_test.go`）。
+验证：go test ./internal/specrune ./internal/project（`ValidateWorkflow` 必测项、`terminal_reachable_test.go` 与 `workflow_consistency_test.go`）。

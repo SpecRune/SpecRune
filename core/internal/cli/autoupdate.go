@@ -18,7 +18,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/fslock"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // 项目安装自动跟随升级的触发点（req:upgrade-contract#auto-update-contract）。
@@ -145,10 +145,10 @@ func autoUpdateLogPath(repoRoot string) string {
 // 开发占位符（*-dev / unknown / 空串）既证明不了「新」也证明不了「旧」，一律
 // 不触发；降级（cli <= installed）也不触发。
 func autoUpdateNeeded(cliVersion, installedVersion string) bool {
-	if specrune.IsPlaceholderVersion(cliVersion) || specrune.IsPlaceholderVersion(installedVersion) {
+	if install.IsPlaceholderVersion(cliVersion) || install.IsPlaceholderVersion(installedVersion) {
 		return false
 	}
-	return specrune.CompareVersions(cliVersion, installedVersion) > 0
+	return install.CompareVersions(cliVersion, installedVersion) > 0
 }
 
 // maybeTriggerAutoUpdate 是 `hook-serve` 的唯一入口。
@@ -163,7 +163,7 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 	if repoRoot == "" || os.Getenv(envAutoUpdate) == "0" {
 		return
 	}
-	if specrune.IsPlaceholderVersion(cliVersion) {
+	if install.IsPlaceholderVersion(cliVersion) {
 		return
 	}
 	if config.ProjectDisabled(repoRoot) {
@@ -195,7 +195,7 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 		}
 	}
 
-	projectVersion := specrune.ReadInstalledVersion(repoRoot)
+	projectVersion := install.ReadInstalledVersion(repoRoot)
 	projectOutdated := autoUpdateNeeded(cliVersion, projectVersion)
 	plugins := scanOutdatedAutoUpdatePlugins(repoRoot, cliVersion)
 	if !projectOutdated && len(plugins) == 0 {
@@ -240,7 +240,7 @@ func autoUpdateRecordedNewer(state autoUpdateState, cliVersion string) bool {
 	if state.LastCheckedVersion == "" {
 		return false
 	}
-	return specrune.CompareVersions(state.LastCheckedVersion, cliVersion) > 0
+	return install.CompareVersions(state.LastCheckedVersion, cliVersion) > 0
 }
 
 // autoUpdateEnabled 读 `auto_update.enabled`，缺省 true；配置损坏也按 true 处理。
@@ -452,8 +452,8 @@ func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	if state.Result != autoUpdateResultStarted || state.LastCheckedVersion == "" {
 		return
 	}
-	projectVersion := specrune.ReadInstalledVersion(repoRoot)
-	if specrune.CompareVersions(projectVersion, state.LastCheckedVersion) < 0 {
+	projectVersion := install.ReadInstalledVersion(repoRoot)
+	if install.CompareVersions(projectVersion, state.LastCheckedVersion) < 0 {
 		return
 	}
 	state.LastRunVersion = state.LastCheckedVersion

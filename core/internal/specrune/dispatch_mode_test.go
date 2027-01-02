@@ -14,6 +14,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/project"
 	"specrune/internal/task"
 	"specrune/internal/workflow"
 )
@@ -277,7 +278,7 @@ inline route
 // TestDefaultConfigTemplateUsesDispatchSection 钉 AC8：init 模板含 dispatch 段
 // 与按阶段注释，且不含旧键。
 func TestDefaultConfigTemplateUsesDispatchSection(t *testing.T) {
-	cfg := DefaultConfigYAML()
+	cfg := config.DefaultConfigYAML()
 	for _, want := range []string{
 		"dispatch:", "dispatch.mode", "mode: auto",
 		"research: auto", "implement: auto", "check: auto",
@@ -295,7 +296,7 @@ func TestDefaultConfigTemplateUsesDispatchSection(t *testing.T) {
 
 func TestInitWritesDispatchConfigWithoutLegacyKey(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "tester"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "tester"}); err != nil {
 		t.Fatalf("InitProject: %v", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(root, disk.DirWorkflow, disk.FileConfig))
@@ -325,7 +326,7 @@ func TestWorkflowTemplateCommentsUseDispatchMode(t *testing.T) {
 // 配置下仍是宿主平台，任务创建照常播种两个 jsonl 清单。
 func TestHasSubagentPlatformIgnoresDispatchMode(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "tester"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "tester"}); err != nil {
 		t.Fatalf("InitProject: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, ".codex"), 0o700); err != nil {

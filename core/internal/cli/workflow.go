@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 	"specrune/internal/ui"
 	"specrune/internal/workflow"
 )
@@ -135,11 +135,11 @@ func (a *App) cmdWorkflow(args []string) error {
 	}
 
 	if tmpl.ID == workflow.NativeWorkflowID {
-		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
+		if err := install.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return err
 		}
 	} else {
-		if err := specrune.RemoveHash(root, workflowHashKey); err != nil {
+		if err := install.RemoveHash(root, workflowHashKey); err != nil {
 			return err
 		}
 	}
@@ -235,7 +235,7 @@ func applyWorkflowSync(root string) (*workflow.WorkflowSyncPlan, error) {
 		return nil, err
 	}
 	if applied.HasMissing() && clean {
-		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
+		if err := install.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return nil, err
 		}
 	}
@@ -250,8 +250,8 @@ func workflowHashClean(root string) bool {
 	if err != nil {
 		return false
 	}
-	stored := specrune.LoadHashes(root)[workflowHashKey]
-	return stored != "" && specrune.ComputeHash(string(raw)) == stored
+	stored := install.LoadHashes(root)[workflowHashKey]
+	return stored != "" && install.ComputeHash(string(raw)) == stored
 }
 
 // 判据与上游一致：哈希缺失一律视为「不是本工具装的」，不拦截；哈希存在但不匹配、
@@ -262,12 +262,12 @@ func workflowModified(cwd, path, targetContent string) (bool, string) {
 		return false, ""
 	}
 	content := string(raw)
-	hashes := specrune.LoadHashes(cwd)
+	hashes := install.LoadHashes(cwd)
 	stored := hashes[workflowHashKey]
 	if stored == "" {
 		return false, ""
 	}
-	if specrune.ComputeHash(content) == stored {
+	if install.ComputeHash(content) == stored {
 		return false, ""
 	}
 	if content == targetContent {

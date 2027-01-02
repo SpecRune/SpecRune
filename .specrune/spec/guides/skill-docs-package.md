@@ -1,6 +1,6 @@
 # 技能包契约：按 Agent Skills 规范攒 `specrune-*` 技能
 
-> 官方 Agent Skills 规范是上位依据；本文件只登记本仓补充判据、已发生偏离和守护范围。改 `core/internal/specrune/assets/skills/` 下任何技能正文前读本文。
+> 官方 Agent Skills 规范是上位依据；本文件只登记本仓补充判据、已发生偏离和守护范围。改 `core/internal/install/assets/skills/` 下任何技能正文前读本文。
 
 ## 范围与触发
 
@@ -26,4 +26,4 @@
 
 ## 验证方式
 
-`验证：go test ./internal/specrune`（技能文本预算、引用、副本一致性与源仓库路径守护，如 `TestSkillCopiesMatchEmbeddedSourceEverywhere`）。
+`验证：go test ./internal/specrune ./internal/install`（技能文本预算、引用、副本一致性与源仓库路径守护，如 `TestSkillCopiesMatchEmbeddedSourceEverywhere`）。

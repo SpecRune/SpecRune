@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
+	"specrune/internal/project"
 )
 
 // init 在 P5 之后只建核心 `.specrune/`；技能安装已移到 `specrune skills`，
@@ -74,7 +75,7 @@ func TestInitNotesLegacyProjectSkills(t *testing.T) {
 // 解引用；init 仍应成功，并给出可行动的提示。
 func TestInitSurvivesCorruptSkillsManifest(t *testing.T) {
 	app, root := newInitApp(t)
-	path := specrune.ProjectSkillsManifestPath(root)
+	path := install.ProjectSkillsManifestPath(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestInitFromNpxCacheOnlyHints(t *testing.T) {
 	}
 
 	// 启动器已经说过：不重复提示。
-	t.Setenv(specrune.NpxBootstrapEnv, "installed")
+	t.Setenv(install.NpxBootstrapEnv, "installed")
 	app, _ = newInitApp(t)
 	if code := app.Run([]string{"init"}); code != 0 {
 		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
@@ -145,7 +146,7 @@ func TestInitFromNpxCacheOnlyHints(t *testing.T) {
 		t.Fatalf("启动器已提示过时 init 不应重复，stderr:\n%s", out)
 	}
 
-	t.Setenv(specrune.NpxBootstrapEnv, "")
+	t.Setenv(install.NpxBootstrapEnv, "")
 	app, _ = newInitApp(t)
 	if code := app.Run([]string{"init", "--json"}); code != 0 {
 		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
@@ -215,18 +216,18 @@ func TestInitRejectsRemovedPlatformFlags(t *testing.T) {
 func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
 	app, root := newInitApp(t)
 	app.Stdin = strings.NewReader("bob\n")
-	hashes := specrune.LoadHashes(root)
+	hashes := install.LoadHashes(root)
 	hashes[".dsh/plugin.js"] = "stale"
 	hashes[".pi/settings.json"] = "stale"
 	hashes[".codex/hooks.json"] = "stale"
-	if err := specrune.SaveHashes(root, hashes); err != nil {
+	if err := install.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.runInit(root, specrune.InitParams{Developer: "bob", OverwriteDeveloper: true},
+	if err := app.runInit(root, project.InitParams{Developer: "bob", OverwriteDeveloper: true},
 		false, nil, initOutputOptions{}); err != nil {
 		t.Fatalf("旧项目重设开发者身份不应失败：%v", err)
 	}
-	got := specrune.LoadHashes(root)
+	got := install.LoadHashes(root)
 	for _, key := range []string{".dsh/plugin.js", ".pi/settings.json", ".codex/hooks.json"} {
 		if got[key] != "stale" {
 			t.Errorf("重设身份不应摘掉旧清单键 %s", key)

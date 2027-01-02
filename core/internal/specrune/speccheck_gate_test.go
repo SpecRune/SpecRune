@@ -13,8 +13,9 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/install"
+	"specrune/internal/install/assets"
 	"specrune/internal/spec"
-	"specrune/internal/specrune/assets"
 	"specrune/internal/task"
 )
 
@@ -627,13 +628,13 @@ func TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource(t *testing.T) {
 
 	// 共享根是本仓必装的落位：它缺失说明仓库被破坏，闸门必须失败而非跳过
 	// （与本文件其它闸门「锚点缺失 t.Fatal」同哲学）。
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(SharedSkillDir))); err != nil {
-		t.Fatalf("共享技能根 %s 缺失或不可访问——闸门锚点被破坏，必须失败而非跳过: %v", SharedSkillDir, err)
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(install.SharedSkillDir))); err != nil {
+		t.Fatalf("共享技能根 %s 缺失或不可访问——闸门锚点被破坏，必须失败而非跳过: %v", install.SharedSkillDir, err)
 	}
 
 	checked := 0
 	for _, s := range skills {
-		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
+		p := install.SharedSkillDir + "/" + s.Name + "/" + s.Rel
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
 		if err != nil {
 			t.Errorf("安装副本 %s 缺失（跑 specrune init --force）: %v", p, err)
