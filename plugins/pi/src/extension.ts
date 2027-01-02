@@ -4,7 +4,8 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
@@ -340,6 +341,19 @@ class HookBridge {
   private failures = 0;
   private cooldownUntil = 0;
   private lastFailure = "";
+  private readonly receipts: boolean;
+
+  constructor(receipts = false) {
+    this.receipts = receipts;
+  }
+
+  // 由核心按实际 cwd 核实 repoRoot，不能用注入根代替宿主目录。
+  async record({ repoRoot, contextKey, cwd }: WorkflowSession, kind: "active" | "begin" | "end" | "stop",
+               fields: { operation?: string; action?: "tool"; outcome?: string } = {}): Promise<boolean> {
+    const res = await this.call<ReceiptFrame>("workflow.record", { repoRoot, contextKey, kind, ...fields }, cwd)
+      .catch(() => undefined);
+    return !!res?.ok && validFrame(res.value);
+  }
 
   call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
     if (Date.now() < this.cooldownUntil) {
@@ -429,10 +443,17 @@ class HookBridge {
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
       // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
       child.on("error", (err) => {
+        if (settled) return;
         this.noteFailure(`启动失败：${(err as Error)?.message ?? String(err)}`);
         finish({ ok: false, reason: "dead" } as CallResult<T>);
       });
+      child.stdin?.on("error", () => {
+        if (settled) return;
+        this.noteFailure("写入请求帧失败");
+        finish({ ok: false, reason: "dead" });
+      });
       child.stdout?.on("data", (chunk: Buffer) => {
+        if (settled) return;
         buf = Buffer.concat([buf, chunk]);
         const frame = decodeFrame(buf);
         if (frame === undefined) return; // 半截帧，等下一块
@@ -507,6 +528,7 @@ class HookBridge {
     if (this.failures < MAX_SPAWN_FAILURES) return;
     this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
     this.failures = 0;
+    if (this.receipts) return debug("工作流回执暂不可用");
     const binary = locateSpecruneBinary();
     process.stderr.write(
       `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（本轮原因：${reason}），接下来 ` +
@@ -529,8 +551,38 @@ class HookBridge {
 
 const bridge = new HookBridge();
 
+interface ReceiptFrame {
+  id?: number;
+  protocol?: number;
+  error?: unknown;
+  workflowReceipts?: number;
+}
+
+function validFrame(frame?: ReceiptFrame): boolean {
+  return frame?.id === 1 && frame.protocol === 1 && frame.error === undefined;
+}
+
+interface WorkflowSession {
+  cwd: string;
+  repoRoot: string;
+  contextKey: string;
+}
+
+interface Operation {
+  run: Run;
+  id: string;
+  tool: string;
+  operation: string;
+  accepted: Promise<boolean>;
+}
+
+interface Run extends WorkflowSession {
+  active: Promise<boolean>;
+}
+
 interface PiContext {
   cwd?: string;
+  signal?: AbortSignal;
   ui?: { notify?: (message: string, level?: string) => void };
   // pi 的扩展上下文**没有** sessionId 字段，会话标识只有这一个入口。
   // 声明 sessionId 会让「宿主到底给没给」永远测不出来（假宿主自带该字段）。
@@ -682,16 +734,17 @@ function getKey(event: unknown, ctx?: PiContext): string {
  * 判据是会话头的 parentSession 字段（pi-subagents 与 /fork /clone 同一
  * 机制产生）。读失败一律按主会话处理并留下警告——闸门宁可漏关不可误关。
  */
-function isChildSession(ctx?: PiContext): boolean {
+function isChildSession(ctx?: PiContext): boolean | undefined {
   try {
     const header = ctx?.sessionManager?.getHeader?.();
+    if (!header || typeof header !== "object") return undefined;
     return typeof header?.parentSession === "string" && header.parentSession.length > 0;
   } catch (err) {
     console.warn(
       "[specrune] 读取会话头失败，按主会话处理（递归闸门未关闭）:",
       err,
     );
-    return false;
+    return undefined;
   }
 }
 
@@ -737,15 +790,18 @@ function scopedKey(key: string, root: string): string {
   return `${key}::${root}`;
 }
 
-/** 取指定模式的会话上下文；不可用时返回 null（调用方降级）。 */
-async function fetchContext(root: string, key: string, mode: string): Promise<string | null> {
-  const res = await bridge.call<{ text?: string }>(
+/** 每轮以易变段的实际响应协商能力，不从稳定段缓存恢复。 */
+async function fetchContext(root: string, key: string, mode: string) {
+  const res = await bridge.call<ReceiptFrame & { text?: string }>(
     "session.context",
     { repoRoot: root, mode, contextKey: key },
     root,
   );
-  if (res.ok && typeof res.value?.text === "string") return res.value.text;
-  return null;
+  const frame = res.ok ? res.value : undefined;
+  return {
+    text: typeof frame?.text === "string" ? frame.text : null,
+    receipts: validFrame(frame) && frame?.workflowReceipts === 1,
+  };
 }
 
 /**
@@ -963,6 +1019,23 @@ function dispatchBrief(tool: string | undefined): string {
   ].join("\n");
 }
 
+interface ToolEvent {
+  toolCallId?: string;
+  toolName?: string;
+  input?: Record<string, unknown>;
+  isError?: boolean;
+  content?: unknown;
+}
+
+function toolOutcome(ev: ToolEvent, aborted: boolean) {
+  if (aborted) return "canceled";
+  if (ev.isError === true) return "failed";
+  // 派发成功只确认工具已受理，无法证明子任务已完成。
+  if (DELEGATE_TOOL_HINTS.some((name) => name === ev.toolName)) return "unknown";
+  if (ev.isError === false && Array.isArray(ev.content)) return "succeeded";
+  return "unknown";
+}
+
 export default function specruneExtension(pi: PiApi): void {
   // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
   // 任何 SpecRune hook/工具。入口阶段拿不到会话 ctx，按进程启动目录解析根；
@@ -973,12 +1046,38 @@ export default function specruneExtension(pi: PiApi): void {
   // API 在工厂阶段不给 ctx），所以先置缺省值、判定后再用。缺省 false＝闸门开：
   // session_start 不触发（极少数宿主）时按主会话处理，宁可漏关不误关。
   let childSession = false;
+  const receipts = new HookBridge(true);
+  let session: WorkflowSession | undefined;
+  let ready = false;
+  let run: Run | undefined;
+  // tool_call 和 tool_result 共用 input 对象。只用弱键辨认调用，null 表示已消费或有歧义。
+  const calls = new WeakMap<object, Operation | null>();
+
+  function matches(ctx?: PiContext): boolean {
+    return !!session && session.contextKey === hostSessionKey(ctx) && isChildSession(ctx) === false &&
+      session.cwd === ctx?.cwd && !projectDisabled(session.repoRoot);
+  }
+
+  async function stop(ctx?: PiContext) {
+    ready = false;
+    const current = run;
+    run = undefined;
+    if (current && matches(ctx) && await current.active) await receipts.record(current, "stop");
+  }
 
   pi.on?.("session_start", (_event, ctx) => {
-    childSession = isChildSession(ctx);
+    const child = isChildSession(ctx);
+    childSession = child ?? false;
+    session = run = undefined;
+    ready = false;
     if (childSession) return undefined;
     const root = resolveRoot(ctx);
     if (projectDisabled(root)) return undefined;
+    const key = hostSessionKey(ctx);
+    if (child === false && key && !key.startsWith("pi_process_") && /^pi_[\w.-]*[a-zA-Z0-9]$/.test(key) &&
+        key.length <= 160 && typeof ctx?.cwd === "string" && isAbsolute(ctx.cwd)) {
+      session = { repoRoot: root, contextKey: key, cwd: ctx.cwd };
+    }
     const delegateTool = detectDelegateTool(pi);
     ctx?.ui?.notify?.(
       delegateTool
@@ -989,11 +1088,15 @@ export default function specruneExtension(pi: PiApi): void {
     return undefined;
   });
 
-  pi.on?.("session_shutdown", () => {
+  pi.on?.("session_shutdown", (_event, ctx) => {
+    const stopped = stop(ctx);
+    session = run = undefined;
+    ready = false;
     stableCache.clear();
     lastTurn.clear();
     autoUpdateNoticeSeen.clear();
     childSession = false;
+    return stopped;
   });
 
   /**
@@ -1005,6 +1108,8 @@ export default function specruneExtension(pi: PiApi): void {
    * 逐轮变化的易变项与面包屑走 append-only 消息，变化时才追加。
    */
   pi.on?.("before_agent_start", async (event, ctx) => {
+    ready = false;
+    const started = session;
     if (childSession) return undefined;
     const root = resolveRoot(ctx);
     if (projectDisabled(root)) return undefined;
@@ -1015,7 +1120,7 @@ export default function specruneExtension(pi: PiApi): void {
     // ① 稳定段：每「会话 + 根」只算一次，进结构化 prompt 段。
     let stable = stableCache.get(scoped);
     if (stable === undefined) {
-      const fetched = await fetchContext(root, key, "stable");
+      const { text: fetched } = await fetchContext(root, key, "stable");
       if (fetched !== null) {
         stable = fetched;
         boundedSet(stableCache, scoped, stable);
@@ -1037,8 +1142,12 @@ export default function specruneExtension(pi: PiApi): void {
     let message:
       | { customType: string; content: string; display: boolean }
       | undefined;
-    const volatile = await fetchContext(root, key, "volatile");
+    const { text: volatile, receipts: supported } = await fetchContext(root, key, "volatile");
     const breadcrumb = await fetchBreadcrumb(root, key, currentPrompt(event));
+    if (started && started === session && started.contextKey === key && started.repoRoot === root) {
+      ready = supported && matches(ctx);
+      if (!ready) run = undefined;
+    }
     // 自动升级提示是易变内容：只进 append-only 消息，绝不进 systemPromptOptions.sections。
     // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
     // 全新子进程（冷却期内除外）。
@@ -1111,19 +1220,54 @@ export default function specruneExtension(pi: PiApi): void {
    * 转义按目标 shell 分别处理，变量名用 Go 侧权威名 SPECRUNE_CONTEXT_ID。
    * 这是身份通道而非工作流注入，子会话里同样保留。
    */
-  pi.on?.("tool_call", (event, ctx) => {
-    const ev = event as
-      | { toolName?: string; input?: Record<string, unknown> }
-      | undefined;
-    if (!ev || !ev.input) return undefined;
-    const command = ev.input.command;
-    if (typeof command !== "string" || hasContextExport(command)) return undefined;
-    if (ev.toolName === "bash") {
-      ev.input.command = `export SPECRUNE_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`;
-    } else if (ev.toolName === "powershell") {
-      ev.input.command = `$env:SPECRUNE_CONTEXT_ID = ${psQuote(getKey(event, ctx))}; ${command}`;
+  pi.on?.("tool_call", async (event, ctx) => {
+    const ev = (event ?? {}) as ToolEvent;
+    const { input, toolCallId: id } = ev;
+    if (!input || typeof input !== "object") return;
+    if (ev.toolName === "bash" || ev.toolName === "powershell") {
+      const command = input.command;
+      if (typeof command === "string" && !hasContextExport(command)) {
+        input.command = ev.toolName === "bash"
+          ? `export SPECRUNE_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`
+          : `$env:SPECRUNE_CONTEXT_ID = ${psQuote(getKey(event, ctx))}; ${command}`;
+      }
     }
-    return undefined;
+
+    const tool = ev.toolName;
+    const current = run;
+    if (!current || !matches(ctx) || ctx?.signal?.aborted || typeof id !== "string" || !id ||
+        typeof tool !== "string" || !tool || !(await current.active) || current !== run || calls.has(input)) {
+      calls.set(input, null);
+      return;
+    }
+    const operation = randomBytes(16).toString("hex");
+    const accepted = receipts.record(current, "begin", { operation, action: "tool" });
+    calls.set(input, { run: current, id, tool, operation, accepted });
+    await accepted;
   });
 
+  // agent_end 之后仍可能自动重试。最终结束以 agent_settled 或会话关闭为准。
+  try {
+    pi.on?.("agent_settled", (_event, ctx) => stop(ctx));
+    pi.on?.("agent_start", async (_event, ctx) => {
+      if (!ready || run || !session || !matches(ctx) || ctx?.signal?.aborted) return;
+      ready = false;
+      const active = receipts.record(session, "active");
+      const current = { ...session, active };
+      run = current;
+      if (!(await active) && run === current) run = undefined;
+    });
+    pi.on?.("tool_result", async (event, ctx) => {
+      const ev = (event ?? {}) as ToolEvent;
+      if (!ev.input || typeof ev.input !== "object") return;
+      const call = calls.get(ev.input);
+      calls.set(ev.input, null);
+      if (!call || call.run !== run || !matches(ctx) || call.id !== ev.toolCallId || call.tool !== ev.toolName ||
+          !(await call.accepted) || call.run !== run) return;
+      const outcome = toolOutcome(ev, !!ctx?.signal?.aborted);
+      await receipts.record(call.run, "end", { operation: call.operation, outcome });
+    });
+  } catch {
+    debug("宿主不支持可选的工作流事件");
+  }
 }

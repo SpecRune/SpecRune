@@ -52,19 +52,21 @@ var parityCases = []struct {
 	{"pi", "cooldown", 3, false, "超时计入熔断 + 达阈值冷却 + 告警文案覆盖超时"},
 	{"pi", "reset", 2, false, "成功一次往返后熔断计数归零（不误入冷却）"},
 	{"pi", "prompt", 2, false, "workflow.state 带上本轮 prompt（skip_keyword 的数据链）"},
+	{"pi", "receipts", 24, false, "原生事件回执、工具配对、派发结果及失败隔离"},
 	{"pi", "promptshape", 3, false, "三种宿主形态（字符串 / {text} / 缺失）都取对，缺失时不传空串充数"},
 	{"pi", "identity", 5, false, "会话标识只从 ctx.sessionManager.getSessionId() 取、带 pi_ 前缀、桥收到同一值、无身份才退化、宿主优先于环境变量"},
 	{"oc", "cooldown", 3, false, "同上，作为对照侧"},
 	{"oc", "reset", 2, false, "同上，作为对照侧"},
 	{"oc", "prompt", 2, false, "同上，作为对照侧"},
+	{"oc", "receipts", 41, false, "原生事件回执、中断恢复、工具配对、角色及项目隔离"},
 	{"pi", "autoupdate", 18, false, "真跑提示分支：started（含混合/全跳过）/completed 重启提醒、failed、skipped、disabled、env 关闭、子代理、坏 JSON、桥不可用不标记 seen"},
 	{"oc", "autoupdate", 18, false, "同上，作为对照侧"},
 	{"pi", "autoupdate-kill", 2, true, "Windows 成功收尾不杀进程树：升级进程仍存活并完成"},
 	{"oc", "autoupdate-kill", 2, true, "同上，作为对照侧"},
 	{"pi", "autoupdate-error", 2, true, "Windows error 收尾不杀进程树：升级进程仍存活并完成"},
 	{"oc", "autoupdate-error", 2, true, "同上，作为对照侧"},
-	{"pi", "e2e", 2, false, "skip_keyword 真桥实测：含关键字不注入、否则照常注入"},
-	{"oc", "e2e", 2, false, "同上，作为对照侧"},
+	{"pi", "e2e", 5, false, "真桥验证跳过关键字与跨仓库的回执边界"},
+	{"oc", "e2e", 5, false, "同上，作为对照侧"},
 }
 
 // TestInjectionBridgeParityE2E 是本文件的主体。
