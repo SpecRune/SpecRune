@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // slimLines 返回非空行。空行同样占注入预算，但本组用例的默认输出本就不该
@@ -270,7 +270,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if lines := slimLines(res.stdout); len(lines) != 1 || !strings.Contains(lines[0], "已加入 implement: 2 条") {
 		t.Fatalf("批量 add-context 应只打一行汇总:\n%s", res.stdout)
 	}
-	assertEntries(t, dir, disk.FileImplementJL, []specrune.ContextEntryRow{
+	assertEntries(t, dir, disk.FileImplementJL, []task.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 	})
@@ -281,7 +281,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("单原因批量: 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
-	assertEntries(t, dir, disk.FileImplementJL, []specrune.ContextEntryRow{
+	assertEntries(t, dir, disk.FileImplementJL, []task.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 		{File: "docs/c.md", Reason: "同因"},
@@ -297,7 +297,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if got := res.stdout; !strings.Contains(got, "已加入 implement: 1 条") || !strings.Contains(got, "已存在跳过 1 条") {
 		t.Fatalf("重复条目的汇总不正确:\n%s", got)
 	}
-	assertEntries(t, dir, disk.FileImplementJL, []specrune.ContextEntryRow{
+	assertEntries(t, dir, disk.FileImplementJL, []task.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 		{File: "docs/c.md", Reason: "同因"},
@@ -310,7 +310,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("check 批量: 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
-	assertEntries(t, dir, disk.FileCheckJL, []specrune.ContextEntryRow{
+	assertEntries(t, dir, disk.FileCheckJL, []task.ContextEntryRow{
 		{File: "spec/one.md", Reason: "-"}, // AppendContextEntry 对空原因写 "-"
 		{File: "spec/two.md", Reason: "-"},
 	})
@@ -387,7 +387,7 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 	if got := res.stdout; !strings.Contains(got, "已加入 implement") || !strings.Contains(got, "docs/old.md") {
 		t.Fatalf("单文件形态输出变化:\n%s", got)
 	}
-	assertEntries(t, dir, disk.FileImplementJL, []specrune.ContextEntryRow{{File: "docs/old.md", Reason: "旧形态"}})
+	assertEntries(t, dir, disk.FileImplementJL, []task.ContextEntryRow{{File: "docs/old.md", Reason: "旧形态"}})
 
 	res = jsonCLI(app, "task", "add-context", "single", "implement", "docs/old.md", "旧形态")
 	if res.code != 0 || !strings.Contains(res.stdout, "已存在，跳过") {
@@ -464,13 +464,13 @@ func TestTaskListContextReportsSkippedRows(t *testing.T) {
 	}
 }
 
-func assertEntries(t *testing.T, dir, name string, want []specrune.ContextEntryRow) {
+func assertEntries(t *testing.T, dir, name string, want []task.ContextEntryRow) {
 	t.Helper()
-	rows, err := specrune.ReadContextFile(filepath.Join(dir, name))
+	rows, err := task.ReadContextFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("读 %s: %v", name, err)
 	}
-	got := specrune.RealEntries(rows)
+	got := task.RealEntries(rows)
 	if len(got) != len(want) {
 		t.Fatalf("%s 条目数 = %d, want %d\n%+v", name, len(got), len(want), got)
 	}

@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // reviveNoteLine 是捡回时自动追加的那一行（req:task-workflow#task-start-revives-canceled R2）。
@@ -33,7 +33,7 @@ func cancelTask(t *testing.T, app *App, slug, dir, key, handwritten string) {
 	}
 	data := readTaskJSON(t, dir)
 	data["notes"] = handwritten
-	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("预置手写 notes: %v", err)
 	}
 }
@@ -57,7 +57,7 @@ func TestStartRevivesCanceledInOneCommand(t *testing.T) {
 		t.Fatalf("start 捡回: %v", err)
 	}
 
-	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusInProgress {
+	if got := readTaskJSON(t, dir)["status"]; got != task.StatusInProgress {
 		t.Errorf("start 后 status = %v, want in_progress", got)
 	}
 	if got := sessionFiles(t, app.Cwd); len(got) != 1 {
@@ -88,7 +88,7 @@ func TestStartOnCanceledThenFinishIsOpen(t *testing.T) {
 	if err := app.cmdTask([]string{"finish", "--context-key", "ws-open"}); err != nil {
 		t.Fatalf("捡回后 finish 应畅通: %v", err)
 	}
-	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusCompleted {
+	if got := readTaskJSON(t, dir)["status"]; got != task.StatusCompleted {
 		t.Errorf("finish 后 status = %v, want completed", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestStartOnCanceledPromptsForProgressInDegradedMode(t *testing.T) {
 		t.Fatalf("start 捡回: %v", err)
 	}
 	// 前提：降级模式下状态照样翻了（这正是必须提示的原因）。
-	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusInProgress {
+	if got := readTaskJSON(t, dir)["status"]; got != task.StatusInProgress {
 		t.Fatalf("前提不成立：降级模式应同样翻状态，实际 %v", got)
 	}
 	if got := out.String(); !strings.Contains(got, "--note") {
@@ -152,8 +152,8 @@ func TestStartLeavesNonPickableStatusesAlone(t *testing.T) {
 		name string
 		want string
 	}{
-		{"planning", specrune.StatusInProgress}, // 既有行为，无回归
-		{"completed", specrune.StatusCompleted}, // 不被翻
+		{"planning", task.StatusInProgress}, // 既有行为，无回归
+		{"completed", task.StatusCompleted}, // 不被翻
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, _, dir, _ := newStatusTestTask(t, "keep-"+tc.name)

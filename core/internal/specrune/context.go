@@ -14,6 +14,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/spec"
+	"specrune/internal/task"
 )
 
 // Budget 跟踪已经写入子代理上下文的累计字节数。
@@ -313,7 +314,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		}
 		if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
 			taskDir = abs
-			if t, lerr := LoadTask(abs); lerr == nil && t != nil {
+			if t, lerr := task.LoadTask(abs); lerr == nil && t != nil {
 				res.TaskName = t.Name()
 			}
 		} else {
@@ -378,9 +379,9 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		// 只对已关联 issue 的任务说：未关联的老任务正文仍在本机 md 里、也照旧注入，
 		// 这时候说「没有注入」是谎话。
 		if config.IsOnlineTracker(repoRoot) {
-			rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
+			rel := task.TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
 			if !disk.FileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
-				if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+				if t, err := task.LoadTask(taskDir); err == nil && task.TaskHasTrackerIssue(t) {
 					onlineBodyNotice = fmt.Sprintf("[SpecRune] 在线模式的任务正文缓存缺失（%s）。本次没有注入 prd/design/implement；"+
 						"跑 `specrune task doc %s --refresh` 建缓存后重试，或直接用 `specrune task doc %s <文档>` 读正文。",
 						rel, filepath.Base(taskDir), filepath.Base(taskDir))
@@ -582,7 +583,7 @@ func readManifest(repoRoot, taskDir, agent string) (cands []candidate, headerWar
 		if line == "" {
 			continue
 		}
-		row := parseManifestRow(lineNo, line)
+		row := task.ParseManifestRow(lineNo, line)
 		switch {
 		case row.Skipped != "":
 			rowWarns = append(rowWarns, manifestRowWarning(agent, row.Line, row.Skipped))
@@ -725,7 +726,7 @@ func normalizeCandidatePath(repoRoot, ref string) string {
 //
 // 顺序与上游一致：prd 必在 design 之前、design 必在 implement 之前。
 func artifactCandidates(repoRoot, taskDir string) []candidate {
-	relDir := repoRel(taskDir, repoRoot)
+	relDir := disk.RepoRel(taskDir, repoRoot)
 	specs := []struct {
 		name   string
 		label  string
@@ -756,7 +757,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	// mode 后残留的 .runtime 缓存）被缓存污染；反过来在线任务若残留 prd.md，
 	// 也不能让残留 md 压过权威缓存。
 	if config.IsOnlineTracker(repoRoot) {
-		if rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); disk.FileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
+		if rel := task.TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); disk.FileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
 			return []candidate{{
 				Rel:         rel,
 				Source:      "artifact",
@@ -769,7 +770,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 		// 已关联 issue 的在线任务：正文只在远端，缓存缺失时残留 md 不得冒充权威
 		// （req:external-tracker#tracker-body-sections）。空手退回，由 prompt 首行的
 		// onlineBodyNotice 说明怎么补。未关联 issue 的老任务仍以本地 md 为正文。
-		if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+		if t, err := task.LoadTask(taskDir); err == nil && task.TaskHasTrackerIssue(t) {
 			return nil
 		}
 	}

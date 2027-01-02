@@ -9,6 +9,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // Each routing fixture declares its host environment instead of inheriting the
@@ -51,9 +52,9 @@ func TestCLICodexAutomaticSession(t *testing.T) {
 			t.Fatal("lost automatic Codex binding")
 		}
 	}
-	task, err := specrune.FindTask(root, taskName)
-	if err != nil || task.Status != "completed" {
-		t.Fatalf("finish did not complete task: task=%+v err=%v", task, err)
+	ti, err := task.FindTask(root, taskName)
+	if err != nil || ti.Status != "completed" {
+		t.Fatalf("finish did not complete task: task=%+v err=%v", ti, err)
 	}
 }
 
@@ -153,11 +154,11 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	}
 	writeScope("spec_scope: active_task\n")
 	for _, fixture := range []struct{ pkg, key string }{{"alpha", "dsh_outer"}, {"beta", "codex_inner"}} {
-		task, err := specrune.CreateTask(root, specrune.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
+		ti, err := specrune.CreateTask(root, task.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := specrune.SetActiveTask(root, task.TaskRef, specrune.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
+		if err := specrune.SetActiveTask(root, ti.TaskRef, specrune.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func TestWorkflowReceiptDefinition(t *testing.T) {
@@ -190,14 +191,14 @@ func TestWorkflowReceiptDisplacedTool(t *testing.T) {
 					wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: op})
 					wfRecord(t, root, wfPi, WorkflowInput{Kind: "end", Operation: op, Outcome: "revoked"})
 				case "cancel":
-					if _, err := SetTaskStatus(root, dir, StatusCanceled, ""); err != nil {
+					if _, err := SetTaskStatus(root, dir, task.StatusCanceled, ""); err != nil {
 						t.Fatal(err)
 					}
 					if _, err := StartTask(root, wfTask, wfPi, "pi", true); err != nil {
 						t.Fatal(err)
 					}
 				case "archive":
-					if _, err := ArchiveTask(root, ArchiveParams{Ref: wfTask, SkipBranchValidation: true, NoCommit: true}); err != nil {
+					if _, err := ArchiveTask(root, task.ArchiveParams{Ref: wfTask, SkipBranchValidation: true, NoCommit: true}); err != nil {
 						t.Fatal(err)
 					}
 					wfFixture(t, root)
@@ -239,7 +240,7 @@ func TestWorkflowReceiptDisplacedRetry(t *testing.T) {
 			case "stop":
 				wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
 			case "cancel":
-				if _, err := SetTaskStatus(root, dir, StatusCanceled, ""); err != nil {
+				if _, err := SetTaskStatus(root, dir, task.StatusCanceled, ""); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := StartTask(root, wfTask, wfPi, "pi", true); err != nil {
@@ -450,7 +451,7 @@ func TestWorkflowReceiptReservedReviewRename(t *testing.T) {
 	original := wfRead(t, root).Events[1].Generation
 	wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
 	wfBusy(t, root, eventLimit+1)
-	moved, err := RenameTask(root, RenameParams{Ref: wfTask, NewSlug: "moved"})
+	moved, err := RenameTask(root, task.RenameParams{Ref: wfTask, NewSlug: "moved"})
 	if err != nil {
 		t.Fatal(err)
 	}

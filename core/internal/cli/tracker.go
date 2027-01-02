@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"specrune/internal/config"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
@@ -292,12 +292,12 @@ func (a *App) trackerInit(args []string) error {
 	// 有任务引用 → 写 meta.tracker（仓级引用）。
 	taskRef := flags.arg(0)
 	if taskRef != "" {
-		taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+		taskDir, err := task.ResolveTaskDir(taskRef, root)
 		if err != nil {
 			return err
 		}
 		repoRef := tracker.RepoReference(cfg.Type, cfg.Owner, cfg.Project)
-		if err := specrune.SetTaskMeta(taskDir, "tracker", repoRef.String()); err != nil {
+		if err := task.SetTaskMeta(taskDir, "tracker", repoRef.String()); err != nil {
 			return err
 		}
 		if !jsonMode {
@@ -342,23 +342,23 @@ func (a *App) createRemoteIssue(root, taskDir, title, description, source string
 	}
 	rel := &tracker.Reference{Platform: cfg.Type, Owner: cfg.Owner, Project: cfg.Project, Number: remote.Number}
 
-	task, _ := specrune.LoadTask(taskDir)
+	ti, _ := task.LoadTask(taskDir)
 	slug := filepath.Base(taskDir)
-	if task != nil {
-		slug = task.DirName
+	if ti != nil {
+		slug = ti.DirName
 	}
-	if err := specrune.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
 		return rel.String(), p.Source, fmt.Errorf("issue #%d 已创建（%s），但写回 meta.tracker 失败: %w", remote.Number, rel.String(), err)
 	}
 	if remote.URL != "" {
 		// 在线模式下 pr_url 就是 issue URL：看板用它做可点链接，meta.tracker 是结构化
 		// 身份（平台/owner/project/号码）。两者同源，见 req:external-tracker#tracker-command-surface。
-		_ = specrune.SetTaskField(taskDir, "pr_url", remote.URL)
+		_ = task.SetTaskField(taskDir, "pr_url", remote.URL)
 	}
 	// 远端状态也落一份：不写的话，新建的在线任务在 `task show` 里永远没有远端状态。
 	// 平台没回 state 时不要写空字符串——那会让 tracker_remote_state 看起来「记过了」。
 	if remote.State != "" {
-		_ = specrune.SetTaskMeta(taskDir, "tracker_remote_state", remote.State)
+		_ = task.SetTaskMeta(taskDir, "tracker_remote_state", remote.State)
 	}
 	// 缓存用远端回来的 body：平台可能改写正文（换行、模板），缓存必须与远端一致，
 	// 否则第一次 --refresh 就报一份假漂移。远端没回 body 时才用我们发出去的那份。
@@ -366,7 +366,7 @@ func (a *App) createRemoteIssue(root, taskDir, title, description, source string
 	if strings.TrimSpace(cachedBody) == "" {
 		cachedBody = body
 	}
-	if err := specrune.WriteCachedBody(root, slug, cachedBody, rel.String()); err != nil {
+	if err := task.WriteCachedBody(root, slug, cachedBody, rel.String()); err != nil {
 		return rel.String(), p.Source, fmt.Errorf("issue #%d 已创建，但写正文缓存失败: %w", remote.Number, err)
 	}
 	return rel.String(), p.Source, nil

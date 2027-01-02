@@ -63,7 +63,7 @@ func TestStartTaskKeepsExistingWorktreePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	data["worktree_path"] = existing
-	if err := WriteTaskJSON(taskJSON, data); err != nil {
+	if err := disk.WriteTaskJSON(taskJSON, data); err != nil {
 		t.Fatal(err)
 	}
 

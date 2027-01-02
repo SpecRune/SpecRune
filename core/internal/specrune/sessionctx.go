@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // sessionctx.go 生成与上游 get_context.py 逐字对齐的 SESSION CONTEXT 文本。
@@ -260,11 +261,11 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		ctx.Git, ctx.PackageGit = collectSessionGit(repoRoot, cfg)
 	}
 
-	tasks, err := IterActiveTasks(disk.TasksDir(repoRoot))
+	tasks, err := task.IterActiveTasks(disk.TasksDir(repoRoot))
 	if err != nil {
 		return nil, err
 	}
-	statuses := StatusMap(tasks)
+	statuses := task.StatusMap(tasks)
 	for _, t := range tasks {
 		ctx.Tasks.Active = append(ctx.Tasks.Active, TaskBrief{
 			Dir:      t.DirName,
@@ -279,7 +280,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	active := ResolveActiveTask(repoRoot, contextKey)
 	ctx.Source = active.Describe()
 	if active.TaskRef != "" {
-		if t, loadErr := LoadTask(mustAbs(repoRoot, active.TaskRef)); loadErr == nil && t != nil {
+		if t, loadErr := task.LoadTask(mustAbs(repoRoot, active.TaskRef)); loadErr == nil && t != nil {
 			ctx.CurrentTask = &CurrentTask{
 				Path:         disk.NormalizeTaskRef(active.TaskRef),
 				Name:         t.Name(),
@@ -290,7 +291,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 				Source:       active.Describe(),
 				ContextKey:   active.ContextKey,
 				Stale:        active.Stale,
-				HasPRD:       taskHasPRD(repoRoot, t),
+				HasPRD:       task.TaskHasPRD(repoRoot, t),
 				Online:       config.IsOnlineTracker(repoRoot),
 				WorktreePath: str(t.Raw["worktree_path"]),
 			}
@@ -302,14 +303,14 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		// IsActiveTask 而不是 !IsUnboundStatus——后者在 req:task-lifecycle#terminal-state-done-merge
 		// 收窄后只剩 canceled，completed 会重新混进来——那正是 req:task-lifecycle#task-cancel-and-setmeta 修掉的既有不一致。task list 不过滤，用户仍能看到待归档的
 		// 取消任务。
-		if dev != "" && t.Assignee == dev && IsActiveTask(t.Status) {
+		if dev != "" && t.Assignee == dev && task.IsActiveTask(t.Status) {
 			ctx.MyTasks = append(ctx.MyTasks, MyTask{
 				Dir:       t.DirName,
 				Title:     t.Title,
 				Status:    t.Status,
 				Priority:  t.Priority,
 				Children:  t.Children,
-				ChildDone: countDone(t.Children, statuses),
+				ChildDone: task.CountDone(t.Children, statuses),
 				Parent:    t.Parent,
 				Meta:      t.Meta(),
 			})
@@ -539,7 +540,7 @@ func appendActiveTasksSection(lines []string, ctx *SessionContext) []string {
 		if !ok {
 			return
 		}
-		progress := ChildrenProgress(t.Children, statuses)
+		progress := task.ChildrenProgress(t.Children, statuses)
 		lines = append(lines, fmt.Sprintf("%s- %s/ (%s)%s @%s",
 			strings.Repeat("  ", indent), dir, t.Status, progress, dashIfEmpty(t.Assignee)))
 		count++
@@ -566,7 +567,7 @@ func appendMyTasksSection(lines []string, ctx *SessionContext) []string {
 	} else {
 		statuses, _ := taskIndex(ctx)
 		for _, t := range ctx.MyTasks {
-			progress := ChildrenProgress(t.Children, statuses)
+			progress := task.ChildrenProgress(t.Children, statuses)
 			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s", t.Priority, t.Title, t.Status, progress))
 		}
 	}
@@ -596,7 +597,7 @@ func appendTasksSection(lines []string, ctx *SessionContext) []string {
 		if !ok {
 			return
 		}
-		progress := ChildrenProgress(t.Children, statuses)
+		progress := task.ChildrenProgress(t.Children, statuses)
 		entries = append(entries, fmt.Sprintf("%s- %s/ (%s)%s %s",
 			strings.Repeat("  ", indent), dir, t.Status, progress, assigneeMarker(t.Assignee, ctx.Developer)))
 		for _, child := range t.Children {
@@ -743,7 +744,7 @@ func RenderRecordModeText(ctx *SessionContext, statuses map[string]string) strin
 		lines = append(lines, "(no active tasks assigned to you)")
 	} else {
 		for _, t := range ctx.MyTasks {
-			progress := ChildrenProgress(t.Children, statuses)
+			progress := task.ChildrenProgress(t.Children, statuses)
 			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s — %s", t.Priority, t.Title, t.Status, progress, t.Dir))
 		}
 	}

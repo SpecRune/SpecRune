@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // jsonKind 区分一处 `boolFlag("json")` 是「输出出口检查点」还是「别的读法」。
@@ -343,7 +344,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 	{anchor: "tracker_pr.go:trackerPull#1", kind: jsonGate, note: "读远端状态",
 		run: func(t *testing.T) jsonRun {
 			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-pull")
-			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+			if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 				t.Fatalf("SetTaskMeta: %v", err)
 			}
 			return jsonCLI(app, "task", "tracker", "pull", ref, "--json")
@@ -356,7 +357,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 	{anchor: "tracker_pr.go:trackerComment#1", kind: jsonRead, note: "读法不是出口：--list 与退出共用一个 json 开关",
 		run: func(t *testing.T) jsonRun {
 			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-comment-list")
-			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+			if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 				t.Fatalf("SetTaskMeta: %v", err)
 			}
 			return jsonCLI(app, "task", "tracker", "comment", ref, "--issue", "--list", "--json")
@@ -364,7 +365,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 	{anchor: "tracker_pr.go:trackerComment#2", kind: jsonGate, note: "追加一条评论",
 		run: func(t *testing.T) jsonRun {
 			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-comment")
-			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+			if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 				t.Fatalf("SetTaskMeta: %v", err)
 			}
 			app.Stdin = strings.NewReader("台账正文")

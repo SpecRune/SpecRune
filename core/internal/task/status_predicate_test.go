@@ -1,4 +1,4 @@
-package specrune
+package task
 
 import "testing"
 

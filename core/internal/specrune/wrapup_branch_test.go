@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // 收尾提交（会话记录 / 归档）属于任务那条 PR：在合并后的 base 分支上补写等于
@@ -36,7 +37,7 @@ func wrapupRepo(t *testing.T) (string, string) {
 // 并把 HEAD 切回 base。返回任务引用、目录与会话键。
 func wrapupTaskOnFeature(t *testing.T, root, base, slug string) (ref, dir, contextKey string) {
 	t.Helper()
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "收尾提交",
 		Description: "d",
 		Slug:        slug,
@@ -74,7 +75,7 @@ func TestArchiveRefusesWrapupOnBaseBranch(t *testing.T) {
 	root, base := wrapupRepo(t)
 	ref, dir, _ := wrapupTaskOnFeature(t, root, base, "wrapup-archive")
 
-	_, err := ArchiveTask(root, ArchiveParams{Ref: ref, NoCommit: true})
+	_, err := ArchiveTask(root, task.ArchiveParams{Ref: ref, NoCommit: true})
 	if err == nil {
 		t.Fatal("在 base 分支上归档必须被拒绝")
 	}
@@ -89,7 +90,7 @@ func TestArchiveRefusesWrapupOnBaseBranch(t *testing.T) {
 	}
 
 	// 豁免仍然放行同一个形状：没有 PR 纪律的仓库靠它归档。
-	if _, err := ArchiveTask(root, ArchiveParams{Ref: ref, SkipBranchValidation: true, NoCommit: true}); err != nil {
+	if _, err := ArchiveTask(root, task.ArchiveParams{Ref: ref, SkipBranchValidation: true, NoCommit: true}); err != nil {
 		t.Fatalf("SkipBranchValidation 必须放行: %v", err)
 	}
 }
@@ -100,14 +101,14 @@ func TestWrapupBranchConflict(t *testing.T) {
 	ref, _, _ := wrapupTaskOnFeature(t, root, base, "wrapup-conflict")
 	name := filepath.Base(filepath.FromSlash(ref))
 
-	if gotBase, gotWork := wrapupBranchConflict(root, name); gotBase != base || gotWork != "feature/wrapup-conflict" {
+	if gotBase, gotWork := task.WrapupBranchConflict(root, name); gotBase != base || gotWork != "feature/wrapup-conflict" {
 		t.Fatalf("在 base 上应报冲突，得到 (%q, %q)", gotBase, gotWork)
 	}
 
 	if code, out, err := disk.RunGit([]string{"switch", "feature/wrapup-conflict"}, root); err != nil || code != 0 {
 		t.Fatalf("切到工作分支失败: code=%d err=%v out=%s", code, err, out)
 	}
-	if gotBase, gotWork := wrapupBranchConflict(root, name); gotBase != "" || gotWork != "" {
+	if gotBase, gotWork := task.WrapupBranchConflict(root, name); gotBase != "" || gotWork != "" {
 		t.Fatalf("在任务分支上不该报冲突，得到 (%q, %q)", gotBase, gotWork)
 	}
 
@@ -115,13 +116,13 @@ func TestWrapupBranchConflict(t *testing.T) {
 	dir := filepath.Join(root, filepath.FromSlash(ref))
 	data := readTaskJSONOrFail(t, dir)
 	data["branch"] = base
-	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, err := disk.RunGit([]string{"switch", base}, root); err != nil || code != 0 {
 		t.Fatalf("切回 base 失败: code=%d err=%v out=%s", code, err, out)
 	}
-	if gotBase, _ := wrapupBranchConflict(root, name); gotBase != "" {
+	if gotBase, _ := task.WrapupBranchConflict(root, name); gotBase != "" {
 		t.Fatalf("branch == base_branch 时不该报冲突，得到 %q", gotBase)
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // 这里能直接读 `app.Stderr`，是因为本文件的夹具都出自 `newInitApp`：
@@ -106,7 +106,7 @@ func TestFinishParentGateRefusalText(t *testing.T) {
 		t.Errorf("拒绝文案应列出未完成的子任务 %s:\n%s", child, msg)
 	}
 	_ = root
-	_ = specrune.StatusPlanning
+	_ = task.StatusPlanning
 }
 
 // TestFinishParentForceIsVisible 钉住 --force 越过时**文本路径**也留痕。

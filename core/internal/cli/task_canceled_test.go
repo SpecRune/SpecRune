@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // TestTaskSetStatusCanceledUnbindsWithoutCompleting：canceled 是独立状态——
@@ -30,7 +31,7 @@ func TestTaskSetStatusCanceledUnbindsWithoutCompleting(t *testing.T) {
 	}
 
 	data := readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusCanceled {
+	if data["status"] != task.StatusCanceled {
 		t.Errorf("status = %v, want canceled", data["status"])
 	}
 	// 没做完就不该有完成日期——否则 list 里会显示「已放弃、完成日期已填」。
@@ -64,8 +65,8 @@ func TestTaskArchivePreservesCanceled(t *testing.T) {
 		t.Fatalf("archive: %v", err)
 	}
 
-	archived := readTaskJSON(t, specrune.ArchiveDestinationFor(dir))
-	if archived["status"] != specrune.StatusCanceled {
+	archived := readTaskJSON(t, task.ArchiveDestinationFor(dir))
+	if archived["status"] != task.StatusCanceled {
 		t.Errorf("归档后 status = %v, want canceled（归档不得覆盖已终止状态）", archived["status"])
 	}
 	if archived["completedAt"] != nil {
@@ -95,8 +96,8 @@ func TestTaskArchiveStillCompletesActiveTasks(t *testing.T) {
 			if err := app.cmdTask([]string{"archive", slug, "--skip-branch-validation", "--no-commit"}); err != nil {
 				t.Fatalf("archive: %v", err)
 			}
-			archived := readTaskJSON(t, specrune.ArchiveDestinationFor(dir))
-			if archived["status"] != specrune.StatusCompleted {
+			archived := readTaskJSON(t, task.ArchiveDestinationFor(dir))
+			if archived["status"] != task.StatusCompleted {
 				t.Errorf("归档 %s 后 status = %v, want completed", status, archived["status"])
 			}
 			if archived["completedAt"] != today {

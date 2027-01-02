@@ -14,6 +14,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func dispatchConfig(entries map[string]any) *config.Config {
@@ -108,19 +109,19 @@ func TestResolveBreadcrumbKeyDispatchMatrix(t *testing.T) {
 		cfg    *config.Config
 		want   string
 	}{
-		{"planning default", StatusPlanning, nil, StatusPlanning},
-		{"planning research inline", StatusPlanning, dispatchConfig(map[string]any{"research": "inline"}), StatusPlanningInline},
-		{"planning research subagent overrides inline global", StatusPlanning,
-			dispatchConfig(map[string]any{"mode": "inline", "research": "subagent"}), StatusPlanning},
-		{"in_progress all subagent", StatusInProgress, nil, StatusInProgress},
-		{"in_progress all inline", StatusInProgress, dispatchConfig(map[string]any{"mode": "inline"}), StatusInProgressInline},
-		{"in_progress implement inline only", StatusInProgress,
+		{"planning default", task.StatusPlanning, nil, task.StatusPlanning},
+		{"planning research inline", task.StatusPlanning, dispatchConfig(map[string]any{"research": "inline"}), StatusPlanningInline},
+		{"planning research subagent overrides inline global", task.StatusPlanning,
+			dispatchConfig(map[string]any{"mode": "inline", "research": "subagent"}), task.StatusPlanning},
+		{"in_progress all subagent", task.StatusInProgress, nil, task.StatusInProgress},
+		{"in_progress all inline", task.StatusInProgress, dispatchConfig(map[string]any{"mode": "inline"}), StatusInProgressInline},
+		{"in_progress implement inline only", task.StatusInProgress,
 			dispatchConfig(map[string]any{"implement": "inline"}), StatusInProgressImplementInline},
-		{"in_progress check inline only", StatusInProgress,
+		{"in_progress check inline only", task.StatusInProgress,
 			dispatchConfig(map[string]any{"check": "inline"}), StatusInProgressCheckInline},
-		{"completed ignores dispatch", StatusCompleted, dispatchConfig(map[string]any{"mode": "inline"}), StatusCompleted},
-		{"canceled ignores dispatch", StatusCanceled, dispatchConfig(map[string]any{"mode": "inline"}), StatusCanceled},
-		{"legacy codex key does not route", StatusInProgress, legacyCodexInlineConfig(), StatusInProgress},
+		{"completed ignores dispatch", task.StatusCompleted, dispatchConfig(map[string]any{"mode": "inline"}), task.StatusCompleted},
+		{"canceled ignores dispatch", task.StatusCanceled, dispatchConfig(map[string]any{"mode": "inline"}), task.StatusCanceled},
+		{"legacy codex key does not route", task.StatusInProgress, legacyCodexInlineConfig(), task.StatusInProgress},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -144,16 +145,16 @@ func TestBreadcrumbDispatchRoutesEveryBlock(t *testing.T) {
 		want   string
 		absent string
 	}{
-		{"planning subagent", StatusPlanning, nil, "Phase 1 — Plan. Active task:", "(inline mode)"},
-		{"planning inline", StatusPlanning,
+		{"planning subagent", task.StatusPlanning, nil, "Phase 1 — Plan. Active task:", "(inline mode)"},
+		{"planning inline", task.StatusPlanning,
 			dispatchConfig(map[string]any{"research": "inline"}), "Phase 1 — Plan (inline mode)", "specrune-before-dev"},
-		{"in_progress subagent", StatusInProgress, nil, "dispatch specrune-implement", "no sub-agents"},
-		{"in_progress legacy codex key", StatusInProgress, legacyCodexInlineConfig(), "dispatch specrune-implement", "no sub-agents"},
-		{"in_progress inline", StatusInProgress,
+		{"in_progress subagent", task.StatusInProgress, nil, "dispatch specrune-implement", "no sub-agents"},
+		{"in_progress legacy codex key", task.StatusInProgress, legacyCodexInlineConfig(), "dispatch specrune-implement", "no sub-agents"},
+		{"in_progress inline", task.StatusInProgress,
 			dispatchConfig(map[string]any{"mode": "inline"}), "no sub-agents", "dispatch specrune-check"},
-		{"in_progress implement inline", StatusInProgress,
+		{"in_progress implement inline", task.StatusInProgress,
 			dispatchConfig(map[string]any{"implement": "inline"}), "implement inline", "no sub-agents"},
-		{"in_progress check inline", StatusInProgress,
+		{"in_progress check inline", task.StatusInProgress,
 			dispatchConfig(map[string]any{"check": "inline"}), "check inline", "no sub-agents"},
 	}
 	for _, c := range cases {
@@ -184,8 +185,8 @@ func TestInlineDispatchRoutesAllHosts(t *testing.T) {
 	for _, platform := range []string{"pi", "opencode", "codex"} {
 		t.Run(platform, func(t *testing.T) {
 			for status, want := range map[string]string{
-				StatusPlanning:   "Phase 1 — Plan (inline mode)",
-				StatusInProgress: "no sub-agents",
+				task.StatusPlanning:   "Phase 1 — Plan (inline mode)",
+				task.StatusInProgress: "no sub-agents",
 			} {
 				crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
 					TaskID: "11-08-dispatch-demo", Status: status, Platform: platform,
@@ -214,18 +215,18 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 		cfg      *config.Config
 		want     string
 	}{
-		{"codex subagent", "codex", StatusInProgress, auto, "codex-sub-agent"},
-		{"codex default", "codex", StatusInProgress, nil, "codex-sub-agent"},
-		{"codex inline", "codex", StatusInProgress, inline, "codex-inline"},
-		{"codex legacy key ignored", "codex", StatusInProgress, legacyCodexInlineConfig(), "codex-sub-agent"},
-		{"mapped label subagent", "kimi", StatusInProgress, auto, "Kimi Code"},
-		{"mapped label inline", "kimi", StatusInProgress, inline, "Kimi Code-inline"},
-		{"other platform subagent", "opencode", StatusInProgress, auto, "opencode"},
-		{"other platform inline", "OpenCode", StatusInProgress, inline, "OpenCode-inline"},
-		{"empty platform stays empty", "", StatusInProgress, inline, ""},
-		{"planning follows research inline", "kimi", StatusPlanning, researchInline, "Kimi Code-inline"},
-		{"planning subagent ignores implement", "kimi", StatusPlanning, implementInline, "Kimi Code"},
-		{"mixed in_progress keeps base label", "kimi", StatusInProgress, implementInline, "Kimi Code"},
+		{"codex subagent", "codex", task.StatusInProgress, auto, "codex-sub-agent"},
+		{"codex default", "codex", task.StatusInProgress, nil, "codex-sub-agent"},
+		{"codex inline", "codex", task.StatusInProgress, inline, "codex-inline"},
+		{"codex legacy key ignored", "codex", task.StatusInProgress, legacyCodexInlineConfig(), "codex-sub-agent"},
+		{"mapped label subagent", "kimi", task.StatusInProgress, auto, "Kimi Code"},
+		{"mapped label inline", "kimi", task.StatusInProgress, inline, "Kimi Code-inline"},
+		{"other platform subagent", "opencode", task.StatusInProgress, auto, "opencode"},
+		{"other platform inline", "OpenCode", task.StatusInProgress, inline, "OpenCode-inline"},
+		{"empty platform stays empty", "", task.StatusInProgress, inline, ""},
+		{"planning follows research inline", "kimi", task.StatusPlanning, researchInline, "Kimi Code-inline"},
+		{"planning subagent ignores implement", "kimi", task.StatusPlanning, implementInline, "Kimi Code"},
+		{"mixed in_progress keeps base label", "kimi", task.StatusInProgress, implementInline, "Kimi Code"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -253,7 +254,7 @@ inline route
 `}
 
 	t.Run("subagent", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "auto"}))
+		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "auto"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}
@@ -262,7 +263,7 @@ inline route
 		}
 	})
 	t.Run("inline", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "inline"}))
+		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "inline"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}
@@ -334,11 +335,11 @@ func TestHasSubagentPlatformIgnoresDispatchMode(t *testing.T) {
 		t.Fatalf("写 config: %v", err)
 	}
 
-	if !HasSubagentPlatform(root) {
+	if !task.HasSubagentPlatform(root) {
 		t.Fatal("HasSubagentPlatform 在 dispatch.mode=inline 下仍应认出 .codex")
 	}
 
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "codex inline 清单",
 		Description: "清单仍应生成",
 		Slug:        "codex-inline-manifests",

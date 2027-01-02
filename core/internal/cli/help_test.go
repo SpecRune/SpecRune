@@ -14,6 +14,7 @@ import (
 
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // 本文件锁死 req:cli-contract#cli-self-discovery-contract（CLI 用法自发现契约）：各多子命令组的帮助路径、
@@ -586,7 +587,7 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 	}
 	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 
-	for _, status := range specrune.TaskStatusValues() {
+	for _, status := range task.TaskStatusValues() {
 		if !strings.Contains(out, status) {
 			t.Errorf("task help 缺少写白名单状态值 %q（帮助词表与 TaskStatusValues 失去一致性）", status)
 		}

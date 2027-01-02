@@ -8,6 +8,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // goldenDefaultSessionText 是重构前 RenderSessionText 在最小 fixture 下的逐字节输出。
@@ -190,7 +191,7 @@ func TestRenderCurrentTaskWorktreeOnlyWhenSet(t *testing.T) {
 			Developer: "tester",
 			RepoRoot:  t.TempDir(),
 			CurrentTask: &CurrentTask{
-				Path: "10-09-wt", Name: "wt", Status: StatusInProgress,
+				Path: "10-09-wt", Name: "wt", Status: task.StatusInProgress,
 				Source: "session:ck",
 			},
 		}
@@ -278,9 +279,9 @@ func TestRenderSessionVolatileMergesTaskSections(t *testing.T) {
 		Developer: "tester",
 		RepoRoot:  t.TempDir(),
 		Tasks: ContextTasks{Active: []TaskBrief{
-			{Dir: "10-01-parent", Name: "parent", Status: StatusPlanning, Assignee: "tester", Children: []string{"10-01-child"}},
-			{Dir: "10-01-child", Name: "child", Status: StatusInProgress, Assignee: "other", Parent: "10-01-parent"},
-			{Dir: "10-02-mine", Name: "mine", Status: StatusInProgress, Assignee: "tester"},
+			{Dir: "10-01-parent", Name: "parent", Status: task.StatusPlanning, Assignee: "tester", Children: []string{"10-01-child"}},
+			{Dir: "10-01-child", Name: "child", Status: task.StatusInProgress, Assignee: "other", Parent: "10-01-parent"},
+			{Dir: "10-02-mine", Name: "mine", Status: task.StatusInProgress, Assignee: "tester"},
 		}},
 	}
 	volatile := RenderSessionVolatile(ctx, &config.Config{})
@@ -323,7 +324,7 @@ func TestRenderSessionVolatileCapsTaskList(t *testing.T) {
 	var tasks []TaskBrief
 	for i := range volatileTaskLimit + 3 {
 		tasks = append(tasks, TaskBrief{
-			Dir: fmt.Sprintf("10-01-task-%02d", i), Name: "t", Status: StatusInProgress, Assignee: "tester",
+			Dir: fmt.Sprintf("10-01-task-%02d", i), Name: "t", Status: task.StatusInProgress, Assignee: "tester",
 		})
 	}
 	ctx := minimalSessionContext(t)
@@ -350,7 +351,7 @@ func TestRenderSessionVolatileTruncatesDescription(t *testing.T) {
 	desc := strings.Repeat("瘦", 260)
 	ctx := minimalSessionContext(t)
 	ctx.CurrentTask = &CurrentTask{
-		Path: "10-28-slim", Name: "slim", Status: StatusInProgress,
+		Path: "10-28-slim", Name: "slim", Status: task.StatusInProgress,
 		Source: "session:ck", Description: desc, HasPRD: true,
 	}
 	volatile := RenderSessionVolatile(ctx, &config.Config{})
@@ -386,7 +387,7 @@ func TestRenderSessionTextKeepsFullDescription(t *testing.T) {
 	desc := strings.Repeat("瘦", 260)
 	ctx := minimalSessionContext(t)
 	ctx.CurrentTask = &CurrentTask{
-		Path: "10-28-slim", Name: "slim", Status: StatusInProgress,
+		Path: "10-28-slim", Name: "slim", Status: task.StatusInProgress,
 		Source: "session:ck", Description: desc, HasPRD: true,
 	}
 

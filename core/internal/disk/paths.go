@@ -388,3 +388,34 @@ func FileExists(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && !info.IsDir()
 }
+
+// RepoRel 求 path 相对仓库根的 POSIX 相对路径。两侧先过 ResolveForContainment
+// 物理化（Abs + EvalSymlinks）：path 常来自 ResolveTaskRef/ResolveTaskDir——
+// 已经 EvalSymlinks 过（macOS 的 /var → /private/var），而 repoRoot 可能还是
+// 逻辑形态（t.TempDir 即如此），纯字符串 Rel 会拼出向上穿越的乱串。归档清
+// 指针与 rename 的 jsonl 重写都踩过这个坑：一个 needle 匹配不上静默失效，
+// 一个 needle 永不命中重写不发生。非符号链接环境下逐字节等价于直接 Rel。
+func RepoRel(path, repoRoot string) string {
+	rel, err := filepath.Rel(ResolveForContainment(repoRoot), ResolveForContainment(path))
+	if err != nil {
+		return path
+	}
+	return filepath.ToSlash(rel)
+}
+
+// RelWithin 求 path 相对 root 的 POSIX 相对路径，越界报错。
+//
+// 与 Within 共用同一条解析规则（ResolveForContainment，含「Abs 先于 Eval」的
+// 顺序契约），差别只在返回形态：这里要的是越界时的具体错误，不只是布尔。
+func RelWithin(path, root string) (string, error) {
+	resolved := ResolveForContainment(path)
+	realRoot := ResolveForContainment(root)
+	if !Within(resolved, realRoot) {
+		return "", fmt.Errorf("路径逃出了仓库范围: %s", path)
+	}
+	rel, err := filepath.Rel(realRoot, resolved)
+	if err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(rel), nil
+}

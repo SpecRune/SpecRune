@@ -15,6 +15,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // session.go 实现「记录一次会话」：把收尾证据写成一条逐会话权威记录
@@ -331,15 +332,15 @@ func escapeMarkdownCell(text string) string {
 }
 
 // resolveSessionBranch 解析记录里要写的分支，不轻信过期的 task.json。
-func (r *recorder) resolveSessionBranch(cliBranch string, task *TaskInfo) string {
+func (r *recorder) resolveSessionBranch(cliBranch string, ti *task.TaskInfo) string {
 	if cliBranch != "" {
 		return cliBranch
 	}
 	current := disk.CurrentBranchName(r.repoRoot)
 
 	taskBranch := ""
-	if task != nil {
-		taskBranch = strings.TrimSpace(task.Branch())
+	if ti != nil {
+		taskBranch = strings.TrimSpace(ti.Branch())
 	}
 	if taskBranch == "" {
 		return current
@@ -360,7 +361,7 @@ func (r *recorder) resolveSessionBranch(cliBranch string, task *TaskInfo) string
 //
 // 显式给了包名时 fail-fast（报错并列出可用包），从任务推断时宽容（跳过无效值并告警）。
 // 这个不对称是有意的：用户手打的包名打错了，沉默地忽略会让人以为设置生效了。
-func (r *recorder) resolvePackageName(explicit string, task *TaskInfo) (string, error) {
+func (r *recorder) resolvePackageName(explicit string, ti *task.TaskInfo) (string, error) {
 	pkgs := r.cfg.Packages()
 	if explicit != "" {
 		if pkgs == nil {
@@ -385,8 +386,8 @@ func (r *recorder) resolvePackageName(explicit string, task *TaskInfo) (string, 
 	if pkgs == nil {
 		return "", nil
 	}
-	if task != nil {
-		if p := task.Package; p != "" {
+	if ti != nil {
+		if p := ti.Package; p != "" {
 			if _, ok := pkgs[p]; ok {
 				return p, nil
 			}
@@ -541,7 +542,7 @@ func (r *recorder) autoCommitWorkspace() string {
 	if taskName != "" {
 		// 收尾提交属于任务的那条 PR：在合并后的 base 分支上自动提交等于绕过 review。
 		// 不报错：记录已经落盘，报错会让调用方以为整件事失败；只跳过提交并说清楚去哪补。
-		if base, work := wrapupBranchConflict(r.repoRoot, taskName); base != "" {
+		if base, work := task.WrapupBranchConflict(r.repoRoot, taskName); base != "" {
 			r.logf("[WARN] 当前在 base_branch %q 上，而任务的工作分支是 %q。", base, work)
 			r.logf("[WARN] 收尾提交（会话记录 / 归档）属于那条 PR，跳过自动提交；记录已写入磁盘。")
 			r.logf("[WARN] 去任务分支补一次提交：git switch %s && git add .specrune/sessions && git commit", work)
@@ -673,18 +674,18 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		ContextKeyOverride:      opts.ContextKey,
 		AllowEnvironmentContext: true,
 	})
-	var task *TaskInfo
+	var ti *task.TaskInfo
 	if activeRef.TaskRef != "" {
 		if abs, rerr := disk.ResolveTaskRef(activeRef.TaskRef, repoRoot); rerr == nil {
-			task, _ = LoadTask(abs)
+			ti, _ = task.LoadTask(abs)
 		}
 	}
 
-	pkg, err := r.resolvePackageName(opts.Package, task)
+	pkg, err := r.resolvePackageName(opts.Package, ti)
 	if err != nil {
 		return out, err
 	}
-	branch := r.resolveSessionBranch(opts.Branch, task)
+	branch := r.resolveSessionBranch(opts.Branch, ti)
 
 	session := sessionRecordIdentity(opts.ContextKey)
 	taskRef := ""

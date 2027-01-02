@@ -22,6 +22,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/ui"
 )
 
@@ -643,11 +644,11 @@ func (a *App) printJSON(v any) error {
 
 func statusLabel(status string) string {
 	switch status {
-	case specrune.StatusPlanning:
+	case task.StatusPlanning:
 		return "planning"
-	case specrune.StatusInProgress:
+	case task.StatusInProgress:
 		return "in_progress"
-	case specrune.StatusCompleted, specrune.StatusDone:
+	case task.StatusCompleted, task.StatusDone:
 		return "completed"
 	case "active":
 		return "active"

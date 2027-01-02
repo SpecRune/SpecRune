@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // TestRenameRewritesManifestRefsAcrossSymlinkedRoot 锁 jsonl 引用重写在
@@ -36,7 +37,7 @@ func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"})
+	res, err := RenameTask(root, task.RenameParams{Ref: oldName, NewSlug: "new"})
 	if err != nil {
 		t.Fatalf("RenameTask: %v", err)
 	}
@@ -94,7 +95,7 @@ func TestRenameReportedRefsBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new", DryRun: true})
+	res, err := RenameTask(root, task.RenameParams{Ref: oldName, NewSlug: "new", DryRun: true})
 	if err != nil {
 		t.Fatalf("dry-run 不应失败（回归：RE2 lookaround panic）: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestRenameReportedRefsBoundary(t *testing.T) {
 		}
 	}
 
-	if _, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"}); err != nil {
+	if _, err := RenameTask(root, task.RenameParams{Ref: oldName, NewSlug: "new"}); err != nil {
 		t.Fatalf("rename 不应失败: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(disk.TasksDir(root), "09-25-new")); err != nil {

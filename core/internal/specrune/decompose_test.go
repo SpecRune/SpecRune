@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func writePRD(t *testing.T, dir, body string) string {
@@ -52,7 +53,7 @@ func TestTaskComplexityCountsStructure(t *testing.T) {
 
 - [ ] 不在两个标题下，不算
 `)
-	got := TaskComplexity(path)
+	got := task.TaskComplexity(path)
 	if got.Acceptance != 3 {
 		t.Errorf("Acceptance = %d, want 3（只数 checkbox 行）", got.Acceptance)
 	}
@@ -77,7 +78,7 @@ func TestTaskComplexityMissingHeadingCountsZero(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writePRD(t, t.TempDir(), tc.body)
-			got := TaskComplexity(path)
+			got := task.TaskComplexity(path)
 			if got.Acceptance != 0 || got.Deliverables != 0 {
 				t.Fatalf("解析失败应计 0，得到 %d/%d", got.Acceptance, got.Deliverables)
 			}
@@ -88,7 +89,7 @@ func TestTaskComplexityMissingHeadingCountsZero(t *testing.T) {
 	}
 
 	// prd.md 根本不存在同样计 0，不 panic。
-	got := TaskComplexity(filepath.Join(t.TempDir(), "nope", disk.FilePRD))
+	got := task.TaskComplexity(filepath.Join(t.TempDir(), "nope", disk.FilePRD))
 	if got.Acceptance != 0 || got.Over {
 		t.Fatalf("缺 prd.md 应计 0 且不超阈值，得到 %+v", got)
 	}
@@ -107,7 +108,7 @@ func TestTaskComplexityEnglishHeadings(t *testing.T) {
 
 - a
 `)
-	got := TaskComplexity(path)
+	got := task.TaskComplexity(path)
 	if got.Acceptance != 2 || got.Deliverables != 1 {
 		t.Fatalf("英文标题应等价于中文，得到 %d/%d", got.Acceptance, got.Deliverables)
 	}
@@ -131,11 +132,11 @@ func TestTaskComplexityThresholdOverride(t *testing.T) {
 
 - 甲
 `)
-	task, err := LoadTask(dir)
-	if err != nil || task == nil {
+	ti, err := task.LoadTask(dir)
+	if err != nil || ti == nil {
 		t.Fatalf("LoadTask: %v", err)
 	}
-	got := TaskComplexityFor(task)
+	got := task.TaskComplexityFor(ti)
 	if got.ThresholdAcc != 2 || got.ThresholdDel != 1 {
 		t.Fatalf("阈值覆盖未生效：%d/%d", got.ThresholdAcc, got.ThresholdDel)
 	}
@@ -150,7 +151,7 @@ func TestTaskComplexityThresholdOverride(t *testing.T) {
 // TestTaskComplexityBadThresholdFallsBack：阈值写坏退回缺省，而不是判 0 或报错。
 func TestTaskComplexityBadThresholdFallsBack(t *testing.T) {
 	for _, raw := range []string{"", "5", "a/b", "5/", "-1/3", "5/-2"} {
-		acc, del, ok := ParseDecomposeThreshold(raw)
+		acc, del, ok := task.ParseDecomposeThreshold(raw)
 		if ok {
 			t.Errorf("ParseDecomposeThreshold(%q) 应判无效，得到 %d/%d", raw, acc, del)
 		}
@@ -160,9 +161,9 @@ func TestTaskComplexityBadThresholdFallsBack(t *testing.T) {
 		"decompose_threshold": "oops",
 	})
 	writePRD(t, dir, "# 任务\n\n## 验收标准\n\n- [ ] a\n")
-	task, _ := LoadTask(dir)
-	got := TaskComplexityFor(task)
-	if got.ThresholdAcc != DefaultAcceptanceThreshold || got.ThresholdDel != DefaultDeliverableThreshold {
+	ti, _ := task.LoadTask(dir)
+	got := task.TaskComplexityFor(ti)
+	if got.ThresholdAcc != task.DefaultAcceptanceThreshold || got.ThresholdDel != task.DefaultDeliverableThreshold {
 		t.Fatalf("坏阈值应退回缺省，得到 %d/%d", got.ThresholdAcc, got.ThresholdDel)
 	}
 }
@@ -174,7 +175,7 @@ func writeTaskForDecompose(t *testing.T, root, name, reason string, meta map[str
 		t.Fatal(err)
 	}
 	data := map[string]any{
-		"id": name, "name": name, "title": name, "description": "d", "status": StatusPlanning,
+		"id": name, "name": name, "title": name, "description": "d", "status": task.StatusPlanning,
 	}
 	if reason != "" {
 		data["decompose_reason"] = reason
@@ -182,7 +183,7 @@ func writeTaskForDecompose(t *testing.T, root, name, reason string, meta map[str
 	if meta != nil {
 		data["meta"] = meta
 	}
-	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+	if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -198,11 +199,11 @@ func TestDepSatisfiedExcludesCanceled(t *testing.T) {
 		status string
 		want   bool
 	}{
-		{StatusCompleted, true},
-		{StatusDone, true}, // 读侧仍认老仓库的 done
-		{StatusCanceled, false},
-		{StatusPlanning, false},
-		{StatusInProgress, false},
+		{task.StatusCompleted, true},
+		{task.StatusDone, true}, // 读侧仍认老仓库的 done
+		{task.StatusCanceled, false},
+		{task.StatusPlanning, false},
+		{task.StatusInProgress, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.status, func(t *testing.T) {
@@ -211,20 +212,20 @@ func TestDepSatisfiedExcludesCanceled(t *testing.T) {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), map[string]any{
+			if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), map[string]any{
 				"id": name, "name": name, "title": name, "status": tc.status,
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if got := DepSatisfied(root, name); got != tc.want {
+			if got := task.DepSatisfied(root, name); got != tc.want {
 				t.Errorf("DepSatisfied(%s) = %v, want %v", tc.status, got, tc.want)
 			}
 		})
 	}
-	if DepSatisfied(root, "09-01-does-not-exist") {
+	if task.DepSatisfied(root, "09-01-does-not-exist") {
 		t.Error("不存在的依赖不得被当作满足")
 	}
-	if !DepSatisfied(root, "") {
+	if !task.DepSatisfied(root, "") {
 		t.Error("空依赖不构成阻塞")
 	}
 }
@@ -236,12 +237,12 @@ func TestDepSatisfiedReadsArchived(t *testing.T) {
 	if err := os.MkdirAll(arch, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteTaskJSON(filepath.Join(arch, disk.FileTaskJSON), map[string]any{
-		"id": "archived-done", "name": "archived-done", "title": "t", "status": StatusCompleted,
+	if err := disk.WriteTaskJSON(filepath.Join(arch, disk.FileTaskJSON), map[string]any{
+		"id": "archived-done", "name": "archived-done", "title": "t", "status": task.StatusCompleted,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !DepSatisfied(root, "09-01-archived-done") {
+	if !task.DepSatisfied(root, "09-01-archived-done") {
 		t.Error("已归档的 completed 依赖应算满足")
 	}
 }
@@ -255,9 +256,9 @@ func seedGraph(t *testing.T, root, parent string, children []string, deps map[st
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteTaskJSON(filepath.Join(pdir, disk.FileTaskJSON), map[string]any{
+	if err := disk.WriteTaskJSON(filepath.Join(pdir, disk.FileTaskJSON), map[string]any{
 		"id": parent, "name": parent, "title": parent, "description": "d",
-		"status": StatusInProgress, "children": refsToAny(children),
+		"status": task.StatusInProgress, "children": task.RefsToAny(children),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -271,9 +272,9 @@ func seedGraph(t *testing.T, root, parent string, children []string, deps map[st
 			"status": statusOf(statuses, c), "parent": parent,
 		}
 		if d := deps[c]; len(d) > 0 {
-			data["depends_on"] = refsToAny(d)
+			data["depends_on"] = task.RefsToAny(d)
 		}
-		if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+		if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -283,7 +284,7 @@ func statusOf(m map[string]string, k string) string {
 	if s, ok := m[k]; ok {
 		return s
 	}
-	return StatusPlanning
+	return task.StatusPlanning
 }
 
 // TestNextSubtasksReadyBlockedWarnings：ready / blocked / warnings 三条路径。
@@ -295,10 +296,10 @@ func TestNextSubtasksReadyBlockedWarnings(t *testing.T) {
 		"10-25-b": {"10-25-a"},            // a 未完成 → blocked
 		"10-25-c": {"10-25-a", "10-25-x"}, // x 不存在 → 该依赖告警并忽略
 	}, map[string]string{
-		"10-25-a": StatusInProgress,
+		"10-25-a": task.StatusInProgress,
 	})
 
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatalf("NextSubtasks: %v", err)
 	}
@@ -336,10 +337,10 @@ func TestNextSubtasksDependencyCompleted(t *testing.T) {
 	seedGraph(t, root, parent, []string{"10-25-a", "10-25-b"}, map[string][]string{
 		"10-25-b": {"10-25-a"},
 	}, map[string]string{
-		"10-25-a": StatusCompleted,
-		"10-25-b": StatusPlanning,
+		"10-25-a": task.StatusCompleted,
+		"10-25-b": task.StatusPlanning,
 	})
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,9 +362,9 @@ func TestNextSubtasksCanceledDependencyBlocks(t *testing.T) {
 	seedGraph(t, root, parent, []string{"10-25-a", "10-25-b"}, map[string][]string{
 		"10-25-b": {"10-25-a"},
 	}, map[string]string{
-		"10-25-a": StatusCanceled,
+		"10-25-a": task.StatusCanceled,
 	})
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +384,7 @@ func TestNextSubtasksCrossParentWarning(t *testing.T) {
 		"10-25-b": {"10-25-a"}, // a 属于 p1
 	}, nil)
 
-	res, err := NextSubtasks(root, "10-25-p2")
+	res, err := task.NextSubtasks(root, "10-25-p2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,11 +402,11 @@ func TestNextSubtasksSkipsFinishedChildren(t *testing.T) {
 	root := t.TempDir()
 	parent := "10-25-parent"
 	seedGraph(t, root, parent, []string{"10-25-a", "10-25-b", "10-25-c"}, nil, map[string]string{
-		"10-25-a": StatusCompleted,
-		"10-25-b": StatusCanceled,
-		"10-25-c": StatusPlanning,
+		"10-25-a": task.StatusCompleted,
+		"10-25-b": task.StatusCanceled,
+		"10-25-c": task.StatusPlanning,
 	})
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,12 +432,12 @@ func TestNextSubtasksParentClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data["status"] = StatusCompleted
-	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+	data["status"] = task.StatusCompleted
+	if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +455,7 @@ func TestNextSubtasksStableOrder(t *testing.T) {
 	parent := "10-25-parent"
 	children := []string{"10-25-z", "10-25-a", "10-25-m"} // 字典序 ≠ children 顺序
 	seedGraph(t, root, parent, children, nil, nil)
-	res, err := NextSubtasks(root, parent)
+	res, err := task.NextSubtasks(root, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +470,7 @@ func TestNextSubtasksStableOrder(t *testing.T) {
 
 // TestFindDependencyCycle：环与无环两侧都断言。
 func TestFindDependencyCycle(t *testing.T) {
-	if c := FindDependencyCycle(map[string][]string{
+	if c := task.FindDependencyCycle(map[string][]string{
 		"a": {"b"}, "b": {"c"}, "c": {"a"},
 	}); c == nil {
 		t.Fatal("三元环必须被报出")
@@ -477,14 +478,14 @@ func TestFindDependencyCycle(t *testing.T) {
 		t.Errorf("环路径应为 a->b->c->a，得到 %v", c)
 	}
 
-	if c := FindDependencyCycle(map[string][]string{
+	if c := task.FindDependencyCycle(map[string][]string{
 		"a": {"b"}, "b": {"c"}, "c": {},
 	}); c != nil {
 		t.Fatalf("无环图不该报环，得到 %v", c)
 	}
 
 	// 自环
-	if c := FindDependencyCycle(map[string][]string{"a": {"a"}}); c == nil {
+	if c := task.FindDependencyCycle(map[string][]string{"a": {"a"}}); c == nil {
 		t.Fatal("自环必须被报出")
 	}
 }
@@ -501,15 +502,15 @@ func TestTaskFieldsReadAsEmptyWhenMissing(t *testing.T) {
 		[]byte(`{"id":"legacy","name":"legacy","title":"老任务","description":"d","status":"planning"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := LoadTask(dir)
-	if err != nil || task == nil {
+	ti, err := task.LoadTask(dir)
+	if err != nil || ti == nil {
 		t.Fatalf("LoadTask: %v", err)
 	}
-	if len(task.DependsOn) != 0 {
-		t.Errorf("缺 depends_on 应读成空，得到 %v", task.DependsOn)
+	if len(ti.DependsOn) != 0 {
+		t.Errorf("缺 depends_on 应读成空，得到 %v", ti.DependsOn)
 	}
-	if task.DecomposeReason != "" {
-		t.Errorf("缺 decompose_reason 应读成空，得到 %q", task.DecomposeReason)
+	if ti.DecomposeReason != "" {
+		t.Errorf("缺 decompose_reason 应读成空，得到 %q", ti.DecomposeReason)
 	}
 	// validate 不因缺字段报 problem
 	for _, p := range ValidateProject(root, "09-01-legacy", "") {
@@ -589,22 +590,22 @@ func TestPendingChildrenExcludesCanceledAndFinalized(t *testing.T) {
 			t.Fatal(err)
 		}
 		status := map[string]string{
-			"10-25-done": StatusCompleted, "10-25-canceled": StatusCanceled, "10-25-gone": StatusPlanning,
+			"10-25-done": task.StatusCompleted, "10-25-canceled": task.StatusCanceled, "10-25-gone": task.StatusPlanning,
 		}[c]
 		data := map[string]any{"id": c, "name": c, "title": c, "status": status}
-		if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
+		if err := disk.WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	pending := PendingChildren(root, []string{"10-25-run", "10-25-done", "10-25-canceled", "10-25-gone"})
+	pending := task.PendingChildren(root, []string{"10-25-run", "10-25-done", "10-25-canceled", "10-25-gone"})
 	// canceled 的切片不算做完（D3）：它仍要阻塞父任务收尾，好让人重新判定，
 	// 而不是让父任务在「放弃了一块」的情况下静默宣告完成。
 	// 10-25-gone 在本夹具里是 planning（存在但没开始），同样阻塞。
 	if strings.Join(pending, ",") != "10-25-run,10-25-canceled,10-25-gone" {
 		t.Fatalf("在手与 canceled 子任务都应阻塞（done 与已归档不算），得到 %v", pending)
 	}
-	if got := PendingChildren(root, nil); got != nil {
+	if got := task.PendingChildren(root, nil); got != nil {
 		t.Fatalf("无子任务应返回 nil，得到 %v", got)
 	}
 }
@@ -619,7 +620,7 @@ func TestRenameRewritesDependsOn(t *testing.T) {
 		"10-25-b": {"10-25-a"},
 	}, nil)
 
-	if _, err := RenameTask(root, RenameParams{Ref: "10-25-a", NewSlug: "a2"}); err != nil {
+	if _, err := RenameTask(root, task.RenameParams{Ref: "10-25-a", NewSlug: "a2"}); err != nil {
 		t.Fatalf("RenameTask: %v", err)
 	}
 
@@ -628,7 +629,7 @@ func TestRenameRewritesDependsOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := toStringSlice(data["depends_on"])
+	got := task.ToStringSlice(data["depends_on"])
 	if len(got) != 1 || got[0] != "10-25-a2" {
 		t.Fatalf("depends_on 应跟随重命名，得到 %v", got)
 	}
@@ -647,7 +648,7 @@ func TestCreateWritesDependsOn(t *testing.T) {
 	initTaskRepo(t, root)
 	seedGraph(t, root, "10-25-p", []string{"10-25-a"}, nil, nil)
 
-	res, err := CreateTask(root, CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title: "子任务 b", Slug: "dep-b",
 		Description: "d", Parent: "10-25-p", DependsOn: []string{"10-25-a"},
 		NoStart: true,
@@ -659,7 +660,7 @@ func TestCreateWritesDependsOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := toStringSlice(data["depends_on"])
+	got := task.ToStringSlice(data["depends_on"])
 	if len(got) != 1 || got[0] != "10-25-a" {
 		t.Fatalf("depends_on 未落盘，得到 %v", got)
 	}
@@ -687,7 +688,7 @@ func TestCreateRejectsBadDependsOn(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := CreateTask(root, CreateParams{
+			_, err := CreateTask(root, task.CreateParams{
 				Title: "x", Slug: fmt.Sprintf("bad-%d", i), Description: "d",
 				Parent: tc.parent, DependsOn: tc.deps, NoStart: true,
 			})

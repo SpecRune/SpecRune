@@ -13,6 +13,7 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
 )
@@ -269,7 +270,7 @@ func (a *App) taskCreate(args []string) error {
 		}
 	}
 
-	params := specrune.CreateParams{
+	params := task.CreateParams{
 		Title: title,
 		Slug:  flags.flag("slug"),
 		// 不留 --desc 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，缺参时 usagef 列正名即可自纠。
@@ -454,11 +455,11 @@ func (a *App) taskStart(args []string) error {
 		line := u.OkMark() + " 当前任务已设为: " + u.Bold(remote.TaskRef)
 		notes := []string{"来源: session:" + contextKey}
 		if remote.StatusFlip {
-			from := specrune.StatusPlanning
+			from := task.StatusPlanning
 			if remote.Revived {
-				from = specrune.StatusCanceled
+				from = task.StatusCanceled
 			}
-			notes = append(notes, "状态: "+from+" → "+specrune.StatusInProgress)
+			notes = append(notes, "状态: "+from+" → "+task.StatusInProgress)
 		}
 		if remote.Branch != "" {
 			notes = append(notes, "已记录分支 "+remote.Branch)
@@ -476,11 +477,11 @@ func (a *App) taskStart(args []string) error {
 	u.Println(u.Muted("来源: session:" + contextKey))
 	if remote.StatusFlip {
 		// 捡回时来源状态是 canceled，不是 planning——照抄下面那句就是在说谎。
-		from := specrune.StatusPlanning
+		from := task.StatusPlanning
 		if remote.Revived {
-			from = specrune.StatusCanceled
+			from = task.StatusCanceled
 		}
-		u.OKf("%s 状态: %s → %s", u.OkMark(), from, specrune.StatusInProgress)
+		u.OKf("%s 状态: %s → %s", u.OkMark(), from, task.StatusInProgress)
 	}
 	if remote.Branch != "" {
 		u.OK(remote.Branch, "已记录分支")
@@ -543,7 +544,7 @@ func (a *App) taskCurrent(args []string) error {
 		}
 		if active.TaskRef != "" && !active.Stale {
 			if abs, rerr := disk.ResolveTaskRef(active.TaskRef, root); rerr == nil {
-				if t, lerr := specrune.LoadTask(abs); lerr == nil && t != nil {
+				if t, lerr := task.LoadTask(abs); lerr == nil && t != nil {
 					res.TaskPath, res.TaskName, res.Title, res.Status = active.TaskRef, t.Name(), t.Title, t.Status
 				}
 			}
@@ -679,12 +680,12 @@ func (a *App) taskFinish(args []string) error {
 // 不是命令写错了。文案必须可执行（req:cli-contract#cli-discovery-contract）：
 // 只说「未通过拆分判定」，agent 会再猜一轮该怎么过。
 func (a *App) checkDecomposition(root, ref string) error {
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		// 解析失败留给 StartTask 报它自己的错：同一个失败只该有一个诊断。
 		return nil
 	}
-	t, err := specrune.LoadTask(taskDir)
+	t, err := task.LoadTask(taskDir)
 	if err != nil || t == nil {
 		// 读不出来的 task.json 由 StartTask 的既有路径处理（它要保证会话指针
 		// 与状态的一致性），这里不抢答。
@@ -697,7 +698,7 @@ func (a *App) checkDecomposition(root, ref string) error {
 		return nil
 	}
 
-	c := specrune.TaskComplexityFor(t)
+	c := task.TaskComplexityFor(t)
 	if c.Over {
 		return fmt.Errorf("拒绝开始：%s 未通过拆分判定\n"+
 			"  %s\n"+
@@ -739,11 +740,11 @@ func (a *App) taskSetDecompose(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	if err := specrune.SetTaskDecomposeReason(taskDir, reason); err != nil {
+	if err := task.SetTaskDecomposeReason(taskDir, reason); err != nil {
 		return err
 	}
 	if flags.boolFlag("json") {
@@ -782,7 +783,7 @@ func (a *App) taskNext(args []string) error {
 		}
 	}
 
-	res, err := specrune.NextSubtasks(root, parentRef)
+	res, err := task.NextSubtasks(root, parentRef)
 	if err != nil {
 		return err
 	}
@@ -831,11 +832,11 @@ func resolveNextParent(root, contextKey string) (string, error) {
 	if active.TaskRef == "" || active.Stale {
 		return "", usagef("没有活跃任务，无法推断要列哪个父任务：specrune task next <父任务>")
 	}
-	dir, err := specrune.ResolveTaskDir(active.TaskRef, root)
+	dir, err := task.ResolveTaskDir(active.TaskRef, root)
 	if err != nil {
 		return "", usagef("活跃任务 %s 无法解析（%v）：specrune task next <父任务>", active.TaskRef, err)
 	}
-	t, err := specrune.LoadTask(dir)
+	t, err := task.LoadTask(dir)
 	if err != nil || t == nil {
 		return "", usagef("活跃任务 %s 的 task.json 读不出来：specrune task next <父任务>", active.TaskRef)
 	}
@@ -1088,17 +1089,17 @@ func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
 	if active.TaskRef != "" && !active.Stale {
 		activeRef = filepath.Base(active.TaskRef)
 	}
-	tasks, err := specrune.IterActiveTasks(disk.TasksDir(root))
+	tasks, err := task.IterActiveTasks(disk.TasksDir(root))
 	if err != nil {
 		return err
 	}
-	statuses := specrune.StatusMap(tasks)
+	statuses := task.StatusMap(tasks)
 	res.Tasks = make([]ipc.TaskSummary, 0, len(tasks))
 	res.TotalActive = len(tasks)
 	for _, t := range tasks {
 		res.Tasks = append(res.Tasks, summaryFrom(t, statuses, activeRef))
 	}
-	archived, _ := specrune.IterArchivedTasks(root)
+	archived, _ := task.IterArchivedTasks(root)
 	res.Archive = make([]ipc.TaskSummary, 0, len(archived))
 	for _, t := range archived {
 		res.Archive = append(res.Archive, summaryFrom(t, statuses, activeRef))
@@ -1106,11 +1107,11 @@ func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
 	return nil
 }
 
-func summaryFrom(t *specrune.TaskInfo, statuses map[string]string, activeRef string) ipc.TaskSummary {
-	raw := specrune.TaskSummaryOf(t, statuses, activeRef)
+func summaryFrom(t *task.TaskInfo, statuses map[string]string, activeRef string) ipc.TaskSummary {
+	raw := task.TaskSummaryOf(t, statuses, activeRef)
 	s := ipc.TaskSummary{
 		Dir: t.DirName, Name: t.Name(), Title: t.Title,
-		Status: specrune.DisplayStatus(t, statuses), Priority: t.Priority,
+		Status: task.DisplayStatus(t, statuses), Priority: t.Priority,
 		Assignee: t.Assignee, Package: t.Package, Children: t.Children, Parent: t.Parent,
 		DependsOn: t.DependsOn, DecomposeReason: t.DecomposeReason,
 		CreatedAt: t.CreatedAt(), CompletedAt: t.CompletedAt(),
@@ -1166,12 +1167,12 @@ func summaryFrom(t *specrune.TaskInfo, statuses map[string]string, activeRef str
 	}
 	if root := disk.FindRepoRoot(t.Directory); root != "" && config.IsOnlineTracker(root) {
 		s.Online = true
-		if cached, ok := specrune.TaskCachedBody(root, t); ok {
-			s.DocCache = specrune.TaskDocCacheRel(root, t.DirName)
+		if cached, ok := task.TaskCachedBody(root, t); ok {
+			s.DocCache = task.TaskDocCacheRel(root, t.DirName)
 			s.DocCacheFetched = cached.Fetched
-			_, s.HasPRD = specrune.DocSection(cached.Body, specrune.DocPRD)
-			_, s.HasDesign = specrune.DocSection(cached.Body, specrune.DocDesign)
-			_, s.HasImplement = specrune.DocSection(cached.Body, specrune.DocImplement)
+			_, s.HasPRD = task.DocSection(cached.Body, task.DocPRD)
+			_, s.HasDesign = task.DocSection(cached.Body, task.DocDesign)
+			_, s.HasImplement = task.DocSection(cached.Body, task.DocImplement)
 		}
 	}
 	return s
@@ -1196,24 +1197,24 @@ func (a *App) taskShow(args []string) error {
 	}
 
 	var res ipc.TaskSummary
-	var t *specrune.TaskInfo
+	var t *task.TaskInfo
 	// mode 写坏就报错：静默按 local 显示会让用户以为正文在本地。
 	if _, merr := config.TrackerModeChecked(root); merr != nil {
 		return merr
 	}
 	{
-		found, lerr := specrune.FindTask(root, ref)
+		found, lerr := task.FindTask(root, ref)
 		if lerr != nil {
 			return lerr
 		}
 		t = found
-		tasks, _ := specrune.IterActiveTasks(disk.TasksDir(root))
+		tasks, _ := task.IterActiveTasks(disk.TasksDir(root))
 		active := specrune.ResolveActiveTask(root, contextKey)
 		activeRef := ""
 		if active.TaskRef != "" {
 			activeRef = filepath.Base(active.TaskRef)
 		}
-		res = summaryFrom(t, specrune.StatusMap(tasks), activeRef)
+		res = summaryFrom(t, task.StatusMap(tasks), activeRef)
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
@@ -1287,7 +1288,7 @@ func presence(u *ui.Env, ok bool) string {
 // 只读本地记的 tracker_remote_state，不联网：归档是本地收尾动作，抓不到远端也不该变慢。
 // 「还开着」的判据交给 tracker.IsOpenState：三平台词表不一（GitHub open、GitLab opened、
 // Azure 的 New/Active/…），在这里写死两个值会让 GitLab 与 Azure 上永远不提醒。
-func remoteStateHint(t *specrune.TaskInfo) string {
+func remoteStateHint(t *task.TaskInfo) string {
 	if t == nil {
 		return ""
 	}
@@ -1333,7 +1334,7 @@ func (a *App) taskArchive(args []string) error {
 		Committed   bool     `json:"committed"`
 		Warnings    []string `json:"warnings"`
 	}
-	ares, err := specrune.ArchiveTask(root, specrune.ArchiveParams{
+	ares, err := specrune.ArchiveTask(root, task.ArchiveParams{
 		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
 	})
 	if err != nil {
@@ -1343,7 +1344,7 @@ func (a *App) taskArchive(args []string) error {
 	remote.Month, remote.Committed, remote.Warnings = ares.Month, ares.Committed, ares.Warnings
 	// 在线模式：归档后远端 issue 常常还开着。只提醒、不自动推（推是显式动作，
 	// 归档命令不该偷偷联网）。判据用本地记的远端状态，不联网。
-	if archived, lerr := specrune.LoadTask(filepath.Join(root, filepath.FromSlash(ares.ArchivedRef))); lerr == nil {
+	if archived, lerr := task.LoadTask(filepath.Join(root, filepath.FromSlash(ares.ArchivedRef))); lerr == nil {
 		if hint := remoteStateHint(archived); hint != "" {
 			remote.Warnings = append(remote.Warnings, hint)
 		}
@@ -1395,7 +1396,7 @@ func (a *App) taskRename(args []string) error {
 	}
 	dry := flags.boolFlag("dry-run")
 
-	res, rerr := specrune.RenameTask(root, specrune.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
+	res, rerr := specrune.RenameTask(root, task.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
 	if rerr != nil {
 		return rerr
 	}
@@ -1596,16 +1597,16 @@ func localAddContext(root, ref, action, file, reason string, out *addContextResu
 	default:
 		return usagef("action 必须是 implement 或 check，收到 %q", action)
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	exists, count := specrune.ContainsContextEntry(taskDir, name, file)
+	exists, count := task.ContainsContextEntry(taskDir, name, file)
 	if exists {
 		out.Already, out.File, out.Count = true, filepath.ToSlash(file), count
 		return nil
 	}
-	if err := specrune.AppendContextEntry(taskDir, name, file, reason); err != nil {
+	if err := task.AppendContextEntry(taskDir, name, file, reason); err != nil {
 		return err
 	}
 	out.Added, out.File, out.Reason = true, filepath.ToSlash(file), reason
@@ -1625,25 +1626,25 @@ func (a *App) taskListContext(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
 
 	out := map[string]any{}
 	for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
-		rows, rerr := specrune.ReadContextFile(filepath.Join(taskDir, name))
+		rows, rerr := task.ReadContextFile(filepath.Join(taskDir, name))
 		if rerr != nil {
 			out[name] = map[string]any{"error": rerr.Error()}
 			continue
 		}
-		real := specrune.RealEntries(rows)
+		real := task.RealEntries(rows)
 		entries := make([]map[string]string, 0, len(real))
 		for _, r := range real {
 			entries = append(entries, map[string]string{"file": r.File, "reason": r.Reason})
 		}
 		// 坏行也列出来（键恒在）：count 只数生效的条目，但手改写坏的行得有地方看见。
-		skipped := specrune.SkippedEntries(rows)
+		skipped := task.SkippedEntries(rows)
 		skips := make([]map[string]any, 0, len(skipped))
 		for _, r := range skipped {
 			skips = append(skips, map[string]any{"line": r.Line, "reason": r.Skipped})
@@ -1737,7 +1738,7 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 		return err
 	}
 
-	parentName, childName, err := specrune.LinkSubtask(root, parent, child, link)
+	parentName, childName, err := task.LinkSubtask(root, parent, child, link)
 	if err != nil {
 		return err
 	}
@@ -1799,7 +1800,7 @@ func (a *App) taskSetField(args []string, field string) error {
 		return err
 	}
 
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
@@ -1810,12 +1811,12 @@ func (a *App) taskSetField(args []string, field string) error {
 		if v == "" {
 			return usagef("需要一个取值")
 		}
-		if err := specrune.SetTaskField(taskDir, field, v); err != nil {
+		if err := task.SetTaskField(taskDir, field, v); err != nil {
 			return err
 		}
 		a.ui().OKf("%s %s = %s", a.ui().OkMark(), field, a.ui().Bold(v))
 	case "meta":
-		if err := specrune.SetTaskMeta(taskDir, key, value); err != nil {
+		if err := task.SetTaskMeta(taskDir, key, value); err != nil {
 			return err
 		}
 		a.ui().OKf("%s meta.%s = %s", a.ui().OkMark(), key, a.ui().Bold(value))
@@ -1853,7 +1854,7 @@ func (a *App) taskSetStatus(args []string) error {
 		return usagef("需要一个状态：specrune task set-status <任务> <状态> [--note <文本>]\n  可用状态: %s",
 			statusValues())
 	}
-	if !specrune.ValidTaskStatus(status) {
+	if !task.ValidTaskStatus(status) {
 		// 不做状态转移图校验（req:task-set-status-pathway#set-status-contract）：只收窄取值，终态可逆回 in_progress。
 		return usagef("非法状态 %q\n  可用状态: %s", status, statusValues())
 	}
@@ -1870,7 +1871,7 @@ func (a *App) taskSetStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(ref, root)
+	taskDir, err := task.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
@@ -1898,7 +1899,7 @@ func (a *App) taskSetStatus(args []string) error {
 // statusValues 拼出错误文本里的状态清单：一次列出全部可用值，
 // 让「试一下 + 看报错」这条自我纠错通道一次就走通（req:cli-contract#cli-discovery-contract / req:task-set-status-pathway#set-status-contract）。
 func statusValues() string {
-	return strings.Join(specrune.TaskStatusValues(), " / ")
+	return strings.Join(task.TaskStatusValues(), " / ")
 }
 
 // silentExit 表示「已经输出过结果，只需要一个非零退出码」。

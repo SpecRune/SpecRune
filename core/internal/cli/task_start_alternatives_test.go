@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 )
 
 // altProblemText 与生产文案逐字一致。
@@ -56,7 +56,7 @@ func TestTaskStartRejectsMissingAlternativesWithoutSideEffects(t *testing.T) {
 	}
 
 	data := readTaskJSON(t, dir)
-	if data["status"] != specrune.StatusPlanning {
+	if data["status"] != task.StatusPlanning {
 		t.Errorf("被拒后 status = %v, want planning", data["status"])
 	}
 	if v, ok := data["branch"]; ok && v != nil && v != "" {

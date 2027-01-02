@@ -1,4 +1,4 @@
-package specrune
+package task
 
 import (
 	"encoding/json"
@@ -206,10 +206,10 @@ func LoadTask(taskDir string) (*TaskInfo, error) {
 	t.Priority = firstNonEmpty(str(raw["priority"]), "P2")
 	t.Parent = str(raw["parent"])
 	t.Package = str(raw["package"])
-	t.Children = toStringSlice(raw["children"])
+	t.Children = ToStringSlice(raw["children"])
 	// 缺键读成空值：老仓库没有这两个字段，行为必须与改动前一致
 	// （req:task-decomposition#task-decomposition-keys）。
-	t.DependsOn = toStringSlice(raw["depends_on"])
+	t.DependsOn = ToStringSlice(raw["depends_on"])
 	t.DecomposeReason = str(raw["decompose_reason"])
 	return t, nil
 }
@@ -368,7 +368,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		"priority":  t.Priority,
 		"assignee":  t.Assignee,
 		"children":  t.Children,
-		"childDone": countDone(t.Children, statuses),
+		"childDone": CountDone(t.Children, statuses),
 		"dependsOn": t.DependsOn,
 		"createdAt": t.CreatedAt(),
 		// implement.md 勾选进度：有子任务时消费方优先 childDone/children，
@@ -447,7 +447,7 @@ func CountChecklist(md string) (done, total int) {
 	return done, total
 }
 
-func countDone(children []string, statuses map[string]string) int {
+func CountDone(children []string, statuses map[string]string) int {
 	done := 0
 	for _, c := range children {
 		st, ok := statuses[c]
@@ -486,7 +486,7 @@ func ReadContextFile(path string) ([]ContextEntryRow, error) {
 		if line == "" {
 			continue
 		}
-		out = append(out, parseManifestRow(lineNo, line))
+		out = append(out, ParseManifestRow(lineNo, line))
 	}
 	return out, nil
 }
@@ -547,10 +547,10 @@ func countEffectiveRows(rows []ContextEntryRow) int {
 	return n
 }
 
-// parseManifestRow 把 jsonl 的一行（已去空白）分类成条目行 / 种子行 / 坏行。
+// ParseManifestRow 把 jsonl 的一行（已去空白）分类成条目行 / 种子行 / 坏行。
 // ReadContextFile 与 readManifest 共用同一套判据与原因字面量：同一行在「体检」
 // 与「注入」两条路径下必须给出同一种说法，否则手改清单的人会看到两套口径。
-func parseManifestRow(lineNo int, line string) ContextEntryRow {
+func ParseManifestRow(lineNo int, line string) ContextEntryRow {
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(line), &obj); err != nil || obj == nil {
 		// null 之类非对象的合法 JSON 值同样不是清单条目，归到这一支。
@@ -572,20 +572,6 @@ func parseManifestRow(lineNo int, line string) ContextEntryRow {
 	}
 }
 
-func str(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // skippedRawRunes 是坏行原因里保留的原文长度上限：原因要进 validate / doctor 的单行输出，
 // 整行照搬会把真正有用的行号淹没在长文本里。
 const skippedRawRunes = 40
@@ -600,25 +586,25 @@ func skippedRowReason(why, raw string, err error) string {
 	return reason
 }
 
-func toStringSlice(v any) []string {
-	list, ok := v.([]any)
-	if !ok {
-		if ss, ok := v.([]string); ok {
-			return ss
-		}
-		return nil
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		if s, ok := item.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
 // pathExists 报告 p 是否存在（文件或目录皆可）。
 func pathExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// DisplayStatus 返回 list 输出里要显示的状态标签。
+//
+// 一个父任务在自己被直接 start 之前，存储状态会一直停在 planning——
+// 即使它的子任务正在被积极推进。这对扫列表的人来说是个误导性标签，
+// 所以「至少有一个子任务越过了 planning」时改显示 active，
+// 存储的 status 值保持不动（上游 #399 第 3 条）。
+func DisplayStatus(t *TaskInfo, allStatuses map[string]string) string {
+	if t.Status == StatusPlanning && len(t.Children) > 0 {
+		for _, c := range t.Children {
+			if st, ok := allStatuses[c]; ok && st != StatusPlanning {
+				return "active"
+			}
+		}
+	}
+	return t.Status
 }

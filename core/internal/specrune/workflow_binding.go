@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // 仅供短期回执使用。零值表示无可核对的任务。
@@ -40,8 +41,8 @@ func observeWorkflowSession(root, key string) (workflowObservation, error) {
 	if err != nil {
 		return workflowObservation{}, err
 	}
-	task, err := workflowBinding(resolved, key)
-	return workflowObservation{workflowTask: task, before: s}, err
+	ti, err := workflowBinding(resolved, key)
+	return workflowObservation{workflowTask: ti, before: s}, err
 }
 
 // 等锁时最后一条活动可能被裁掉。核对前后同一请求，不能用最后活动的
@@ -109,7 +110,7 @@ func (o workflowObservation) current(w *workflowStore, session string, input Wor
 
 // 旧会话文件必须逐字节同名。任务优先精确查找，目录项拼写不同时
 // 由当前卷确认别名，包括大小写和组合字符差异。
-func workflowEntry(path string, task os.FileInfo) string {
+func workflowEntry(path string, ti os.FileInfo) string {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
 		return ""
@@ -120,10 +121,10 @@ func workflowEntry(path string, task os.FileInfo) string {
 			return base
 		}
 	}
-	if task != nil {
+	if ti != nil {
 		for _, entry := range entries {
 			if entry.IsDir() {
-				if info, err := entry.Info(); err == nil && os.SameFile(info, task) {
+				if info, err := entry.Info(); err == nil && os.SameFile(info, ti) {
 					return entry.Name()
 				}
 			}
@@ -157,7 +158,7 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 		return workflowTask{}, ""
 	}
 	hash := disk.HashValue(id)
-	task := workflowTask{ref: actual, id: hash, instance: hash}
+	ti := workflowTask{ref: actual, id: hash, instance: hash}
 	// 取消、归档可能经由 /var 等别名进入，与窗口读者使用同一真实根。
 	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -174,9 +175,9 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 		if !receiptID.MatchString(instance) {
 			return workflowTask{}, ""
 		}
-		task.instance = disk.HashValue(hash + "/" + instance)
+		ti.instance = disk.HashValue(hash + "/" + instance)
 	}
-	return task, disk.StringValue(data["status"])
+	return ti, disk.StringValue(data["status"])
 }
 
 // 只继承同一会话仍然有效的绑定，读取前与观察路径一样核对物理根目录。
@@ -234,13 +235,13 @@ func workflowFileVersion(path string) string {
 }
 
 // 同一任务捡回后可以再次取消。即使状态又是 canceled，也只能投递本次写入。
-func (task workflowTask) stillCanceled(root string) bool {
-	current, status := workflowTarget(root, task.ref)
-	if current.instance != task.instance || current.ref != task.ref || task.cancelVersion == "" {
+func (t workflowTask) stillCanceled(root string) bool {
+	current, status := workflowTarget(root, t.ref)
+	if current.instance != t.instance || current.ref != t.ref || t.cancelVersion == "" {
 		return false
 	}
-	path := filepath.Join(root, filepath.FromSlash(task.ref), disk.FileTaskJSON)
-	return IsUnboundStatus(status) && workflowFileVersion(path) == task.cancelVersion
+	path := filepath.Join(root, filepath.FromSlash(t.ref), disk.FileTaskJSON)
+	return task.IsUnboundStatus(status) && workflowFileVersion(path) == t.cancelVersion
 }
 
 // 会话归属与任务名称无关。新指针核对写入时的键，旧指针必须能按
@@ -291,30 +292,30 @@ func workflowBinding(root, key string) (workflowTask, error) {
 		}
 		return workflowTask{}, nil
 	}
-	task, status := workflowTarget(root, ref)
-	if id, ok := binding[keyWorkflowTaskHash]; task.id == "" || ok && id != task.id {
+	target, status := workflowTarget(root, ref)
+	if id, ok := binding[keyWorkflowTaskHash]; target.id == "" || ok && id != target.id {
 		return workflowTask{}, errWorkflow
 	}
-	if status == "" || IsUnboundStatus(status) {
+	if status == "" || task.IsUnboundStatus(status) {
 		return workflowTask{}, errWorkflow
 	}
 	// DSH 只读回退键会在新键被移除后再次出现。即使旧文件没有变动，
 	// 也只能证明此刻的任务，不能证明仍是同一次绑定。
 	if fallback {
-		return task, nil
+		return target, nil
 	}
 	if id, ok := binding[keyWorkflowBinding]; ok {
-		task.binding, _ = id.(string)
-		if !receiptID.MatchString(task.binding) {
+		target.binding, _ = id.(string)
+		if !receiptID.MatchString(target.binding) {
 			return workflowTask{}, errWorkflow
 		}
 	} else {
 		// 旧指针只读兼容，以该文件本身辨认连续性。后续显式重复绑定
 		// 会把此标识随指针写入，观察路径不改动会话文件。
-		task.binding = workflowFileVersion(path)
-		if task.binding == "" {
+		target.binding = workflowFileVersion(path)
+		if target.binding == "" {
 			return workflowTask{}, errWorkflow
 		}
 	}
-	return task, nil
+	return target, nil
 }

@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
@@ -391,7 +392,7 @@ func TestTaskDocOnlineSetWritesSectionAndCache(t *testing.T) {
 		t.Fatalf("在线 --set 失败: %v", err)
 	}
 	body := fx.current()
-	if !strings.Contains(body, specrune.DocSectionMarker(specrune.DocPRD)) {
+	if !strings.Contains(body, task.DocSectionMarker(task.DocPRD)) {
 		t.Errorf("远端 body 缺 prd 标记:\n%s", body)
 	}
 	if !strings.Contains(body, "需求正文") || !strings.Contains(body, "初始描述") {
@@ -399,17 +400,17 @@ func TestTaskDocOnlineSetWritesSectionAndCache(t *testing.T) {
 	}
 
 	slug := filepath.Base(taskDir)
-	cached, ok := specrune.ReadCachedBody(root, slug)
+	cached, ok := task.ReadCachedBody(root, slug)
 	if !ok {
 		t.Fatal("写回后应留下正文缓存")
 	}
 	if cached.Source != "github:o/r#5" {
 		t.Errorf("缓存 source = %q", cached.Source)
 	}
-	if cached.Hash != specrune.BodyHash(body) {
+	if cached.Hash != task.BodyHash(body) {
 		t.Errorf("缓存指纹与远端不一致")
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(specrune.TaskDocCacheRel(root, slug)))); err != nil {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(task.TaskDocCacheRel(root, slug)))); err != nil {
 		t.Errorf("缓存文件不存在: %v", err)
 	}
 
@@ -427,7 +428,7 @@ func TestTaskDocRefreshReportsDrift(t *testing.T) {
 	root, app, ref, taskDir := onlineProject(t, fx)
 	slug := filepath.Base(taskDir)
 
-	if err := specrune.WriteCachedBody(root, slug, "初始描述\n", "github:o/r#5"); err != nil {
+	if err := task.WriteCachedBody(root, slug, "初始描述\n", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 	// 远端被人手工改过。
@@ -441,7 +442,7 @@ func TestTaskDocRefreshReportsDrift(t *testing.T) {
 	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "不一致") {
 		t.Errorf("应报出漂移，stderr = %q", app.Stderr.(*strings.Builder).String())
 	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
+	cached, ok := task.ReadCachedBody(root, slug)
 	if !ok || !strings.Contains(cached.Body, "人工改过的正文") {
 		t.Errorf("刷新后缓存没跟上远端: %+v", cached)
 	}
@@ -484,8 +485,8 @@ func TestTrackerAdoptMigratesLocalMarkdown(t *testing.T) {
 		t.Fatalf("adopt 失败: %v", err)
 	}
 	body := fx.current()
-	for _, want := range []string{specrune.DocSectionMarker("prd"), specrune.DocSectionMarker("design"),
-		specrune.DocSectionMarker("implement"), "# 需求", "# 设计", "# 计划"} {
+	for _, want := range []string{task.DocSectionMarker("prd"), task.DocSectionMarker("design"),
+		task.DocSectionMarker("implement"), "# 需求", "# 设计", "# 计划"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("远端 body 缺 %q:\n%s", want, body)
 		}
@@ -495,14 +496,14 @@ func TestTrackerAdoptMigratesLocalMarkdown(t *testing.T) {
 			t.Errorf("%s 应已删除（避免双写）", name)
 		}
 	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
+	cached, ok := task.ReadCachedBody(root, slug)
 	if !ok || !strings.Contains(cached.Body, "# 设计") {
 		t.Errorf("adopt 后缓存没写入: %+v", cached)
 	}
 }
 
 func TestTrackerAdoptRemoveOnlyDeletesLocal(t *testing.T) {
-	fx := newBodyFixture(t, specrune.DocSectionMarker(specrune.DocPRD)+"\n# 需求\n")
+	fx := newBodyFixture(t, task.DocSectionMarker(task.DocPRD)+"\n# 需求\n")
 	_, app, ref, taskDir := onlineProject(t, fx)
 	if err := os.WriteFile(filepath.Join(taskDir, "prd.md"), []byte("# 需求\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -561,20 +562,20 @@ func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
 		if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "任务", Description: "描述", Slug: "hint"})
+		res, err := specrune.CreateTask(root, task.CreateParams{Title: "任务", Description: "描述", Slug: "hint"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if c.state != "" {
-			if err := specrune.SetTaskMeta(res.TaskDir, "tracker_remote_state", c.state); err != nil {
+			if err := task.SetTaskMeta(res.TaskDir, "tracker_remote_state", c.state); err != nil {
 				t.Fatal(err)
 			}
 		}
-		task, err := specrune.LoadTask(res.TaskDir)
+		ti, err := task.LoadTask(res.TaskDir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		hint := remoteStateHint(task)
+		hint := remoteStateHint(ti)
 		if c.want == "" {
 			if hint != "" {
 				t.Errorf("state=%q 不该提醒，得到 %q", c.state, hint)
@@ -592,7 +593,7 @@ func TestRemoteStateHintSilentWhenPRLinked(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "任务", Description: "描述", Slug: "hint-pr"})
+	res, err := specrune.CreateTask(root, task.CreateParams{Title: "任务", Description: "描述", Slug: "hint-pr"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -600,16 +601,16 @@ func TestRemoteStateHintSilentWhenPRLinked(t *testing.T) {
 		"tracker_remote_state": "open",
 		"pr_ref":               "github:o/r#12",
 	} {
-		if err := specrune.SetTaskMeta(res.TaskDir, k, v); err != nil {
+		if err := task.SetTaskMeta(res.TaskDir, k, v); err != nil {
 			t.Fatal(err)
 		}
 	}
-	task, err := specrune.LoadTask(res.TaskDir)
+	ti, err := task.LoadTask(res.TaskDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 有 PR 就靠 PR body 的 Closes 关 issue；收尾又发生在合并之前，此时远端必然还开着。
-	if hint := remoteStateHint(task); hint != "" {
+	if hint := remoteStateHint(ti); hint != "" {
 		t.Errorf("有 pr_ref 时不该提醒 tracker push，得到 %q", hint)
 	}
 }
@@ -639,8 +640,8 @@ func TestTaskShowOnlineShowsCacheAndTracker(t *testing.T) {
 	fx := newBodyFixture(t, "初始描述\n")
 	root, app, ref, taskDir := onlineProject(t, fx)
 	slug := filepath.Base(taskDir)
-	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n需求正文\n"
-	if err := specrune.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
+	body := task.DocSectionMarker(task.DocPRD) + "\n需求正文\n"
+	if err := task.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -674,12 +675,12 @@ func TestTaskShowOnlineReportsDriftWithoutRewriting(t *testing.T) {
 	fx := newBodyFixture(t, "初始描述\n")
 	root, app, ref, taskDir := onlineProject(t, fx)
 	slug := filepath.Base(taskDir)
-	cachedBody := specrune.DocSectionMarker(specrune.DocPRD) + "\n旧需求\n"
-	if err := specrune.WriteCachedBody(root, slug, cachedBody, "github:o/r#5"); err != nil {
+	cachedBody := task.DocSectionMarker(task.DocPRD) + "\n旧需求\n"
+	if err := task.WriteCachedBody(root, slug, cachedBody, "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
-	fx.setBody(specrune.DocSectionMarker(specrune.DocPRD) + "\n新需求\n")
-	before, ok := specrune.ReadCachedBody(root, slug)
+	fx.setBody(task.DocSectionMarker(task.DocPRD) + "\n新需求\n")
+	before, ok := task.ReadCachedBody(root, slug)
 	if !ok {
 		t.Fatal("缓存应存在")
 	}
@@ -692,7 +693,7 @@ func TestTaskShowOnlineReportsDriftWithoutRewriting(t *testing.T) {
 	if !strings.Contains(out, "漂移") || !strings.Contains(out, "prd") {
 		t.Errorf("应报出 prd 分节漂移:\n%s", out)
 	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
+	cached, ok := task.ReadCachedBody(root, slug)
 	if !ok || cached.Body != before.Body {
 		t.Errorf("task show 不该改写缓存，现在是 %q", cached.Body)
 	}
@@ -704,8 +705,8 @@ func TestTaskShowOnlineSurvivesOffline(t *testing.T) {
 	fx := newBodyFixture(t, "初始描述\n")
 	root, app, ref, taskDir := onlineProject(t, fx)
 	slug := filepath.Base(taskDir)
-	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n需求正文\n"
-	if err := specrune.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
+	body := task.DocSectionMarker(task.DocPRD) + "\n需求正文\n"
+	if err := task.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 	fx.srv.Close()
@@ -727,9 +728,9 @@ func TestTaskShowOnlineSurvivesOffline(t *testing.T) {
 // 标题与状态。若 push 把 body 也发出去，一次收尾推送就会把 prd/design/implement
 // 三节换成「描述 + — via SpecRune」——正文没了，而归档提醒恰好把这命令当收尾动作。
 func TestTrackerPushOnlineKeepsIssueBody(t *testing.T) {
-	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n需求正文\n" +
-		specrune.DocSectionMarker(specrune.DocDesign) + "\n设计正文\n" +
-		specrune.DocSectionMarker(specrune.DocImplement) + "\n执行计划\n"
+	body := task.DocSectionMarker(task.DocPRD) + "\n需求正文\n" +
+		task.DocSectionMarker(task.DocDesign) + "\n设计正文\n" +
+		task.DocSectionMarker(task.DocImplement) + "\n执行计划\n"
 	fx := newBodyFixture(t, body)
 	root, app, ref, taskDir := onlineProject(t, fx)
 
@@ -748,11 +749,11 @@ func TestTrackerPushOnlineKeepsIssueBody(t *testing.T) {
 		t.Errorf("planning 任务推到远端的状态 = %q，应为 open", got)
 	}
 	// 响应里的正文顺手落缓存：否则 push 完 `task show` 立刻报缓存缺失。
-	cached, ok := specrune.ReadCachedBody(root, filepath.Base(taskDir))
+	cached, ok := task.ReadCachedBody(root, filepath.Base(taskDir))
 	if !ok {
 		t.Fatal("push 后应有正文缓存")
 	}
-	if cached.Hash != specrune.BodyHash(body) {
+	if cached.Hash != task.BodyHash(body) {
 		t.Errorf("push 后缓存应与远端同指纹: %q", cached.Body)
 	}
 }
@@ -774,13 +775,13 @@ func TestTrackerPushOnlineCreatesIssueWithPRDSection(t *testing.T) {
 		t.Fatalf("push 失败: %v\nstderr=%s", err, app.Stderr.(*strings.Builder).String())
 	}
 	body, _ := (*fx.created)["body"].(string)
-	if !strings.Contains(body, specrune.DocSectionMarker(specrune.DocPRD)) {
+	if !strings.Contains(body, task.DocSectionMarker(task.DocPRD)) {
 		t.Errorf("建号 body 缺 prd 分节:\n%s", body)
 	}
 	if !strings.Contains(body, "## Goal") {
 		t.Errorf("建号 body 应是需求骨架:\n%s", body)
 	}
-	if _, ok := specrune.ReadCachedBody(root, ref); !ok {
+	if _, ok := task.ReadCachedBody(root, ref); !ok {
 		t.Error("建号后应写正文缓存")
 	}
 }
@@ -793,7 +794,7 @@ func TestTrackerPushLocalModeMirrorsMarkdown(t *testing.T) {
 	writeTrackerConfig(t, root, fx.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "local-push-mirror", "planning")
 	// 先关联已存在的 issue #5，让 push 走更新路径（无号码时走建号，body 不同）。
-	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -805,7 +806,7 @@ func TestTrackerPushLocalModeMirrorsMarkdown(t *testing.T) {
 	if !strings.Contains(body, "PRD: `") {
 		t.Errorf("本地模式应把 PRD 相对路径写进 body:\n%s", body)
 	}
-	if _, ok := specrune.ReadCachedBody(root, filepath.Base(taskDir)); ok {
+	if _, ok := task.ReadCachedBody(root, filepath.Base(taskDir)); ok {
 		t.Error("本地模式不该写正文缓存")
 	}
 }

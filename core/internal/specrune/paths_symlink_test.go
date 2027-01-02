@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 // mustSymlink 造一个符号链接；造不出来就跳过并写明原因。
@@ -65,7 +66,7 @@ func TestResolveTaskDirSymlinkedRootPrefixMissingTarget(t *testing.T) {
 	linkRoot := filepath.Join(t.TempDir(), "linked")
 	mustSymlink(t, physical, linkRoot)
 
-	got, err := ResolveTaskDir(".specrune/tasks/10-06-newtask", linkRoot)
+	got, err := task.ResolveTaskDir(".specrune/tasks/10-06-newtask", linkRoot)
 	if err != nil {
 		t.Fatalf("ResolveTaskDir(\".specrune/tasks/10-06-newtask\", %q) err = %v（不存在的目录不得误报成逃逸）", linkRoot, err)
 	}

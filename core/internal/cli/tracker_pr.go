@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
 
@@ -69,7 +69,7 @@ func (a *App) trackerLink(args []string) error {
 		return fmt.Errorf("URL 指向 %s 的 issue，但 config 配置的是 %s——请检查 external_tracker.type 或 URL", platform, cfg.Type)
 	}
 
-	taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+	taskDir, err := task.ResolveTaskDir(taskRef, root)
 	if err != nil {
 		return err
 	}
@@ -82,10 +82,10 @@ func (a *App) trackerLink(args []string) error {
 	}
 
 	rel := tracker.Reference{Platform: platform, Owner: owner, Project: project, Number: number}
-	if err := specrune.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
 		return err
 	}
-	if err := specrune.SetTaskField(taskDir, "pr_url", rawURL); err != nil {
+	if err := task.SetTaskField(taskDir, "pr_url", rawURL); err != nil {
 		return err
 	}
 	if flags.boolFlag("json") {
@@ -121,15 +121,15 @@ func (a *App) trackerPush(args []string) error {
 		return err
 	}
 
-	taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+	taskDir, err := task.ResolveTaskDir(taskRef, root)
 	if err != nil {
 		return err
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		return err
 	}
-	if task == nil {
+	if ti == nil {
 		return fmt.Errorf("找不到任务 %s", taskRef)
 	}
 
@@ -146,7 +146,7 @@ func (a *App) trackerPush(args []string) error {
 		return err
 	}
 
-	meta := task.Meta()
+	meta := ti.Meta()
 	trackerStr, _ := meta["tracker"].(string)
 	online := cfg.IsOnline()
 
@@ -159,17 +159,17 @@ func (a *App) trackerPush(args []string) error {
 
 	if trackerStr == "" || !strings.Contains(trackerStr, "#") {
 		// 无具体 issue（空引用或只有仓级引用）→ 创建新 issue
-		body := taskBody(task, root)
+		body := taskBody(ti, root)
 		if online {
-			body = remoteIssueBody(task.Title, task.Description())
+			body = remoteIssueBody(ti.Title, ti.Description())
 		}
-		remote, err = p.Platform.Create(ctx, tracker.CreateInput{Title: task.Title, Body: body})
+		remote, err = p.Platform.Create(ctx, tracker.CreateInput{Title: ti.Title, Body: body})
 		if err != nil {
 			return fmt.Errorf("创建 issue 失败: %w", err)
 		}
 		sentBody, created = body, true
 		rel = &tracker.Reference{Platform: cfg.Type, Owner: cfg.Owner, Project: cfg.Project, Number: remote.Number}
-		if err := specrune.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
+		if err := task.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
 			return err
 		}
 	} else {
@@ -177,14 +177,14 @@ func (a *App) trackerPush(args []string) error {
 		if err != nil {
 			return fmt.Errorf("meta.tracker 格式错误: %w", err)
 		}
-		state, reason := stateMappingFor(task.Status)
-		in := tracker.UpdateInput{Title: task.Title, State: state, StateReason: reason}
+		state, reason := stateMappingFor(ti.Status)
+		in := tracker.UpdateInput{Title: ti.Title, State: state, StateReason: reason}
 		// 在线模式不传 body：issue body 就是正文权威（prd/design/implement 三节都在
 		// 里面），push 把 body 换成「描述 + — via SpecRune」那一份，等于一次收尾
 		// 推送就把三节正文整份抹掉。本地模式反过来——issue 是 md 的镜像，body
 		// 跟着 md 走（req:external-tracker#tracker-command-surface）。
 		if !online {
-			in.Body = taskBody(task, root)
+			in.Body = taskBody(ti, root)
 		}
 		if cfg.Type == "azure-devops" {
 			// 第一版不做状态同步（System.State 依赖 process）
@@ -198,13 +198,13 @@ func (a *App) trackerPush(args []string) error {
 	}
 
 	if remote.URL != "" {
-		if err := specrune.SetTaskField(taskDir, "pr_url", remote.URL); err != nil {
+		if err := task.SetTaskField(taskDir, "pr_url", remote.URL); err != nil {
 			return err
 		}
 	}
 	// 写远端状态（只读元数据，不改本地 status）
 	if remote.State != "" {
-		if err := specrune.SetTaskMeta(taskDir, "tracker_remote_state", remote.State); err != nil {
+		if err := task.SetTaskMeta(taskDir, "tracker_remote_state", remote.State); err != nil {
 			return err
 		}
 	}
@@ -216,7 +216,7 @@ func (a *App) trackerPush(args []string) error {
 			cachedBody = sentBody
 		}
 		if strings.TrimSpace(cachedBody) != "" {
-			if err := specrune.WriteCachedBody(root, task.DirName, cachedBody, rel.String()); err != nil {
+			if err := task.WriteCachedBody(root, ti.DirName, cachedBody, rel.String()); err != nil {
 				return fmt.Errorf("issue #%d 已同步，但写正文缓存失败: %w", remote.Number, err)
 			}
 		}
@@ -241,18 +241,18 @@ func (a *App) trackerPush(args []string) error {
 // 在线模式的正文权威在 issue 上，新号必须自带 prd 分节，否则补建出来的 issue 在
 // 注入与拆分闸门里都是「空需求」（与 `task create` 建号同一形态）。
 func remoteIssueBody(title, description string) string {
-	return specrune.DocSectionMarker(specrune.DocPRD) + "\n" + disk.DefaultPRDContent(title, description)
+	return task.DocSectionMarker(task.DocPRD) + "\n" + disk.DefaultPRDContent(title, description)
 }
 
 // taskBody 生成本地模式镜像用的 issue body（任务描述 + PRD 仓库相对路径）。
 // 本机绝对路径绝不写进远端 issue。
-func taskBody(task *specrune.TaskInfo, root string) string {
+func taskBody(ti *task.TaskInfo, root string) string {
 	var b strings.Builder
-	if d := task.Description(); d != "" {
+	if d := ti.Description(); d != "" {
 		b.WriteString(d)
 		b.WriteString("\n\n")
 	}
-	if p := task.PRDPath(); p != "" && fileExists(p) {
+	if p := ti.PRDPath(); p != "" && fileExists(p) {
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			rel = p
@@ -282,19 +282,19 @@ func (a *App) trackerPull(args []string) error {
 		return err
 	}
 
-	taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+	taskDir, err := task.ResolveTaskDir(taskRef, root)
 	if err != nil {
 		return err
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		return err
 	}
-	if task == nil {
+	if ti == nil {
 		return fmt.Errorf("找不到任务 %s", taskRef)
 	}
 
-	meta := task.Meta()
+	meta := ti.Meta()
 	trackerStr, _ := meta["tracker"].(string)
 	if trackerStr == "" {
 		return fmt.Errorf("任务没有关联外部 issue（meta.tracker 为空）——先运行 specrune task tracker link")
@@ -324,7 +324,7 @@ func (a *App) trackerPull(args []string) error {
 	if err != nil {
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
-	if err := specrune.SetTaskMeta(taskDir, "tracker_remote_state", remote.State); err != nil {
+	if err := task.SetTaskMeta(taskDir, "tracker_remote_state", remote.State); err != nil {
 		return err
 	}
 	if flags.boolFlag("json") {
@@ -412,12 +412,12 @@ func (a *App) trackerLinkPR(args []string) error {
 		return fmt.Errorf("URL 指向的仓库（%s/%s）与 config 的 external_tracker（%s/%s）不一致——请检查 URL、或先按 URL 修正 external_tracker 段",
 			owner, project, cfg.Owner, cfg.Project)
 	}
-	taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+	taskDir, err := task.ResolveTaskDir(taskRef, root)
 	if err != nil {
 		return err
 	}
 	rel := tracker.Reference{Platform: platform, Owner: owner, Project: project, Number: number}
-	if err := specrune.SetTaskMeta(taskDir, metaPRRef, rel.String()); err != nil {
+	if err := task.SetTaskMeta(taskDir, metaPRRef, rel.String()); err != nil {
 		return err
 	}
 	if flags.boolFlag("json") {
@@ -462,15 +462,15 @@ func (a *App) trackerComment(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := specrune.ResolveTaskDir(taskRef, root)
+	taskDir, err := task.ResolveTaskDir(taskRef, root)
 	if err != nil {
 		return err
 	}
-	task, err := specrune.LoadTask(taskDir)
+	ti, err := task.LoadTask(taskDir)
 	if err != nil {
 		return err
 	}
-	if task == nil {
+	if ti == nil {
 		return fmt.Errorf("找不到任务 %s", taskRef)
 	}
 
@@ -478,7 +478,7 @@ func (a *App) trackerComment(args []string) error {
 	if err != nil {
 		return err
 	}
-	ref, err := a.commentTarget(task, cfg, prNum, prSet, flags.boolFlag("issue"))
+	ref, err := a.commentTarget(ti, cfg, prNum, prSet, flags.boolFlag("issue"))
 	if err != nil {
 		return err
 	}
@@ -545,11 +545,11 @@ func commentPRNumber(flags *argSet) (num int, set bool, err error) {
 //
 // 优先级：显式 --pr > 显式 --issue > meta.pr_ref > meta.tracker。
 // 什么都不缺就是缺关联——报错让你先 link/link-pr/push，而不是默默建个野 issue。
-func (a *App) commentTarget(task *specrune.TaskInfo, cfg *tracker.Config, prNum int, prSet, issueOnly bool) (tracker.CommentRef, error) {
+func (a *App) commentTarget(ti *task.TaskInfo, cfg *tracker.Config, prNum int, prSet, issueOnly bool) (tracker.CommentRef, error) {
 	if prSet {
 		return tracker.CommentRef{Number: prNum, PR: true}, nil
 	}
-	meta := task.Meta()
+	meta := ti.Meta()
 	if !issueOnly {
 		if prRef, _ := meta[metaPRRef].(string); prRef != "" {
 			rel, err := tracker.ParseReference(prRef)

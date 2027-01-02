@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/task"
 )
 
 func writeWorkflowForSync(t *testing.T, content string) string {
@@ -239,7 +240,7 @@ func TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited(t *testing.T) {
 // TestWorkflowSyncTemplateIgnoresEditedNativeBodies：用户改过个别块正文的
 // native 文件仍按 native 补齐，不能因为标题或正文改动误判成其它变体。
 func TestWorkflowSyncTemplateIgnoresEditedNativeBodies(t *testing.T) {
-	edited := replaceBlockBody(t, DefaultWorkflowMD(), StatusPlanning, "My own planning text.")
+	edited := replaceBlockBody(t, DefaultWorkflowMD(), task.StatusPlanning, "My own planning text.")
 	root := writeWorkflowForSync(t, edited)
 	plan, err := PlanWorkflowSync(root)
 	if err != nil {
