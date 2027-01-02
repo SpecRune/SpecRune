@@ -8,6 +8,7 @@ package specrune
 
 import (
 	"regexp"
+	"specrune/internal/session"
 	"strings"
 	"testing"
 )
@@ -46,10 +47,10 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 				"历史注入块将互相认不出，去重约定静默失效（req:subagent-dispatch#subagent-dispatch）",
 				hostSentinel, host.name, m[1])
 		}
-		if m[1] != InjectionSentinel {
+		if m[1] != session.InjectionSentinel {
 			t.Errorf("%s 的哨兵 %q 与 Go 侧 InjectionSentinel %q 不逐字相等——"+
 				"宿主写入的注入块会被当成普通内容再叠一层",
-				host.name, m[1], InjectionSentinel)
+				host.name, m[1], session.InjectionSentinel)
 		}
 	}
 }

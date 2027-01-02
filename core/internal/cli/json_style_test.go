@@ -37,7 +37,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -479,14 +479,14 @@ func jsonDecompose(t *testing.T, app *App, ref string) {
 
 func jsonSnapshot(t *testing.T, root, block string) string {
 	t.Helper()
-	rec := &specrune.SnapshotRecord{
-		Meta: specrune.SnapshotMeta{
-			ID: specrune.NewSnapshotID(), TaskRef: "json-ck", TaskName: "契约任务",
+	rec := &session.SnapshotRecord{
+		Meta: session.SnapshotMeta{
+			ID: session.NewSnapshotID(), TaskRef: "json-ck", TaskName: "契约任务",
 			Agent: "implement", CreatedAt: "2026-10-06T00:00:00Z",
 		},
 		Block: block,
 	}
-	if err := specrune.SaveSnapshot(root, rec); err != nil {
+	if err := session.SaveSnapshot(root, rec); err != nil {
 		t.Fatalf("落快照失败: %v", err)
 	}
 	return rec.Meta.ID

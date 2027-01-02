@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
@@ -219,14 +220,14 @@ func TestArtifactCandidatesFallBackToCache(t *testing.T) {
 	}
 	slug := filepath.Base(res.TaskDir)
 
-	if got := artifactCandidates(root, res.TaskDir); len(got) != 0 {
+	if got := session.ArtifactCandidates(root, res.TaskDir); len(got) != 0 {
 		t.Fatalf("没有缓存时不该有产物候选: %+v", got)
 	}
 	body := task.DocSectionMarker(task.DocPRD) + "\n需求正文\n" + task.DocSectionMarker(task.DocDesign) + "\n设计正文\n"
 	if err := task.WriteCachedBody(root, slug, body, "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	got := artifactCandidates(root, res.TaskDir)
+	got := session.ArtifactCandidates(root, res.TaskDir)
 	if len(got) != 1 {
 		t.Fatalf("在线模式应注入一个缓存块，得到 %+v", got)
 	}
@@ -376,7 +377,7 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 	if err := task.WriteCachedBody(root, slug, task.DocSectionMarker(task.DocPRD)+"\n旧缓存\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range artifactCandidates(root, res.TaskDir) {
+	for _, c := range session.ArtifactCandidates(root, res.TaskDir) {
 		if c.Rel == task.TaskDocCacheRel(root, slug) {
 			t.Error("本地模式不该注入缓存")
 		}
@@ -399,7 +400,7 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 	if err := task.WriteCachedBody(root2, slug2, task.DocSectionMarker(task.DocPRD)+"\n权威\n", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	cands := artifactCandidates(root2, res2.TaskDir)
+	cands := session.ArtifactCandidates(root2, res2.TaskDir)
 	if len(cands) != 1 || cands[0].Rel != task.TaskDocCacheRel(root2, slug2) {
 		t.Errorf("在线模式应只注入缓存块，得到 %+v", cands)
 	}
@@ -457,20 +458,20 @@ func TestTaskHasPRDLooksAtRemoteBody(t *testing.T) {
 // TestCurrentTaskSectionPointsAtRemotePRD：在线模式下那句提示必须给出读正文的命令，
 // 而不是叫人去 cat 一个不存在的 prd.md。
 func TestCurrentTaskSectionPointsAtRemotePRD(t *testing.T) {
-	online := &SessionContext{CurrentTask: &CurrentTask{Name: "12-01-demo", Status: "in_progress", HasPRD: true, Online: true}}
-	lines := strings.Join(appendCurrentTaskSection(nil, online, false), "\n")
+	online := &session.SessionContext{CurrentTask: &session.CurrentTask{Name: "12-01-demo", Status: "in_progress", HasPRD: true, Online: true}}
+	lines := strings.Join(session.AppendCurrentTaskSection(nil, online, false), "\n")
 	if !strings.Contains(lines, "specrune task doc 12-01-demo prd") {
 		t.Errorf("在线模式的提示应给出 task doc 命令，得到:\n%s", lines)
 	}
 
-	missing := &SessionContext{CurrentTask: &CurrentTask{Name: "12-01-demo", Status: "in_progress", Online: true}}
-	lines = strings.Join(appendCurrentTaskSection(nil, missing, false), "\n")
+	missing := &session.SessionContext{CurrentTask: &session.CurrentTask{Name: "12-01-demo", Status: "in_progress", Online: true}}
+	lines = strings.Join(session.AppendCurrentTaskSection(nil, missing, false), "\n")
 	if !strings.Contains(lines, "--refresh") {
 		t.Errorf("缓存缺失时应提示 --refresh，得到:\n%s", lines)
 	}
 
-	local := &SessionContext{CurrentTask: &CurrentTask{Name: "12-01-demo", Status: "in_progress", HasPRD: true}}
-	lines = strings.Join(appendCurrentTaskSection(nil, local, false), "\n")
+	local := &session.SessionContext{CurrentTask: &session.CurrentTask{Name: "12-01-demo", Status: "in_progress", HasPRD: true}}
+	lines = strings.Join(session.AppendCurrentTaskSection(nil, local, false), "\n")
 	if !strings.Contains(lines, "has prd.md") {
 		t.Errorf("本地模式提示应逐字不变，得到:\n%s", lines)
 	}
@@ -560,13 +561,13 @@ func TestInjectionRejectsResidueMarkdownForTrackerTask(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := artifactCandidates(root, taskDir); len(got) == 0 {
+	if got := session.ArtifactCandidates(root, taskDir); len(got) == 0 {
 		t.Fatal("还没关联 issue 的在线任务仍应注入本地 md，得到空")
 	}
 	if err := task.SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
 		t.Fatal(err)
 	}
-	if got := artifactCandidates(root, taskDir); len(got) != 0 {
+	if got := session.ArtifactCandidates(root, taskDir); len(got) != 0 {
 		t.Errorf("缓存缺失时不该注入残留 md，得到 %+v", got)
 	}
 }

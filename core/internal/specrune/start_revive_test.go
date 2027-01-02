@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"specrune/internal/config"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -22,7 +23,7 @@ func myTasksDirs(t *testing.T, root, contextKey string) []string {
 	// SPECRUNE_REPO 会盖过 repoRoot（定位顺序：--repo → 环境变量 → CWD 向上找），
 	// 开发机上恰好设了它就会让用例读到真实仓库。
 	t.Setenv("SPECRUNE_REPO", "")
-	ctx, err := BuildSessionContext(root, contextKey, SessionBuildOptions{SkipGit: true})
+	ctx, err := session.BuildSessionContext(root, contextKey, session.SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
@@ -57,7 +58,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 
 	// 先绑后取消：canceled 会清指针，所以取消后要靠 start 重新绑——这正是
 	// 本任务要成立的那条路径。
-	if err := SetActiveTask(root, res.TaskRef, ResolveOptions{ContextKeyOverride: key}); err != nil {
+	if err := session.SetActiveTask(root, res.TaskRef, session.ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
 	if _, err := SetTaskStatus(root, taskDir, task.StatusCanceled, "方案作废"); err != nil {
@@ -87,11 +88,11 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	//
 	// 10-28 起 volatile 的 ACTIVE / MY TASKS 合并成一段 `## TASKS`，本人任务以
 	// `@me` 标记——断言跟着落到合并后的清单上。
-	ctx, err := BuildSessionContext(root, key, SessionBuildOptions{SkipGit: true})
+	ctx, err := session.BuildSessionContext(root, key, session.SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
-	body := RenderSessionVolatile(ctx, &config.Config{})
+	body := session.RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(body, "## TASKS") {
 		t.Fatalf("渲染面缺 TASKS 段:\n%s", body)
 	}

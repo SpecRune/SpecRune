@@ -23,7 +23,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 )
 
 const dshSessionFileName = "session.v4.jsonl.zstd"
@@ -131,7 +131,7 @@ func dshBuildTurn(role Role, content any) (Turn, bool) {
 // 不剥的话列表里整排都是 `<!-- specrune-hook-injected --> # …`。
 func dshTitleFallback(text string) string {
 	t := strings.TrimSpace(text)
-	if after, ok := specrune.TrimInjectionSentinelPrefix(t); ok {
+	if after, ok := session.TrimInjectionSentinelPrefix(t); ok {
 		t = strings.TrimSpace(after)
 		for line := range strings.SplitSeq(t, "\n") {
 			line = strings.TrimSpace(line)
@@ -174,7 +174,7 @@ func DshListSessions(f Filter) []Session {
 					title = str(data["title"])
 					// 预览以哨兵开头说明它派生自注入消息——此时改用从完整种子文本解析的角色标题。
 					// 用与标题剥离同一个 helper：前缀语义（不是 Contains）。
-					_, titleFromInjection = specrune.TrimInjectionSentinelPrefix(title)
+					_, titleFromInjection = session.TrimInjectionSentinelPrefix(title)
 				}
 			case "user/message":
 				if data != nil && dshUserSourceOK(data) && titleFallback == "" {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 )
 
 // 旧 journal → 逐会话记录的转换测试（req:sessions-memory#journal-to-session-conversion / Phase 3）。
@@ -17,15 +18,15 @@ import (
 //   - 坏块被跳过且出现在报告；
 //   - 重复转换幂等（不新增/不改写）。
 
-func readRecords(t *testing.T, root string) []SessionRecord {
+func readRecords(t *testing.T, root string) []session.SessionRecord {
 	t.Helper()
-	var out []SessionRecord
-	for _, p := range sessionRecordFiles(root) {
+	var out []session.SessionRecord
+	for _, p := range session.SessionRecordFiles(root) {
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec, ok := parseSessionRecord(string(raw))
+		rec, ok := session.ParseSessionRecord(string(raw))
 		if !ok {
 			t.Fatalf("迁移出的记录应可解析: %s", p)
 		}
@@ -66,7 +67,7 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 		t.Fatalf("应移除 2 个源 journal，实际 %v", rep.Removed)
 	}
 
-	after := AllTimelineEntries(root)
+	after := session.AllTimelineEntries(root)
 	if len(after) != len(wantTitles) {
 		t.Fatalf("迁移后应有 %d 条，实际 %d: %+v", len(wantTitles), len(after), after)
 	}
@@ -77,7 +78,7 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 	}
 
 	// RecentTimeline（降序取尾部）与升序列表互为镜像。
-	afterRecent := RecentTimeline(root, 2)
+	afterRecent := session.RecentTimeline(root, 2)
 	if len(afterRecent) != 2 || afterRecent[0].Title != "会话三" || afterRecent[1].Title != "会话二" {
 		t.Fatalf("RecentTimeline 顺序错: %+v", afterRecent)
 	}
@@ -88,7 +89,7 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 		t.Fatalf("应落 3 条记录，实际 %d", len(records))
 	}
 	for _, rec := range records {
-		raw, rerr := os.ReadFile(filepath.Join(SessionRecordsDir(root), rec.ID+".md"))
+		raw, rerr := os.ReadFile(filepath.Join(session.SessionRecordsDir(root), rec.ID+".md"))
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
@@ -125,7 +126,7 @@ func TestLegacyJournalConversionVerbatimBody(t *testing.T) {
 	if rec.LegacySource != legacySourceKey("alice", 1, 0) {
 		t.Fatalf("来源键错: %q", rec.LegacySource)
 	}
-	raw, err := os.ReadFile(filepath.Join(SessionRecordsDir(root), rec.ID+".md"))
+	raw, err := os.ReadFile(filepath.Join(session.SessionRecordsDir(root), rec.ID+".md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestLegacyJournalConversionIdempotent(t *testing.T) {
 	if rep1.Converted != 1 {
 		t.Fatalf("首次应转换 1 条: %+v", rep1)
 	}
-	files1 := sessionRecordFiles(root)
+	files1 := session.SessionRecordFiles(root)
 	first, _ := os.ReadFile(files1[0])
 
 	// 模拟重入：源 journal 重新出现在现场（例如从备份回拷后再跑一次）。
@@ -213,7 +214,7 @@ func TestLegacyJournalConversionIdempotent(t *testing.T) {
 	if rep2.Converted != 0 || rep2.Existing != 1 {
 		t.Fatalf("重复转换应全跳过: %+v", rep2)
 	}
-	files2 := sessionRecordFiles(root)
+	files2 := session.SessionRecordFiles(root)
 	if len(files2) != len(files1) {
 		t.Fatalf("重复转换不应新增记录: %d → %d", len(files1), len(files2))
 	}
@@ -259,7 +260,7 @@ func TestLegacyJournalConversionNoDateSortsFirst(t *testing.T) {
 	if _, err := ConvertLegacyJournals(root); err != nil {
 		t.Fatal(err)
 	}
-	after := AllTimelineEntries(root)
+	after := session.AllTimelineEntries(root)
 	if len(after) != 2 || after[0].Title != "无日期条目" || after[1].Title != "有日期条目" {
 		t.Fatalf("迁移后顺序应保持（无日期在前）: %+v", after)
 	}
@@ -269,7 +270,7 @@ func TestLegacyJournalConversionNoDateSortsFirst(t *testing.T) {
 func TestLegacySourceHexDeterministic(t *testing.T) {
 	a := legacySourceHex("alice", 1, 0)
 	b := legacySourceHex("alice", 1, 0)
-	if a != b || len(a) != sessionRecordIDHexLen {
+	if a != b || len(a) != session.SessionRecordIDHexLen {
 		t.Fatalf("来源 hex 应确定性且 4 位: %q vs %q", a, b)
 	}
 	if legacySourceHex("alice", 1, 1) == a {
@@ -284,11 +285,11 @@ func TestLegacyJournalConversionIDCollisionKeepsExisting(t *testing.T) {
 	// 存量记录：ID 恰为 (alice,1,0) 在 created=2026-10-01T00:00:00Z 下的确定性 ID，
 	// 但不带 legacy_source（模拟一条无关的既有记录占用了该 ID）。
 	collideID := "20261001T000000-" + legacySourceHex("alice", 1, 0)
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: collideID, Created: "2026-10-01T00:00:00Z",
 		Title: "存量记录", Status: "Completed",
 	})
-	existing, err := os.ReadFile(filepath.Join(SessionRecordsDir(root), collideID+".md"))
+	existing, err := os.ReadFile(filepath.Join(session.SessionRecordsDir(root), collideID+".md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +303,7 @@ func TestLegacyJournalConversionIDCollisionKeepsExisting(t *testing.T) {
 	if rep.Converted != 1 {
 		t.Fatalf("应转换 1 条: %+v", rep)
 	}
-	after, err := os.ReadFile(filepath.Join(SessionRecordsDir(root), collideID+".md"))
+	after, err := os.ReadFile(filepath.Join(session.SessionRecordsDir(root), collideID+".md"))
 	if err != nil {
 		t.Fatal(err)
 	}

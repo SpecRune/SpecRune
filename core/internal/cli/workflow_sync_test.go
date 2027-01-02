@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 func writeLegacyWorkflow(t *testing.T, root string) string {
@@ -265,7 +266,7 @@ func TestUpdateForceOverwritesWithoutDuplicateBlocks(t *testing.T) {
 			t.Errorf("%s 开块 %d 处，want 1：\n%s", name, n, got)
 		}
 	}
-	if strings.Contains(got, specrune.WorkflowSyncComment) {
+	if strings.Contains(got, workflow.WorkflowSyncComment) {
 		t.Error("--force 覆盖完整模板后不应再触发 sync 追加")
 	}
 }

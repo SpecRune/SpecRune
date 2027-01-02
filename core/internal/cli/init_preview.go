@@ -558,7 +558,7 @@ func initNextHint(host string, skillsReady bool, initTask string) string {
 	if host != "" {
 		// 技能就绪且没有新同事加入任务（全新或重跑 init）：回到流程本身。
 		// 只给「列模板」，不替人选：init 默认铺的就是 native（
-		// core/internal/specrune/workflowtemplates.go 的 NativeWorkflowID），
+		// core/internal/workflow/workflowtemplates.go 的 NativeWorkflowID），
 		// 建议切到别的模板是需要理由的建议，不是缺省动作。
 		return "specrune workflow --list"
 	}

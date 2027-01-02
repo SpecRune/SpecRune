@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 func TestCodexHookSessionAndTurn(t *testing.T) {
@@ -23,13 +25,13 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskName := createTestTask(t, root)
-	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
+	key := session.ResolveContextKeyFull(session.ResolveOptions{
 		Platform: "codex", PlatformInput: map[string]any{"session_id": "test-codex-session"},
 	})
 	if key != "codex_test-codex-session" {
 		t.Fatalf("会话键不符: %q", key)
 	}
-	if err := specrune.SetActiveTask(root, ".specrune/tasks/does-not-exist", specrune.ResolveOptions{ContextKeyOverride: key}); err == nil {
+	if err := session.SetActiveTask(root, ".specrune/tasks/does-not-exist", session.ResolveOptions{ContextKeyOverride: key}); err == nil {
 		// CanonicalTaskRef must reject a missing task.
 		t.Fatal("不存在的任务不应绑定")
 	}
@@ -103,7 +105,7 @@ func TestCodexHookWorkflowActivity(t *testing.T) {
 	invoke("UserPromptSubmit", "other")
 	app.Cwd = root
 	want := invoke("UserPromptSubmit", "main")
-	window, err := specrune.ReadWorkflowEvents(root, "", 0)
+	window, err := workflow.ReadWorkflowEvents(root, "", 0)
 	if err != nil || len(window.Events) != 1 {
 		t.Fatalf("仅项目内的用户提交应产生一次活动: %+v %v", window, err)
 	}
@@ -310,7 +312,7 @@ type failingCodexWriter struct{}
 func (failingCodexWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestCodexHookDeliveryMetadata(t *testing.T) {
-	result := &specrune.CompileResult{Agent: "implement", TaskRef: ".specrune/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []specrune.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []specrune.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
+	result := &session.CompileResult{Agent: "implement", TaskRef: ".specrune/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []session.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []session.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
 	text := renderCodexCompiledContext(result)
 	for _, want := range []string{"specrune-codex-context", "Role: specrune_implement", "Active task: .specrune/tasks/target", "included=1 truncated=1 dropped=1 warnings=1", "snapshot unavailable", "Truncated: large.md", "Dropped: missing.md", result.Block} {
 		if !strings.Contains(text, want) {
@@ -327,7 +329,7 @@ func TestCodexSubagentContextCarriesRoleSkill(t *testing.T) {
 		{"implement", "specrune-before-dev"},
 		{"check", "specrune-review"},
 	} {
-		text := renderCodexCompiledContext(&specrune.CompileResult{Agent: tc.role})
+		text := renderCodexCompiledContext(&session.CompileResult{Agent: tc.role})
 		if !strings.Contains(text, tc.skill) {
 			t.Errorf("%s 子代理上下文缺技能 %s: %.200s", tc.role, tc.skill, text)
 		}
@@ -341,7 +343,7 @@ func TestCodexSubagentContextCarriesRoleSkill(t *testing.T) {
 			t.Errorf("%s 子代理上下文缺技能文件兜底路径", tc.role)
 		}
 	}
-	research := renderCodexCompiledContext(&specrune.CompileResult{Agent: "research"})
+	research := renderCodexCompiledContext(&session.CompileResult{Agent: "research"})
 	if strings.Contains(research, "specrune-before-dev") || strings.Contains(research, "specrune-review") {
 		t.Errorf("research 不应注入 implement/check 角色技能: %.200s", research)
 	}

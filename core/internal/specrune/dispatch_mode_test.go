@@ -15,6 +15,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func dispatchConfig(entries map[string]any) *config.Config {
@@ -110,22 +111,22 @@ func TestResolveBreadcrumbKeyDispatchMatrix(t *testing.T) {
 		want   string
 	}{
 		{"planning default", task.StatusPlanning, nil, task.StatusPlanning},
-		{"planning research inline", task.StatusPlanning, dispatchConfig(map[string]any{"research": "inline"}), StatusPlanningInline},
+		{"planning research inline", task.StatusPlanning, dispatchConfig(map[string]any{"research": "inline"}), workflow.StatusPlanningInline},
 		{"planning research subagent overrides inline global", task.StatusPlanning,
 			dispatchConfig(map[string]any{"mode": "inline", "research": "subagent"}), task.StatusPlanning},
 		{"in_progress all subagent", task.StatusInProgress, nil, task.StatusInProgress},
-		{"in_progress all inline", task.StatusInProgress, dispatchConfig(map[string]any{"mode": "inline"}), StatusInProgressInline},
+		{"in_progress all inline", task.StatusInProgress, dispatchConfig(map[string]any{"mode": "inline"}), workflow.StatusInProgressInline},
 		{"in_progress implement inline only", task.StatusInProgress,
-			dispatchConfig(map[string]any{"implement": "inline"}), StatusInProgressImplementInline},
+			dispatchConfig(map[string]any{"implement": "inline"}), workflow.StatusInProgressImplementInline},
 		{"in_progress check inline only", task.StatusInProgress,
-			dispatchConfig(map[string]any{"check": "inline"}), StatusInProgressCheckInline},
+			dispatchConfig(map[string]any{"check": "inline"}), workflow.StatusInProgressCheckInline},
 		{"completed ignores dispatch", task.StatusCompleted, dispatchConfig(map[string]any{"mode": "inline"}), task.StatusCompleted},
 		{"canceled ignores dispatch", task.StatusCanceled, dispatchConfig(map[string]any{"mode": "inline"}), task.StatusCanceled},
 		{"legacy codex key does not route", task.StatusInProgress, legacyCodexInlineConfig(), task.StatusInProgress},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := ResolveBreadcrumbKey(c.status, c.cfg); got != c.want {
+			if got := workflow.ResolveBreadcrumbKey(c.status, c.cfg); got != c.want {
 				t.Errorf("ResolveBreadcrumbKey(%q) = %q, want %q", c.status, got, c.want)
 			}
 		})
@@ -135,7 +136,7 @@ func TestResolveBreadcrumbKeyDispatchMatrix(t *testing.T) {
 // TestBreadcrumbDispatchRoutesEveryBlock 走完整渲染：只断言 key 会漏掉
 // 「key 选对了但块没被取到」这类接线错误。
 func TestBreadcrumbDispatchRoutesEveryBlock(t *testing.T) {
-	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
+	_, w := writeSlotWorkflowMD(t, workflow.DefaultWorkflowMD())
 	const taskID = "11-08-dispatch-demo"
 
 	cases := []struct {
@@ -159,7 +160,7 @@ func TestBreadcrumbDispatchRoutesEveryBlock(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{TaskID: taskID, Status: c.status}, c.cfg)
+			crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{TaskID: taskID, Status: c.status}, c.cfg)
 			if !ok {
 				t.Fatal("BuildBreadcrumb 未产出")
 			}
@@ -179,7 +180,7 @@ func TestBreadcrumbDispatchRoutesEveryBlock(t *testing.T) {
 // TestInlineDispatchRoutesAllHosts 钉 AC1：全局 inline 时任何宿主的面包屑
 // 都命中 `*-inline` 块——路由与平台解耦，其余平台不会再落回基础块。
 func TestInlineDispatchRoutesAllHosts(t *testing.T) {
-	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
+	_, w := writeSlotWorkflowMD(t, workflow.DefaultWorkflowMD())
 	inline := dispatchConfig(map[string]any{"mode": "inline"})
 
 	for _, platform := range []string{"pi", "opencode", "codex"} {
@@ -188,7 +189,7 @@ func TestInlineDispatchRoutesAllHosts(t *testing.T) {
 				task.StatusPlanning:   "Phase 1 — Plan (inline mode)",
 				task.StatusInProgress: "no sub-agents",
 			} {
-				crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+				crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 					TaskID: "11-08-dispatch-demo", Status: status, Platform: platform,
 				}, inline)
 				if !ok {
@@ -230,7 +231,7 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := ResolveEffectivePlatform(c.platform, c.status, c.cfg); got != c.want {
+			if got := workflow.ResolveEffectivePlatform(c.platform, c.status, c.cfg); got != c.want {
 				t.Errorf("ResolveEffectivePlatform(%q, %q) = %q, want %q", c.platform, c.status, got, c.want)
 			}
 		})
@@ -243,7 +244,7 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 // 只测 ResolveEffectivePlatform 的返回值不够——FilterPlatform 的选择错了，
 // 返回值照样对，模型拿到的却是另一条分支的正文。
 func TestBuildBreadcrumbFiltersInlinePlatformMarkers(t *testing.T) {
-	w := &Workflow{Text: `[workflow-state:in_progress]
+	w := &workflow.Workflow{Text: `[workflow-state:in_progress]
 [Kimi Code]
 subagent route
 [/Kimi Code]
@@ -254,7 +255,7 @@ inline route
 `}
 
 	t.Run("subagent", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "auto"}))
+		crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "auto"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}
@@ -263,7 +264,7 @@ inline route
 		}
 	})
 	t.Run("inline", func(t *testing.T) {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "inline"}))
+		crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{Status: task.StatusInProgress, Platform: "kimi"}, dispatchConfig(map[string]any{"mode": "inline"}))
 		if !ok {
 			t.Fatal("BuildBreadcrumb 未产出")
 		}
@@ -311,7 +312,7 @@ func TestInitWritesDispatchConfigWithoutLegacyKey(t *testing.T) {
 }
 
 func TestWorkflowTemplateCommentsUseDispatchMode(t *testing.T) {
-	content := DefaultWorkflowMD()
+	content := workflow.DefaultWorkflowMD()
 	if !strings.Contains(content, "dispatch.mode=inline") {
 		t.Error("workflow 模板的 inline 块注释应写 dispatch.mode=inline")
 	}

@@ -11,6 +11,7 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
+	"specrune/internal/workflow"
 )
 
 // 必须恒为 POSIX 相对路径，且与 InitProject 写清单时用的一致——否则 switch 后
@@ -83,7 +84,7 @@ func (a *App) cmdWorkflow(args []string) error {
 		return fmt.Errorf("需要 --template <id>（或 --list 查看可用模板）")
 	}
 
-	tmpl, ok := specrune.ResolveWorkflowTemplate(tmplID)
+	tmpl, ok := workflow.ResolveWorkflowTemplate(tmplID)
 	if !ok {
 		fmt.Fprintln(a.Stderr, "未知的 workflow 模板："+tmplID)
 		a.printWorkflowListing()
@@ -133,7 +134,7 @@ func (a *App) cmdWorkflow(args []string) error {
 		return err
 	}
 
-	if tmpl.ID == specrune.NativeWorkflowID {
+	if tmpl.ID == workflow.NativeWorkflowID {
 		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return err
 		}
@@ -169,7 +170,7 @@ func (a *App) cmdWorkflowDescribe(args []string) error {
 	if !flags.boolFlag("json") || len(flags.positional) != 0 {
 		return usagef("用法: %s", workflowDescribeHelp())
 	}
-	w, err := specrune.LoadWorkflow(a.repoRoot(flags))
+	w, err := workflow.LoadWorkflow(a.repoRoot(flags))
 	if err != nil {
 		return fmt.Errorf("无法读取项目工作流，请检查 workflow.md: %w", err)
 	}
@@ -193,7 +194,7 @@ func (a *App) cmdWorkflowSync(args []string) error {
 	}
 	root := a.repoRootFrom(*repo)
 
-	plan, err := specrune.PlanWorkflowSync(root)
+	plan, err := workflow.PlanWorkflowSync(root)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%s 不存在。先运行 specrune init 或 specrune workflow --template native。",
@@ -227,9 +228,9 @@ func (a *App) cmdWorkflowSync(args []string) error {
 
 // 只在「原本未改动」时刷新：用户改过的 workflow.md 必须继续留在冲突队列，
 // 把它登记成模板内容会让下一次 update 静默覆盖用户正文。
-func applyWorkflowSync(root string) (*specrune.WorkflowSyncPlan, error) {
+func applyWorkflowSync(root string) (*workflow.WorkflowSyncPlan, error) {
 	clean := workflowHashClean(root)
-	applied, err := specrune.ApplyWorkflowSync(root)
+	applied, err := workflow.ApplyWorkflowSync(root)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +277,7 @@ func workflowModified(cwd, path, targetContent string) (bool, string) {
 }
 
 func (a *App) printWorkflowListing() {
-	templates := specrune.ListWorkflowTemplates()
+	templates := workflow.ListWorkflowTemplates()
 	fmt.Fprintln(a.Stdout, "可用 workflow 模板：")
 	for _, t := range templates {
 		fmt.Fprintf(a.Stdout, "  %-38s %s\n", t.ID, t.DisplayName)
@@ -294,7 +295,7 @@ func (a *App) printWorkflowListing() {
 
 // native 永远在首位，也是默认项。
 func (a *App) chooseWorkflowTemplate() string {
-	templates := specrune.WorkflowTemplates()
+	templates := workflow.WorkflowTemplates()
 	items := make([]ui.Option, 0, len(templates))
 	for _, t := range templates {
 		items = append(items, ui.Option{

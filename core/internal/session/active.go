@@ -1,0 +1,922 @@
+// Package session —— 活跃任务解析。
+//
+// 本文件是上游 `.specrune/scripts/common/active_task.py` 的等价实现。
+// 「活跃任务」是这个系统的中枢：逐轮面包屑、子代理上下文、看板高亮都从
+// 它派生。因此这里的每一条分支都对应上游一个真实修过的缺陷，而不是
+// 「顺手加一层容错」。
+//
+// 一条贯穿全文件的设计约束：没有会话身份就没有活跃任务。拿不到身份时不得退化为
+// 「会话目录里只有一个文件，那它就是活跃任务的」——两个窗口并行时会互相认领。
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"specrune/internal/disk"
+	"specrune/internal/task"
+	"specrune/internal/workflow"
+)
+
+const (
+	// SourceSession 表示指针来自当前会话的身份。
+	SourceSession = "session"
+	// SourceNone 表示没有会话身份，因而没有活跃任务。
+	SourceNone = "none"
+
+	// ShellTicketTTLSeconds 是 shell 票据的有效期（秒）。它只负责把钩子刚看到的
+	// 会话身份递给紧随其后的一次工具调用，30 秒足够，又短到不会误伤下一个命令。
+	ShellTicketTTLSeconds = 30
+
+	// ShellTicketDirName 是 shell 票据目录名。
+	ShellTicketDirName = "shell-tickets"
+	// ShellTicketLegacyDirName 是 0.6.13 之前 Cursor 专用的旧目录名，只读不写。
+	ShellTicketLegacyDirName = "cursor-shell"
+)
+
+// TicketBridgedCommands 是会被 shell 票据桥接的会话敏感命令；其余命令要么不碰会话指针，
+// 要么本就接受显式参数。
+//
+// record 指 session record：它的会话 / 平台 / 任务三项全靠会话身份，而 OpenCode 不注入
+// 环境变量、不把会话 id 交给 shell 子进程，票据是它唯一的通道。
+var TicketBridgedCommands = map[string]bool{
+	"start": true, "current": true, "finish": true,
+	"record": true,
+}
+
+// sessionKeys / conversationKeys / transcriptKeys 是平台钩子载荷里
+// 会话标识的候选字段名（同一概念的大小写变体）。
+var (
+	sessionKeys      = []string{"session_id", "sessionId", "sessionID"}
+	conversationKeys = []string{"conversation_id", "conversationId", "conversationID"}
+	transcriptKeys   = []string{"transcript_path", "transcriptPath", "transcript"}
+	// nestedKeys 是载荷里可能再套一层的容器键。
+	nestedKeys = []string{"input", "properties", "event", "hook_input", "hookInput"}
+)
+
+// ActiveTask 是活跃任务的解析结果。
+type ActiveTask struct {
+	// TaskRef 是仓库内相对 POSIX 路径（如 `.specrune/tasks/09-09-x`）；
+	// 无活跃任务时为 ""。
+	TaskRef string
+	// Source 取 SourceSession / SourceNone。
+	Source string
+	// ContextKey 是会话标识；无身份时为 ""。
+	ContextKey string
+	// Stale 表示指针指向的任务目录已不存在。
+	Stale bool
+	// StatusHint 是 task.json 里声明的状态；读不到时为 ""——空串意味着任务记录坏了
+	// （文件缺失 / 非法 JSON / status 为空），面包屑据此走 task_error 分支。
+	StatusHint string
+}
+
+// Describe 返回形如 `session:<key>` 的来源标签（对齐上游输出）。
+func (a ActiveTask) Describe() string {
+	if a.Source == SourceSession && a.ContextKey != "" {
+		return "session:" + a.ContextKey
+	}
+	return a.Source
+}
+
+// HasTask 表示解析结果指向一个任务（可能已 stale）。
+func (a ActiveTask) HasTask() bool { return a.TaskRef != "" }
+
+// BreadcrumbID 返回面包屑首行展示的任务标识：取 task.json 的 `id`，缺失时退化为目录名
+// （唯一在记录坏掉时仍存在的标识）。
+func (a ActiveTask) BreadcrumbID(repoRoot string) string {
+	if a.TaskRef == "" {
+		return ""
+	}
+	base := a.TaskRef
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	if a.Stale {
+		return base
+	}
+	abs, err := disk.ResolveTaskRef(a.TaskRef, repoRoot)
+	if err != nil {
+		return base
+	}
+	if t, lerr := task.LoadTask(abs); lerr == nil && t != nil {
+		if id := strings.TrimSpace(disk.StringValue(t.Raw["id"])); id != "" {
+			return id
+		}
+	}
+	return base
+}
+
+// asDict 只在值是对象时返回它。
+func asDict(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return nil
+}
+
+// lookupString 在载荷里按候选键名找字符串，先查本层所有键再递归进嵌套容器
+// （宿主把同一个字段放在本层或 `input` 下面都可能，本层优先）。
+func lookupString(data map[string]any, keys []string) string {
+	if data == nil {
+		return ""
+	}
+	for _, k := range keys {
+		if v := disk.StringValue(data[k]); v != "" {
+			return v
+		}
+	}
+	for _, nested := range nestedKeys {
+		sub := asDict(data[nested])
+		if sub == nil {
+			continue
+		}
+		if v := lookupString(sub, keys); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// detectPlatform 判定载荷来自哪个平台。判错平台不会报错，只会让指针写进一个没人再读的
+// 文件；所以按证据强弱排序，拿不准就返回 "session"。
+func detectPlatform(data map[string]any, platform string) string {
+	if strings.TrimSpace(platform) != "" {
+		if k := disk.SanitizeKey(platform); k != "" {
+			return k
+		}
+		return "session"
+	}
+	if data != nil {
+		for _, k := range []string{
+			disk.KeySpecrunePlatformPrefixed, disk.KeySpecrunePlatform,
+			disk.KeyPlatform, disk.KeySource,
+		} {
+			if v := disk.StringValue(data[k]); v != "" {
+				if k2 := disk.SanitizeKey(v); k2 != "" {
+					return k2
+				}
+				return "session"
+			}
+		}
+		if disk.StringValue(data["cursor_version"]) != "" {
+			return "cursor"
+		}
+	}
+	return "session"
+}
+
+// ResolveOptions 是一次身份解析的全部输入。
+type ResolveOptions struct {
+	// ContextKeyOverride 直接指定会话标识，跳过全部推断。
+	//
+	// 它是「调用方已经知道身份」的那条路径（扩展侧传入、看板按会话查）。
+	// 有它时不做任何环境或票据查找——不是优化，而是正确性：
+	// 一个已经明确的身份不该被环境里碰巧存在的变量覆盖。
+	ContextKeyOverride string
+	// PlatformInput 是平台的钩子载荷（可为 nil）。
+	PlatformInput map[string]any
+	// Platform 是显式平台名（优先级最高）。
+	Platform string
+	// Env 允许注入环境（测试用）；nil 时读进程环境。
+	Env func(string) string
+	// Cwd 是当前工作目录；空则取 os.Getwd。仅 shell 票据路径需要。
+	Cwd string
+	// AllowEnvironmentContext 为 false 时禁用环境变量与票据两条通道，
+	// 只认显式传入。子代理上下文注入会用这个模式。
+	AllowEnvironmentContext bool
+	// AllowSingleSessionFallback 开启「只有一个会话文件就认领它」的退化路径。
+	//
+	// 默认必须为 false。开启它意味着在多窗口并行时可能认领别人的任务，
+	// 上游用 #549 / #608 / #511 / #415 四个缺陷证明了这一点。
+	AllowSingleSessionFallback bool
+	// TicketCommand 是当前正在执行的 task 子命令（start / current / finish）。
+	// 为空时不做票据查找。
+	TicketCommand string
+	// TicketTaskRef 是 `task start <ref>` 里的 ref，用于票据参数匹配。
+	TicketTaskRef string
+}
+
+func (o ResolveOptions) env() func(string) string {
+	if o.Env != nil {
+		return o.Env
+	}
+	return os.Getenv
+}
+
+// ResolveContextKeyFull 解析当前会话标识，失败时返回空串。
+//
+// 顺序（对齐上游）：
+//
+//  1. SPECRUNE_CONTEXT_ID                 —— 显式覆盖，最可靠
+//  2. 载荷里的 session_id                —— 宿主直接给出
+//  3. 载荷里的 conversation_id
+//  4. 载荷里的 transcript_path
+//  5. 平台原生环境变量                    —— 尽力而为的适配层
+//  6. shell 票据                        —— 钩子留给紧随其后的命令
+//
+// 票据排在最后是有意的：一个真的把身份导出到 shell 的平台，应当压过
+// 一张可能已经过期的票据。
+func ResolveContextKeyFull(o ResolveOptions) string {
+	if k := disk.SanitizeKey(o.ContextKeyOverride); k != "" {
+		return k
+	}
+	env := o.env()
+
+	if o.AllowEnvironmentContext {
+		if v := strings.TrimSpace(env(disk.EnvContextID)); v != "" {
+			if k := disk.SanitizeKey(v); k != "" {
+				return k
+			}
+			return disk.HashValue(v)
+		}
+	}
+
+	data := o.PlatformInput
+	var platformName string
+	if data != nil || strings.TrimSpace(o.Platform) != "" {
+		platformName = detectPlatform(data, o.Platform)
+	} else {
+		platformName = "session"
+	}
+
+	if data != nil {
+		base := platformName
+		if base == "" {
+			base = "session"
+		}
+		if v := lookupString(data, sessionKeys); v != "" {
+			return disk.ContextKeyFor(base, "session", v)
+		}
+		if v := lookupString(data, conversationKeys); v != "" {
+			return disk.ContextKeyFor(base, "conversation", v)
+		}
+		if v := lookupString(data, transcriptKeys); v != "" {
+			return disk.ContextKeyFor(base, "transcript", v)
+		}
+	}
+
+	if o.AllowEnvironmentContext {
+		if k := lookupEnvContextKey(env, platformName); k != "" {
+			return k
+		}
+		if k := lookupShellTicketContextKey(o); k != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+// iterEnvKeys 把一张环境变量表收窄到某个平台，或原样返回。
+//
+// 只有环境阶段的平台名可能带别名（例如 "factory" → "droid"）；表里的
+// 名字是规范名。平台在表里没有条目时返回空——**这是正常情况不是错误**：
+// 没有可靠变量名的平台本就该缺席。
+func iterEnvKeys(table disk.EnvKeyTable, platformName string) disk.EnvKeyTable {
+	if platformName == "" {
+		return table
+	}
+	var out disk.EnvKeyTable
+	for _, e := range table {
+		if e.Platform == platformName {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// envPlatformName 把 env 阶段的平台名归一；"session" 与空都表示「无平台限定」。
+func envPlatformName(platformName string) string {
+	if platformName == "" || platformName == "session" {
+		return ""
+	}
+	if alias, ok := disk.EnvPlatformAliases[platformName]; ok {
+		return alias
+	}
+	return platformName
+}
+
+// lookupEnvContextKey 依次在会话 / 对话 / transcript 三张表里找环境变量。
+//
+// 注意上下文键用的是**表里的平台名**（`e.Platform`），不是传入的平台名，
+// 使归一后的平台名与钩子路径写出同一个运行时文件名。
+func lookupEnvContextKey(env func(string) string, platformName string) string {
+	scoped := envPlatformName(platformName)
+
+	for _, e := range iterEnvKeys(disk.EnvSessionKeys, scoped) {
+		for _, k := range e.Keys {
+			if v := strings.TrimSpace(env(k)); v != "" {
+				return disk.ContextKeyFor(e.Platform, "session", v)
+			}
+		}
+	}
+	for _, e := range iterEnvKeys(disk.EnvConversationKeys, scoped) {
+		for _, k := range e.Keys {
+			if v := strings.TrimSpace(env(k)); v != "" {
+				return disk.ContextKeyFor(e.Platform, "conversation", v)
+			}
+		}
+	}
+	for _, e := range iterEnvKeys(disk.EnvTranscriptKeys, scoped) {
+		for _, k := range e.Keys {
+			if v := strings.TrimSpace(env(k)); v != "" {
+				return disk.ContextKeyFor(e.Platform, "transcript", v)
+			}
+		}
+	}
+	return ""
+}
+
+// ShellTicketDirs 返回票据目录（现行 + 旧版）。
+func ShellTicketDirs(repoRoot string) []string {
+	runtimeDir := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirRuntime)
+	return []string{
+		filepath.Join(runtimeDir, ShellTicketDirName),
+		filepath.Join(runtimeDir, ShellTicketLegacyDirName),
+	}
+}
+
+// lookupShellTicketContextKey 从一张短命票据里解析会话身份。
+//
+// 这个机制存在的理由是实测结论：**没有任何被调研的平台会把会话 id
+// 导出到 shell 子进程**，但每一个支持钩子的平台都会把它交给钩子。于是
+// 紧邻 shell 命令之前触发的那次钩子写一张票据，命令侧再读回来。
+//
+// 一张票据只有在「新鲜 + 属于本仓库 + 匹配当前正在执行的 task 子命令」
+// 三条同时成立时才算数；而且必须**恰好只有一个**匹配的上下文键。
+// 两个并行窗口因此会一起退化，而不是其中一个继承另一个的指针。
+func lookupShellTicketContextKey(o ResolveOptions) string {
+	if o.TicketCommand == "" || !TicketBridgedCommands[o.TicketCommand] {
+		return ""
+	}
+	cwd := o.Cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	root := disk.FindRepoRoot(cwd)
+	if root == "" {
+		return ""
+	}
+	// 找得到 repo 但目录里没有 .specrune/ 时 FindRepoRoot 会返回起点，
+	// 那种情况下票据目录不会存在，下面的 ReadDir 自然返回空。
+	now := float64(time.Now().UnixNano()) / 1e9
+
+	candidates := map[string]struct{}{}
+	for _, dir := range ShellTicketDirs(root) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			if key := matchingTicketContextKey(filepath.Join(dir, e.Name()), root, now, o); key != "" {
+				candidates[key] = struct{}{}
+			}
+		}
+	}
+	if len(candidates) != 1 {
+		return ""
+	}
+	for k := range candidates {
+		return k
+	}
+	return ""
+}
+
+// matchingTicketContextKey 判定一张票据是否可用，可用时返回它的上下文键。
+//
+// 票据上的 `platform` 字段只是调试信息，**不参与判定**：上游在这里
+// 栽过——按平台过滤让这个桥接对除 Cursor 之外的所有平台都不可见。
+func matchingTicketContextKey(path, repoRoot string, now float64, o ResolveOptions) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil {
+		return ""
+	}
+
+	// 过期即删。过期判定有两个来源：显式的 expires_at_epoch，
+	// 以及 created_at_epoch + TTL。前者更明确，优先。
+	expired := false
+	if exp, ok := numValue(data[disk.KeyExpiresAt]); ok && exp < now {
+		expired = true
+	} else if created, ok2 := numValue(data[disk.KeyCreatedAt]); ok2 {
+		if now-created > ShellTicketTTLSeconds {
+			expired = true
+		}
+	}
+	if expired {
+		_ = os.Remove(path)
+		return ""
+	}
+
+	// cwd 落在仓库外 → 拒绝。cwd 缺失视为通过（老票据没有这个字段）。
+	if cwd := disk.StringValue(data[disk.KeyCwd]); cwd != "" {
+		if !PathWithin(cwd, repoRoot) {
+			return ""
+		}
+	}
+
+	if !ticketMatchesArgs(data, repoRoot, o) {
+		return ""
+	}
+	return disk.StringValue(data[disk.KeyContextKey])
+}
+
+func numValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// PathWithin 判定 path 是否位于 root 之内，**解析符号链接**。
+//
+// 与 `within`（词法、不解析）是两种语义，不是重复实现：`.specrune` 可能是
+// 指向仓库外的符号链接（上游 #567），这类判定必须比真实位置。
+//
+// 「解析」这一步由 `resolveForContainment` 承担，**顺序契约（Abs 先于 Eval）
+// 写在那里**——这里不要为了「少一次 Clean」把它内联回来。
+func PathWithin(path, root string) bool {
+	return disk.Within(disk.ResolveForContainment(path), disk.ResolveForContainment(root))
+}
+
+// ticketMatchesArgs 判定票据是否为「当前正在执行的这条命令」而写。
+//
+// 上游读 `sys.argv` 做这件事；本实现把命令名与任务引用放进解析选项，
+// 语义相同但可测：`task start <ref>` 还要求 ref 指向同一个目录，
+// 因为「票据是为 start A 写的」不能用来满足 `start B`。
+func ticketMatchesArgs(data map[string]any, repoRoot string, o ResolveOptions) bool {
+	subs := data[disk.KeySubcommands]
+	list, ok := subs.([]any)
+	if !ok {
+		return false
+	}
+	want := o.TicketCommand
+	for _, item := range list {
+		m := asDict(item)
+		if m == nil {
+			continue
+		}
+		if disk.StringValue(m["name"]) != want {
+			continue
+		}
+		if want != "start" {
+			return true
+		}
+		return task.RefsMatch(disk.StringValue(m["task_ref"]), o.TicketTaskRef, repoRoot)
+	}
+	return false
+}
+
+// readSessionCompat 读会话绑定，带旧键回退（10-31 键归一判例）：裸 uuid 键
+// miss 时回退查 dsh_session-<同名> ——disk.SanitizeKey 剥 session- 前缀后，归一
+// 前落盘的存量绑定（文件名带前缀）不迁移也能命中。回退只读：写路径一律写
+// 新键，旧文件在下次绑定时自然被新键取代。
+func readSessionCompat(repoRoot, contextKey string) map[string]any {
+	if ctx := readSessionBinding(disk.SessionPath(repoRoot, contextKey)); ctx != nil {
+		return ctx
+	}
+	if legacy, ok := strings.CutPrefix(contextKey, "dsh_"); ok {
+		return readSessionBinding(disk.SessionPath(repoRoot, "dsh_session-"+legacy))
+	}
+	return nil
+}
+
+// 取消、归档和重命名要处理磁盘上的原引用，包括暂时不可见的版本。
+func ReadSessionRaw(path string) map[string]any {
+	data, _ := disk.ReadJSONMap(path)
+	return data
+}
+
+func readSessionBinding(path string) map[string]any {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil {
+		return nil
+	}
+	// 可选的变更记录损坏不影响手动命令。只排除精确核对到的版本。
+	if pending, _ := workflow.SessionPending(path, raw); pending {
+		// 保留对象，避免 DSH 误将待确认的现代指针当成不存在而读回旧绑定。
+		delete(data, disk.KeyCurrentTask)
+		delete(data, disk.KeyCurrentRun)
+	}
+	return data
+}
+
+// WriteSessionRaw 原子写入会话文件。
+//
+// 必须走 temp+rename：直接截断写入时，一次崩溃会留下一个「读起来像
+// 没有活跃任务」的半截文件——而它实际上是「任务丢了」。
+func WriteSessionRaw(path string, data map[string]any) bool {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false
+	}
+	raw, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return false
+	}
+	// 会话文件也归宿主换行那一组：
+	// 内容是 `json.dumps(..., indent=2, ensure_ascii=False)` 再补一个换行。
+	return disk.WriteTextHostNewline(path, string(raw)+"\n", 0o644) == nil
+}
+
+func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
+	data := o.PlatformInput
+	if data == nil {
+		data = map[string]any{}
+	}
+	platformName := detectPlatform(data, o.Platform)
+	if platformName == "session" && contextKey != "" {
+		prefix := contextKey
+		if before, _, ok := strings.Cut(contextKey, "_"); ok {
+			prefix = before
+		}
+		if disk.KnownPlatforms[prefix] {
+			platformName = prefix
+		}
+	}
+	meta := map[string]any{
+		disk.KeyPlatform:   platformName,
+		disk.KeyLastSeenAt: utcNow(),
+	}
+	for _, group := range [][]string{sessionKeys, conversationKeys, transcriptKeys} {
+		for _, k := range group {
+			if v := lookupString(data, []string{k}); v != "" {
+				meta[k] = v
+			}
+		}
+	}
+	return meta
+}
+
+// SetActiveTask 把任务绑定到当前会话。
+//
+// 绑定必须显式：拿不到会话身份就返回错误，绝不回退到「推断」。
+func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
+	record, err := BindActiveTask(repoRoot, taskRef, o)
+	if err == nil {
+		record()
+	}
+	return err
+}
+
+// start 捡回任务时先写指针，再更新 canceled 状态。等状态写完才投递，
+// 仍只认本次实际写入的绑定。
+func BindActiveTask(repoRoot, taskRef string, o ResolveOptions) (func(), error) {
+	canonical, err := task.CanonicalTaskRef(taskRef, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !o.AllowEnvironmentContext && !hasExplicitIdentity(o) {
+		return nil, errNoSessionIdentity
+	}
+	contextKey := ResolveContextKeyFull(o)
+	if contextKey == "" {
+		return nil, errNoSessionIdentity
+	}
+
+	ctx := readSessionCompat(repoRoot, contextKey)
+	if ctx == nil {
+		ctx = map[string]any{}
+	}
+	maps.Copy(ctx, sessionMetadata(o, contextKey))
+	ctx[disk.KeyCurrentTask] = canonical
+	expected := workflow.StartBinding(repoRoot, contextKey, canonical, ctx)
+	if _, ok := ctx[disk.KeyCurrentRun]; !ok {
+		ctx[disk.KeyCurrentRun] = nil
+	}
+	// 写一律走新键路径（回退只读——旧文件下次绑定时被新键取代）。
+	if !WriteSessionRaw(disk.SessionPath(repoRoot, contextKey), ctx) {
+		return nil, fmt.Errorf("写入会话文件失败: %s", disk.SessionPath(repoRoot, contextKey))
+	}
+	return func() { workflow.RecordWorkflowTask(repoRoot, contextKey, expected, "bind") }, nil
+}
+
+// hasExplicitIdentity 报告调用方是否显式给出了会话身份。
+//
+// 显式 contextKey 本身就是身份：CLI 侧已经按三通道解析完成（--context-key /
+// SPECRUNE_CONTEXT_ID / 票据，见 ResolveSessionFor），经 IPC 原样传入。守卫
+// 此前只认 Platform/PlatformInput，裸终端按错误提示设了 SPECRUNE_CONTEXT_ID
+// 仍被拒——提示与行为自相矛盾，也与 req:architecture#data-contract「会话身份三通道」的第一、二通道
+// 相悖。守卫要拦的是「什么显式输入都没有、想靠推断蒙混」的调用，不是
+// 已经拿到键的调用。
+func hasExplicitIdentity(o ResolveOptions) bool {
+	if strings.TrimSpace(o.ContextKeyOverride) != "" {
+		return true
+	}
+	return strings.TrimSpace(o.Platform) != "" || o.PlatformInput != nil
+}
+
+var errNoSessionIdentity = fmt.Errorf("无法确定会话身份，无法绑定活跃任务。\n" +
+	"  会话身份来自：扩展侧显式传入 / " + disk.EnvContextID + " / 平台原生会话环境变量。\n" +
+	"  这里不做推断：没有身份就没有活跃任务——" +
+	"「会话目录里只有一个文件，那它就是活跃的」会产生跨窗口误认领。")
+
+// ErrNoSessionIdentity 供调用方判定错误类别。
+func ErrNoSessionIdentity() error { return errNoSessionIdentity }
+
+// ClearTaskFromSessions 删除所有指向该任务的会话文件，返回删除数量。
+//
+// 是**删除文件**而不是清掉文件里的键：会话文件的存在本身就是「这个会话
+// 还有个活跃任务」的载体，留一个空壳只会让 `current` 的输出更难解释。
+func ClearTaskFromSessions(repoRoot, taskRef string) int {
+	target, err := task.CanonicalTaskRef(taskRef, repoRoot)
+	if err != nil {
+		target = disk.NormalizeTaskRef(taskRef)
+	}
+	if target == "" {
+		return 0
+	}
+	dir := disk.SessionsDir(repoRoot)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	cleared := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		ctx := ReadSessionRaw(path)
+		if ctx == nil {
+			continue
+		}
+		current := disk.StringValue(ctx[disk.KeyCurrentTask])
+		if current == "" {
+			continue
+		}
+		currentRef, cerr := task.CanonicalTaskRef(current, repoRoot)
+		if cerr != nil {
+			currentRef = disk.NormalizeTaskRef(current)
+		}
+		if currentRef != target {
+			continue
+		}
+		if err := os.Remove(path); err == nil {
+			cleared++
+		}
+	}
+	return cleared
+}
+
+// RepointTaskInSessions 把指向旧路径的会话指针改指到新路径。
+//
+// rename 是唯一一个任务「换个名字继续活着」的生命周期步骤，所以这里
+// 不能像 archive 那样清指针——用户会静默失去活跃任务，还得重新 start
+// 一次才能恢复上下文注入。改指保持了会话在重命名前后都有效。
+func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
+	// 这里**不能**用 CanonicalTaskRef：调用方是在目录已经移走之后才来
+	// 改指针的，而 canonical 化要求目录存在——它会恰好在我们最需要的那
+	// 个引用上返回错误。
+	target := task.RelativeTaskRef(oldRef, repoRoot)
+	replacement := task.RelativeTaskRef(newRef, repoRoot)
+	if target == "" || replacement == "" {
+		return 0
+	}
+	dir := disk.SessionsDir(repoRoot)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+
+	moved := 0
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		ctx := ReadSessionRaw(path)
+		if ctx == nil {
+			continue
+		}
+		current := disk.StringValue(ctx[disk.KeyCurrentTask])
+		if current == "" {
+			continue
+		}
+		currentRef, cerr := task.CanonicalTaskRef(current, repoRoot)
+		if cerr != nil {
+			currentRef = task.RelativeTaskRef(current, repoRoot)
+		}
+		if currentRef != target {
+			continue
+		}
+		ctx[disk.KeyCurrentTask] = replacement
+		if WriteSessionRaw(path, ctx) {
+			moved++
+		}
+	}
+	return moved
+}
+
+// ErrNoTaskRecord 表示会话指针存在但任务记录读不出来（task_error）。
+var ErrNoTaskRecord = fmt.Errorf("活跃任务记录不可读")
+
+// ResolveActiveTaskFull 解析活跃任务——**只从会话运行时状态解析**。
+//
+// 若上下文键解析失败，返回 SourceNone，而不是从会话文件数量去推断
+// 归属（那正是 #549 / #608 / #511 / #415 的成因）。
+//
+// stale 的会话任务会**照原样返回并标记 stale**，不会退化成「没有任务」：
+// 这两种状态对用户意味着完全不同的动作——前者要修指针，后者要建任务。
+func ResolveActiveTaskFull(repoRoot string, o ResolveOptions) ActiveTask {
+	contextKey := ResolveContextKeyFull(o)
+	if contextKey != "" {
+		ctx := readSessionCompat(repoRoot, contextKey)
+		if ctx != nil {
+			if a := activeFromRef(disk.StringValue(ctx[disk.KeyCurrentTask]), repoRoot, SourceSession, contextKey); a != nil {
+				a.StatusHint = taskStatusHint(*a, repoRoot)
+				return *a
+			}
+		}
+	}
+	return ActiveTask{Source: SourceNone, ContextKey: contextKey}
+}
+
+// activeFromRef 由引用构造 ActiveTask；引用为空时返回 nil。
+func activeFromRef(taskRef, repoRoot, sourceType, contextKey string) *ActiveTask {
+	if taskRef == "" {
+		return nil
+	}
+	resolved, err := disk.ResolveTaskRef(taskRef, repoRoot)
+	stale := err != nil
+	if !stale {
+		if info, serr := os.Stat(resolved); serr != nil || !info.IsDir() {
+			stale = true
+		}
+	}
+	return &ActiveTask{
+		TaskRef:    disk.NormalizeTaskRef(taskRef),
+		Source:     sourceType,
+		ContextKey: contextKey,
+		Stale:      stale,
+	}
+}
+
+// taskStatusHint 读出任务自身声明的状态。
+//
+// 返回空串有三种含义，且都指向同一个动作「去修 task.json」：
+// 文件不存在、JSON 非法、status 缺失或为空。调用方据此走 task_error
+// 面包屑，而不是把它误报成「没有任务」。
+func taskStatusHint(a ActiveTask, repoRoot string) string {
+	if a.Stale || a.TaskRef == "" {
+		return ""
+	}
+	abs, err := disk.ResolveTaskRef(a.TaskRef, repoRoot)
+	if err != nil {
+		return ""
+	}
+	t, err := task.LoadTask(abs)
+	if err != nil || t == nil {
+		return ""
+	}
+	return strings.TrimSpace(t.Status)
+}
+
+// ResolveActiveTask 按一个已知的会话标识解析活跃任务。
+//
+// 「已知标识」是调用方最常见的形态：钩子已经把身份解析过一次，看板按
+// 会话名精确查询，测试直接指定。所以这里走 ContextKeyOverride，
+// 不再做二次推断——一个已经明确的身份不该被环境里碰巧存在的变量覆盖。
+func ResolveActiveTask(repoRoot, contextKey string) ActiveTask {
+	return ResolveActiveTaskFull(repoRoot, ResolveOptions{
+		ContextKeyOverride:      contextKey,
+		AllowEnvironmentContext: false,
+	})
+}
+
+// ContextKeyParams 是解析会话标识的输入（简版入口）。
+type ContextKeyParams struct {
+	// Explicit 由扩展侧直接给出（最可靠，优先使用）
+	Explicit string
+	// Platform 是平台标识，如 "pi" / "codex" / "dsh"
+	Platform string
+	// Env 允许注入自定义环境（测试用）；为 nil 时读进程环境
+	Env func(string) string
+}
+
+// ListSessions 列出所有会话文件，供看板展示。
+func ListSessions(repoRoot string) []map[string]any {
+	entries, err := os.ReadDir(disk.SessionsDir(repoRoot))
+	if err != nil {
+		return nil
+	}
+	var out []map[string]any
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		key := strings.TrimSuffix(e.Name(), ".json")
+		ctx := readSessionBinding(filepath.Join(disk.SessionsDir(repoRoot), e.Name()))
+		out = append(out, map[string]any{
+			"contextKey": key,
+			"platform":   disk.StringValue(ctx[disk.KeyPlatform]),
+			"taskRef":    disk.NormalizeTaskRef(disk.StringValue(ctx[disk.KeyCurrentTask])),
+			"lastSeenAt": disk.StringValue(ctx[disk.KeyLastSeenAt]),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return fmt.Sprint(out[i]["lastSeenAt"]) > fmt.Sprint(out[j]["lastSeenAt"])
+	})
+	return out
+}
+
+// utcNow 返回秒精度 UTC 时间戳，格式与上游一致。
+func utcNow() string {
+	return time.Now().UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
+}
+
+// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（req:codex-host#codex-session-injection）。
+func ResolveSession(explicitContextKey string) (platform, contextKey string, err error) {
+	return ResolveSessionFor(ResolveOptions{ContextKeyOverride: explicitContextKey})
+}
+
+// ResolveSessionFor 在检查环境身份后允许无环境身份的 CLI 查询既有 shell 票据。
+// 显式参数及 SPECRUNE_CONTEXT_ID 优先；仅无显式覆盖时检查原生身份冲突。
+// 冲突必须在票据查找（可能清理过期文件）之前返回。
+// Hook / 插件显式载荷使用 ResolveContextKeyFull，不经过此 CLI 边界。
+func ResolveSessionFor(o ResolveOptions) (platform, contextKey string, err error) {
+	if disk.SanitizeKey(o.ContextKeyOverride) == "" && strings.TrimSpace(o.env()(disk.EnvContextID)) == "" {
+		if err := checkSessionEnvironment(o.env()); err != nil {
+			return "", "", err
+		}
+	}
+	o.AllowEnvironmentContext = true
+	contextKey = ResolveContextKeyFull(o)
+	if p := disk.PlatformFromContextKey(contextKey); p != "" {
+		return p, contextKey, nil
+	}
+	return disk.DetectPlatform(), contextKey, nil
+}
+
+// checkSessionEnvironment 比较规范化后的最终键，而不是变量值或平台目录。
+// 同一个变量可能有多个平台映射（例如 Factory 的别名）；沿用其首个映射，
+// 同平台别名变量则分别检查，避免旧顺序静默隐藏冲突。
+func checkSessionEnvironment(env func(string) string) error {
+	keys := make(map[string]bool)
+	seen := make(map[string]bool)
+	platformKinds := make(map[string]string)
+	var sources []string
+	add := func(name, key string) {
+		keys[key] = true
+		sources = append(sources, name+"="+key)
+	}
+	for _, group := range []struct {
+		table disk.EnvKeyTable
+		kind  string
+	}{
+		{disk.EnvSessionKeys, "session"},
+		{disk.EnvConversationKeys, "conversation"},
+		{disk.EnvTranscriptKeys, "transcript"},
+	} {
+		for _, entry := range group.table {
+			platform := entry.Platform
+			if alias, ok := disk.ContextKeyPlatformAliases[platform]; ok {
+				platform = alias
+			}
+			// 同宿主保留 session > conversation > transcript 的降级语义。
+			if kind := platformKinds[platform]; kind != "" && kind != group.kind {
+				continue
+			}
+			for _, name := range entry.Keys {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				if v := strings.TrimSpace(env(name)); v != "" {
+					platformKinds[platform] = group.kind
+					add(name, disk.ContextKeyFor(entry.Platform, group.kind, v))
+				}
+			}
+		}
+	}
+	if len(keys) > 1 {
+		return fmt.Errorf("会话身份冲突：%s。请清理继承的会话环境变量，或显式传入 --context-key <key>", strings.Join(sources, ", "))
+	}
+	return nil
+}

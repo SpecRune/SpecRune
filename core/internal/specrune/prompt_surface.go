@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"specrune/internal/disk"
+	"specrune/internal/workflow"
 )
 
 // PromptSurface 汇总面向模型的提示面体量，供 doctor 报告与减法评估使用。
@@ -49,13 +50,13 @@ func BuildPromptSurface(repoRoot string) *PromptSurface {
 }
 
 func breadcrumbSurface(repoRoot string) BreadcrumbSurface {
-	w, err := LoadWorkflow(repoRoot)
+	w, err := workflow.LoadWorkflow(repoRoot)
 	if err != nil {
 		return BreadcrumbSurface{}
 	}
 	var out BreadcrumbSurface
 	seen := map[string]bool{}
-	for _, blk := range findStateBlocks(w.Text) {
+	for _, blk := range workflow.FindStateBlocks(w.Text) {
 		if seen[blk.Name] {
 			continue
 		}

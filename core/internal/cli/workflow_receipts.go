@@ -9,7 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 // 回执中的身份和结果不能由后一个同名或大小写不同的字段覆盖。
@@ -68,12 +68,12 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 		var req struct {
 			RepoRoot   string `json:"repoRoot"`
 			ContextKey string `json:"contextKey"`
-			specrune.WorkflowInput
+			workflow.WorkflowInput
 		}
 		if err := decode(&req, &req.RepoRoot); err != nil {
 			return err
 		}
-		return specrune.RecordWorkflowEvent(root, req.ContextKey, req.WorkflowInput)
+		return workflow.RecordWorkflowEvent(root, req.ContextKey, req.WorkflowInput)
 	}
 	var req struct {
 		RepoRoot string `json:"repoRoot"`
@@ -81,11 +81,11 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 		Epoch    string `json:"epoch"`
 		After    uint64 `json:"after"`
 	}
-	req.Schema = specrune.WorkflowSchema
+	req.Schema = workflow.WorkflowSchema
 	if err := decode(&req, &req.RepoRoot); err != nil {
 		return err
 	}
-	window, err := specrune.ReadWorkflowWindow(root, req.Epoch, req.After, req.Schema)
+	window, err := workflow.ReadWorkflowWindow(root, req.Epoch, req.After, req.Schema)
 	if err != nil {
 		return err
 	}

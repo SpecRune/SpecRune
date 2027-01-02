@@ -16,7 +16,9 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 // taskSlotBlock 是「块名 → 该块里必须逐字保留的槽位行」的一张表。
@@ -111,7 +113,7 @@ func tddSlotBlocks() []taskSlotBlock {
 // 刻意把 root 一起返回而不是让调用方从 w.Path 反推：那条路要么少一层
 // Dir（落在 .specrune/ 上）要么多一层（跑到临时目录的父目录上），而本文件
 // 有一处要拿 root 建真任务——错了就是「用例看着绿、其实在别处建了仓库」。
-func writeSlotWorkflowMD(t *testing.T, content string) (string, *Workflow) {
+func writeSlotWorkflowMD(t *testing.T, content string) (string, *workflow.Workflow) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
@@ -121,7 +123,7 @@ func writeSlotWorkflowMD(t *testing.T, content string) (string, *Workflow) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}
-	w, err := LoadWorkflow(root)
+	w, err := workflow.LoadWorkflow(root)
 	if err != nil {
 		t.Fatalf("LoadWorkflow: %v", err)
 	}
@@ -143,8 +145,8 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 		blocks  []taskSlotBlock
 		want    int
 	}{
-		{"native", DefaultWorkflowMD(), nativeSlotBlocks(), 8},
-		{"tdd", tddWorkflowMD(), tddSlotBlocks(), 6},
+		{"native", workflow.DefaultWorkflowMD(), nativeSlotBlocks(), 8},
+		{"tdd", workflow.TDDWorkflowMD(), tddSlotBlocks(), 6},
 		{"安装副本", installedWorkflowMD(t), nativeSlotBlocks(), 8},
 	}
 	for _, c := range copies {
@@ -189,8 +191,8 @@ func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 		content string
 		blocks  []taskSlotBlock
 	}{
-		{"native", DefaultWorkflowMD(), nativeSlotBlocks()},
-		{"tdd", tddWorkflowMD(), tddSlotBlocks()},
+		{"native", workflow.DefaultWorkflowMD(), nativeSlotBlocks()},
+		{"tdd", workflow.TDDWorkflowMD(), tddSlotBlocks()},
 	}
 	for _, c := range copies {
 		t.Run(c.name, func(t *testing.T) {
@@ -199,7 +201,7 @@ func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 				// 变体块靠 dispatch 配置路由得到，所以这一行的 cfg 不是
 				// 可有可无的装饰。platform 留空：块选择已与宿主无关。
 				t.Run(b.name, func(t *testing.T) {
-					crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+					crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 						TaskID: taskID,
 						Status: b.status,
 					}, b.config)
@@ -241,9 +243,9 @@ func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 // 不静默跳过」（workflow.go 的 genericBreadcrumbBody 同款）。留着槽位让它自己
 // 显形，用户看得见「这个块没填上」并去修 workflow.md。
 func TestBreadcrumbKeepsSlotWhenTaskIDEmpty(t *testing.T) {
-	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
+	_, w := writeSlotWorkflowMD(t, workflow.DefaultWorkflowMD())
 
-	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+	crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 		TaskID: "",
 		Status: task.StatusInProgress,
 	}, nil)
@@ -280,7 +282,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 	const key = "ws-slot-e2e"
 	const slug = "slote2e"
 
-	root, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
+	root, w := writeSlotWorkflowMD(t, workflow.DefaultWorkflowMD())
 
 	res, err := CreateTask(root, task.CreateParams{
 		Title:       "槽位填值端到端",
@@ -292,7 +294,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := SetActiveTask(root, res.TaskRef, ResolveOptions{ContextKeyOverride: key}); err != nil {
+	if err := session.SetActiveTask(root, res.TaskRef, session.ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
 	taskDir := filepath.Join(root, filepath.FromSlash(res.TaskRef))
@@ -300,8 +302,8 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 		t.Fatalf("置 in_progress: %v", err)
 	}
 
-	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
-	status := DeriveWorkflowStatus(active)
+	active := session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key})
+	status := session.DeriveWorkflowStatus(active)
 	if status != task.StatusInProgress {
 		t.Fatalf("前置不成立：workflow status = %q, want in_progress", status)
 	}
@@ -316,7 +318,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 		t.Fatalf("前置不成立：BreadcrumbID 与 TaskRef 同为 %q，本用例失去判别力", taskID)
 	}
 
-	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+	crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 		TaskID: active.BreadcrumbID(root),
 		Status: status,
 	}, nil)
@@ -344,12 +346,12 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 // 首行本来就带 `Task: <id> (<status>)`（req:breadcrumb-task-placeholder#breadcrumb-task-placeholder 明确接受这处与首行的冗余），
 // 所以逐字基准里必须把它算进去；TaskID 是否落进**正文**由下面单独断言。
 func TestSlotlessBlocksRenderUnchanged(t *testing.T) {
-	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())
+	_, w := writeSlotWorkflowMD(t, workflow.DefaultWorkflowMD())
 	const taskID = "10-05-slot-demo"
 
-	for _, status := range []string{StatusNoTask, StatusDelegated} {
+	for _, status := range []string{workflow.StatusNoTask, workflow.StatusDelegated} {
 		t.Run(status, func(t *testing.T) {
-			crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+			crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 				TaskID: taskID,
 				Status: status,
 			}, nil)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -86,19 +87,19 @@ func TestArchiveMonthIsNotPersisted(t *testing.T) {
 // 看板按这些键直读，键名一改它就静默显示空数据，而全套测试仍绿。
 func TestSnapshotDiskKeys(t *testing.T) {
 	root := t.TempDir()
-	err := SaveSnapshot(root, &SnapshotRecord{
-		Meta: SnapshotMeta{ID: "s1", Kind: "session", RepoRoot: root, TaskRef: "t", TaskName: "t",
+	err := session.SaveSnapshot(root, &session.SnapshotRecord{
+		Meta: session.SnapshotMeta{ID: "s1", Kind: "session", RepoRoot: root, TaskRef: "t", TaskName: "t",
 			Agent: "check", ContextKey: "k", CreatedAt: "c", Bytes: 3, EntryCount: 1, DroppedCount: 1, Stable: true, Hash: "h"},
 		Block: "b", Warnings: []string{"w"}, Limits: map[string]int{"maxEntries": 1},
 	})
 	if err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
-	rec, err := disk.ReadJSONMap(filepath.Join(snapshotsDir(root), "s1.json"))
+	rec, err := disk.ReadJSONMap(filepath.Join(session.SnapshotsDir(root), "s1.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx, err := disk.ReadJSONMap(filepath.Join(snapshotsDir(root), "index.json"))
+	idx, err := disk.ReadJSONMap(filepath.Join(session.SnapshotsDir(root), "index.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestSnapshotDiskKeys(t *testing.T) {
 // <UTC 时刻>-<6 位十六进制>，字典序即时间序；换成本地时间，跨时区的机器各写各的。
 func TestNewSnapshotIDIsUTCTimestampPrefixed(t *testing.T) {
 	before := time.Now().Add(-2 * time.Minute).UTC()
-	id := NewSnapshotID()
+	id := session.NewSnapshotID()
 	after := time.Now().Add(2 * time.Minute).UTC()
 	prefix, suffix, ok := strings.Cut(id, "-")
 	if !ok {
@@ -179,7 +180,7 @@ func TestAppendContextEntryWritesCanonicalKeys(t *testing.T) {
 // 会得到不同文件名，文件名序不再是时间序。
 func TestGenerateSessionRecordIDUsesUTCInstant(t *testing.T) {
 	now := time.Date(2026, 10, 8, 1, 30, 45, 0, time.FixedZone("UTC+8", 8*3600)) // UTC 是前一天 17:30:45
-	if id := generateSessionRecordID(now, func(string) bool { return false }); !strings.HasPrefix(id, "20261007T173045-") {
+	if id := session.GenerateSessionRecordID(now, func(string) bool { return false }); !strings.HasPrefix(id, "20261007T173045-") {
 		t.Fatalf("ID 应取 UTC 时刻 20261007T173045，实际 %q", id)
 	}
 }

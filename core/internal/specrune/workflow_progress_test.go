@@ -12,6 +12,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func TestWorkflowReceiptDefinition(t *testing.T) {
@@ -29,9 +30,9 @@ func TestWorkflowReceiptDefinition(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := writeProjectWorkflow(t, tc.text)
 			wfGuide(t, root, wfPi, tc.step)()
-			err := RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp, Step: tc.step})
+			err := workflow.RecordWorkflowEvent(root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp, Step: tc.step})
 			if tc.step == longID {
-				def, derr := (&Workflow{Text: tc.text}).Definition()
+				def, derr := (&workflow.Workflow{Text: tc.text}).Definition()
 				if derr != nil || len(def.Steps) != 1 || def.Steps[0].ID != longID || err == nil || !strings.HasPrefix(err.Error(), "workflow_step_too_long:") {
 					t.Fatalf("long step must remain discoverable, receipt must explain the limit: %v, %v", derr, err)
 				}
@@ -47,7 +48,7 @@ func TestWorkflowReceiptDefinition(t *testing.T) {
 const wfFanOut = "Mode: fan-out (requirements, engineering)\nLensCandidate: requirements green\nLensCandidate: engineering green\n"
 
 func TestWorkflowReceiptFanOut(t *testing.T) {
-	for _, tc := range []struct{ step, text string }{{"2.2", DefaultWorkflowMD()}, {"2.4", tddWorkflowMD()}} {
+	for _, tc := range []struct{ step, text string }{{"2.2", workflow.DefaultWorkflowMD()}, {"2.4", workflow.TDDWorkflowMD()}} {
 		t.Run(tc.step, func(t *testing.T) {
 			root := t.TempDir()
 			ledger := filepath.Join(wfFixture(t, root), "review.md")
@@ -56,7 +57,7 @@ func TestWorkflowReceiptFanOut(t *testing.T) {
 			body := ""
 			for i, verdict := range []string{"red", "red", "green"} {
 				op := fmt.Sprintf("%032x", i+1)
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Action: "review", Step: tc.step, Operation: op})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Action: "review", Step: tc.step, Operation: op})
 				fields := "Operation: " + op + "\n"
 				switch i {
 				case 1:
@@ -66,7 +67,7 @@ func TestWorkflowReceiptFanOut(t *testing.T) {
 				}
 				body += fmt.Sprintf("### Round %d\nReviewer: specrune-check\n%sCandidate: %s\nVerdict: %s\nNew: none\nVerified: none\n", i+1, fields, verdict, verdict)
 				writeFile(t, ledger, body)
-				end := WorkflowInput{Kind: "end", Operation: op, Outcome: "succeeded"}
+				end := workflow.WorkflowInput{Kind: "end", Operation: op, Outcome: "succeeded"}
 				wfRecord(t, root, wfPi, end)
 				wfRecord(t, root, wfPi, end)
 				w := wfRead(t, root)
@@ -94,7 +95,7 @@ func TestWorkflowReceiptFanOutRejectsConflicts(t *testing.T) {
 		head + op + wfFanOut + strings.Replace(result, "Verdict: green", "Verdict: red", 1),
 		finding + head + op + wfFanOut + result,
 	} {
-		if _, _, ok := workflowReview([]byte(body), reviewBaseline{Digest: disk.HashValue("")}, wfOp); ok {
+		if _, _, ok := workflow.ParseReview([]byte(body), workflow.ReviewBaseline{Digest: disk.HashValue("")}, wfOp); ok {
 			t.Fatalf("invalid fan-out accepted: %s", body)
 		}
 	}
@@ -103,16 +104,16 @@ func TestWorkflowReceiptFanOutRejectsConflicts(t *testing.T) {
 // 使用另一会话的真实活动填满窗口。批量写入避免每个场景做 256 次磁盘同步。
 func wfDisplace(t *testing.T, root string) {
 	t.Helper()
-	wfBusy(t, root, eventLimit)
+	wfBusy(t, root, workflow.EventLimit)
 }
 
 func wfBusy(t *testing.T, root string, count int) {
 	t.Helper()
-	wfRecord(t, root, "pi_busy", WorkflowInput{Kind: "active"})
-	if err := updateWorkflow(root, func(_ string, s *workflowStore, now time.Time) error {
+	wfRecord(t, root, "pi_busy", workflow.WorkflowInput{Kind: "active"})
+	if err := workflow.UpdateWorkflow(root, func(_ string, s *workflow.Store, now time.Time) error {
 		active := s.Events[len(s.Events)-1]
 		for range count - 1 {
-			s.add(active)
+			s.Add(active)
 		}
 		return nil
 	}); err != nil {
@@ -124,38 +125,38 @@ func TestWorkflowReceiptDisplaced(t *testing.T) {
 	root := t.TempDir()
 	ledger := filepath.Join(wfFixture(t, root), "review.md")
 	wfBind(t, root, wfPi, wfTask)
-	begin := WorkflowInput{Kind: "begin", Action: "review", Operation: wfOp, Step: "4.7"}
+	begin := workflow.WorkflowInput{Kind: "begin", Action: "review", Operation: wfOp, Step: "4.7"}
 	wfRecord(t, root, wfPi, begin)
-	before, err := ReadWorkflowWindow(root, "", 0, 2)
+	before, err := workflow.ReadWorkflowWindow(root, "", 0, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := before.Events[1]
 	wfDisplace(t, root)
-	wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
+	wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
 	wfRecord(t, root, wfPi, begin)
 	wfBind(t, root, wfOC, wfTask)
-	if RecordWorkflowEvent(root, wfOC, begin) == nil {
+	if workflow.RecordWorkflowEvent(root, wfOC, begin) == nil {
 		t.Error("accepted duplicate review after eviction")
 	}
 	begin.Operation = strings.Repeat("e", 32)
-	if RecordWorkflowEvent(root, wfOC, begin) == nil {
+	if workflow.RecordWorkflowEvent(root, wfOC, begin) == nil {
 		t.Error("accepted simultaneous review after eviction")
 	}
 	writeFile(t, ledger, "### Round 1\nReviewer: specrune-check\nOperation: "+wfOp+"\nCandidate: green\nVerdict: green\n")
 	writeFile(t, filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD), "#### 4.7 Publish\n")
-	end := WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
+	end := workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
 	wfRecord(t, root, wfPi, end)
 	wfRecord(t, root, wfPi, end)
-	w, err := ReadWorkflowWindow(root, before.Epoch, before.Seq, 2)
+	w, err := workflow.ReadWorkflowWindow(root, before.Epoch, before.Seq, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !w.Reset || len(w.Events) != eventLimit || w.Seq != before.Seq+eventLimit+4 || w.WorkflowRevision == before.WorkflowRevision {
+	if !w.Reset || len(w.Events) != workflow.EventLimit || w.Seq != before.Seq+workflow.EventLimit+4 || w.WorkflowRevision == before.WorkflowRevision {
 		t.Fatalf("unexpected window after eviction: reset=%t, seq=%d", w.Reset, w.Seq)
 	}
-	for _, e := range w.Events[eventLimit-2:] {
-		if e.BeginSeq != start.Seq || !start.sameAttempt(e.WorkflowEvent) || e.Kind == "review" && e.Verdict != "green" ||
+	for _, e := range w.Events[workflow.EventLimit-2:] {
+		if e.BeginSeq != start.Seq || !start.SameAttempt(e.WorkflowEvent) || e.Kind == "review" && e.Verdict != "green" ||
 			e.WorkflowRevision == "" || e.WorkflowRevision != before.WorkflowRevision {
 			t.Errorf("wrong pair: %+v", e)
 		}
@@ -171,25 +172,25 @@ func TestWorkflowReceiptDisplacedTool(t *testing.T) {
 				if tc != "unbound" {
 					wfBind(t, root, wfPi, wfTask)
 				}
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp})
 				start := wfRead(t, root)
 				wfDisplace(t, root)
 				switch tc {
 				case "normal":
-					wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
+					wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
 				case "unbound":
 					wfBind(t, root, wfPi, wfTask)
 				case "stop":
-					wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
+					wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "stop"})
 					w := wfRead(t, root)
 					if e := w.Events[len(w.Events)-1]; e.Kind != "stop" || e.Run != start.Events[0].Run {
 						t.Errorf("unpaired stop: %+v", e)
 					}
-					wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
+					wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
 				case "revoke":
 					op := strings.Repeat("b", 32)
-					wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: op})
-					wfRecord(t, root, wfPi, WorkflowInput{Kind: "end", Operation: op, Outcome: "revoked"})
+					wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: op})
+					wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: op, Outcome: "revoked"})
 				case "cancel":
 					if _, err := SetTaskStatus(root, dir, task.StatusCanceled, ""); err != nil {
 						t.Fatal(err)
@@ -208,15 +209,15 @@ func TestWorkflowReceiptDisplacedTool(t *testing.T) {
 					wfBind(t, root, wfPi, "02-04-other")
 					wfBind(t, root, wfPi, wfTask)
 				case "expired":
-					time.Sleep(operationTTL)
+					time.Sleep(workflow.OperationTTL)
 				}
-				err := RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"})
+				err := workflow.RecordWorkflowEvent(root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"})
 				if tc == "normal" || tc == "unbound" {
 					if err != nil {
 						t.Fatal(err)
 					}
 					w := wfRead(t, root)
-					if end := w.Events[len(w.Events)-1]; end.BeginSeq != start.Seq || !start.Events[start.Seq-1].sameAttempt(end) {
+					if end := w.Events[len(w.Events)-1]; end.BeginSeq != start.Seq || !start.Events[start.Seq-1].SameAttempt(end) {
 						t.Errorf("changed scope: %+v", end)
 					}
 				} else if err == nil {
@@ -233,12 +234,12 @@ func TestWorkflowReceiptDisplacedRetry(t *testing.T) {
 			root := t.TempDir()
 			dir := wfFixture(t, root)
 			wfBind(t, root, wfPi, wfTask)
-			begin := WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2", Action: "review"}
+			begin := workflow.WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2", Action: "review"}
 			wfRecord(t, root, wfPi, begin)
 			wfDisplace(t, root)
 			switch tc {
 			case "stop":
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "stop"})
 			case "cancel":
 				if _, err := SetTaskStatus(root, dir, task.StatusCanceled, ""); err != nil {
 					t.Fatal(err)
@@ -252,22 +253,22 @@ func TestWorkflowReceiptDisplacedRetry(t *testing.T) {
 				wfBind(t, root, wfPi, wfTask)
 			case "revoked":
 				op := strings.Repeat("c", 32)
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: op})
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "end", Operation: op, Outcome: "revoked"})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: op})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: op, Outcome: "revoked"})
 			}
 			wfBind(t, root, wfOC, wfTask)
 			for _, key := range []string{wfPi, wfOC} {
-				if RecordWorkflowEvent(root, key, begin) == nil {
+				if workflow.RecordWorkflowEvent(root, key, begin) == nil {
 					t.Errorf("old review number accepted by %s", key)
 				}
 			}
-			if RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}) == nil {
+			if workflow.RecordWorkflowEvent(root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}) == nil {
 				t.Error("late result accepted")
 			}
 			begin.Operation = strings.Repeat("f", 32)
 			wfRecord(t, root, wfPi, begin)
 			writeFile(t, filepath.Join(dir, "review.md"), "### Round 1\nReviewer: specrune-check\nOperation: "+begin.Operation+"\nCandidate: green\nVerdict: green\n")
-			wfRecord(t, root, wfPi, WorkflowInput{Kind: "end", Operation: begin.Operation, Outcome: "succeeded"})
+			wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: begin.Operation, Outcome: "succeeded"})
 			w := wfRead(t, root)
 			if e := w.Events[len(w.Events)-1]; e.Verdict != "green" || e.Operation != begin.Operation {
 				t.Errorf("fresh review missing: %+v", e)
@@ -282,12 +283,12 @@ func TestWorkflowReceiptLostEvidence(t *testing.T) {
 			root := t.TempDir()
 			wfFixture(t, root)
 			wfBind(t, root, wfPi, wfTask)
-			wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2"})
+			wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2"})
 			if tc == "displaced" {
 				wfDisplace(t, root)
 			}
-			path := workflowPath(root)
-			aux := filepath.Join(filepath.Dir(path), workflowProgressFile)
+			path := workflow.StorePath(root)
+			aux := filepath.Join(filepath.Dir(path), workflow.ProgressFile)
 			if raw := readFile(t, path); strings.Contains(raw, "workflowRevision") || strings.Contains(raw, "pending") {
 				t.Fatal("v1 store contains progress metadata")
 			}
@@ -302,11 +303,11 @@ func TestWorkflowReceiptLostEvidence(t *testing.T) {
 				// 仍为合法 v1，工作树、epoch 与序号全未变，但原字节不同。
 				writeFile(t, path, readFile(t, path)+"\n")
 			}
-			err := RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"})
+			err := workflow.RecordWorkflowEvent(root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"})
 			if (err != nil) != (tc == "displaced") {
 				t.Fatalf("wrong fallback: %v", err)
 			}
-			w, err := ReadWorkflowWindow(root, "", 0, 2)
+			w, err := workflow.ReadWorkflowWindow(root, "", 0, 2)
 			if err != nil || w.WorkflowRevision == "" {
 				t.Fatalf("lost current definition: %v", err)
 			}
@@ -324,13 +325,13 @@ func TestWorkflowReceiptEvidenceBounds(t *testing.T) {
 		root := t.TempDir()
 		wfFixture(t, root)
 		wfBind(t, root, wfPi, wfTask)
-		wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2"})
-		if err := updateWorkflow(root, func(_ string, s *workflowStore, now time.Time) error {
+		wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp, Step: "2.2"})
+		if err := workflow.UpdateWorkflow(root, func(_ string, s *workflow.Store, now time.Time) error {
 			e := s.Events[1]
-			for i := range 2 * eventLimit {
+			for i := range 2 * workflow.EventLimit {
 				e.Operation = fmt.Sprintf("%032x", i+1)
-				s.setRevision(s.Seq+1, s.progress.Revisions[e.Seq])
-				s.add(e)
+				s.SetRevision(s.Seq+1, s.ProgressEvidence().Revisions[e.Seq])
+				s.Add(e)
 			}
 			return nil
 		}); err != nil {
@@ -338,27 +339,27 @@ func TestWorkflowReceiptEvidenceBounds(t *testing.T) {
 		}
 		check := func(pending, reserved, versions int) {
 			t.Helper()
-			raw := readFile(t, filepath.Join(filepath.Dir(workflowPath(root)), workflowProgressFile))
-			var p workflowEvidence
+			raw := readFile(t, filepath.Join(filepath.Dir(workflow.StorePath(root)), workflow.ProgressFile))
+			var p workflow.Evidence
 			if err := json.Unmarshal([]byte(raw), &p); err != nil {
 				t.Fatal(err)
 			}
-			if len(p.Pending) != pending || len(p.Reserved) != reserved || len(p.Revisions) != versions || len(raw) > receiptLimit ||
+			if len(p.Pending) != pending || len(p.Reserved) != reserved || len(p.Revisions) != versions || len(raw) > workflow.ReceiptLimit ||
 				strings.Contains(raw, wfPi) || strings.Contains(raw, "### custom") || strings.Contains(raw, root) {
 				t.Fatalf("unexpected evidence: pending=%d, reserved=%d, revisions=%d, bytes=%d", len(p.Pending), len(p.Reserved), len(p.Revisions), len(raw))
 			}
 		}
-		check(eventLimit, 0, 2*eventLimit)
-		if RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "failed"}) == nil {
+		check(workflow.EventLimit, 0, 2*workflow.EventLimit)
+		if workflow.RecordWorkflowEvent(root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "failed"}) == nil {
 			t.Fatal("oldest survived capacity")
 		}
-		wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
-		check(0, eventLimit, eventLimit-1)
-		time.Sleep(operationTTL)
-		wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
-		check(0, 0, eventLimit-2)
-		time.Sleep(eventTTL)
-		wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
+		wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "stop"})
+		check(0, workflow.EventLimit, workflow.EventLimit-1)
+		time.Sleep(workflow.OperationTTL)
+		wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
+		check(0, 0, workflow.EventLimit-2)
+		time.Sleep(workflow.EventTTL)
+		wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
 		check(0, 0, 0)
 	})
 }
@@ -367,13 +368,13 @@ func TestWorkflowReceiptDisplacedDuringDelivery(t *testing.T) {
 	root := t.TempDir()
 	wfFixture(t, root)
 	wfBind(t, root, wfPi, wfTask)
-	wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp})
-	expected, err := observeWorkflowSession(root, wfPi)
+	wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp})
+	expected, err := workflow.ObserveWorkflowSession(root, wfPi)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wfDisplace(t, root)
-	if err := writeWorkflow(root, wfPi, "host", expected, WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "failed"}, nil); err != nil {
+	if err := workflow.WriteWorkflow(root, wfPi, "host", expected, workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "failed"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -387,45 +388,45 @@ func TestWorkflowReceiptClippedActivity(t *testing.T) {
 			root := t.TempDir()
 			ledger := filepath.Join(wfFixture(t, root), "review.md")
 			if tc.unbound {
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: wfOp})
 			}
 			wfBind(t, root, wfPi, wfTask)
 			if !tc.unbound {
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Action: "review", Operation: wfOp, Step: "2.2"})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Action: "review", Operation: wfOp, Step: "2.2"})
 			}
-			wfRecord(t, root, wfPi, WorkflowInput{Kind: "active"})
-			wfBusy(t, root, eventLimit-1)
-			observed, err := observeWorkflowSession(root, wfPi)
-			if err != nil || observed.before.First != 3 {
+			wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "active"})
+			wfBusy(t, root, workflow.EventLimit-1)
+			observed, err := workflow.ObserveWorkflowSession(root, wfPi)
+			if err != nil || observed.Before.First != 3 {
 				t.Fatalf("expected only activity in window: %v", err)
 			}
-			wfRecord(t, root, "pi_busy", WorkflowInput{Kind: "active"})
-			end := WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
-			stop := WorkflowInput{Kind: "stop"}
+			wfRecord(t, root, "pi_busy", workflow.WorkflowInput{Kind: "active"})
+			end := workflow.WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
+			stop := workflow.WorkflowInput{Kind: "stop"}
 			if tc.kind == "rebind" {
 				writeTaskForDecompose(t, root, "02-04-other", "two", nil)
 				wfBind(t, root, wfPi, "02-04-other")
 				wfBind(t, root, wfPi, wfTask)
 				fresh := strings.Repeat("d", 32)
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: fresh})
-				if !tc.unbound && writeWorkflow(root, wfPi, "host", observed, end, nil) == nil {
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "begin", Operation: fresh})
+				if !tc.unbound && workflow.WriteWorkflow(root, wfPi, "host", observed, end, nil) == nil {
 					t.Error("late end crossed binding")
 				}
-				if writeWorkflow(root, wfPi, "host", observed, stop, nil) == nil {
+				if workflow.WriteWorkflow(root, wfPi, "host", observed, stop, nil) == nil {
 					t.Error("late stop crossed binding")
 				}
-				wfRecord(t, root, wfPi, WorkflowInput{Kind: "end", Operation: fresh, Outcome: "succeeded"})
+				wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "end", Operation: fresh, Outcome: "succeeded"})
 				return
 			}
 			writeFile(t, ledger, "### Round 1\nReviewer: specrune-check\nOperation: "+wfOp+"\nCandidate: green\nVerdict: green\n")
 			if tc.kind == "stop" {
-				if err := writeWorkflow(root, wfPi, "host", observed, stop, nil); err != nil {
+				if err := workflow.WriteWorkflow(root, wfPi, "host", observed, stop, nil); err != nil {
 					t.Errorf("stop rejected: %v", err)
 				}
-				if RecordWorkflowEvent(root, wfPi, end) == nil {
+				if workflow.RecordWorkflowEvent(root, wfPi, end) == nil {
 					t.Error("accepted result after stop")
 				}
-			} else if err := writeWorkflow(root, wfPi, "host", observed, end, nil); err != nil {
+			} else if err := workflow.WriteWorkflow(root, wfPi, "host", observed, end, nil); err != nil {
 				t.Errorf("end rejected: %v", err)
 			}
 			w := wfRead(t, root)
@@ -446,25 +447,25 @@ func TestWorkflowReceiptReservedReviewRename(t *testing.T) {
 	root := t.TempDir()
 	wfFixture(t, root)
 	wfBind(t, root, wfPi, wfTask)
-	begin := WorkflowInput{Kind: "begin", Action: "review", Step: "2.2", Operation: wfOp}
+	begin := workflow.WorkflowInput{Kind: "begin", Action: "review", Step: "2.2", Operation: wfOp}
 	wfRecord(t, root, wfPi, begin)
 	original := wfRead(t, root).Events[1].Generation
-	wfRecord(t, root, wfPi, WorkflowInput{Kind: "stop"})
-	wfBusy(t, root, eventLimit+1)
+	wfRecord(t, root, wfPi, workflow.WorkflowInput{Kind: "stop"})
+	wfBusy(t, root, workflow.EventLimit+1)
 	moved, err := RenameTask(root, task.RenameParams{Ref: wfTask, NewSlug: "moved"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wfBind(t, root, wfOC, moved.NewName)
-	if RecordWorkflowEvent(root, wfOC, begin) == nil {
-		t.Fatalf("accepted old review after rename, original generation %s, current %s", original, wfRead(t, root).Events[eventLimit-1].Generation)
+	if workflow.RecordWorkflowEvent(root, wfOC, begin) == nil {
+		t.Fatalf("accepted old review after rename, original generation %s, current %s", original, wfRead(t, root).Events[workflow.EventLimit-1].Generation)
 	}
 	writeTaskForDecompose(t, root, "02-04-other", "two", nil)
 	wfBind(t, root, "pi_other", "02-04-other")
 	wfRecord(t, root, "pi_other", begin)
 	begin.Operation = strings.Repeat("e", 32)
 	wfRecord(t, root, wfOC, begin)
-	if e := wfRead(t, root).Events[eventLimit-1]; e.Generation != original {
+	if e := wfRead(t, root).Events[workflow.EventLimit-1]; e.Generation != original {
 		t.Errorf("changed generation: %+v", e)
 	}
 }

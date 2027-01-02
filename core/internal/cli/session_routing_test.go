@@ -8,6 +8,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
@@ -48,7 +49,7 @@ func TestCLICodexAutomaticSession(t *testing.T) {
 		if code != 0 || !strings.Contains(out, taskName) {
 			t.Fatalf("%v: code=%d out=%s stderr=%s", args, code, out, diagnostics)
 		}
-		if active := specrune.ResolveActiveTask(root, "codex_inner"); !active.HasTask() {
+		if active := session.ResolveActiveTask(root, "codex_inner"); !active.HasTask() {
 			t.Fatal("lost automatic Codex binding")
 		}
 	}
@@ -72,7 +73,7 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 			t.Setenv("CODEX_THREAD_ID", "inner")
 			t.Setenv(conflict.name, conflict.value)
 			// A matching ticket must neither resolve the conflict nor be cleaned up.
-			dir := filepath.Join(root, ".specrune", ".runtime", specrune.ShellTicketDirName)
+			dir := filepath.Join(root, ".specrune", ".runtime", session.ShellTicketDirName)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +120,7 @@ func TestCLISessionExplicitRecovery(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", args, code, out, diag)
 		}
 	}
-	if sessions := specrune.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "codex_inner" {
+	if sessions := session.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "codex_inner" {
 		t.Fatalf("cross-session write: %+v", sessions)
 	}
 }
@@ -133,7 +134,7 @@ func TestCLITaskReferenceWithoutSession(t *testing.T) {
 	if code, out, diag := runRoutingCLI(app, "task", "create", "unbound", "--slug", "unbound", "--description", "explicit unbound creation", "--no-start"); code != 0 {
 		t.Fatalf("no-start: %d %s %s", code, out, diag)
 	}
-	if sessions := specrune.ListSessions(root); len(sessions) != 0 {
+	if sessions := session.ListSessions(root); len(sessions) != 0 {
 		t.Fatalf("no-start bound session: %+v", sessions)
 	}
 	// Validation may report project problems, but must not require a session.
@@ -158,7 +159,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := specrune.SetActiveTask(root, ti.TaskRef, specrune.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
+		if err := session.SetActiveTask(root, ti.TaskRef, session.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,7 +180,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 		}
 	}
 	// The build/render API must carry a caller's identity even in conflicting env.
-	ctx, err := specrune.BuildSessionContext(root, "codex_inner", specrune.SessionBuildOptions{SkipGit: true})
+	ctx, err := session.BuildSessionContext(root, "codex_inner", session.SessionBuildOptions{SkipGit: true})
 	if err != nil || ctx.ContextKey != "codex_inner" {
 		t.Fatalf("build lost identity: ctx=%+v err=%v", ctx, err)
 	}
@@ -187,13 +188,13 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := specrune.ReadActiveTaskPackage(root, ctx.ContextKey); got != "beta" {
+	if got := session.ReadActiveTaskPackage(root, ctx.ContextKey); got != "beta" {
 		t.Fatalf("explicit package=%q", got)
 	}
-	if got := specrune.ReadActiveTaskPackage(root, ""); got != "" {
+	if got := session.ReadActiveTaskPackage(root, ""); got != "" {
 		t.Fatalf("empty identity borrowed package=%q", got)
 	}
-	for _, info := range specrune.PackagesInfo(root, cfg, ctx.ContextKey) {
+	for _, info := range session.PackagesInfo(root, cfg, ctx.ContextKey) {
 		if info.OutOfScope != (info.Name == "alpha") {
 			t.Fatalf("wrong explicit scope: %+v", info)
 		}
@@ -229,7 +230,7 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", args, code, out, diag)
 		}
 	}
-	if sessions := specrune.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "pi_inner" {
+	if sessions := session.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "pi_inner" {
 		t.Fatalf("override did not isolate Pi session: %+v", sessions)
 	}
 }
@@ -238,7 +239,7 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 // 经一层派生（时间线投影 / 会话指针）会把最要紧的那段静默清零。
 func recordFrontmatter(t *testing.T, root, key string) string {
 	t.Helper()
-	dir := specrune.SessionRecordsDir(root)
+	dir := session.SessionRecordsDir(root)
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 1 {
 		t.Fatalf("应恰好写出一条记录，实际 %d 条（err=%v）", len(files), err)
@@ -260,7 +261,7 @@ func recordFrontmatter(t *testing.T, root, key string) string {
 
 func writeShellTicketFixture(t *testing.T, root, contextKey string, subs string) {
 	t.Helper()
-	dir := filepath.Join(root, ".specrune", ".runtime", specrune.ShellTicketDirName)
+	dir := filepath.Join(root, ".specrune", ".runtime", session.ShellTicketDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

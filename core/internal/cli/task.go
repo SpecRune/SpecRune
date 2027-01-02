@@ -12,6 +12,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
+	"specrune/internal/session"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
@@ -537,7 +538,7 @@ func (a *App) taskCurrent(args []string) error {
 
 	var res ipc.CurrentTaskResult
 	{
-		active := specrune.ResolveActiveTask(root, contextKey)
+		active := session.ResolveActiveTask(root, contextKey)
 		res = ipc.CurrentTaskResult{
 			TaskRef: active.TaskRef, Source: active.Describe(),
 			ContextKey: active.ContextKey, Stale: active.Stale,
@@ -603,7 +604,7 @@ func (a *App) taskFinish(args []string) error {
 	// 实际完成的是当前任务，误标直接落盘。参数与绑定不符时报错且零副作用；
 	// 名字兼容完整指针、目录名、剥掉 MM-DD- 前缀的裸名三种形态。
 	if given := flags.arg(0); given != "" {
-		if ref := specrune.ResolveActiveTask(root, contextKey).TaskRef; ref != "" {
+		if ref := session.ResolveActiveTask(root, contextKey).TaskRef; ref != "" {
 			base := filepath.Base(ref)
 			bare := base
 			if len(base) > 6 && base[2] == '-' && base[5] == '-' {
@@ -828,7 +829,7 @@ func (a *App) taskNext(args []string) error {
 //
 // 只认活跃树：父任务已归档时它的子任务也已各自收口，列出来没有可执行动作。
 func resolveNextParent(root, contextKey string) (string, error) {
-	active := specrune.ResolveActiveTask(root, contextKey)
+	active := session.ResolveActiveTask(root, contextKey)
 	if active.TaskRef == "" || active.Stale {
 		return "", usagef("没有活跃任务，无法推断要列哪个父任务：specrune task next <父任务>")
 	}
@@ -1084,7 +1085,7 @@ func priorityCell(u *ui.Env, prio string) string {
 }
 
 func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
-	active := specrune.ResolveActiveTask(root, contextKey)
+	active := session.ResolveActiveTask(root, contextKey)
 	activeRef := ""
 	if active.TaskRef != "" && !active.Stale {
 		activeRef = filepath.Base(active.TaskRef)
@@ -1209,7 +1210,7 @@ func (a *App) taskShow(args []string) error {
 		}
 		t = found
 		tasks, _ := task.IterActiveTasks(disk.TasksDir(root))
-		active := specrune.ResolveActiveTask(root, contextKey)
+		active := session.ResolveActiveTask(root, contextKey)
 		activeRef := ""
 		if active.TaskRef != "" {
 			activeRef = filepath.Base(active.TaskRef)

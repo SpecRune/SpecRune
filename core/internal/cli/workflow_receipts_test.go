@@ -12,6 +12,7 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 // 从真实协议读回，不依赖领域层的私有存储结构。
@@ -219,7 +220,7 @@ func TestWorkflowReceiptRenderedRevision(t *testing.T) {
 	}
 	resp := serveHook(t, root, []map[string]any{receiptFrame("read", map[string]any{"repoRoot": root, "schema": 2})})[0]
 	win, ok := resp["window"].(map[string]any)
-	expected, err := (&specrune.Workflow{Text: guide}).Definition()
+	expected, err := (&workflow.Workflow{Text: guide}).Definition()
 	if err != nil || !ok || win["workflowRevision"] == expected.Revision || win["events"].([]any)[0].(map[string]any)["workflowRevision"] != expected.Revision {
 		t.Fatalf("guide must match rendered document: %v", resp)
 	}
@@ -239,7 +240,7 @@ func TestWorkflowReceiptSchema(t *testing.T) {
 		}
 		return w
 	}
-	def, _ := (&specrune.Workflow{Text: before}).Definition()
+	def, _ := (&workflow.Workflow{Text: before}).Definition()
 	if w := read(map[string]any{"schema": 2}); w["schema"] != float64(2) || w["workflowRevision"] != def.Revision || len(w["events"].([]any)) != 0 {
 		t.Fatalf("empty project: %v", w)
 	}
@@ -264,12 +265,12 @@ func TestWorkflowReceiptSchema(t *testing.T) {
 	snapshot := read(map[string]any{"schema": 2})
 	const after = "#### 7.2 Publish\n"
 	mustWrite(t, root, workflowHashKey, after)
-	next, _ := (&specrune.Workflow{Text: after}).Definition()
+	next, _ := (&workflow.Workflow{Text: after}).Definition()
 	delta := read(map[string]any{"schema": 2, "epoch": snapshot["epoch"], "after": snapshot["seq"]})
 	if delta["workflowRevision"] != next.Revision || delta["reset"] != false || len(delta["events"].([]any)) != 0 {
 		t.Fatalf("empty delta hid definition change: %v", delta)
 	}
-	if err := specrune.RecordWorkflowEvent(root, key, specrune.WorkflowInput{Kind: "end", Operation: op, Outcome: "succeeded"}); err != nil {
+	if err := workflow.RecordWorkflowEvent(root, key, workflow.WorkflowInput{Kind: "end", Operation: op, Outcome: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, w := range []map[string]any{readReceiptWindow(t, root), read(map[string]any{"schema": 1})} {

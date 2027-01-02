@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
 )
 
 // dispatch_test.go 锁住 req:injection-chain#research-package-priority 的命令面：slug 与无任务是用法错
@@ -124,11 +123,11 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	// 环境值解析成 codex_<id> 后，task current 与 dispatch 使用同一绑定。
 	t.Setenv("CODEX_THREAD_ID", "test-dispatch-session")
 	key := "codex_test-dispatch-session"
-	if err := os.MkdirAll(filepath.Dir(specrune.SessionPath(root, key)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(disk.SessionPath(root, key)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"current_task": "` + filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef)) + `"}`)
-	if err := os.WriteFile(specrune.SessionPath(root, key), raw, 0o644); err != nil {
+	if err := os.WriteFile(disk.SessionPath(root, key), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 

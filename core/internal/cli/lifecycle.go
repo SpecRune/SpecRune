@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 // 本文件是项目生命周期的四个命令：update / uninstall / ablate / restore。
@@ -337,7 +338,7 @@ func (a *App) cmdUpdate(args []string) error {
 	// workflow.md 可能整页由用户改动过（冲突时会被跳过），模板升级之外还欠一笔
 	// 纯追加的块迁移。先只读规划，把缺失块计入「本次有事可做」；确认与备份之后
 	// 才真正写盘。
-	syncPlan, syncErr := specrune.PlanWorkflowSync(root)
+	syncPlan, syncErr := workflow.PlanWorkflowSync(root)
 	if syncErr != nil && !os.IsNotExist(syncErr) {
 		return syncErr
 	}

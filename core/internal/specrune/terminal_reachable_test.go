@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 // req:task-lifecycle#terminal-state-done-merge 的端到端守护：终态语义改动必须让
@@ -60,7 +62,7 @@ func createBoundTask(t *testing.T, root, slug, contextKey string) string {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if err := SetActiveTask(root, res.TaskRef, ResolveOptions{ContextKeyOverride: contextKey}); err != nil {
+	if err := session.SetActiveTask(root, res.TaskRef, session.ResolveOptions{ContextKeyOverride: contextKey}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
 	if _, err := SetTaskStatus(root, filepath.Join(root, filepath.FromSlash(res.TaskRef)), task.StatusInProgress, ""); err != nil {
@@ -75,8 +77,8 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 	const key = "ws-reach"
 	createBoundTask(t, root, "reach", key)
 
-	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
-	if got := DeriveWorkflowStatus(active); got != task.StatusInProgress {
+	active := session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key})
+	if got := session.DeriveWorkflowStatus(active); got != task.StatusInProgress {
 		t.Fatalf("前置状态 = %q, want in_progress", got)
 	}
 
@@ -85,24 +87,24 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 	}
 
 	// ① 指针必须存活 —— 解绑是本次要拆掉的耦合。
-	active = ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
+	active = session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key})
 	if active.TaskRef == "" {
 		t.Fatal("finish 后指针被清掉了：completed 面包屑将永远渲染不出来")
 	}
 
 	// ② 状态必须真的变成 completed。
-	if got := DeriveWorkflowStatus(active); got != task.StatusCompleted {
+	if got := session.DeriveWorkflowStatus(active); got != task.StatusCompleted {
 		t.Fatalf("finish 后 workflow status = %q, want completed", got)
 	}
 
 	// ③ 断言到**注入产物**为止：BuildBreadcrumb 必须带出 Phase 3 指引正文。
-	w, err := LoadWorkflow(root)
+	w, err := workflow.LoadWorkflow(root)
 	if err != nil {
 		t.Fatalf("LoadWorkflow: %v", err)
 	}
-	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
+	crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{
 		TaskID: active.TaskRef,
-		Status: DeriveWorkflowStatus(active),
+		Status: session.DeriveWorkflowStatus(active),
 	}, nil)
 	if !ok {
 		t.Fatal("BuildBreadcrumb 未能产出")
@@ -130,7 +132,7 @@ func TestArchiveIsWhatClearsThePointer(t *testing.T) {
 	if _, err := FinishTask(root, key, false); err != nil {
 		t.Fatalf("FinishTask: %v", err)
 	}
-	if active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key}); active.TaskRef == "" {
+	if active := session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key}); active.TaskRef == "" {
 		t.Fatal("finish 后指针应仍在")
 	}
 
@@ -142,11 +144,11 @@ func TestArchiveIsWhatClearsThePointer(t *testing.T) {
 		t.Fatalf("ArchiveTask: %v", err)
 	}
 
-	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
+	active := session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key})
 	if active.TaskRef != "" {
 		t.Errorf("归档后指针应被清掉，实际仍指向 %q", active.TaskRef)
 	}
-	if got := DeriveWorkflowStatus(active); got != StatusNoTask {
+	if got := session.DeriveWorkflowStatus(active); got != workflow.StatusNoTask {
 		t.Errorf("归档后 workflow status = %q, want no_task", got)
 	}
 }
