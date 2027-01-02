@@ -9,6 +9,8 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
+	"specrune/internal/workflow"
 )
 
 // specFileSnap 记录一个 spec 文件的对照样本：mtime 与内容是「零写入」的
@@ -238,7 +240,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace)); !os.IsNotExist(err) {
 		t.Errorf("fresh init 不该建 workspace 目录（err=%v）", err)
 	}
-	if _, err := os.Stat(SessionRecordsDir(root)); !os.IsNotExist(err) {
+	if _, err := os.Stat(session.SessionRecordsDir(root)); !os.IsNotExist(err) {
 		t.Errorf("fresh init 不该预建 sessions 目录（err=%v）", err)
 	}
 }
@@ -338,7 +340,7 @@ func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(wf) != DefaultWorkflowMD() {
+	if string(wf) != workflow.DefaultWorkflowMD() {
 		t.Error("workflow.md 的 --force 覆盖语义不得改变")
 	}
 }

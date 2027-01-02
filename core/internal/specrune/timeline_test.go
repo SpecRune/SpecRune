@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 )
 
 // timelineFixture 建一个带开发者身份的临时仓库，返回仓库根。
@@ -76,15 +77,15 @@ func writeJournalFile(t *testing.T, root, dev, name, body string) {
 // TestTimelineParsesRecordFields 覆盖字段齐全的常规记录。
 func TestTimelineParsesRecordFields(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261002T000000-aaaa", Created: "2026-10-02T00:00:00+08:00",
 		Title: "补齐 slug 派生缺口", Task: "补齐 slug 缺口", Branch: "feature/slug",
 		Status:    "Completed",
-		Commits:   []CommitEvidence{{OID: "053edd6d0aa"}, {OID: "9f376cd1bb"}},
+		Commits:   []session.CommitEvidence{{OID: "053edd6d0aa"}, {OID: "9f376cd1bb"}},
 		NextSteps: []string{"把 --slug 改为必填"},
 	})
 
-	entries := AllTimelineEntries(root)
+	entries := session.AllTimelineEntries(root)
 	if len(entries) != 1 {
 		t.Fatalf("应解析出 1 条，实际 %d 条", len(entries))
 	}
@@ -113,12 +114,12 @@ func TestTimelineParsesRecordFields(t *testing.T) {
 func TestTimelineToleranceForMissingFields(t *testing.T) {
 	root := timelineFixture(t, "alice")
 	// 只有标题与 created：没有 Task / Branch / commits / Next Steps。
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20260920T000000-bbbb", Created: "2026-09-20T00:00:00+08:00",
 		Title: "早期条目", Status: "Completed",
 	})
 
-	entries := AllTimelineEntries(root)
+	entries := session.AllTimelineEntries(root)
 	if len(entries) != 1 {
 		t.Fatalf("缺字段的记录也该被解析出来，实际 %d 条", len(entries))
 	}
@@ -140,21 +141,21 @@ func TestTimelineToleranceForMissingFields(t *testing.T) {
 // `git show <oid>` 都会失败——且症状在注入摘要里完全看不出来。
 func TestTimelineCRLFRecord(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	rec := SessionRecord{
+	rec := session.SessionRecord{
 		Schema: 1, ID: "20261001T000000-cccc", Created: "2026-10-01T00:00:00+08:00",
 		Title: "换行符回归", Task: "CRLF", Branch: "master", Status: "Completed",
-		Commits: []CommitEvidence{{OID: "abc1234def"}},
+		Commits: []session.CommitEvidence{{OID: "abc1234def"}},
 	}
-	dir := SessionRecordsDir(root)
+	dir := session.SessionRecordsDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := strings.ReplaceAll(renderSessionRecord(rec), "\n", "\r\n")
+	body := strings.ReplaceAll(session.RenderSessionRecord(rec), "\n", "\r\n")
 	if err := os.WriteFile(filepath.Join(dir, rec.ID+".md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	entries := AllTimelineEntries(root)
+	entries := session.AllTimelineEntries(root)
 	if len(entries) != 1 {
 		t.Fatalf("CRLF 记录也应解析出 1 条，实际 %d", len(entries))
 	}
@@ -177,7 +178,7 @@ func TestTimelineCRLFRecord(t *testing.T) {
 func TestTimelineOrdersRecordsByCreated(t *testing.T) {
 	root := timelineFixture(t, "alice")
 	for i := 12; i >= 1; i-- {
-		writeSessionRecord(t, root, SessionRecord{
+		writeSessionRecord(t, root, session.SessionRecord{
 			Schema:  1,
 			ID:      "20261001T00" + pad2(i) + "00-" + pad2(i) + "00",
 			Created: "2026-10-01T00:" + pad2(i) + ":00+08:00",
@@ -185,7 +186,7 @@ func TestTimelineOrdersRecordsByCreated(t *testing.T) {
 		})
 	}
 
-	all := AllTimelineEntries(root)
+	all := session.AllTimelineEntries(root)
 	if len(all) != 12 {
 		t.Fatalf("应解析出 12 条，实际 %d", len(all))
 	}
@@ -196,7 +197,7 @@ func TestTimelineOrdersRecordsByCreated(t *testing.T) {
 		}
 	}
 
-	recent := RecentTimeline(root, 3)
+	recent := session.RecentTimeline(root, 3)
 	if len(recent) != 3 {
 		t.Fatalf("limit=3 应得 3 条，实际 %d", len(recent))
 	}
@@ -218,16 +219,16 @@ func pad2(n int) string {
 // sessionrecord.go）；`index.md` 这类非记录文件因此被自然排除。
 func TestTimelineIgnoresMalformedFiles(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261001T000000-aaaa", Created: "2026-10-01T00:00:00+08:00",
 		Title: "正式记录", Status: "Completed",
 	})
-	dir := SessionRecordsDir(root)
+	dir := session.SessionRecordsDir(root)
 	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte("索引不含 frontmatter\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	all := AllTimelineEntries(root)
+	all := session.AllTimelineEntries(root)
 	if len(all) != 1 || all[0].Num != 1 || all[0].Title != "正式记录" {
 		t.Fatalf("非记录文件不该被解析成条目，实际 %+v", all)
 	}
@@ -236,13 +237,13 @@ func TestTimelineIgnoresMalformedFiles(t *testing.T) {
 // TestTimelineEntryBodyLookup 覆盖 --session 的命中与未命中。
 func TestTimelineEntryBodyLookup(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261001T000000-dddd", Created: "2026-10-01T00:00:00+08:00",
 		Title: "要查的会话", Task: "t4", Status: "Completed",
 		NextSteps: []string{"接着做 X"},
 	})
 
-	body, ok := TimelineEntryBody(root, 1)
+	body, ok := session.TimelineEntryBody(root, 1)
 	if !ok {
 		t.Fatal("投影序号 1 应命中")
 	}
@@ -252,7 +253,7 @@ func TestTimelineEntryBodyLookup(t *testing.T) {
 	if !strings.Contains(body, "接着做 X") {
 		t.Errorf("正文应含 Next Steps 内容，实际: %q", body)
 	}
-	if _, ok := TimelineEntryBody(root, 99); ok {
+	if _, ok := session.TimelineEntryBody(root, 99); ok {
 		t.Error("不存在的序号不该命中")
 	}
 }
@@ -260,16 +261,16 @@ func TestTimelineEntryBodyLookup(t *testing.T) {
 // TestTimelineOrdersRecordsAcrossDates 覆盖跨天排序：早期记录排在前，最新在尾。
 func TestTimelineOrdersRecordsAcrossDates(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261008T000000-aaaa", Created: "2026-10-08T00:00:00+08:00",
 		Title: "记录一", Status: "Completed",
 	})
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261009T000000-bbbb", Created: "2026-10-09T00:00:00+08:00",
 		Title: "记录二", Status: "Completed",
 	})
 
-	all := AllTimelineEntries(root)
+	all := session.AllTimelineEntries(root)
 	if len(all) != 2 {
 		t.Fatalf("应解析出 2 条，实际 %d: %+v", len(all), all)
 	}
@@ -279,7 +280,7 @@ func TestTimelineOrdersRecordsAcrossDates(t *testing.T) {
 		}
 	}
 
-	recent := RecentTimeline(root, 1)
+	recent := session.RecentTimeline(root, 1)
 	if len(recent) != 1 || recent[0].Num != 2 {
 		t.Fatalf("最近一条应为 #2（降序），实际 %+v", recent)
 	}
@@ -288,11 +289,11 @@ func TestTimelineOrdersRecordsAcrossDates(t *testing.T) {
 // TestTimelineRecordsOnly 无 journal 时纯记录也能投影。
 func TestTimelineRecordsOnly(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261008T000000-aaaa", Created: "2026-10-08T00:00:00+08:00",
 		Title: "只有记录", Status: "Completed",
 	})
-	all := AllTimelineEntries(root)
+	all := session.AllTimelineEntries(root)
 	if len(all) != 1 || all[0].Num != 1 || all[0].Title != "只有记录" {
 		t.Fatalf("纯记录应投影为 #1，实际 %+v", all)
 	}
@@ -307,13 +308,13 @@ func TestTimelineIgnoresUnconvertedJournal(t *testing.T) {
 	writeJournalFile(t, root, "alice", "journal-1.md",
 		timelineEntry(1, "未迁移会话", "2026-10-01", "t", "master", "Completed", nil, nil))
 
-	if got := AllTimelineEntries(root); len(got) != 0 {
+	if got := session.AllTimelineEntries(root); len(got) != 0 {
 		t.Fatalf("读侧不该读未迁移的旧 journal，实际 %+v", got)
 	}
 	if _, err := ConvertLegacyJournals(root); err != nil {
 		t.Fatal(err)
 	}
-	got := AllTimelineEntries(root)
+	got := session.AllTimelineEntries(root)
 	if len(got) != 1 || got[0].Title != "未迁移会话" {
 		t.Fatalf("转换后应出现 1 条，实际 %+v", got)
 	}
@@ -325,31 +326,31 @@ func TestTimelineIgnoresUnconvertedJournal(t *testing.T) {
 // TestTimelineEmptyRepo 覆盖空态：没有任何记录。
 func TestTimelineEmptyRepo(t *testing.T) {
 	root := timelineFixture(t, "alice") // 有身份、无记录文件
-	if got := AllTimelineEntries(root); len(got) != 0 {
+	if got := session.AllTimelineEntries(root); len(got) != 0 {
 		t.Errorf("无记录时应为空，实际 %+v", got)
 	}
-	if got := RecentTimeline(root, 3); len(got) != 0 {
+	if got := session.RecentTimeline(root, 3); len(got) != 0 {
 		t.Errorf("无记录时 RecentTimeline 应为空，实际 %+v", got)
 	}
-	if _, ok := TimelineEntryBody(root, 1); ok {
+	if _, ok := session.TimelineEntryBody(root, 1); ok {
 		t.Error("无记录时不该命中任何条目")
 	}
 
 	// 未初始化目录同样为空且不 panic。
-	if got := RecentTimeline(t.TempDir(), 3); len(got) != 0 {
+	if got := session.RecentTimeline(t.TempDir(), 3); len(got) != 0 {
 		t.Errorf("空目录 RecentTimeline 应为空且不 panic，实际 %+v", got)
 	}
 }
 
 // writeSessionRecord 写一条记录到 `.specrune/sessions/<id>.md`。
-func writeSessionRecord(t *testing.T, root string, rec SessionRecord) {
+func writeSessionRecord(t *testing.T, root string, rec session.SessionRecord) {
 	t.Helper()
-	dir := SessionRecordsDir(root)
+	dir := session.SessionRecordsDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, rec.ID+".md"),
-		[]byte(renderSessionRecord(rec)), 0o644); err != nil {
+		[]byte(session.RenderSessionRecord(rec)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -368,13 +369,13 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 	// 开发机上恰好设了它就会让用例读到真实仓库。压回空串让定位只认显式入参。
 	t.Setenv("SPECRUNE_REPO", "")
 	root := timelineFixture(t, "alice")
-	writeSessionRecord(t, root, SessionRecord{
+	writeSessionRecord(t, root, session.SessionRecord{
 		Schema: 1, ID: "20261002T000000-eeee", Created: "2026-10-02T00:00:00+08:00",
 		Title: "接线用例", Task: "接线任务", Branch: "master", Status: "Completed",
-		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"接着接线"},
+		Commits: []session.CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"接着接线"},
 	})
 
-	ctx, err := BuildSessionContext(root, "", SessionBuildOptions{})
+	ctx, err := session.BuildSessionContext(root, "", session.SessionBuildOptions{})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
@@ -386,11 +387,11 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 	}
 
 	// 再走一步渲染：注入面确实能看到它，而 default 面看不到。
-	volatile := RenderSessionVolatile(ctx, &config.Config{})
+	volatile := session.RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(volatile, "## RECENT SESSIONS") || !strings.Contains(volatile, "#1 ") {
 		t.Errorf("volatile 段应含磁盘上的最近会话:\n%s", volatile)
 	}
-	if strings.Contains(RenderSessionText(ctx, &config.Config{}), "RECENT SESSIONS") {
+	if strings.Contains(session.RenderSessionText(ctx, &config.Config{}), "RECENT SESSIONS") {
 		t.Error("default 段不该出现时间线（逐字节对齐上游）")
 	}
 }
@@ -401,21 +402,21 @@ func TestBuildSessionContextEmptyTimeline(t *testing.T) {
 	t.Setenv("SPECRUNE_REPO", "")
 	root := timelineFixture(t, "alice") // 有身份、无记录文件
 
-	ctx, err := BuildSessionContext(root, "", SessionBuildOptions{})
+	ctx, err := session.BuildSessionContext(root, "", session.SessionBuildOptions{})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
 	if len(ctx.Timeline) != 0 {
 		t.Errorf("无记录时 ctx.Timeline 应为空，实际 %+v", ctx.Timeline)
 	}
-	if volatile := RenderSessionVolatile(ctx, &config.Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
+	if volatile := session.RenderSessionVolatile(ctx, &config.Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
 		t.Errorf("无条目时不该输出空标题:\n%s", volatile)
 	}
 }
 
 // TestRenderTimelineLinesShape 锁住摘要行的字段与截断。
 func TestRenderTimelineLinesShape(t *testing.T) {
-	lines := RenderTimelineLines([]TimelineEntry{
+	lines := session.RenderTimelineLines([]session.TimelineEntry{
 		{Num: 12, Title: "短标题", Date: "2026-10-02", Task: "补齐写侧",
 			Status: "Completed", Commits: []string{"9f376cd1bb"}, NextStep: "跑一次真实 record"},
 		{Num: 11, Title: "只有标题的条目"},
@@ -440,7 +441,7 @@ func TestRenderTimelineLinesShape(t *testing.T) {
 // 按字节截断会把 UTF-8 汉字切成乱码，而本仓 journal 的标题与任务名全是中文。
 func TestRenderTimelineTruncatesByRune(t *testing.T) {
 	long := strings.Repeat("会", 60)
-	line := RenderTimelineLines([]TimelineEntry{{
+	line := session.RenderTimelineLines([]session.TimelineEntry{{
 		Num: 1, Title: long, Task: long, NextStep: long, Status: "Completed",
 	}})[0]
 
@@ -457,18 +458,18 @@ func TestRenderTimelineTruncatesByRune(t *testing.T) {
 
 // TestRenderTimelineSearchMatchesRenderedLine 覆盖 --grep 的判定口径。
 func TestRenderTimelineSearchMatchesRenderedLine(t *testing.T) {
-	entries := []TimelineEntry{
+	entries := []session.TimelineEntry{
 		{Num: 2, Title: "修好了 slug 缺口", Status: "Completed", NextStep: "改文档"},
 		{Num: 1, Title: "无关会话", Status: "Completed"},
 	}
-	got := RenderTimelineSearch(entries, "slug")
+	got := session.RenderTimelineSearch(entries, "slug")
 	if len(got) == 0 || !strings.Contains(got[0], "#2") {
 		t.Fatalf("关键词应命中标题含 slug 的条目: %+v", got)
 	}
 	if strings.Contains(strings.Join(got, "\n"), "#1") {
 		t.Errorf("不该命中无关条目: %+v", got)
 	}
-	if len(RenderTimelineSearch(entries, "")) != 0 {
+	if len(session.RenderTimelineSearch(entries, "")) != 0 {
 		t.Error("空关键词不该产出结果")
 	}
 }
@@ -478,7 +479,7 @@ func TestRenderTimelineSearchMatchesRenderedLine(t *testing.T) {
 // 与 TestRenderTimelineLinesShape 是两套契约：摘要行给人读（含 task=/commit/next:），
 // 紧凑行给管道读（固定字段序、不截断）。这里钉的是后者不被动摇。
 func TestRenderTimelineCompactLinesShape(t *testing.T) {
-	lines := RenderTimelineCompactLines([]TimelineEntry{
+	lines := session.RenderTimelineCompactLines([]session.TimelineEntry{
 		{Num: 12, Title: "短标题", Date: "2026-10-02", Task: "补齐写侧",
 			Status: "Completed", Commits: []string{"9f376cd1bb"}, NextStep: "跑一次真实 record"},
 		{Num: 13, Title: "只有标题的条目"},
@@ -503,7 +504,7 @@ func TestRenderTimelineCompactLinesShape(t *testing.T) {
 // TestRenderTimelineCompactNoTruncation 钉住紧凑行不截断标题：截断会切掉 grep 要找的词。
 func TestRenderTimelineCompactNoTruncation(t *testing.T) {
 	long := strings.Repeat("会", 60)
-	line := RenderTimelineCompactLines([]TimelineEntry{{Num: 1, Title: long}})[0]
+	line := session.RenderTimelineCompactLines([]session.TimelineEntry{{Num: 1, Title: long}})[0]
 	if !strings.Contains(line, long) {
 		t.Errorf("紧凑行不该截断标题（会影响 grep）: %q", line)
 	}
@@ -511,23 +512,23 @@ func TestRenderTimelineCompactNoTruncation(t *testing.T) {
 
 // TestFilterTimelineMatchesRenderedLine 钉住时间线过滤与 --grep 同一判定。
 func TestFilterTimelineMatchesRenderedLine(t *testing.T) {
-	entries := []TimelineEntry{
+	entries := []session.TimelineEntry{
 		{Num: 2, Title: "修好了 slug 缺口", Task: "任务二", Status: "Completed", NextStep: "改文档"},
 		{Num: 1, Title: "无关会话", Status: "Completed"},
 	}
 	// 标题命中。
-	if got := FilterTimeline(entries, "slug"); len(got) != 1 || got[0].Num != 2 {
+	if got := session.FilterTimeline(entries, "slug"); len(got) != 1 || got[0].Num != 2 {
 		t.Errorf("关键词应命中标题含 slug 的条目: %+v", got)
 	}
 	// task= 栏命中——判定复用富摘要行，故任务名可检索（紧凑行本身不含它）。
-	if got := FilterTimeline(entries, "任务二"); len(got) != 1 || got[0].Num != 2 {
+	if got := session.FilterTimeline(entries, "任务二"); len(got) != 1 || got[0].Num != 2 {
 		t.Errorf("关键词应命中 task 栏（与 --grep 同判定）: %+v", got)
 	}
 	// 空关键词 = 无过滤（原样返回），与 RenderTimelineSearch 的「零结果」不同。
-	if got := FilterTimeline(entries, ""); len(got) != len(entries) {
+	if got := session.FilterTimeline(entries, ""); len(got) != len(entries) {
 		t.Errorf("空关键词应原样返回全部，实际 %+v", got)
 	}
-	if got := FilterTimeline(entries, "不存在的关键词"); len(got) != 0 {
+	if got := session.FilterTimeline(entries, "不存在的关键词"); len(got) != 0 {
 		t.Errorf("零命中应返回空，实际 %+v", got)
 	}
 }

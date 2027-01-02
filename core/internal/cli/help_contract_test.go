@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/session"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
@@ -112,7 +113,7 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 		}
 	}
 	seedSpec(t, root)
-	compiled, err := specrune.CompileContext(specrune.CompileParams{RepoRoot: root, Agent: "research"})
+	compiled, err := session.CompileContext(session.CompileParams{RepoRoot: root, Agent: "research"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestContextCompileFallsBackToActiveTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "pi_help_fallback"
-	if err := specrune.SetActiveTask(root, created.TaskRef, specrune.ResolveOptions{ContextKeyOverride: key}); err != nil {
+	if err := session.SetActiveTask(root, created.TaskRef, session.ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatal(err)
 	}
 	_, parsed := runCompile(t, app, "--role", "implement", "--context-key", key)

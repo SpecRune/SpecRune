@@ -21,7 +21,7 @@ import (
 	"sync"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 	"specrune/internal/ui"
 )
@@ -611,7 +611,7 @@ func (a *App) requireRepo(flags *argSet) (string, error) {
 
 func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 	// 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）：与正名 --context-key 二选一登记，不留隐藏面。
-	return specrune.ResolveSession(flags.flag("context-key"))
+	return session.ResolveSession(flags.flag("context-key"))
 }
 
 // sessionWithTicket 解析会话身份，并把「本轮将要执行的会话敏感命令」告诉解析器。
@@ -625,7 +625,7 @@ func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 // 命令名不是 task 专属：`session record` 同样要认票据（记录头的 session /
 // platform / task 全靠会话身份），只是它没有任务引用。
 func (a *App) sessionWithTicket(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
-	return specrune.ResolveSessionFor(specrune.ResolveOptions{
+	return session.ResolveSessionFor(session.ResolveOptions{
 		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）
 		TicketCommand:      command,
 		TicketTaskRef:      taskRef,

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -53,7 +53,7 @@ func (a *App) cmdDispatch(args []string) error {
 			return err
 		}
 	} else if taskRef == "" {
-		active := specrune.ResolveActiveTask(root, contextKey)
+		active := session.ResolveActiveTask(root, contextKey)
 		taskRef = active.TaskRef
 	}
 	// 无任务是用法错而不是环境错：底单的价值在于与任务 research/ 对账，
@@ -61,7 +61,7 @@ func (a *App) cmdDispatch(args []string) error {
 	if taskRef == "" {
 		return usagef("没有活跃任务，无法落派发底单。\n  先 specrune task start <task> 绑定任务，或用 --task <ref> 显式指定。")
 	}
-	rec, derr := specrune.Dispatch(root, taskRef, slug, splitPackageFlag(flags.flag("package")))
+	rec, derr := session.Dispatch(root, taskRef, slug, splitPackageFlag(flags.flag("package")))
 	if derr != nil {
 		return derr
 	}
@@ -83,7 +83,7 @@ func codexDispatchTask(root, platform, contextKey, target string) (string, error
 	if platform != "codex" || !strings.HasPrefix(contextKey, "codex_") || contextKey == "codex_" {
 		return fail("需要可确认的 Codex 会话身份（--context-key codex_<id> 或当前 Codex 原生身份）")
 	}
-	active := specrune.ResolveActiveTask(root, contextKey)
+	active := session.ResolveActiveTask(root, contextKey)
 	current = active.TaskRef
 	if strings.TrimSpace(target) == "" {
 		target = current
@@ -157,7 +157,7 @@ func splitPackageFlag(v string) []string {
 // 包路径前缀统计未交付导航的分布，人读就看这一行；逐条明细在底单
 // JSON 与快照里，机器可查。非 spec 包的落单（路径打错等）按 basename
 // 计入 other。
-func dropSummary(dropped []specrune.DispatchDrop) string {
+func dropSummary(dropped []session.DispatchDrop) string {
 	if len(dropped) == 0 {
 		return "无裁剪"
 	}
@@ -190,7 +190,7 @@ func dropSummary(dropped []specrune.DispatchDrop) string {
 		parts = append(parts, fmt.Sprintf("其他 %d", other))
 	}
 	label := "仅索引行"
-	if dropped[0].Kind == specrune.EntryKindNavigation {
+	if dropped[0].Kind == session.EntryKindNavigation {
 		label = "导航未交付"
 	}
 	return fmt.Sprintf("%s %d 条: %s", label, len(dropped), strings.Join(parts, "/"))

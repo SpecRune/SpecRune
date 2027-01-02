@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 // 本文件承载「单个任务上的原子操作」中仍需跨上下文编排的两个入口：
@@ -27,10 +29,10 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*task.SetStatusResul
 	// 取消的任务没做完，但同样不该再被注入上下文。
 	if task.IsUnboundStatus(status) {
 		ref := task.CanonicalTaskRefOrRaw(taskDir, repoRoot)
-		observed, _ := workflowTarget(repoRoot, ref)
-		observed.cancelVersion = workflowFileVersion(filepath.Join(taskDir, disk.FileTaskJSON))
-		res.ClearedPointers = ClearTaskFromSessions(repoRoot, ref)
-		recordWorkflowClosed(repoRoot, observed, "cancel")
+		observed, _ := workflow.ResolveTarget(repoRoot, ref)
+		observed.CancelVersion = workflow.FileVersion(filepath.Join(taskDir, disk.FileTaskJSON))
+		res.ClearedPointers = session.ClearTaskFromSessions(repoRoot, ref)
+		workflow.RecordWorkflowClosed(repoRoot, observed, "cancel")
 	}
 	return res, nil
 }
@@ -44,15 +46,15 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*task.SetStatusResul
 func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 	var problems []string
 
-	if w, err := LoadWorkflow(repoRoot); err != nil {
+	if w, err := workflow.LoadWorkflow(repoRoot); err != nil {
 		problems = append(problems, fmt.Sprintf("workflow.md 无法读取: %v", err))
-	} else if issues := ValidateWorkflow(w); len(issues) > 0 {
+	} else if issues := workflow.ValidateWorkflow(w); len(issues) > 0 {
 		problems = append(problems, issues...)
 	}
 
 	ref := strings.TrimSpace(taskRef)
 	if ref == "" {
-		ref = ResolveActiveTask(repoRoot, contextKey).TaskRef
+		ref = session.ResolveActiveTask(repoRoot, contextKey).TaskRef
 	}
 	if ref == "" {
 		return problems

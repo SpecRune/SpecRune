@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 	"strings"
 	"testing"
 )
@@ -49,7 +50,7 @@ func hasNorm(body, needle string) bool { return strings.Contains(normWS(body), n
 // templateBlocks 解析内置模板（生成侧真值）。
 func templateBlocks(t *testing.T) map[string]string {
 	t.Helper()
-	return blocksFrom(t, DefaultWorkflowMD())
+	return blocksFrom(t, workflow.DefaultWorkflowMD())
 }
 
 // installedBlocks 解析本仓库的安装副本 `.specrune/workflow.md`。
@@ -343,23 +344,23 @@ func TestBreadcrumbRendersEachBlock(t *testing.T) {
 		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	path := filepath.Join(root, ".specrune", "workflow.md")
-	if err := os.WriteFile(path, []byte(DefaultWorkflowMD()), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(workflow.DefaultWorkflowMD()), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}
-	w, err := LoadWorkflow(root)
+	w, err := workflow.LoadWorkflow(root)
 	if err != nil {
 		t.Fatalf("LoadWorkflow: %v", err)
 	}
 
 	want := map[string]string{
-		StatusNoTask:          "specrune-brainstorm",
+		workflow.StatusNoTask: "specrune-brainstorm",
 		task.StatusPlanning:   "specrune-brainstorm",
 		task.StatusInProgress: "specrune-before-dev",
 		task.StatusCompleted:  "specrune-update-spec",
 		task.StatusCanceled:   "specrune task show",
 	}
 	for status, must := range want {
-		crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{Status: status}, nil)
+		crumb, ok := workflow.BuildBreadcrumb(w, workflow.BreadcrumbInput{Status: status}, nil)
 		if !ok {
 			t.Errorf("%s: BuildBreadcrumb 未产出", status)
 			continue

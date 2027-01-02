@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -62,7 +63,7 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := auditRepo(t)
 			const key = "ws-escape"
-			writeSessionRaw(SessionPath(root, key), map[string]any{keyCurrentTask: tc.ref})
+			session.WriteSessionRaw(disk.SessionPath(root, key), map[string]any{disk.KeyCurrentTask: tc.ref})
 
 			// 旧实现的落点：filepath.Join(repoRoot, ref) 词法展开后的目录。
 			// 该处**必须预先放一个 task.json**：否则旧实现的 `fileExists` 为假，
@@ -90,8 +91,8 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 			if !bytes.Equal(got, original) {
 				t.Errorf("越界 finish 改写了仓库外的 %s: %s", decoy, got)
 			}
-			ctx := readSessionRaw(SessionPath(root, key))
-			if got := disk.StringValue(ctx[keyCurrentTask]); got != tc.ref {
+			ctx := session.ReadSessionRaw(disk.SessionPath(root, key))
+			if got := disk.StringValue(ctx[disk.KeyCurrentTask]); got != tc.ref {
 				t.Errorf("失败的 finish 改动了会话指针: %q -> %q", tc.ref, got)
 			}
 		})
@@ -104,7 +105,7 @@ func TestFinishStalePointerKeepsItsMessage(t *testing.T) {
 	root := auditRepo(t)
 	const key = "ws-stale"
 	ref := disk.DirWorkflow + "/" + disk.DirTasks + "/10-01-gone"
-	writeSessionRaw(SessionPath(root, key), map[string]any{keyCurrentTask: ref})
+	session.WriteSessionRaw(disk.SessionPath(root, key), map[string]any{disk.KeyCurrentTask: ref})
 
 	_, err := FinishTask(root, key, false)
 	if err == nil {
@@ -235,7 +236,7 @@ func TestArchiveFailureRollsBackChildLinksAndPointer(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "ws-archive-fail"
-	if err := SetActiveTask(root, aRef, ResolveOptions{ContextKeyOverride: key}); err != nil {
+	if err := session.SetActiveTask(root, aRef, session.ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatalf("SetActiveTask: %v", err)
 	}
 
@@ -257,7 +258,7 @@ func TestArchiveFailureRollsBackChildLinksAndPointer(t *testing.T) {
 	if got := str(readTaskJSONOrFail(t, cDir)["parent"]); got != aName {
 		t.Errorf("移动失败后 c.parent 未回滚: %q, want %q", got, aName)
 	}
-	if active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key}); active.TaskRef == "" {
+	if active := session.ResolveActiveTaskFull(root, session.ResolveOptions{ContextKeyOverride: key}); active.TaskRef == "" {
 		t.Error("移动失败后会话指针被清掉了")
 	}
 	if _, err := os.Stat(aDir); err != nil {

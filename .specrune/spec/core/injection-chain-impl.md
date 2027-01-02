@@ -6,7 +6,7 @@
 
 ## 实现藏在哪里 {#signatures}
 
-三处：会话构建与三个渲染器在 `core/internal/specrune/sessionctx.go`；候选构造、裁剪与预算记账在 `core/internal/specrune/context.go`；快照与 `stable` 判定在 `core/internal/specrune/snapshot.go`。签名、常量与默认值以源码为准，本文件不复述。
+三处：会话构建与三个渲染器在 `core/internal/session/sessionctx.go`；候选构造、裁剪与预算记账在 `core/internal/session/context.go`；快照与 `stable` 判定在 `core/internal/session/snapshot.go`。签名、常量与默认值以源码为准，本文件不复述。
 
 验证：go test ./internal/specrune ./internal/cli（会话上下文渲染与编译契约测试）。
 
@@ -24,7 +24,7 @@
 
 ## 字节预算 {#byte-budget-table}
 
-三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在 `core/internal/config/config.go` 与 `context.go` / `snapshot.go` 的常量里；逐轮注入体量闸门在 `core/internal/specrune/injection_invariants_test.go`。闸门与实测差一个数量级，说明回归会立刻被测试抓住；放大预算前先想清楚是内容变多了还是「以防万一」预留的。
+三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在 `core/internal/config/config.go` 与 `core/internal/session/context.go` / `snapshot.go` 的常量里；逐轮注入体量闸门在 `core/internal/session/injection_invariants_test.go`。闸门与实测差一个数量级，说明回归会立刻被测试抓住；放大预算前先想清楚是内容变多了还是「以防万一」预留的。
 
 验证：go test ./internal/specrune（`injection_invariants_test.go` 的总量闸门）。
 
@@ -32,7 +32,7 @@
 
 ## 候选构造与裁剪 {#candidate-selection}
 
-### 构造顺序（`CompileContext`，`core/internal/specrune/context.go`）
+### 构造顺序（`CompileContext`，`core/internal/session/context.go`）
 
 | 条件 | 候选来源 |
 |---|---|
@@ -115,7 +115,7 @@
 
 验证：go test ./internal/cli（注入取值链与兜底断言）。
 
-### 状态推导（`core/internal/specrune/workflow.go`）
+### 状态推导（`core/internal/session/workflowstatus.go`）
 
 | 条件 | 状态 |
 |---|---|
@@ -129,7 +129,7 @@
 
 验证：go test ./internal/specrune ./internal/cli（状态派生与 delegated 断言）。
 
-### 渲染分支（`BuildBreadcrumb`，`core/internal/specrune/workflow.go`）
+### 渲染分支（`BuildBreadcrumb`，`core/internal/workflow/workflow.go`）
 
 按顺序：workflow 为空返回空；按阶段派发方式选块（planning 跟随 research 轴；in_progress 由 implement / check 两轴决定基础块或 inline 变体）；该 key 对应的块为空且 key ≠ status 时退回基础状态块；仍为空时 delegated 用内置兜底、其余用通用兜底；有平台时过滤平台分支标记（模型看不到平台名列表）；`{task}` 在任务 id 非空时替换；header 按任务 id 有无选 `Task: <id> (<status>)` 或 `Status: <status>`；最后用 `<workflow-state>` 包裹。
 
@@ -185,7 +185,7 @@
 
 ## 断言点在哪 {#test-assertions}
 
-`core/internal/specrune/` 下 `injection_invariants_test.go`（总量闸门与 stable 段逐字节稳定）、`sessionctx_budget_test.go`（逐轮瘦身预算）、`sessionctx_render_test.go`（stable 不含 volatile、volatile 不重复身份）、`breadcrumb_*_test.go`（槽位、内容、兜底）、`compile_*_test.go`（准入、去重、过期标注）、`research_navigation_test.go`（导航与沙箱）各锁一块。同族形态必须逐条列全（只测其中一条，漏改的那条必然全绿）。
+`core/internal/session/` 下 `injection_invariants_test.go`（总量闸门与 stable 段逐字节稳定）、`sessionctx_budget_test.go`（逐轮瘦身预算）、`sessionctx_render_test.go`（stable 不含 volatile、volatile 不重复身份）、`compile_*_test.go`（准入、去重、过期标注）、`research_navigation_test.go`（导航与沙箱）各锁一块；`core/internal/specrune/` 下 `breadcrumb_*_test.go`（槽位、内容、兜底）与 `workflow_consistency_test.go` 锁模板面。同族形态必须逐条列全（只测其中一条，漏改的那条必然全绿）。
 
 验证：go test ./internal/specrune（上述测试文件）。
 

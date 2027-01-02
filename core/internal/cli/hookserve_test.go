@@ -12,7 +12,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 )
 
 // 本文件验证 Pi/OpenCode hook-serve 的帧协议、方法路由与预算档位（req:architecture#injection-bridge-percall）。
@@ -308,8 +308,8 @@ func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 
 	countSession := func() int {
 		n := 0
-		for _, m := range specrune.ListSnapshots(root) {
-			if m.Kind == specrune.SnapshotKindSession {
+		for _, m := range session.ListSnapshots(root) {
+			if m.Kind == session.SnapshotKindSession {
 				n++
 			}
 		}
@@ -322,11 +322,11 @@ func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 	}
 
 	// 快照必须能反查到会话身份与稳定段正文（看板回放的前提）。
-	latest, err := specrune.LoadLatestSessionSnapshotMeta(root, "snapsess")
+	latest, err := session.LoadLatestSessionSnapshotMeta(root, "snapsess")
 	if err != nil || latest == nil {
 		t.Fatalf("读会话快照元信息失败: %v / %+v", err, latest)
 	}
-	rec, err := specrune.LoadSnapshot(root, latest.ID)
+	rec, err := session.LoadSnapshot(root, latest.ID)
 	if err != nil {
 		t.Fatalf("读会话快照正文失败: %v", err)
 	}

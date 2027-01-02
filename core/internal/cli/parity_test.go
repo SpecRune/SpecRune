@@ -15,19 +15,18 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"specrune/internal/specrune/assets"
+	"specrune/internal/workflow"
 	"strconv"
 	"strings"
 	"testing"
-
-	"specrune/internal/specrune"
-	"specrune/internal/specrune/assets"
 )
 
 // assetDocs 收集所有可能引用命令行的嵌入文本，键为来源标识（报错时定位用）。
 func assetDocs(t *testing.T) map[string]string {
 	t.Helper()
 	docs := map[string]string{}
-	for _, tpl := range specrune.WorkflowTemplates() {
+	for _, tpl := range workflow.WorkflowTemplates() {
 		docs["workflow/"+tpl.ID] = tpl.Content
 	}
 	for _, s := range assets.Skills() {

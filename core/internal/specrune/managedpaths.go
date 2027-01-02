@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
+	"specrune/internal/workflow"
 )
 
 // AllManagedDirs 返回本工具会往里写文件的顶层目录。
@@ -55,7 +56,7 @@ func UpdateTemplateSet(cwd string) map[string]string {
 	// workflow.md 由运行时解析（其中的 [workflow-state:*] 块被上下文编译读取），
 	// 所以只能整份更新：按标签块做局部合并会留下一个路由标记与正文不配套的
 	// 半新半旧文件，而那种文件解析出来的结果是错的。
-	out[disk.DirWorkflow+"/"+disk.FileWorkflowMD] = DefaultWorkflowMD()
+	out[disk.DirWorkflow+"/"+disk.FileWorkflowMD] = workflow.DefaultWorkflowMD()
 
 	// 核心共享资产：技能只在项目 scope 的清单存在时才纳入 update。
 	//

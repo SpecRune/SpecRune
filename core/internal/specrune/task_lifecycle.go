@@ -6,7 +6,9 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 // 本文件是任务生命周期（创建 / 启动 / 完成 / 归档）的跨上下文编排包装。
@@ -28,7 +30,7 @@ func CreateTask(repoRoot string, p task.CreateParams) (*task.CreateResult, error
 	// 自动绑定到当前会话，让逐轮面包屑从 planning 态开始工作。没有会话身份时
 	// 静默降级，任务照样建出来。指针是会话级的，不影响其他会话。
 	if !p.NoStart && p.ContextKey != "" {
-		if err := SetActiveTask(repoRoot, res.TaskRef, ResolveOptions{
+		if err := session.SetActiveTask(repoRoot, res.TaskRef, session.ResolveOptions{
 			ContextKeyOverride: p.ContextKey,
 			Platform:           p.Platform,
 		}); err == nil {
@@ -49,7 +51,7 @@ func CreateTask(repoRoot string, p task.CreateParams) (*task.CreateResult, error
 // StartTask 绑定活跃任务，并把 planning 或 canceled 翻到 in_progress。
 //
 // 前置解析与只读闸门在 task.PrepareStart；状态翻转与分支/worktree 记录在
-// task.RecordStartState。绑定顺序保持原样：先写会话指针（bindActiveTask），
+// task.RecordStartState。绑定顺序保持原样：先写会话指针（session.BindActiveTask），
 // 再翻任务状态，然后投递工作流回执（recordBinding），最后跑 after_start 钩子。
 func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext bool) (*task.StartResult, error) {
 	res, taskDir, err := task.PrepareStart(repoRoot, ref, allowEmptyContext)
@@ -77,7 +79,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return res, nil
 	}
 
-	recordBinding, err := bindActiveTask(repoRoot, res.TaskRef, ResolveOptions{
+	recordBinding, err := session.BindActiveTask(repoRoot, res.TaskRef, session.ResolveOptions{
 		ContextKeyOverride: contextKey,
 		Platform:           platform,
 	})
@@ -108,8 +110,8 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 //
 // 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
 func FinishTask(repoRoot, contextKey string, force bool) (*task.FinishResult, error) {
-	expected, _ := observeWorkflowSession(repoRoot, contextKey)
-	active := ResolveActiveTask(repoRoot, contextKey)
+	expected, _ := workflow.ObserveWorkflowSession(repoRoot, contextKey)
+	active := session.ResolveActiveTask(repoRoot, contextKey)
 	res := &task.FinishResult{}
 	if active.TaskRef == "" {
 		return res, nil
@@ -135,8 +137,8 @@ func FinishTask(repoRoot, contextKey string, force bool) (*task.FinishResult, er
 	res.Bypassed = append(res.Bypassed, bypassed...)
 	res.Warnings = append(res.Warnings, warns...)
 	res.Completed = true
-	if active.TaskRef == expected.ref {
-		recordWorkflowTask(repoRoot, contextKey, expected, "finish")
+	if active.TaskRef == expected.Ref {
+		workflow.RecordWorkflowTask(repoRoot, contextKey, expected, "finish")
 	}
 
 	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
@@ -165,7 +167,7 @@ func ArchiveTask(repoRoot string, p task.ArchiveParams) (*task.ArchiveResult, er
 	// 边界（taskDir 经过 EvalSymlinks，macOS 的 /var → /private/var），
 	// 否则同样拼不出能命中的引用（ops.go 的清指针同此形态）。
 	clearRef := task.CanonicalTaskRefOrRaw(plan.TaskDir, repoRoot)
-	observed, _ := workflowTarget(repoRoot, clearRef)
+	observed, _ := workflow.ResolveTarget(repoRoot, clearRef)
 
 	if err := plan.Move(repoRoot); err != nil {
 		return nil, err
@@ -174,8 +176,8 @@ func ArchiveTask(repoRoot string, p task.ArchiveParams) (*task.ArchiveResult, er
 	// 指针清理排在移动**成功之后**：移动是不可逆动作，把它排到最前、成功后
 	// 再做可重复的清理，失败路径就不必回滚指针——指针从未被动过。
 	// 清指针与状态无关（req:task-lifecycle#task-cancel-and-setmeta）。
-	ClearTaskFromSessions(repoRoot, clearRef)
-	recordWorkflowClosed(repoRoot, observed, "archive")
+	session.ClearTaskFromSessions(repoRoot, clearRef)
+	workflow.RecordWorkflowClosed(repoRoot, observed, "archive")
 
 	res := plan.Res
 	// 正文缓存是活跃任务的派生物（req:external-tracker#tracker-modes）：任务一离开

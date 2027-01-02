@@ -10,7 +10,7 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 // cmdHookServe 是两个宿主（Pi 扩展 / OpenCode 插件）共用的注入桥。
@@ -259,7 +259,7 @@ type hookResponse struct {
 	Skipped          bool                       `json:"skipped,omitempty"`
 	Status           string                     `json:"status,omitempty"`
 	WorkflowReceipts int                        `json:"workflowReceipts,omitempty"`
-	Window           *specrune.WorkflowProgress `json:"window,omitempty"`
+	Window           *workflow.WorkflowProgress `json:"window,omitempty"`
 	Error            string                     `json:"error,omitempty"`
 }
 
@@ -284,13 +284,13 @@ func hookDispatchObserved(method string, params json.RawMessage, resp *hookRespo
 		resp.Stable = res.Stable
 		resp.Volatile = res.Volatile
 		resp.Status = res.Status
-		resp.WorkflowReceipts = specrune.WorkflowSchema
+		resp.WorkflowReceipts = workflow.WorkflowSchema
 	case "workflow.state":
 		var p struct {
 			RepoRoot   string `json:"repoRoot"`
 			ContextKey string `json:"contextKey"`
 			Prompt     string `json:"prompt"`
-			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 specrune.RoleSubagent）。
+			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 workflow.RoleSubagent）。
 			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话。
 			Role string `json:"role"`
 		}

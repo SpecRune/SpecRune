@@ -11,15 +11,15 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/workflow"
 )
 
 func TestWorkflowDescribeJSON(t *testing.T) {
-	tdd, _ := specrune.ResolveWorkflowTemplate("tdd")
+	tdd, _ := workflow.ResolveWorkflowTemplate("tdd")
 	custom := "#### 90.10  发布 [required]  \r\n" + strings.Repeat("指南", 1000) +
 		"\r\n---\r\n略过\r\n#### 2.03 改名\r\n最后"
 	for _, tc := range []struct{ name, text, ids string }{
-		{"native", specrune.DefaultWorkflowMD(), "1.0 1.1 1.2 1.3 1.4 1.5 2.1 2.2 2.3 2.4 3.1 3.2 3.3 3.4"},
+		{"native", workflow.DefaultWorkflowMD(), "1.0 1.1 1.2 1.3 1.4 1.5 2.1 2.2 2.3 2.4 3.1 3.2 3.3 3.4"},
 		{"tdd", tdd.Content, "1.0 1.1 1.2 1.3 2.1 2.2 2.3 2.4 2.5 3.1 3.2 3.3"},
 		{"custom", custom, "90.10 2.03"},
 		{"BOM", "\ufeff#### 1.0 首步\r\n\ufeff正文\r\n#### 2.0 后续\r\n", "1.0 2.0"},
@@ -64,7 +64,7 @@ func TestWorkflowDescribeJSON(t *testing.T) {
 				def.Steps == nil || len(def.Steps) != len(ids) {
 				t.Fatalf("定义不符，schema=%d revision=%q steps=%d", def.Schema, def.Revision, len(def.Steps))
 			}
-			w := specrune.Workflow{Text: tc.text}
+			w := workflow.Workflow{Text: tc.text}
 			for i, id := range ids {
 				step, guide := def.Steps[i], w.Step(id)
 				heading, _, _ := strings.Cut(guide, "\n")

@@ -7,10 +7,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -162,8 +162,8 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 			res.Errors = append(res.Errors, rel+": 读取失败: "+rerr.Error())
 			continue
 		}
-		card := parseEvidenceCard(string(raw))
-		if !card.has {
+		card := session.ParseEvidenceCard(string(raw))
+		if !card.Has {
 			if !fix {
 				res.Warnings = append(res.Warnings, rel+": 无证据卡（旧格式；doctor --fix 可自动补 INCONCLUSIVE 卡）")
 				continue
@@ -181,23 +181,23 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 
 // validateCard 按 req:codex-host#codex-session-injection 校验一张已存在的卡。坏卡只报不修：内容性
 // 错误是人的判断，机器修卡等于替宿主编证据。
-func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
+func validateCard(repoRoot, rel string, card session.EvidenceCard, res *DoctorResult) {
 	// status：三选一必声明其一（req:cli-commands#option-registration-background）。缺键与非三值同罪——都意味着
 	// 这份报告没说清「查到了、没查到、还是没查清」。
-	switch card.status {
+	switch card.Status {
 	case "VERIFIED", "INCONCLUSIVE", "NOT_FOUND":
 	default:
-		res.Errors = append(res.Errors, fmt.Sprintf("%s: 坏卡: status %q 非三值（VERIFIED/INCONCLUSIVE/NOT_FOUND）", rel, card.status))
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: 坏卡: status %q 非三值（VERIFIED/INCONCLUSIVE/NOT_FOUND）", rel, card.Status))
 	}
 	// revision：缺失即无版本锚点，过期检测无从谈起（req:cli-commands#option-registration-background）。
-	if strings.TrimSpace(card.revision) == "" {
+	if strings.TrimSpace(card.Revision) == "" {
 		res.Errors = append(res.Errors, rel+": 坏卡: revision 缺失")
 	}
 	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（req:codex-host#codex-session-injection 末条）。
-	if card.status == "VERIFIED" && len(card.paths) == 0 {
+	if card.Status == "VERIFIED" && len(card.Paths) == 0 {
 		res.Errors = append(res.Errors, rel+": 坏卡: status 为 VERIFIED 但 sources 为空")
 	}
-	if card.badEntry {
+	if card.BadEntry {
 		res.Errors = append(res.Errors, rel+": 坏卡: sources 条目缺 path")
 	}
 	// 证据悬空：来源文件不存在即结论无据可查。相对路径按仓库根解析，
@@ -205,7 +205,7 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 	// URL 形态（req:sessions-memory#session-record-authoritative）指向外部仓库/外部文档：远端存在性核验不可靠也不
 	// 必要——可重放性由 revision + 含 rev 的 permalink 承诺，跳过悬空
 	// 判定；坏卡判定（path 必填等）不受此豁免影响。
-	for _, p := range card.paths {
+	for _, p := range card.Paths {
 		if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
 			continue
 		}
@@ -224,79 +224,6 @@ func repoFileExists(repoRoot, p string) bool {
 	return disk.FileExists(filepath.Join(repoRoot, p))
 }
 
-// evidenceCard 是 research 报告头部的登记表（req:cli-commands#option-registration-background）。解析不求全：
-// 只取 doctor 要校验的键，卡内多余键原样忽略。
-type evidenceCard struct {
-	has      bool // 文件带闭合的 frontmatter
-	status   string
-	revision string
-	paths    []string // sources[].path
-	badEntry bool     // sources 列表项存在但没有 path 键
-}
-
-// parseEvidenceCard 手写解析，不引 YAML 依赖：卡的键集固定
-// （status/sources/revision/auto），行级解析足够；YAML 的富语法不在
-// 卡的契约里，出现在卡里反而是坏格式的信号——按键行匹配自然忽略。
-func parseEvidenceCard(content string) evidenceCard {
-	var card evidenceCard
-	// 文件开头的 U+FEFF 会挡住精确前缀 `---\n`，把带 BOM 的合法卡判成
-	// 「无卡」，随后 prependEvidenceCard 再补一张 → 重复卡。前缀判定前先剥掉
-	// 开头这一个 BOM，其余解析一字不动。CRLF 无需处理：行比较用的 TrimSpace
-	// 已经吃掉 `\r`（req:codex-host#codex-scope-assets）。
-	content = strings.TrimPrefix(content, "\uFEFF")
-	if !strings.HasPrefix(content, "---\n") {
-		return card
-	}
-	lines := strings.Split(content[len("---\n"):], "\n")
-	end := -1
-	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "---" {
-			end = i
-			break
-		}
-	}
-	if end < 0 {
-		// 未闭合的 --- 不是卡：正文照旧，按无卡处理而不是误报坏卡。
-		return card
-	}
-	card.has = true
-	inSources := false
-	for _, ln := range lines[:end] {
-		trimmed := strings.TrimSpace(ln)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(trimmed, "status:"):
-			card.status = cardValue(trimmed, "status:")
-			inSources = false
-		case strings.HasPrefix(trimmed, "revision:"):
-			card.revision = cardValue(trimmed, "revision:")
-			inSources = false
-		case strings.HasPrefix(trimmed, "auto:"):
-			inSources = false
-		case strings.HasPrefix(trimmed, "sources:"):
-			inSources = true
-		case inSources && strings.HasPrefix(trimmed, "- "):
-			if strings.HasPrefix(trimmed, "- path:") {
-				card.paths = append(card.paths, cardValue(trimmed, "- path:"))
-			} else {
-				card.badEntry = true
-			}
-		}
-	}
-	return card
-}
-
-// cardValue 取「key: value」的 value，剥行内注释。
-func cardValue(line, key string) string {
-	v := strings.TrimSpace(strings.TrimPrefix(line, key))
-	if i := strings.Index(v, " #"); i >= 0 {
-		v = strings.TrimSpace(v[:i])
-	}
-	return v
-}
-
 // prependEvidenceCard 给无卡报告补一张保守卡（req:codex-host#codex-input-execution-output）：INCONCLUSIVE
 // 是唯一允许机器代填的状态；sources 恒空——没有 .dispatch/ 底单
 // （req:cli-commands#undocumented-aliases-removed 第三条）之前机器不编造来源；auto: true 让后续运行把补的
@@ -306,25 +233,6 @@ func prependEvidenceCard(path, repoRoot string) error {
 	if err != nil {
 		return err
 	}
-	card := fmt.Sprintf("---\nstatus: INCONCLUSIVE\nsources: []\nrevision: %s\nauto: true\n---\n", doctorRevision(repoRoot))
+	card := fmt.Sprintf("---\nstatus: INCONCLUSIVE\nsources: []\nrevision: %s\nauto: true\n---\n", session.DoctorRevision(repoRoot))
 	return disk.WriteFileAtomic(path, append([]byte(card), raw...), 0o644)
-}
-
-// headRevision 取当前 HEAD 的完整 rev；非 git 目录或 rev-parse 失败返回空串。
-// 空串是「检测无从谈起」的信号：doctor 补卡降级记时间戳，编译期过期标注
-// （req:sessions-memory#worktree-path-behavior）直接跳过——两个消费方都 fail-soft，绝不把环境问题当成过期。
-func headRevision(repoRoot string) string {
-	if code, out, _ := disk.RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
-		return strings.TrimSpace(out)
-	}
-	return ""
-}
-
-// doctorRevision 补卡时的版本锚。锚的是补卡时刻的 HEAD——补卡发生在
-// 现在，报告没有更早的锚可考；非 git 目录 fail-soft 记时间戳（req:cli-commands#option-registration-background 注）。
-func doctorRevision(repoRoot string) string {
-	if rev := headRevision(repoRoot); rev != "" {
-		return rev
-	}
-	return time.Now().UTC().Format(time.RFC3339)
 }

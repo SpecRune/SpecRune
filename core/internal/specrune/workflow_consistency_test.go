@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"specrune/internal/workflow"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,9 +23,9 @@ import (
 // 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
 // 返回空串且退出码 0）。
 
-func allTemplates(t *testing.T) []WorkflowTemplate {
+func allTemplates(t *testing.T) []workflow.WorkflowTemplate {
 	t.Helper()
-	tpls := WorkflowTemplates()
+	tpls := workflow.WorkflowTemplates()
 	if len(tpls) == 0 {
 		t.Fatal("没有内置模板")
 	}
@@ -32,7 +33,7 @@ func allTemplates(t *testing.T) []WorkflowTemplate {
 }
 
 // templateByID 取单个内置模板；按 ID 点名模板的断言用它，避免位置索引。
-func templateByID(t *testing.T, id string) WorkflowTemplate {
+func templateByID(t *testing.T, id string) workflow.WorkflowTemplate {
 	t.Helper()
 	for _, tpl := range allTemplates(t) {
 		if tpl.ID == id {
@@ -40,7 +41,7 @@ func templateByID(t *testing.T, id string) WorkflowTemplate {
 		}
 	}
 	t.Fatalf("没有内置模板 %s", id)
-	return WorkflowTemplate{}
+	return workflow.WorkflowTemplate{}
 }
 
 // skillAsset 读一个技能的 SKILL.md。
@@ -147,7 +148,7 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 // 模板与安装副本是两处独立的文本（新建走前者，存量走后者），改一处漏另一处
 // 就是两种行为。三份块正文必须逐字一致。
 func TestInstalledCanceledBlockMatchesTemplates(t *testing.T) {
-	want := blocksFrom(t, DefaultWorkflowMD())["canceled"]
+	want := blocksFrom(t, workflow.DefaultWorkflowMD())["canceled"]
 	if want == "" {
 		t.Fatal("native 模板缺 canceled 块")
 	}
@@ -229,8 +230,8 @@ func containsFold(body, needle string) bool {
 // 而代码里没有任何硬闸门会报错。
 func TestPhase2ReviewLoopContract(t *testing.T) {
 	steps := map[string]struct{ review, fix string }{
-		NativeWorkflowID: {review: "2.2", fix: "2.3"},
-		"tdd":            {review: "2.4", fix: "2.5"},
+		workflow.NativeWorkflowID: {review: "2.2", fix: "2.3"},
+		"tdd":                     {review: "2.4", fix: "2.5"},
 	}
 	for _, tpl := range allTemplates(t) {
 		t.Run(tpl.ID, func(t *testing.T) {
@@ -345,7 +346,7 @@ func TestPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
 		t.Run(tpl.ID, func(t *testing.T) {
 			blocks := blocksFrom(t, tpl.Content)
 			names := []string{"in_progress", "in_progress-inline", "in_progress-check-inline"}
-			if tpl.ID == NativeWorkflowID {
+			if tpl.ID == workflow.NativeWorkflowID {
 				names = append(names, "in_progress-implement-inline")
 			}
 			for _, name := range names {

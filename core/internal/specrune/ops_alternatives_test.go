@@ -15,12 +15,13 @@ import (
 
 	"specrune/internal/disk"
 	"specrune/internal/task"
+	"specrune/internal/workflow"
 )
 
 func newAlternativesRepo(t *testing.T, name string) (root, taskDir string) {
 	t.Helper()
 	root = t.TempDir()
-	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), DefaultWorkflowMD())
+	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), workflow.DefaultWorkflowMD())
 	taskDir = filepath.Join(disk.TasksDir(root), name)
 	writeFile(t, filepath.Join(taskDir, disk.FileTaskJSON),
 		`{"title":"留痕","description":"d","status":"planning"}`)
@@ -137,7 +138,7 @@ func TestValidateProject_FlagsDesignWithoutAnyHeading(t *testing.T) {
 // 内建，**零新增代码**——所以用例本身就是「豁免没被后来的人收窄」的护栏。
 func TestValidateProject_ExemptsArchivedTasks(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), DefaultWorkflowMD())
+	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), workflow.DefaultWorkflowMD())
 	archived := filepath.Join(disk.ArchiveDir(root), "2026-10", "10-05-old")
 	writeFile(t, filepath.Join(archived, disk.FileTaskJSON),
 		`{"title":"旧任务","description":"d","status":"completed"}`)

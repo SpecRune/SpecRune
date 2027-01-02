@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -134,15 +135,15 @@ func TestSessionRecordSkipsAutoCommitOnBaseBranch(t *testing.T) {
 	_, _, contextKey := wrapupTaskOnFeature(t, root, base, "wrapup-record")
 
 	before := commitCount(t, root)
-	res, err := AddSession(root, SessionRecordOptions{Title: "收尾跳过", ContextKey: contextKey})
+	res, err := session.AddSession(root, session.SessionRecordOptions{Title: "收尾跳过", ContextKey: contextKey})
 	if err == nil || !strings.Contains(err.Error(), "自动提交未完成") {
 		t.Fatalf("在 base 上应报「已写入但未提交」，实际: %v", err)
 	}
 	if !strings.Contains(res.Log, "跳过自动提交") || !strings.Contains(res.Log, "feature/wrapup-record") {
 		t.Errorf("日志应说明跳过与去处，实际: %s", res.Log)
 	}
-	if res.Commit != CommitOutcomeBlocked {
-		t.Errorf("outcome = %q，想要 %q", res.Commit, CommitOutcomeBlocked)
+	if res.Commit != session.CommitOutcomeBlocked {
+		t.Errorf("outcome = %q，想要 %q", res.Commit, session.CommitOutcomeBlocked)
 	}
 	if after := commitCount(t, root); after != before {
 		t.Errorf("base 分支上不该产生提交：%d → %d", before, after)
@@ -155,7 +156,7 @@ func TestSessionRecordSkipsAutoCommitOnBaseBranch(t *testing.T) {
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
-	if !strings.Contains(string(body), sessionRecordStatusPending) {
+	if !strings.Contains(string(body), session.SessionRecordStatusPending) {
 		t.Errorf("未提交的记录应改为 Pending，实际:\n%s", body)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/spec"
 	"specrune/internal/specrune/assets"
+	"specrune/internal/workflow"
 )
 
 // review_mutation_gate_test.go 把「行为类 blocker/major 的修复要有 Proof: 行才能 verified」钉在
@@ -101,8 +102,8 @@ func TestReviewVerifiedNeedsProofEverywhere(t *testing.T) {
 
 	// 两套模板：review 步骤写「有 Proof: 才能 verified」，fix 步骤写「修复方记 Proof:（先红或变异）」。
 	steps := map[string]struct{ review, fix string }{
-		NativeWorkflowID: {review: "2.2", fix: "2.3"},
-		"tdd":            {review: "2.4", fix: "2.5"},
+		workflow.NativeWorkflowID: {review: "2.2", fix: "2.3"},
+		"tdd":                     {review: "2.4", fix: "2.5"},
 	}
 	for _, tpl := range allTemplates(t) {
 		spec, ok := steps[tpl.ID]

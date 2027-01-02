@@ -9,17 +9,16 @@ package cli
 // 与 workflow.md，不牵扯任务 fixture（有指针象限由 specrune 层纯函数覆盖）。
 //
 // 夹具里 session 指针文件写在 .specrune/.runtime/sessions/<key>.json，
-// 与 specrune.SessionPath 同位；current_task 指向不存在的目录 → stale
+// 与 disk.SessionPath 同位；current_task 指向不存在的目录 → stale
 // （不需要真实任务目录就能钉「有指针形态不被 role 吞掉」）。
 
 import (
 	"os"
 	"path/filepath"
+	"specrune/internal/ipc"
+	"specrune/internal/workflow"
 	"strings"
 	"testing"
-
-	"specrune/internal/ipc"
-	"specrune/internal/specrune"
 )
 
 func newWorkflowStateProject(t *testing.T, withWorkflowMD bool) string {
@@ -54,15 +53,15 @@ func TestLocalWorkflowStateSubagentRole(t *testing.T) {
 
 	// 缺省（role 空）：主会话语义逐字节不变——no_task + 模板正文（R5）。
 	res := runLocalWorkflowState(t, root, "opencode_ses_main", "")
-	if res.Status != specrune.StatusNoTask {
+	if res.Status != workflow.StatusNoTask {
 		t.Errorf("缺省 status = %q, want no_task", res.Status)
 	}
 	if !strings.Contains(res.Block, "--slug") || !strings.Contains(res.Block, "task create") {
 		t.Errorf("缺省 no_task 引导必须原样保留（含 --slug 示例）:\n%s", res.Block)
 	}
 
-	res = runLocalWorkflowState(t, root, "opencode_ses_child", specrune.RoleSubagent)
-	if res.Status != specrune.StatusDelegated {
+	res = runLocalWorkflowState(t, root, "opencode_ses_child", workflow.RoleSubagent)
+	if res.Status != workflow.StatusDelegated {
 		t.Errorf("subagent status = %q, want delegated", res.Status)
 	}
 	if !strings.Contains(res.Block, delegatedBreadcrumbBody(t)) {
@@ -77,7 +76,7 @@ func TestLocalWorkflowStateSubagentRole(t *testing.T) {
 // 兜底构造器的正文段反取，避免在测试里抄一份会漂的文案。
 func delegatedBreadcrumbBody(t *testing.T) string {
 	t.Helper()
-	block := specrune.DelegatedFallbackBreadcrumb()
+	block := workflow.DelegatedFallbackBreadcrumb()
 	// 形状：<workflow-state>\nStatus: delegated\n<body>\n</workflow-state>
 	lines := strings.Split(block, "\n")
 	if len(lines) < 4 {
@@ -101,8 +100,8 @@ func TestLocalWorkflowStateSubagentWithStalePointer(t *testing.T) {
 		t.Fatalf("写会话指针失败: %v", err)
 	}
 
-	res := runLocalWorkflowState(t, root, "opencode_ses_stale", specrune.RoleSubagent)
-	if res.Status != specrune.StaleStatusPrefix+"session" {
+	res := runLocalWorkflowState(t, root, "opencode_ses_stale", workflow.RoleSubagent)
+	if res.Status != workflow.StaleStatusPrefix+"session" {
 		t.Errorf("stale 指针 + subagent status = %q, want stale_session（现行为）", res.Status)
 	}
 }
@@ -114,17 +113,17 @@ func TestLocalWorkflowStateSubagentWithStalePointer(t *testing.T) {
 func TestLocalWorkflowStateDelegatedMissingWorkflowMD(t *testing.T) {
 	root := newWorkflowStateProject(t, false)
 
-	res := runLocalWorkflowState(t, root, "opencode_ses_child", specrune.RoleSubagent)
-	if res.Status != specrune.StatusDelegated {
+	res := runLocalWorkflowState(t, root, "opencode_ses_child", workflow.RoleSubagent)
+	if res.Status != workflow.StatusDelegated {
 		t.Errorf("subagent status = %q, want delegated", res.Status)
 	}
-	if res.Block != specrune.DelegatedFallbackBreadcrumb() {
+	if res.Block != workflow.DelegatedFallbackBreadcrumb() {
 		t.Errorf("workflow.md 整缺时 delegated 应落整块内建兜底:\n got: %q\nwant: %q",
-			res.Block, specrune.DelegatedFallbackBreadcrumb())
+			res.Block, workflow.DelegatedFallbackBreadcrumb())
 	}
 
 	res = runLocalWorkflowState(t, root, "opencode_ses_main", "")
-	if res.Status != specrune.StatusNoTask {
+	if res.Status != workflow.StatusNoTask {
 		t.Errorf("缺省 status = %q, want no_task", res.Status)
 	}
 	if res.Block != "[workflow-state:no_task]" {

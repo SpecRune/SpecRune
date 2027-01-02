@@ -1,6 +1,9 @@
 package ipc
 
-import "specrune/internal/specrune"
+import (
+	"specrune/internal/session"
+	"specrune/internal/workflow"
+)
 
 // 本文件曾集中定义跨进程 JSON-RPC 方法名与入参/返回结构。守护进程删除后
 // （req:architecture#injection-bridge-process-shape）方法表失去唯一消费者，全部退役；控制台删除后
@@ -27,7 +30,7 @@ type SessionContextResult struct {
 	// Status 是用于逐轮面包屑的状态标识（no_task / planning / in_progress ...）
 	Status string `json:"status,omitempty"`
 	// 只供本地指南回执核对渲染版本，不能随响应交付文档。
-	Workflow *specrune.Workflow `json:"-"`
+	Workflow *workflow.Workflow `json:"-"`
 }
 
 // SessionRecordParams 是 session.record 的入参（兼容 add_session.py）。
@@ -54,8 +57,8 @@ type SessionRecordParams struct {
 }
 
 // Options 把入参转成数据层的记录选项。
-func (p SessionRecordParams) Options() specrune.SessionRecordOptions {
-	return specrune.SessionRecordOptions{
+func (p SessionRecordParams) Options() session.SessionRecordOptions {
+	return session.SessionRecordOptions{
 		Title:          p.Title,
 		Commit:         p.Commit,
 		Summary:        p.Summary,
@@ -75,15 +78,15 @@ func (p SessionRecordParams) Options() specrune.SessionRecordOptions {
 
 // SessionRecordResult 直接别名到数据层：它既是接口契约也是落盘行为的描述，
 // 两份定义漂移会让看板显示的与磁盘上的对不上。
-type SessionRecordResult = specrune.SessionRecordResult
+type SessionRecordResult = session.SessionRecordResult
 
 // 快照相关类型直接别名到数据层。
 //
 // 别名而不是复制：这些结构既是接口契约也是磁盘格式，两份定义一旦漂移
 // 就会让「看板显示的」和「落盘的」对不上，而那种不一致极难察觉。
 type (
-	SnapshotEntry = specrune.SnapshotEntry
-	DroppedEntry  = specrune.DroppedEntry
+	SnapshotEntry = session.SnapshotEntry
+	DroppedEntry  = session.DroppedEntry
 )
 
 // CompileResult 是 context.compile 的返回。

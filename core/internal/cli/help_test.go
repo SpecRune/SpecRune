@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
+	"specrune/internal/session"
 	"specrune/internal/task"
 )
 
@@ -502,7 +502,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			Stdin: strings.NewReader(""), Cwd: root,
 		}
 		before := treeFingerprint(t, root)
-		recordsBefore := len(specrune.RecentTimeline(root, 0))
+		recordsBefore := len(session.RecentTimeline(root, 0))
 		args := []string{"session", "record", "--title", "ask for help", "--help", "--repo", root}
 		if code := app.Run(args); code != 0 {
 			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
@@ -512,7 +512,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 		// 反证：短路没有把「记一笔」顺手做掉——时间线条目数没有前进，
 		// 而真跑一次 record 会立刻写下 .specrune/sessions/<id>.md。
-		if got := len(specrune.RecentTimeline(root, 0)); got != recordsBefore {
+		if got := len(session.RecentTimeline(root, 0)); got != recordsBefore {
 			t.Fatalf("session record --help 不该留下会话记录：%d → %d 条", recordsBefore, got)
 		}
 	})
