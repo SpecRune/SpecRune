@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
-	"specrune/internal/specrune/assets"
+	"specrune/internal/install"
+	"specrune/internal/install/assets"
+	"specrune/internal/project"
 )
 
 // skills_test.go 覆盖 `specrune skills` 的 CLI 契约：scope 落点、JSON 稳定字段、
@@ -37,16 +38,16 @@ func newSkillsApp(t *testing.T) (*App, string) {
 
 func seedProjectSkills(t *testing.T, root string) {
 	t.Helper()
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
+	if _, err := install.InstallSkills(install.SkillsOptions{
 		Adapter: "opencode",
-		Scope:   specrune.SkillsScopeProject,
+		Scope:   install.SkillsScopeProject,
 		Dir:     root,
 	}); err != nil {
 		t.Fatalf("安装项目技能失败: %v", err)
 	}
 }
 
-func runSkillsJSON(t *testing.T, app *App, args ...string) specrune.SkillsResult {
+func runSkillsJSON(t *testing.T, app *App, args ...string) install.SkillsResult {
 	t.Helper()
 	if b, ok := app.Stdout.(*strings.Builder); ok {
 		b.Reset()
@@ -59,7 +60,7 @@ func runSkillsJSON(t *testing.T, app *App, args ...string) specrune.SkillsResult
 		t.Fatalf("specrune %v 退出码 = %d\nstdout=%s\nstderr=%s", args, code,
 			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 	}
-	var res specrune.SkillsResult
+	var res install.SkillsResult
 	raw := app.Stdout.(*strings.Builder).String()
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("skills --json 输出不是合法 JSON: %v\n%s", err, raw)
@@ -72,7 +73,7 @@ func TestSkillsInstallGlobalKeepsProjectClean(t *testing.T) {
 	home := isolateSkillsHome(t)
 
 	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
-	if res.Scope != specrune.SkillsScopeGlobal {
+	if res.Scope != install.SkillsScopeGlobal {
 		t.Fatalf("scope = %q，期望 global", res.Scope)
 	}
 	globalRoot := filepath.Join(home, ".config", "opencode", "skills")
@@ -87,7 +88,7 @@ func TestSkillsInstallGlobalKeepsProjectClean(t *testing.T) {
 			t.Fatalf("全局共享根缺少技能 %s: %v", s.Name, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(globalRoot, specrune.GlobalSkillsManifestName)); err != nil {
+	if _, err := os.Stat(filepath.Join(globalRoot, install.GlobalSkillsManifestName)); err != nil {
 		t.Fatalf("全局清单应存在: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(project, ".agents")); !os.IsNotExist(err) {
@@ -98,12 +99,12 @@ func TestSkillsInstallGlobalKeepsProjectClean(t *testing.T) {
 func TestSkillsInstallProjectKeepsGlobalClean(t *testing.T) {
 	app, root := newSkillsApp(t)
 	home := isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 
 	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json")
-	if res.Scope != specrune.SkillsScopeProject {
+	if res.Scope != install.SkillsScopeProject {
 		t.Fatalf("scope = %q，期望 project", res.Scope)
 	}
 	projectRoot := filepath.Join(root, ".agents", "skills")
@@ -113,11 +114,11 @@ func TestSkillsInstallProjectKeepsGlobalClean(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(projectRoot, "specrune-next", "SKILL.md")); err != nil {
 		t.Fatalf("项目共享根缺少技能: %v", err)
 	}
-	manifest, ok, err := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root))
+	manifest, ok, err := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(root))
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
-	if manifest.Scope != specrune.SkillsScopeProject {
+	if manifest.Scope != install.SkillsScopeProject {
 		t.Fatalf("项目清单 scope = %q", manifest.Scope)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".agents", "skills")); !os.IsNotExist(err) {
@@ -150,7 +151,7 @@ func TestSkillsDshGlobalUsesNativeRoot(t *testing.T) {
 func TestSkillsInstallForceOverwritesUserModifiedFile(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	seedProjectSkills(t, root)
@@ -182,8 +183,8 @@ func TestAblateDoesNotTouchGlobalSkills(t *testing.T) {
 	root, app := initProject(t)
 	home := isolateSkillsHome(t)
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "codex", Scope: specrune.SkillsScopeGlobal,
+	if _, err := install.InstallSkills(install.SkillsOptions{
+		Adapter: "codex", Scope: install.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
@@ -196,7 +197,7 @@ func TestAblateDoesNotTouchGlobalSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(globalRoot, "specrune-next", "SKILL.md")); err != nil {
 		t.Fatalf("ablate 不得删除全局技能: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(globalRoot, specrune.GlobalSkillsManifestName)); err != nil {
+	if _, err := os.Stat(filepath.Join(globalRoot, install.GlobalSkillsManifestName)); err != nil {
 		t.Fatalf("ablate 不得删除全局清单: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
@@ -207,7 +208,7 @@ func TestAblateDoesNotTouchGlobalSkills(t *testing.T) {
 func TestSkillsRemovePreservesUserModifiedFile(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	seedProjectSkills(t, root)
@@ -239,7 +240,7 @@ func TestSkillsRemovePreservesUserModifiedFile(t *testing.T) {
 func TestSkillsStatusReportsModeAndMissing(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	seedProjectSkills(t, root)
@@ -266,12 +267,12 @@ func TestSkillsStatusReportsModeAndMissing(t *testing.T) {
 func TestSkillsDSHProjectUsesSharedRoot(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	skillsDir := t.TempDir()
 	res := runSkillsJSON(t, app, "skills", "install", "--adapter", "dsh", "--scope", "project", "--dir", root, "--skills-dir", skillsDir, "--json")
-	if res.Scope != specrune.SkillsScopeProject {
+	if res.Scope != install.SkillsScopeProject {
 		t.Fatalf("dsh project 应保持 project，实际 %q", res.Scope)
 	}
 	if !samePathForTest(res.SharedRoot, filepath.Join(root, ".agents", "skills")) {
@@ -286,8 +287,8 @@ func TestUninstallDoesNotTouchGlobalSkills(t *testing.T) {
 	root, app := initProject(t)
 	home := isolateSkillsHome(t)
 	app.Cwd = root
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "codex", Scope: specrune.SkillsScopeGlobal,
+	if _, err := install.InstallSkills(install.SkillsOptions{
+		Adapter: "codex", Scope: install.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
@@ -301,7 +302,7 @@ func TestUninstallDoesNotTouchGlobalSkills(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(globalRoot, "specrune-next", "SKILL.md")); err != nil {
 		t.Fatalf("uninstall 不得删除全局技能: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(globalRoot, specrune.GlobalSkillsManifestName)); err != nil {
+	if _, err := os.Stat(filepath.Join(globalRoot, install.GlobalSkillsManifestName)); err != nil {
 		t.Fatalf("uninstall 不得删除全局清单: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
@@ -335,21 +336,21 @@ func TestUpdateRefreshesProjectSkillManifest(t *testing.T) {
 	rel := ".agents/skills/specrune-next/SKILL.md"
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	oldContent := "old managed skill body\n"
-	manifest, ok, err := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root))
+	manifest, ok, err := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(root))
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	found := false
 	for i := range manifest.Files {
 		if manifest.Files[i].Path == rel {
-			manifest.Files[i].SHA256 = specrune.ComputeHash(oldContent)
+			manifest.Files[i].SHA256 = install.ComputeHash(oldContent)
 			found = true
 		}
 	}
 	if !found {
 		t.Fatalf("清单缺少 %s", rel)
 	}
-	if err := specrune.SaveSkillsManifest(specrune.ProjectSkillsManifestPath(root), manifest); err != nil {
+	if err := install.SaveSkillsManifest(install.ProjectSkillsManifestPath(root), manifest); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(abs, []byte(oldContent), 0o644); err != nil {
@@ -361,14 +362,14 @@ func TestUpdateRefreshesProjectSkillManifest(t *testing.T) {
 		t.Fatalf("update 失败: %v", err)
 	}
 
-	manifest, ok, err = specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root))
+	manifest, ok, err = install.LoadSkillsManifest(install.ProjectSkillsManifestPath(root))
 	if err != nil || !ok {
 		t.Fatalf("update 后技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	want := ""
 	for _, s := range assets.Skills() {
 		if s.Name == "specrune-next" && s.Rel == "SKILL.md" {
-			want = specrune.ComputeHash(s.Content)
+			want = install.ComputeHash(s.Content)
 		}
 	}
 	if want == "" {
@@ -388,11 +389,11 @@ func TestUpdateRefreshesProjectSkillManifest(t *testing.T) {
 func TestSkillsInstallProjectRefusesWhenGlobalManaged(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeGlobal,
+	if _, err := install.InstallSkills(install.SkillsOptions{
+		Adapter: "opencode", Scope: install.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatalf("安装全局技能失败: %v", err)
 	}
@@ -428,7 +429,7 @@ func TestSkillsUsageErrorsExitCode2(t *testing.T) {
 func TestSkillsJSONStableFieldsAreArrays(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	app.Stdout.(*strings.Builder).Reset()
@@ -460,13 +461,13 @@ func TestSkillsJSONStableFieldsAreArrays(t *testing.T) {
 func TestSkillsMigrateGlobalToProjectJSON(t *testing.T) {
 	app, root := newSkillsApp(t)
 	isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	runSkillsJSON(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
 
 	res := runSkillsJSON(t, app, "skills", "migrate", "--scope", "project", "--dir", root, "--json")
-	if res.Scope != specrune.SkillsScopeProject {
+	if res.Scope != install.SkillsScopeProject {
 		t.Fatalf("scope = %q，期望 project", res.Scope)
 	}
 	if res.Adapter != "all" {
@@ -506,7 +507,7 @@ func TestSkillsMigrateGlobalToProjectJSON(t *testing.T) {
 func TestSkillsMigrateDryRunPreservesSource(t *testing.T) {
 	app, root := newSkillsApp(t)
 	home := isolateSkillsHome(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	runSkillsJSON(t, app, "skills", "install", "--adapter", "opencode", "--scope", "global", "--json")
@@ -529,7 +530,7 @@ func TestSkillsMigrateUsageErrors(t *testing.T) {
 	if code := app.Run([]string{"skills", "migrate", "--scope", "global", "--adapter", "opencode"}); code != 2 {
 		t.Fatalf("migrate 带 --adapter 应为用法错误 2，实际 %d", code)
 	}
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if code := app.Run([]string{"skills", "migrate", "--scope", "project", "--dir", root}); code != 1 {

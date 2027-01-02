@@ -11,8 +11,9 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/install"
+	"specrune/internal/project"
 	"specrune/internal/spec"
-	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
 )
@@ -65,7 +66,7 @@ func deriveInitFacts(root string, flags *argSet) initFacts {
 	facts.TrackerFrozen = frozenTrackerFields(root)
 	facts.Host = disk.DetectPlatform()
 	if facts.Host != "" {
-		facts.SkillsReady = slices.Contains(specrune.InstalledSkillsAdapters(root), facts.Host)
+		facts.SkillsReady = slices.Contains(install.InstalledSkillsAdapters(root), facts.Host)
 	}
 	return facts
 }
@@ -126,7 +127,7 @@ func deriveInitPackages(root string) (map[string]string, string) {
 			return out, "config.yaml"
 		}
 	}
-	if detected := specrune.DetectMonorepoPackages(root); len(detected) > 0 {
+	if detected := project.DetectMonorepoPackages(root); len(detected) > 0 {
 		return detected, "磁盘线索"
 	}
 	return nil, ""
@@ -540,7 +541,7 @@ func hostHasSkills(root string) bool {
 	if host == "" {
 		return false
 	}
-	return slices.Contains(specrune.InstalledSkillsAdapters(root), host)
+	return slices.Contains(install.InstalledSkillsAdapters(root), host)
 }
 
 // initNextHint 选那一条下一步（req:scope#cli-init-interaction 需求 13）。

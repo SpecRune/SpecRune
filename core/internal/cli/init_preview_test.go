@@ -11,8 +11,8 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/project"
 	"specrune/internal/spec"
-	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
 
@@ -430,8 +430,8 @@ func TestPrintInitFactsExact(t *testing.T) {
 	}
 }
 
-func sampleInitResult() *specrune.InitResult {
-	return &specrune.InitResult{
+func sampleInitResult() *project.InitResult {
+	return &project.InitResult{
 		RepoRoot:    "/tmp/repo",
 		Developer:   "Tester",
 		ProjectType: "fullstack",

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/install"
 	"specrune/internal/session"
 	"specrune/internal/task"
 	"specrune/internal/workflow"
@@ -688,7 +689,7 @@ func wfSuspendReporting(t *testing.T, root, mode string) func() {
 			}
 		}
 	case "read-only":
-		if IsWindows() {
+		if install.IsWindows() {
 			t.Skip("Windows 的 chmod 无法阻止目录写入")
 		}
 		dir := filepath.Dir(workflow.StorePath(root))

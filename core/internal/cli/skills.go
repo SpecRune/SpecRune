@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // skills.go 实现 `specrune skills`：技能安装 / 移除 / 状态 / 迁移。
@@ -44,8 +44,8 @@ func (a *App) cmdSkills(args []string) error {
 		return usagef("--scope 需要一个取值（global / project）")
 	}
 	scope = strings.ToLower(strings.TrimSpace(scope))
-	if scope != "" && scope != specrune.SkillsScopeGlobal && scope != specrune.SkillsScopeProject {
-		return usagef("未知的 --scope %q（可选：%s / %s）", scope, specrune.SkillsScopeGlobal, specrune.SkillsScopeProject)
+	if scope != "" && scope != install.SkillsScopeGlobal && scope != install.SkillsScopeProject {
+		return usagef("未知的 --scope %q（可选：%s / %s）", scope, install.SkillsScopeGlobal, install.SkillsScopeProject)
 	}
 
 	dir := flags.flag("dir")
@@ -64,7 +64,7 @@ func (a *App) cmdSkills(args []string) error {
 		return usagef("--skills-dir 需要一个目录路径（没给值）")
 	}
 
-	opts := specrune.SkillsOptions{
+	opts := install.SkillsOptions{
 		Scope:     scope,
 		Dir:       dir,
 		SkillsDir: skillsDir,
@@ -76,7 +76,7 @@ func (a *App) cmdSkills(args []string) error {
 	}
 
 	var (
-		res *specrune.SkillsResult
+		res *install.SkillsResult
 		err error
 	)
 	if sub == "migrate" {
@@ -85,24 +85,24 @@ func (a *App) cmdSkills(args []string) error {
 		if strings.TrimSpace(flags.flag("adapter")) != "" {
 			return usagef("skills migrate 不使用 --adapter：它会把源 scope 清单里的全部 adapter 一起搬走")
 		}
-		res, err = specrune.MigrateSkills(opts)
+		res, err = install.MigrateSkills(opts)
 	} else {
 		adapter := flags.flag("adapter")
 		if strings.TrimSpace(adapter) == "" {
 			return usagef("skills %s 需要 --adapter <adapter>（可选：%s）",
-				sub, strings.Join(specrune.SkillsAdapters, " / "))
+				sub, strings.Join(install.SkillsAdapters, " / "))
 		}
-		if _, aerr := specrune.NormalizeSkillsAdapter(adapter); aerr != nil {
+		if _, aerr := install.NormalizeSkillsAdapter(adapter); aerr != nil {
 			return usagef("%s", aerr.Error())
 		}
 		opts.Adapter = adapter
 		switch sub {
 		case "install":
-			res, err = specrune.InstallSkills(opts)
+			res, err = install.InstallSkills(opts)
 		case "remove":
-			res, err = specrune.RemoveSkills(opts)
+			res, err = install.RemoveSkills(opts)
 		case "status":
-			res, err = specrune.StatusSkills(opts)
+			res, err = install.StatusSkills(opts)
 		}
 	}
 	if err != nil {
@@ -115,7 +115,7 @@ func (a *App) cmdSkills(args []string) error {
 	return nil
 }
 
-func (a *App) printSkillsResult(sub string, res *specrune.SkillsResult) {
+func (a *App) printSkillsResult(sub string, res *install.SkillsResult) {
 	label := map[string]string{
 		"install": "安装",
 		"remove":  "移除",

@@ -10,17 +10,18 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/install"
+	"specrune/internal/project"
 	"specrune/internal/session"
 	"specrune/internal/spec"
-	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
 // 包级变量是测试接缝：
 // 测试没法让 os.Executable 落进 _npx 目录。
 var runningFromNpxCache = func() bool {
-	return specrune.InstallChannel() == specrune.InstallChannelNPM &&
-		specrune.IsNpxTempPath(specrune.ExecutablePath())
+	return install.InstallChannel() == install.InstallChannelNPM &&
+		install.IsNpxTempPath(install.ExecutablePath())
 }
 
 func statPath(path string) (bool, error) {
@@ -58,7 +59,7 @@ func (a *App) cmdInit(args []string) error {
 	// SPECRUNE_NPX_BOOTSTRAP，这里不再重复提示。绕过启动器直接执行 _npx 缓存里的
 	// 二进制时没人引导：补一行提示但不拒绝——宿主钩子与安装器各自解析稳定副本，
 	// 不依赖当前进程的位置（req:npm/npm-distribution#launcher-contract）。
-	if runningFromNpxCache() && os.Getenv(specrune.NpxBootstrapEnv) == "" {
+	if runningFromNpxCache() && os.Getenv(install.NpxBootstrapEnv) == "" {
 		fmt.Fprintln(a.Stderr, "提示：正在从 npx 临时目录运行 specrune；宿主钩子需要一份稳定的 specrune：npm i -g specrune。")
 	}
 
@@ -149,7 +150,7 @@ func (a *App) cmdInit(args []string) error {
 		if perr != nil {
 			return perr
 		}
-		return a.runInit(root, specrune.InitParams{
+		return a.runInit(root, project.InitParams{
 			Developer:   facts.Developer,
 			Packages:    facts.Packages,
 			ProjectType: spec.SpecProjectType(facts.ProjectType),
@@ -193,7 +194,7 @@ func (a *App) cmdInit(args []string) error {
 		if cfg, cfgErr := config.LoadConfig(root); cfgErr == nil && cfg != nil {
 			alreadyDeclared = cfg.IsMonorepo()
 		}
-		if detected := specrune.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
+		if detected := project.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
 			if a.stdinInteractive() {
 				fmt.Fprintln(a.Stdout, "检测到 monorepo 包：")
 				for _, pair := range sortedDetectedPackages(detected) {
@@ -217,7 +218,7 @@ func (a *App) cmdInit(args []string) error {
 		return err
 	}
 
-	return a.runInit(root, specrune.InitParams{
+	return a.runInit(root, project.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
@@ -323,9 +324,9 @@ npx specrune-codex help。项目级安装缺 .specrune/ 时会自动初始化。
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重设身份动作共用的
 // 收尾通道：两者最终都走同一条落盘与报告路径，保证输出形状一致。
-func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tracker *trackerInitPlan,
+func (a *App) runInit(root string, params project.InitParams, jsonOut bool, tracker *trackerInitPlan,
 	opts initOutputOptions) error {
-	res, err := specrune.InitProject(root, params)
+	res, err := project.InitProject(root, params)
 	if err != nil {
 		return err
 	}
@@ -363,7 +364,7 @@ type initOutputOptions struct {
 // 用嵌入而不是 map：map 会按字母序重排全部键，把已发布的 JSON 字段顺序改掉；
 // 嵌入只追加一个键，其余字段原样保留。
 type initJSONWithTracker struct {
-	*specrune.InitResult
+	*project.InitResult
 	Tracker *trackerJSON `json:"tracker,omitempty"`
 }
 
@@ -398,7 +399,7 @@ func trackerJSONOf(plan *trackerInitPlan) *trackerJSON {
 // 所以「需要知道但不构成失败」的提示一直走 stderr。
 // 视觉层次（req:cli-contract#cli-interaction-style）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
 // 结构性符号，保持素面不落语义色。
-func (a *App) printInitResult(res *specrune.InitResult, opts initOutputOptions) {
+func (a *App) printInitResult(res *project.InitResult, opts initOutputOptions) {
 	u := a.ui()
 	u.OK(res.RepoRoot, "已初始化")
 	if !opts.Verbose {

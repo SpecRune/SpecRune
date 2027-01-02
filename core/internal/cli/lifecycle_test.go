@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/install"
+	"specrune/internal/project"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
@@ -20,7 +22,7 @@ import (
 func initProject(t *testing.T) (string, *App) {
 	t.Helper()
 	root := t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
 	return root, &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
@@ -58,21 +60,21 @@ func TestUpdateDevBuildKeepsVersionStamp(t *testing.T) {
 	root, _ := initProject(t)
 	// 项目上次由 v0.3.0 发布版同步；随后一个忘了注 ldflags 的开发构建（main.go
 	// 兜底 0.1.0-dev）跑 update：既不能被降级闸门挡住，也不能把占位符写进版本戳。
-	if err := specrune.WriteInstalledVersion(root, "v0.3.0"); err != nil {
+	if err := install.WriteInstalledVersion(root, "v0.3.0"); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{Version: "0.1.0-dev", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	if err := app.cmdUpdate([]string{"--force"}); err != nil {
 		t.Fatalf("开发构建不应被降级闸门拒绝: %v", err)
 	}
-	if got := specrune.ReadInstalledVersion(root); got != "v0.3.0" {
+	if got := install.ReadInstalledVersion(root); got != "v0.3.0" {
 		t.Fatalf("占位符版本不得写入版本戳，戳被改成 %q", got)
 	}
 }
 
 func TestUpdateRefusesDowngrade(t *testing.T) {
 	root, app := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "v9.9.9"); err != nil {
+	if err := install.WriteInstalledVersion(root, "v9.9.9"); err != nil {
 		t.Fatal(err)
 	}
 	err := app.cmdUpdate([]string{})
@@ -160,8 +162,8 @@ func TestUpdatePreservesMonorepoConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 让 config.yaml 进入「需要覆盖」的分支：改动它且改哈希。
-	hashes := specrune.LoadHashes(root)
-	if err := specrune.UpdateHashes(root, map[string]string{".specrune/config.yaml": "stale"}); err != nil {
+	hashes := install.LoadHashes(root)
+	if err := install.UpdateHashes(root, map[string]string{".specrune/config.yaml": "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = hashes
@@ -213,7 +215,7 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 
 func TestUninstallRemovesSharedSkills(t *testing.T) {
 	root := t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
 	seedProjectSkills(t, root)
@@ -232,7 +234,7 @@ func TestUninstallRemovesSharedSkills(t *testing.T) {
 
 func TestUninstallRefusesWithoutManifest(t *testing.T) {
 	root, _ := initProject(t)
-	if err := os.Remove(specrune.HashesPath(root)); err != nil {
+	if err := os.Remove(install.HashesPath(root)); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
@@ -280,7 +282,7 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".agents", "skills")); err != nil {
 		t.Fatalf("受管共享技能应被还原: %v", err)
 	}
-	if _, err := os.Stat(specrune.HashesPath(root)); err != nil {
+	if _, err := os.Stat(install.HashesPath(root)); err != nil {
 		t.Fatalf("清单应被还原: %v", err)
 	}
 	entries, _ := os.ReadDir(stateRoot)
@@ -377,7 +379,7 @@ func setupPendingMigration(t *testing.T, recordHash bool) (root string, app *App
 func setupPendingMigrationAt(t *testing.T, oldRel string, recordHash bool) (root string, app *App) {
 	t.Helper()
 	root, _ = initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "v0.7.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "v0.7.4"); err != nil {
 		t.Fatal(err)
 	}
 	oldAbs := filepath.Join(root, filepath.FromSlash(oldRel))
@@ -388,7 +390,7 @@ func setupPendingMigrationAt(t *testing.T, oldRel string, recordHash bool) (root
 		t.Fatal(err)
 	}
 	if recordHash {
-		if err := specrune.UpdateHashes(root, map[string]string{oldRel: legacyContinueSkill}); err != nil {
+		if err := install.UpdateHashes(root, map[string]string{oldRel: legacyContinueSkill}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -403,7 +405,7 @@ func setupPendingMigrationAt(t *testing.T, oldRel string, recordHash bool) (root
 func TestUpdateAppliesPendingMigrationsWithoutFlag(t *testing.T) {
 	// 夹具前提：v0.7.4 → 0.7.5 区间内必须真有迁移项，否则这条用例只证明普通
 	// 升级能跑，证明不了「待处理迁移默认执行」。
-	if pending := specrune.MigrationsForVersion("v0.7.4", "0.7.5"); len(pending) == 0 {
+	if pending := install.MigrationsForVersion("v0.7.4", "0.7.5"); len(pending) == 0 {
 		t.Fatal("夹具前提失效：v0.7.4 → 0.7.5 之间应存在迁移项")
 	}
 
@@ -424,7 +426,7 @@ func TestUpdateAppliesPendingMigrationsWithoutFlag(t *testing.T) {
 	if !strings.Contains(out, "迁移完成") || !strings.Contains(out, "重命名 1") {
 		t.Fatalf("输出应报告迁移已执行:\n%s", out)
 	}
-	if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+	if got := install.ReadInstalledVersion(root); got != "0.7.5" {
 		t.Fatalf("版本戳应推进到 0.7.5，实际 %q", got)
 	}
 }
@@ -446,7 +448,7 @@ func TestUpdateRenameDirThenRenameKeepsUpdateAlive(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/skills"))); !os.IsNotExist(err) {
 		t.Fatalf("旧技能根应消失（err=%v）", err)
 	}
-	if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+	if got := install.ReadInstalledVersion(root); got != "0.7.5" {
 		t.Fatalf("版本戳应推进到 0.7.5，实际 %q", got)
 	}
 }
@@ -470,7 +472,7 @@ func TestUpdateReportsMigrationConflictAtNoopExit(t *testing.T) {
 		t.Fatalf("退出输出必须提示手工处理迁移冲突:\n%s", out)
 	}
 	// 提示不改变版本戳语义：冲突场景仍推进（req:prd 的 Out of Scope）。
-	if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+	if got := install.ReadInstalledVersion(root); got != "0.7.5" {
 		t.Fatalf("仅有冲突迁移时版本戳仍应推进到 0.7.5，实际 %q", got)
 	}
 	// 冲突两侧都留给用户：update 不替用户二选一。
@@ -511,7 +513,7 @@ func TestUpdateDryRunShowsPendingMigrationsWithoutWriting(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-next/SKILL.md"))); !os.IsNotExist(err) {
 		t.Fatalf("dry-run 不得写出迁移目标（err=%v）", err)
 	}
-	if got := specrune.ReadInstalledVersion(root); got != "v0.7.4" {
+	if got := install.ReadInstalledVersion(root); got != "v0.7.4" {
 		t.Fatalf("dry-run 不得推进版本戳，实际 %q", got)
 	}
 	if backups, _ := filepath.Glob(filepath.Join(root, ".specrune", ".backup-*")); len(backups) > 0 {
@@ -596,7 +598,7 @@ func TestUpdateNullDeviceStdinSkipsConflicts(t *testing.T) {
 			t.Fatalf("%s 含转义序列，非交互路径不得进入表单:\n%q", name, out)
 		}
 	}
-	if got := specrune.ReadInstalledVersion(root); got != app.Version {
+	if got := install.ReadInstalledVersion(root); got != app.Version {
 		t.Fatalf("升级完成后版本戳应为 %q，实际 %q", app.Version, got)
 	}
 }
@@ -669,7 +671,7 @@ func TestUpdateMigrationBatchFlagsPreserveSemantics(t *testing.T) {
 		}
 		// 跳过不等于遗忘：版本戳照常推进，但源还在，下次 update 的
 		// CollectOrphanedMigrations 会重新发现它。
-		if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+		if got := install.ReadInstalledVersion(root); got != "0.7.5" {
 			t.Fatalf("跳过后版本戳仍应推进，实际 %q", got)
 		}
 		if out := app.Stdout.(*strings.Builder).String(); !strings.Contains(out, "迁移完成") || !strings.Contains(out, "跳过") {
@@ -688,7 +690,7 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 		".opencode/plugins/specrune.ts": "old plugin copy\n",
 	}
 	root := t.TempDir()
-	legacy := specrune.TemplateHashes{}
+	legacy := install.TemplateHashes{}
 	for rel, content := range files {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -697,19 +699,19 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		legacy[rel] = specrune.ComputeHash(content)
+		legacy[rel] = install.ComputeHash(content)
 	}
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	// 模拟旧 CLI 装过项目级插件的项目：清单里有平台条目。
-	hashes := specrune.LoadHashes(root)
+	hashes := install.LoadHashes(root)
 	maps.Copy(hashes, legacy)
-	if err := specrune.SaveHashes(root, hashes); err != nil {
+	if err := install.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}
 
-	app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	app := &App{Version: project.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
 		t.Fatalf("update 不应因旧平台键失败: %v", err)
 	}
@@ -720,13 +722,13 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 			t.Fatalf("update 改动了旧平台文件 %s: %q %v", rel, raw, err)
 		}
 	}
-	after := specrune.LoadHashes(root)
+	after := install.LoadHashes(root)
 	for rel := range files {
 		if after[rel] != "" {
 			t.Errorf("update 仍把旧平台路径 %s 当受管资产（它会变成 uninstall 的 unlink 授权）", rel)
 		}
 	}
-	if _, err := specrune.BuildManagedRemovalPlan(root, after, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
+	if _, err := install.BuildManagedRemovalPlan(root, after, install.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
 		t.Fatalf("清理后的清单应能生成严格删除计划: %v", err)
 	}
 }
@@ -736,7 +738,7 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
 	root, app := initProject(t)
 	seedProjectSkills(t, root)
-	if err := specrune.WriteInstalledVersion(root, "0.8.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.8.3"); err != nil {
 		t.Fatal(err)
 	}
 	app.Version = "0.8.4"
@@ -758,7 +760,7 @@ func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
 		if err := os.WriteFile(oldAbs, []byte(legacyBody), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := specrune.UpdateHashes(root, map[string]string{oldRel: legacyBody}); err != nil {
+		if err := install.UpdateHashes(root, map[string]string{oldRel: legacyBody}); err != nil {
 			t.Fatal(err)
 		}
 		if skillsRoot != ".agents/skills" {

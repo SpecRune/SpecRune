@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // 本文件锁住一条对外契约：**剪枝剪掉的每一条清单路径都必须出现在输出里**，
@@ -52,13 +52,13 @@ func initProjectWithOrphans(t *testing.T) (string, *App) {
 		}
 	}
 
-	hashes := specrune.LoadHashes(root)
+	hashes := install.LoadHashes(root)
 	if len(hashes) == 0 {
 		t.Fatal("夹具前提不成立：init 之后清单应是空的")
 	}
-	hashes[managedOrphan] = specrune.ComputeHash("orphan")
-	hashes[platformOrphan] = specrune.ComputeHash("orphan")
-	if err := specrune.SaveHashes(root, hashes); err != nil {
+	hashes[managedOrphan] = install.ComputeHash("orphan")
+	hashes[platformOrphan] = install.ComputeHash("orphan")
+	if err := install.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}
 	return root, app
@@ -101,7 +101,7 @@ func TestUpdateReportsBothUntraceableForms(t *testing.T) {
 	}
 
 	// dry-run 不写盘，所以清单必须原样保留这两条。
-	hashes := specrune.LoadHashes(root)
+	hashes := install.LoadHashes(root)
 	for _, p := range []string{managedOrphan, platformOrphan} {
 		if _, ok := hashes[p]; !ok {
 			t.Errorf("dry-run 不得写盘：%s 应仍在清单里", p)

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"specrune/internal/disk"
+	"specrune/internal/project"
 	"specrune/internal/session"
-	"specrune/internal/specrune"
 	"specrune/internal/workflow"
 )
 
@@ -21,7 +21,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 	app, root := newInitApp(t)
 	// CLI 的 --codex 已弃用；测试要的是「已配置 Codex 的项目」，直接走
 	// InitProject 的显式平台列表（旧行为保留到 P5）。
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	taskName := createTestTask(t, root)
@@ -142,7 +142,7 @@ func TestCodexHookProjectDisabled(t *testing.T) {
 		t.Fatalf("非项目必须静默，got %q", got)
 	}
 
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(root, disk.FileProjectDisabled)
@@ -351,7 +351,7 @@ func TestCodexSubagentContextCarriesRoleSkill(t *testing.T) {
 
 func TestCodexHookStaleTaskLabel(t *testing.T) {
 	app, root := newInitApp(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	taskName := createTestTask(t, root)
@@ -384,7 +384,7 @@ func TestCodexHookStaleTaskLabel(t *testing.T) {
 
 func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	app, root := newInitApp(t)
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	taskName := createTestTask(t, root)

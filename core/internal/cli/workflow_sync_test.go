@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 	"specrune/internal/workflow"
 )
 
@@ -134,7 +134,7 @@ func TestWorkflowSyncRefreshesCleanHash(t *testing.T) {
 	legacy := readFileString(t, path)
 
 	// 模拟「这份旧文件确实是工具装的」：登记它的哈希。
-	if err := specrune.UpdateHashes(root, map[string]string{disk.DirWorkflow + "/" + disk.FileWorkflowMD: legacy}); err != nil {
+	if err := install.UpdateHashes(root, map[string]string{disk.DirWorkflow + "/" + disk.FileWorkflowMD: legacy}); err != nil {
 		t.Fatalf("登记旧哈希: %v", err)
 	}
 	if err := app.cmdWorkflow([]string{"sync"}); err != nil {
@@ -142,8 +142,8 @@ func TestWorkflowSyncRefreshesCleanHash(t *testing.T) {
 	}
 
 	current := readFileString(t, path)
-	stored := specrune.LoadHashes(root)[disk.DirWorkflow+"/"+disk.FileWorkflowMD]
-	if stored != specrune.ComputeHash(current) {
+	stored := install.LoadHashes(root)[disk.DirWorkflow+"/"+disk.FileWorkflowMD]
+	if stored != install.ComputeHash(current) {
 		t.Error("未改动过的 workflow.md 在 sync 后未刷新哈希，下一轮 update 会误报用户改动")
 	}
 }

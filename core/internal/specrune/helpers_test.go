@@ -9,20 +9,11 @@ package specrune
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"specrune/internal/disk"
 	"specrune/internal/session"
 )
-
-func writeManifest(t *testing.T, root, taskDir, agent string, lines ...string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(disk.TasksDir(root), taskDir, agent+".jsonl"),
-		[]byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func writeSpecFile(t *testing.T, root, rel, body string) {
 	t.Helper()

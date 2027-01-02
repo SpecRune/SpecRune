@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/config"
+	"specrune/internal/project"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
@@ -559,7 +560,7 @@ func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
 	}
 	for _, c := range cases {
 		root := t.TempDir()
-		if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+		if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 			t.Fatal(err)
 		}
 		res, err := specrune.CreateTask(root, task.CreateParams{Title: "任务", Description: "描述", Slug: "hint"})
@@ -590,7 +591,7 @@ func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
 
 func TestRemoteStateHintSilentWhenPRLinked(t *testing.T) {
 	root := t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := specrune.CreateTask(root, task.CreateParams{Title: "任务", Description: "描述", Slug: "hint-pr"})

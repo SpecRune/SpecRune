@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/install/assets"
 	"specrune/internal/spec"
-	"specrune/internal/specrune/assets"
 )
 
 // agenttext_gate_test.go 守的是「进上下文窗口的文本」自身的形状（任务
@@ -274,7 +274,7 @@ func TestAgentTextHasNoAbsenceSelfReports(t *testing.T) {
 		dirs = append(dirs, class.dirs...)
 	}
 	// 嵌入资产是 .agents/skills 的副本，同样会随二进制进宿主上下文。
-	dirs = append(dirs, "core/internal/specrune/assets/skills")
+	dirs = append(dirs, "core/internal/install/assets/skills")
 	for _, d := range classDocs(t, root, dirs) {
 		for _, p := range agentAbsenceReports(d.Content) {
 			t.Errorf("%s %s：只写验证过的事实，不写「尚未」", d.Rel, p)

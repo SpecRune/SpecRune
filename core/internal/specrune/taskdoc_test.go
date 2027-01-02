@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/project"
 	"specrune/internal/session"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
@@ -151,7 +152,7 @@ func writeOnlineTrackerConfig(t *testing.T, root, mode string) {
 
 func TestCreateTaskOnlineSkipsMarkdown(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
@@ -175,7 +176,7 @@ func TestCreateTaskOnlineSkipsMarkdown(t *testing.T) {
 
 func TestCreateTaskLocalModeKeepsMarkdown(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := CreateTask(root, task.CreateParams{Title: "本地任务", Description: "描述", Slug: "local-task"})
@@ -210,7 +211,7 @@ func TestCreateTaskLocalModeKeepsMarkdown(t *testing.T) {
 
 func TestArtifactCandidatesFallBackToCache(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
@@ -245,7 +246,7 @@ func TestArtifactCandidatesFallBackToCache(t *testing.T) {
 
 func TestTaskComplexityForUsesCachedPRD(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
@@ -273,7 +274,7 @@ func TestTaskComplexityForUsesCachedPRD(t *testing.T) {
 
 func TestTrackerModeDefaultsToLocal(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := config.TrackerMode(root); got != tracker.ModeLocal {
@@ -292,7 +293,7 @@ func TestTrackerModeDefaultsToLocal(t *testing.T) {
 // 而不是静默按 local 跑（R1-17）。
 func TestTrackerModeCheckedRejectsBadValue(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
@@ -316,7 +317,7 @@ func TestTrackerModeCheckedRejectsBadValue(t *testing.T) {
 // 字段要逐字保留），段不存在时报错指向 init（R1-01）。
 func TestSetTrackerModeOnlyRewritesModeLine(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.SetTrackerMode(root, tracker.ModeOnline); err == nil {
@@ -365,7 +366,7 @@ func TestSplitDocSectionsKeepsPreambleOutOfPRDWhenMarked(t *testing.T) {
 // 在线模式不被残留 md 压过权威（R1-02）。
 func TestArtifactCandidatesRespectMode(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := CreateTask(root, task.CreateParams{Title: "本地任务", Description: "描述", Slug: "local-cache"})
@@ -385,7 +386,7 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 
 	// 反过来：在线模式 + 残留 prd.md → 只注入缓存，不让残留 md 压过权威。
 	root2 := t.TempDir()
-	if _, err := InitProject(root2, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root2, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root2, tracker.ModeOnline)
@@ -410,7 +411,7 @@ func TestArtifactCandidatesRespectMode(t *testing.T) {
 // 分节，否则注入的 SESSION CONTEXT 会告诉 agent「这个任务没有 PRD」。
 func TestTaskHasPRDLooksAtRemoteBody(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
@@ -481,7 +482,7 @@ func TestCurrentTaskSectionPointsAtRemotePRD(t *testing.T) {
 // 靠 `.specrune/.gitignore` 的 `.runtime/` 规则；这里用仓库自己的匹配器对拍。
 func TestTaskDocCacheIsGitignored(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	rel := task.TaskDocCacheRel(root, "12-01-demo")
@@ -514,7 +515,7 @@ func TestReadCachedBodyAcceptsEmptyBody(t *testing.T) {
 func onlineTaskFixture(t *testing.T, slug string) (root, taskDir string) {
 	t.Helper()
 	root = t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
@@ -662,7 +663,7 @@ func TestSetTrackerModeKeepsCRLF(t *testing.T) {
 // 留着只会和复用同一 slug 的新任务相撞。
 func TestArchiveTaskDropsBodyCache(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := CreateTask(root, task.CreateParams{Title: "归档任务", Description: "描述", Slug: "archive-cache"})

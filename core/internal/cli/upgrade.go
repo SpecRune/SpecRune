@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // upgrade 命令：自更新。独立二进制从 GitHub Release 下载替换（req:upgrade-contract#upgrade-behavior-contract）；
@@ -122,13 +122,13 @@ func (a *App) cmdUpgrade(args []string) error {
 // 显式 launcher 信号优先；测试注入的 exePath 次之；两者都没有时沿用当前进程
 // 的判定（InstallChannel 已包含 env + os.Executable）。
 func (deps upgradeDeps) installChannel() string {
-	if ch := specrune.InstallChannel(); ch == specrune.InstallChannelNPM {
+	if ch := install.InstallChannel(); ch == install.InstallChannelNPM {
 		return ch
 	}
 	if deps.exePath != "" {
-		return specrune.InstallChannelFor(deps.exePath)
+		return install.InstallChannelFor(deps.exePath)
 	}
-	return specrune.InstallChannelStandalone
+	return install.InstallChannelStandalone
 }
 
 // runUpgrade 执行升级主流程。拆出依赖参数纯粹为了测试注入。
@@ -136,7 +136,7 @@ func (a *App) runUpgrade(checkOnly bool, deps upgradeDeps) error {
 	// npm 安装的二进制归 npm 管：rename 替换会破坏下一次 npm 操作，且启动器版本
 	// 与平台包会失配。npm 渠道走 npm 自己的升级链，分流必须在任何网络请求之前，
 	// 不碰 GitHub（req:npm/npm-distribution#launcher-contract）。
-	if deps.installChannel() == specrune.InstallChannelNPM {
+	if deps.installChannel() == install.InstallChannelNPM {
 		return a.runNpmUpgrade(checkOnly, deps)
 	}
 	rel, err := fetchLatestRelease(deps)

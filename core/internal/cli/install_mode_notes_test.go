@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // install_mode_notes_test.go 锁 init / update 的「两处都有受管技能」提示：
@@ -14,13 +14,13 @@ import (
 
 func installBothScopes(t *testing.T, root string) {
 	t.Helper()
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeGlobal,
+	if _, err := install.InstallSkills(install.SkillsOptions{
+		Adapter: "opencode", Scope: install.SkillsScopeGlobal,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := specrune.InstallSkills(specrune.SkillsOptions{
-		Adapter: "opencode", Scope: specrune.SkillsScopeProject, Dir: root, AllowScopeOverlap: true,
+	if _, err := install.InstallSkills(install.SkillsOptions{
+		Adapter: "opencode", Scope: install.SkillsScopeProject, Dir: root, AllowScopeOverlap: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

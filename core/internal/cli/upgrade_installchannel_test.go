@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // upgrade_installchannel_test.go 锁死 npm 渠道的 upgrade 分流（req:upgrade-contract#installer-self-update）。
@@ -140,7 +140,7 @@ func npmProject(t *testing.T, piVersion string) string {
 
 func npmUpgradeApp(t *testing.T, version, cwd string) *App {
 	t.Helper()
-	t.Setenv(specrune.LauncherEnv, "npm")
+	t.Setenv(install.LauncherEnv, "npm")
 	t.Setenv("SPECRUNE_REPO", "")
 	app := newUpgradeTestApp(version)
 	app.Cwd = cwd
@@ -434,7 +434,7 @@ func TestUpgradeNpmChannelByNodeModulesPath(t *testing.T) {
 	server, hits := zeroRequestServer(t)
 	// 路径兜底：绕过 npm 启动器直接执行平台包里的二进制时没有 env。
 	exe := filepath.Join(t.TempDir(), "node_modules", "specrune-windows-x64", "bin", "specrune.exe")
-	t.Setenv(specrune.LauncherEnv, "")
+	t.Setenv(install.LauncherEnv, "")
 	npm := &fakeNpm{latest: "0.13.0"}
 	app := newUpgradeTestApp("v0.12.1")
 	app.Cwd = t.TempDir()
@@ -451,14 +451,14 @@ func TestUpgradeNpmChannelByNodeModulesPath(t *testing.T) {
 }
 
 func TestUpgradeInstallChannelUsesInjectedExePath(t *testing.T) {
-	t.Setenv(specrune.LauncherEnv, "")
+	t.Setenv(install.LauncherEnv, "")
 	deps := upgradeDeps{exePath: filepath.Join("x", "node_modules", "specrune", "bin", "specrune")}
-	if got := deps.installChannel(); got != specrune.InstallChannelNPM {
-		t.Fatalf("deps.installChannel() = %q, want %q", got, specrune.InstallChannelNPM)
+	if got := deps.installChannel(); got != install.InstallChannelNPM {
+		t.Fatalf("deps.installChannel() = %q, want %q", got, install.InstallChannelNPM)
 	}
 	deps.exePath = filepath.Join("x", "bin", "specrune")
-	if got := deps.installChannel(); got != specrune.InstallChannelStandalone {
-		t.Fatalf("普通路径 deps.installChannel() = %q, want %q", got, specrune.InstallChannelStandalone)
+	if got := deps.installChannel(); got != install.InstallChannelStandalone {
+		t.Fatalf("普通路径 deps.installChannel() = %q, want %q", got, install.InstallChannelStandalone)
 	}
 }
 

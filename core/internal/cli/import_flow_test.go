@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
 )
 
 // import 命令的行为面：拒绝非上游目录、全量备份含用户领地、幂等
@@ -445,7 +444,7 @@ func makeLegacyProject(t *testing.T) string {
 	write(legacy+"/.developer", "name=inside\n")
 	// 一条旧 journal 条目：Phase 3 的 journal → 记录转换面。
 	write(legacy+"/workspace/inside/journal-1.md",
-		"\n## Session 1: 旧会话\n<!-- "+specrune.LegacyJournalMarker+" v=2 fp=deadbeefdeadbeef -->\n\n"+
+		"\n## Session 1: 旧会话\n<!-- "+disk.LegacyJournalMarker+" v=2 fp=deadbeefdeadbeef -->\n\n"+
 			"**Date**: 2026-10-01\n**Task**: 旧任务\n**Branch**: `master`\n\n"+
 			"### Summary\n\n旧摘要正文。\n\n### Git Commits\n\n(No commits - planning session)\n\n"+
 			"### Status\n\n[OK] **Completed**\n")
