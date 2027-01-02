@@ -1,0 +1,4 @@
+{"file":".specrune/spec/guides/agent-plugin-contract.md","reason":"核对宿主活动、配对和缓存归属"}
+{"file":".specrune/spec/core/ipc-protocol.md","reason":"保持回执能力、会话和项目隔离"}
+{"file":".specrune/spec/injection-runtime.md","reason":"保持逐轮注入和跳过关键字语义"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"跨平台夹具、隔离和行为验证"}
