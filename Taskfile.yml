@@ -70,7 +70,7 @@ tasks:
       # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
       # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs plugins/dsh/test/bridge-timeout-count.test.mjs plugins/dsh/test/hook-bridge.test.mjs
-      - node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
+      - node --test plugins/codex/test/package.test.mjs plugins/codex/test/goal-skill.test.mjs plugins/codex/test/install.test.mjs plugins/codex/test/native-plugin.test.mjs plugins/codex/test/native-command.test.mjs
 
   lint:
     desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）
