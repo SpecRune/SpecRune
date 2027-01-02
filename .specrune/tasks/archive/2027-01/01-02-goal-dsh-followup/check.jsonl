@@ -1,0 +1,5 @@
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"保持 DSH 内置技能，避免新增命令，遵守技能体积约束。"}
+{"file":".specrune/spec/task-validate-contract.md","reason":"核对必传任务引用和退出码。"}
+{"file":".specrune/spec/task-lifecycle.md","reason":"核对完成、归档和会话解绑的区别。"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试先红后绿，隔离真实用户数据。"}
+{"file":".specrune/tasks/archive/2026-12/12-31-goal-dsh/research/goal-dsh.md","reason":"复用 DSH 原生目标权限、激活与恢复的已有宿主实证。"}

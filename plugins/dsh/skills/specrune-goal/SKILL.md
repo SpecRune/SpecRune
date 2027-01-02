@@ -12,12 +12,23 @@ Respect the user's latest limits, including local-only work or no unattended run
 
 ## When to use
 
-1. If the user forbids a goal, stay in the normal workflow. Otherwise call
-   `get_goal` first. For a status request, just report. On a direct user
-   request to pause the active goal, pause it and report the result before
-   doing any task work. **Before any `task start`**, stop on lookup failure
-   or a different or uncertain unfinished goal. Preserve the binding. For
-   a matching unfinished goal follow the table below instead of restarting.
+1. Call `get_goal` first. For status alone, just report. If the user declines
+   a new goal, do not create one. If none is unfinished, honor that choice
+   in the normal workflow.
+
+   If the user withdraws unattended permission or asks to pause, stop task
+   work. Require a direct top-level human turn and verify the same `active`
+   goal, task binding and scope. Only then call `update_goal` with action
+   `pause`, `goal_id` from the current `id` and its `revision`. Recheck
+   `get_goal` for the same ID, returned revision, `paused` and `disarmed`
+   before reporting success. Leave other goals and states untouched.
+   Report the observed state and return. On failure or uncertain
+   authority, identity or outcome, stop, explain why and warn that automatic
+   rounds may continue.
+
+   **Before any `task start`**, stop on lookup failure or a different or
+   uncertain unfinished goal. Preserve the binding. For a matching unfinished
+   goal follow the table below instead of restarting.
 2. **Create the goal in the same direct human turn as activation.** The user's
    confirmation of the task and acceptance criteria authorizes `specrune task start`
    and the goal together unless they say otherwise. Check the intended worktree
@@ -51,8 +62,8 @@ recheck `get_goal` and run `specrune task current --json` in the original projec
   `task.json`. When bound, compare status with the live query. Record an
   absent instance ID explicitly. A new, missing or changed instance ID relative
   to the saved value means a different task, even in the same directory
-  after `task create --force`. A changed directory ID also breaks the match
-  even if the path, slug and file contents are identical.
+  after `task create --force`. A changed task directory ID breaks the match
+  even with identical contents, except for a verified cross-device archive below.
 - **First activation only.** If the user explicitly confirmed this plan in a
   direct human turn and there is no unfinished goal, require this session's
   valid `contextKey` and either a binding to the same `planning` task or
@@ -147,14 +158,16 @@ allowed and excluded>. Finish at <authorized endpoint, normally archive>.
 
 Every round, on resume and before delivery, recheck `get_goal` and
 `specrune task current --json` in that worktree. Compare the binding, status,
-physical directories and instance IDs with the above. Stop and report any
-mismatch, uncertainty, cancellation or lost authority. Never rebind to fix it.
+physical directories and instance IDs with the above. Reload `specrune-goal`
+for withdrawal or pause requests and before archiving or verifying a move.
+Stop and report any mismatch, uncertainty, cancellation or lost authority.
+Never rebind to fix it.
 For an approved tree, verify each handoff, including a child archive clearing
 the pointer. Use `specrune task next <parent> --json` for candidates only.
 Bind only an approved ready child or returning parent with `specrune task start`
 and recheck identity. Otherwise a cleared pointer requires proof of archive.
 Respect user pauses. Continue only the matching active, armed goal.
-Reload `specrune-goal` if needed.
+While bound, run `specrune task validate <taskRef>` with the verified full reference.
 
 Read the project's `specrune workflow describe --json` guides in order or
 `.specrune/workflow.md` on older CLIs. A breadcrumb may be absent or stale.
@@ -167,7 +180,8 @@ Three red review rounds mean change approach and continue.
 Check Git history, session records, archive and authorized remote results.
 Skip completed actions. A completed task permits only remaining wrap-up.
 Respect local-only limits. Never merge or push to base. When authorized, run
-`specrune task finish` and `specrune session record` before `specrune task archive`.
+`specrune task finish` and `specrune session record` before
+`specrune task archive <taskRef> --json`.
 Mark the goal complete only after verifying full delivery. On a hard deadlock,
 report the concrete reason under DSH's blocking rules. After complete or blocked,
 stop calling tools.
@@ -204,8 +218,9 @@ after its children are done. Stop on unknown children or an unexpected switch.
    `specrune task doc <task> <prd|design|implement>` within the user's limits.
    Do only the next unfinished, authorized work. Follow the project's dispatch
    mode for each role, including inline and TDD steps. For research requiring
-   a dispatch slip, run `specrune dispatch <slug>` first. Validate the task
-   with `specrune task validate` and supply any missing manifest entries.
+   a dispatch slip, run `specrune dispatch <slug>` first. Use this round's
+   verified full `taskRef` from the binding in `specrune task validate <taskRef>`
+   and supply any missing manifest entries.
 4. **Never `sleep` to wait for a sub-agent.** After dispatching
    `specrune_implement` or `specrune_check`, end the round. Verify its result
    on continuation before advancing or dispatching again.
@@ -307,13 +322,44 @@ the missing work. Apply the following checks within the approved endpoint.
    recording. Leave unrelated changes untouched.
 4. `specrune session record` while still bound. Check this session's existing
    record first. Repeating the command can overwrite it.
-5. `specrune task archive <task>` only for the verified bound task. Record
-   before archiving, never the reverse. Archive clears the pointer.
-6. If the binding was cleared, verify the original directory ID, `instance_id`,
-   completed status under `.specrune/tasks/archive/<YYYY-MM>/` and matching
-   history. Missing binding alone proves nothing. Never replay archive or
-   record, or start another task outside an approved handoff. Confirm any
-   outstanding authorized branch delivery, including wrap-up commits.
+5. `specrune task archive <taskRef> --json` only for the verified bound task.
+   Record before archiving, never the reverse. Note the source device and
+   task contents before the move.
+6. **Did this session run the authorized archive command and receive its
+   successful JSON result?** If not, stop writes and report. Never accept
+   an external archive or use a matching directory in place of that result.
+
+   A cleared binding is then expected. `specrune task current --json` must
+   exit 1 with the same `contextKey`, `source: none` and no `taskRef`.
+   Verify the source is gone and the returned `archivedRef` resolves to
+   `.specrune/tasks/archive/<YYYY-MM>/<original-name>` matching `month` and `dirName`.
+
+   Before deciding, show both device IDs, inodes and birth times side by
+   side. Compare the device IDs first to choose the rule below.
+
+   On every device, derive the expected `task.json` in memory from the
+   pre-archive snapshot. Never edit the original or archived files.
+
+   - `status` must change from `done` to `completed` or stay `completed`.
+   - For both states, if `completedAt` was missing, `null` or blank,
+     require the local date when the archive command ran (`YYYY-MM-DD`).
+     Otherwise require its original value.
+
+   Deep-compare the parsed `task.json` with the expected values, ignoring
+   only JSON formatting and key order. Show expected vs actual `completedAt`
+   and list every differing field path, including nested fields. Require
+   an empty diff. All other fields (including `instance_id` or its absence),
+   all other files and history must match exactly.
+
+   - **Same device.** Require the original directory ID. Stop if the inode
+     or birth time changed, even with identical contents.
+   - **Device IDs differ.** Accept the copy's new task directory ID only if
+     all other checks pass, including the expected contents and history.
+
+   Stop writes and report unexpected unbinding, mismatches or missing
+   evidence. Never replay archive or record, or start another
+   task outside an approved handoff. Confirm outstanding authorized branch
+   delivery, including wrap-up commits.
 7. Mark the goal complete only after verifying the full objective, including
    archive when in scope. Recheck `get_goal` before `update_goal`. Stop
    calling tools on success.
