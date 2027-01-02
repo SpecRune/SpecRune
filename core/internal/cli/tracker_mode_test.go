@@ -13,7 +13,6 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/project"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
 )
@@ -152,7 +151,7 @@ func onlineProject(t *testing.T, fx *bodyFixture) (root string, app *App, ref st
 	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatal(err)
 	}
-	res, err := specrune.CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "online-task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +421,7 @@ func gitlabOnlineProject(t *testing.T, fx *gitlabCommentsFixture) (root string, 
 	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatal(err)
 	}
-	res, err := specrune.CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "gitlab-task"})
+	res, err := CreateTask(root, task.CreateParams{Title: "在线任务", Description: "描述", Slug: "gitlab-task"})
 	if err != nil {
 		t.Fatal(err)
 	}

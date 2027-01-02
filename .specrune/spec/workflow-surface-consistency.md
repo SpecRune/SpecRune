@@ -17,7 +17,7 @@
 - R7：`task create` 的自动激活是尽力而为：仅有会话身份且未传 `--no-start` 时生效，裸 shell 无会话身份会静默降级；可靠入口仍是 `task start`。归档会把非 `canceled` 任务翻成 `completed`，`canceled` 保持原状态；`completedAt` 仅缺失时补当天，已有值不覆盖；随后清会话指针并移目录。
 - R8：源码模板与仓库安装副本（`.specrune/workflow.md`）逐字一致；tdd 是另一个模板，只要求满足上述标准，不要求与 native 逐字相同。
 
-验证：go test ./internal/specrune ./internal/cli（R1–R8 逐条断言）。
+验证：go test ./internal/cli（R1–R8 逐条断言）。
 
 ## 已知边界 {#known-limits}
 
@@ -41,8 +41,8 @@
 - 技能/入口中不再引用已删除或失实的 `anti-rationalization` 等内容。
 实现与断言见 `core/internal/project/workflow_consistency_test.go` 等工作流测试。
 
-验证：go test ./internal/specrune ./internal/cli（工作流模板与流程表面一致性测试）。
+验证：go test ./internal/cli ./internal/project（工作流模板与流程表面一致性测试）。
 
 ## 验证方式
 
-`验证：go test ./internal/specrune ./internal/cli`（工作流模板与流程表面一致性测试）。
+`验证：go test ./internal/cli ./internal/project`（工作流模板与流程表面一致性测试）。

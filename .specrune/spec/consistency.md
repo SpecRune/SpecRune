@@ -7,7 +7,7 @@
 规格文件大量引用仓库内实体（决策笔记、源码路径、本规格的 `req:` 锚点）。引用一旦悬空，
 规格就从「权威」退化为「误导」。本机制提供机械化的引用存在性校验，作为 CI 闸门。
 
-验证：go test ./internal/specrune ./internal/cli（规格引用校验闸门用例）。
+验证：go test ./internal/cli（规格引用校验闸门用例）。
 
 ### 命令面 {#check-command-surface}
 
@@ -46,7 +46,7 @@
   `spec_check.auto_commit: false` 关闭供 CI（只报告不提交）。非 git 仓库降级为只报告。
   修复后剩余真错误 > 0 退 1，干净退 0——CI 可 `--fix` 后直接续闸门。
 
-验证：go test ./internal/cli ./internal/specrune（`TestSpecFixConvergesOnOrphanWithSpaceInName` 与命令面断言）。
+验证：go test ./internal/cli ./internal/spec（`TestSpecFixConvergesOnOrphanWithSpaceInName` 与命令面断言）。
 
 ### 检查范围（按类） {#check-scope-classes}
 
@@ -90,7 +90,7 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 
 frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chain#spec-layering-and-injection 维持人工清单决策。
 
-验证：go test ./internal/specrune（检查范围分类与豁免断言）。
+验证：go test ./internal/spec（检查范围分类与豁免断言）。
 
 ### 围栏判定只有一份实现 {#fence-state-single-source}
 
@@ -103,7 +103,7 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 
 守护：`TestFenceContentCloseFormDoesNotClose`、`TestFenceShorterMarkerIsContent`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping`、`TestIndentedFenceIsCodeBlock`、`TestFencedReqMarkerNotReported`、`TestFileHasAnchorSharesFenceState`（`core/internal/spec/speccheck_test.go`）。
 
-验证：go test ./internal/specrune（`TestFenceContentCloseFormDoesNotClose`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping` 等围栏状态机用例）。
+验证：go test ./internal/spec（`TestFenceContentCloseFormDoesNotClose`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping` 等围栏状态机用例）。
 
 ### 孤儿检测（`index-orphan`） {#index-orphan}
 
@@ -136,7 +136,7 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 代码**时删整行；否则标「未修」——删整行会连活引用、说明或写法示例一起丢，而自愈默认 commit。
 链接枚举与抽取侧同一份（`lineLinkTargets`）：行内反引号里的示例不算引用，含它的行却不自动删。
 
-验证：go test ./internal/specrune（index-orphan 收录与移除行断言）。
+验证：go test ./internal/spec（index-orphan 收录与移除行断言）。
 
 **历史教训**：判「哪张表才是清单表」换过三种（标题词表 → 任意 `|` 行 → `## ` 切段），每种都在
 另一方向静默失效一次；结论是删掉问题，按可达性取并集。
@@ -160,7 +160,7 @@ true，所以 `anchor-ref` 对它完全无感，五类引用检查全绿。它�
 与 `runtime-directory-retired` 各被写了两遍（第 68-76 行与第 96-104 行逐字相同），
 而当时 `specs --check` 报 0 真错误。这类错误在合并、迁移、拆文件时最容易发生。
 
-验证：go test ./internal/specrune（`anchor-duplicate` 判定断言）。
+验证：go test ./internal/spec（`anchor-duplicate` 判定断言）。
 
 ### 引用校验覆盖面裁决 {#ref-coverage-rulings}
 
@@ -174,7 +174,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 | 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
 | 4 | Go 侧「文档限定」的裸 `§N` | **本仓库书写约定** | 注释里明确命名某份规范的裸 `§N` 收敛为 `req:<layer>/<file>#<slug>`；仅由本仓库测试守护，不进产品 `specs --check` 扫描面；spec 正文一侧与任务工件 / research 引用不动 |
 
-验证：go test ./internal/specrune（覆盖面裁决与扫描面断言）。
+验证：go test ./internal/spec（覆盖面裁决与扫描面断言）。
 
 ### 非目标 {#check-non-goals}
 
@@ -195,7 +195,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 输出，`--json` 始终包含，**不计入退出码**——退出码只由真错误决定。五条判据（占位标记 /
 `~/` 与变量前缀 / 标准库包路径 / 行号锚点 / 被目录型 gitignore 圈住的运行期产物目录）都在
 `core/internal/spec/speccheck.go` 的 `pathExampleReason`，**判据刻意窄**：是「结构上不可能
-是仓库内真实引用」，不是「含 `<` 就放过」；反例（`archive/2099-99/`、`core/internal/specrune/ghost.go`
+是仓库内真实引用」，不是「含 `<` 就放过」；反例（`archive/2099-99/`、`core/internal/cli/ghost.go`
 这类形似真引用的）由测试反向钉住，规则一放宽门禁就失去唯一价值。
 
 **已知并接受的代价**：退出码转绿后，「靠 spec check 发现文档里写错的示例路径名」这条能力消
@@ -210,7 +210,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 预算上限而拆到 req:spec-assertion#spec-assertion——本文件保留它在退出码分类里的位置
 （真错误，非 `path-example`）。
 
-验证：go test ./internal/specrune（`IsExampleRef` 分档与退出码断言）。
+验证：go test ./internal/spec（`IsExampleRef` 分档与退出码断言）。
 
 ---
 
@@ -222,4 +222,4 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 > 指路段保留同名锚点，是因为代码注释与文档里有引用仍写 `req:consistency#breadcrumb-routing`；
 > 锚点重复检测只扫**带 `{#slug}` 声明**的标题，指路段不带声明，故不会触发。
 
-验证：go test ./internal/specrune（面包屑路由契约断言，见 req:breadcrumb-routing#breadcrumb-routing）。
+验证：go test ./internal/cli（面包屑路由契约断言，见 req:breadcrumb-routing#breadcrumb-routing）。

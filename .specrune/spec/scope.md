@@ -70,13 +70,13 @@
 11. **生命周期管理** — `update`（三向合并：用户改过的文件逐个询问；交互选项覆盖/跳过/生成 .new 副本并可全部生效，批处理走 dry-run/force/skip-all/create-new；路径迁移默认纳入计划，重命名/删除类逐项询问，选项先备份再执行（默认）/直接执行/跳过；只剩迁移冲突时必须明确提示需手工处理且版本戳照常推进）、`uninstall`（移除全部写入文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原）。共享纪律：交互式确认、先备份再写、dry-run 真的不写。
 12. **`workflow` 模板切换** — 列出/切换模板（native / tdd）；交互终端下无 `--template` 时弹选择列表；目标文件被改动时三选一（覆盖/写 .new 副本/跳过），非交互要求 `--force` 或 `--create-new`。外部 marketplace 模板源不在范围（req:scope#explicitly-not-in-scope）。
 
-验证：go test ./internal/specrune ./internal/cli（init 幂等与领地断言：`TestInitSkipsExistingSpecDir`、`TestInitForceMergesConfigPreservingUserSections`）。
+验证：go test ./internal/cli ./internal/project（init 幂等与领地断言：`TestInitSkipsExistingSpecDir`、`TestInitForceMergesConfigPreservingUserSections`）。
 
 ### init 交互：一屏预览 {#cli-init-interaction}
 
 交互终端里的 init 不再逐项打断：把能自己算的事实（开发者身份、规范类型、monorepo 包、任务追踪模式与坐标、宿主与技能状态）连同**来源**列成一屏，回车即全接受；身份取 `git config user.name`，全空标需填写；`q` 取消（退出码 0，零写入），输序号只改那项再重绘同屏；已初始化且任务目录非空时同屏标将重初始化（只补缺失文件）。monorepo 线索命中即启用（屏上只读，手改 `packages`）；开发者、规范类型、追踪模式可改。config.yaml 追踪段已有非空值只补不改（req:external-tracker#tracker-command-surface），屏上只读并注明原因——能改的项必须真的会落盘，否则就是假成功。`--json` / `--force` / 任意显式旗标 / 非终端一律跳过此屏。宿主/技能行只读（init 绝不安装技能也不写宿主文件）；成功只剩一行结果加至多一条下一步，细节进 `--verbose`；`--json` 键序不变、新字段 `omitempty`。
 
-验证：go test ./internal/cli ./internal/specrune（一屏预览跳过条件与零写入断言）。
+验证：go test ./internal/cli（一屏预览跳过条件与零写入断言）。
 
 ### 明确不做 {#explicitly-not-in-scope}
 
@@ -103,7 +103,7 @@
 
 清单登记的路径与当前模板集合对不上时，差集必须被 `update` 报告——它不报，这些路径就只能等到 `uninstall` 按清单逐条 unlink 时才第一次被碰到。契约、排除项、文案约束与守护见 req:core/manifest-diff#manifest-diff。
 
-验证：go test ./internal/specrune（`TestAnalyzeChangesReportsUndistributedPaths`）。
+验证：go test ./internal/install（`TestAnalyzeChangesReportsUndistributedPaths`）。
 
 ## 附录
 

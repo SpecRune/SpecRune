@@ -50,7 +50,7 @@ func RunTaskHooks(event, taskJSONPath, repoRoot string, cfg *Config) error {
 
 	var warnings []string
 	for _, cmdStr := range commands {
-		out, errOut, timedOut, runErr := runHookCommand(cmdStr, repoRoot, env)
+		out, errOut, timedOut, runErr := RunHookCommand(cmdStr, repoRoot, env)
 		switch {
 		case timedOut:
 			warnings = append(warnings, fmt.Sprintf(
@@ -129,8 +129,8 @@ func PrepareHookCmd(command, dir string, env []string) *exec.Cmd {
 	return cmd
 }
 
-// runHookCommand 执行一条钩子命令，带超时与全进程树终止。
-func runHookCommand(command, dir string, env []string) (stdout, stderr string, timedOut bool, err error) {
+// RunHookCommand 执行一条钩子命令，带超时与全进程树终止。
+func RunHookCommand(command, dir string, env []string) (stdout, stderr string, timedOut bool, err error) {
 	cmd := PrepareHookCmd(command, dir, env)
 
 	var outBuf, errBuf SyncBuffer

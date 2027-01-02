@@ -8,7 +8,7 @@
 
 逐轮 `context` 钩子只做两件事：stable 段追加到 system（逐字节稳定，前缀缓存安全），volatile 段与 workflow 面包屑合成一条消息追加到 `ev.messages`。易变内容不得进稳定段；`ev.messages` 改动只影响当次调用，不进持久历史，因此不得对易变段去重。任一步失败都沿既有降级链处理，不阻断本轮。
 
-验证：node --test plugins/opencode/test/package.test.mjs（逐轮注入与 stable/volatile 断言）；go test ./internal/cli ./internal/specrune。
+验证：node --test plugins/opencode/test/package.test.mjs（逐轮注入与 stable/volatile 断言）；go test ./internal/cli。
 
 ### 非目标 {#rpc-injection-non-goals}
 
@@ -42,7 +42,7 @@
 
 只有文本断言不够：写端正则认了而 Go 侧白名单没加时，两侧各自单测都绿而票据照样读不到——跨语言边界两侧没有编译期检查。故 Go 侧须有行为断言，TS 正则另靠端到端跑一次确认票据文件落下且 `task current` 能读回。
 
-验证：go test ./internal/cli ./internal/specrune；node --test plugins/opencode/test/package.test.mjs。
+验证：go test ./internal/cli；node --test plugins/opencode/test/package.test.mjs。
 
 ---
 
@@ -57,13 +57,13 @@
 - **两宿主一致**：在共用 Go 路径生成，宿主 TS 不感知。
 - **best-effort**：落盘失败静默吞掉，不改变返回值、不阻塞推理、不刷 stderr。
 
-验证：go test ./internal/specrune ./internal/cli（逐轮快照与 hook-serve 往返断言）。
+验证：go test ./internal/cli（逐轮快照与 hook-serve 往返断言）。
 
 ### 与既有契约的关系 {#round-snapshot-relation}
 
 req:injection-runtime#rpc-injection-contract 的「逐轮路径不产生注入快照」改为「默认不落盘；稳定段字节变化时落一份」；子代理快照语义只补 `Kind` 标记；req:architecture#bridge-non-goals 的 carve-out 认可本领域函数。热路径仍受 `session.context` 800ms 与降级契约支配。
 
-验证：go test ./internal/specrune ./internal/cli。
+验证：go test ./internal/cli。
 
 ### 非目标 {#round-snapshot-non-goals}
 
@@ -75,7 +75,7 @@ req:injection-runtime#rpc-injection-contract 的「逐轮路径不产生注入�
 
 同稳定段两次只落一份、变化后再落一份；`hook-serve` 往返后索引出现会话条目、再调不增；既有子代理快照测试不回归；文本断言不出现已删除调用。
 
-验证：go test ./internal/specrune ./internal/cli。
+验证：go test ./internal/cli。
 
 ---
 
@@ -94,7 +94,7 @@ req:injection-runtime#rpc-injection-contract 的「逐轮路径不产生注入�
 - **子代理角色指引**：注入应表明角色与「任务上下文来自 curated prompt、create/finish 不归它管」。
 - **主会话语义不变**：无任务主会话仍收 no_task 引导（req:injection-runtime#opencode-rpc-injection），`--slug` 示例要求不变（req:task-lifecycle#task-create-slug-required）。
 
-验证：go test ./internal/specrune ./internal/cli（delegated 渲染与子代理判定断言）；node --test plugins/dsh/test/volatile-context.test.mjs。
+验证：go test ./internal/cli（delegated 渲染与子代理判定断言）；node --test plugins/dsh/test/volatile-context.test.mjs。
 
 ### 适用面 {#workflow-state-applicability}
 
@@ -114,7 +114,7 @@ OpenCode 受累，按 req:injection-runtime#workflow-state-decision 修复；Pi 
 
 两宿主写法相同、语义相反：Pi 的消息进 transcript 历史，去重正确；OpenCode 的 `ev.messages` 只影响当次调用，**禁止去重**——未变不投递等于该轮丢失易变段与面包屑。判据：改注入前先答「这份内容下一轮还在不在」，不在就不能去重。哨兵两宿主都要有，但不得加在 `<workflow-state>` 面包屑上。反向断言要求 OpenCode 侧不存在去重代码且易变段组装到 push 之间无分支。
 
-验证：go test ./internal/specrune（TestHostDedupFollowsPersistenceNotSymmetry）。
+验证：go test ./internal/cli（TestHostDedupFollowsPersistenceNotSymmetry）。
 
 ### 熔断必须覆盖「桥卡死」，且成功要清零（req:architecture#bridge-degradation-contract） {#circuit-breaker-covers-bridge}
 
@@ -126,31 +126,31 @@ OpenCode 受累，按 req:injection-runtime#workflow-state-decision 修复；Pi 
 
 未变时不新建记录，只把既有记录标 `stable: true`；新建会让 50 份额度被同一内容填满、淹没「哪一轮变了」。就地更新不打乱索引顺序；淘汰时同步清 `Latest`，否则「基准被淘汰」与「首次编译」无法区分，稳定性比较悄悄从头开始。
 
-验证：go test ./internal/specrune（快照 stable 与淘汰断言）。
+验证：go test ./internal/cli（快照 stable 与淘汰断言）。
 
 ### 降级必须说真话（req:injection-chain#injection-snapshot） {#degradation-truthful}
 
 降级报告要能回答「为什么某条规范没被注入」：manifest 告警不得丢弃并要进 prompt 正文（stderr 子代理读不到）；丢弃原因不得沿用清单声明的理由；目录上限截断必须留裁决；研究导航已交付不得再记 `Dropped`，其遗漏或读取故障须块内可见，必需说明放不下则编译失败；候选按路径去重且产物身份取并集，丢了产物标记会把大 `prd.md` 截半而条目数、体积断言全绿。
 
-验证：go test ./internal/specrune ./internal/cli（manifest 与降级报告断言）。
+验证：go test ./internal/cli（manifest 与降级报告断言）。
 
 ### 稳定段不采集 git（req:injection-chain#injection-pipeline-hard-constraints、req:architecture#bridge-budget-tiers） {#stable-segment-no-git}
 
 `RenderSessionStable` 不读 git；仅在 `mode == "stable"` 且不输出完整 JSON 时跳过 git 采集——JSON 路径缺 git 是数据错误不是省时间。跳过使 stable 从 ~466ms 降到 ~33ms，预算分档（`session.context` 800ms）继续有效但不再贴顶。
 
-验证：go test ./internal/specrune（stable 渲染与 SkipGit 断言）。
+验证：go test ./internal/cli（stable 渲染与 SkipGit 断言）。
 
 ### 两条防回归闸门 {#regression-gates}
 
 宿主对注入的截断阈值不透明且静默，故用断言钉住两条：split 两段合计上限 15KB（实测留约 8 倍余量）；只动易变事实时稳定段必须逐字节不变。两条都经变异验证会红。
 
-验证：go test ./internal/specrune ./internal/cli（注入体量与稳定段不变断言）。
+验证：go test ./internal/cli（注入体量与稳定段不变断言）。
 
 ### `delegated` 的两份文案是规格要求，不得对齐 {#delegated-wording-not-aligned}
 
 Go 内建兜底文案与 `workflow.md` 模板块不得对齐成逐字一致：用户改过 `workflow.md` 后不再拿到模板块，只有内建兜底能覆盖；对齐会让这批用户失去兜底。来历见 req:injection-runtime#injection-defect-fixes-background。
 
-验证：go test ./internal/specrune（内建兜底与模板哈希断言）。
+验证：go test ./internal/cli ./internal/session（内建兜底与模板哈希断言）。
 
 ---
 

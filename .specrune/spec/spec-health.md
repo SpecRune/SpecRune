@@ -8,7 +8,7 @@
 
 为什么是警告：刚退役一个大块是合法瞬态，做成真错误会逼人为了转绿去删正文——退役正文该删，但删的时机由人定，不由闸门逼。阈值落在「正常刚退役」与「已明显发胖」之间。
 
-验证：go test ./internal/specrune ./internal/cli（retired-budget 判定与警告级归类断言）。
+验证：go test ./internal/cli ./internal/spec（retired-budget 判定与警告级归类断言）。
 
 ## 树体积基线（`spec-tree-baseline`） {#spec-tree-baseline}
 

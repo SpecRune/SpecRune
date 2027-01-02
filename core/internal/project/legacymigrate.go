@@ -18,8 +18,8 @@ import (
 // 装配与补缺复用既有 import 流程。
 //
 // 硬约束：平台协议名（本工具已改用 SPECRUNE_* 环境变量与
-// <!-- specrune-hook-injected --> 哨兵；上游旧名只读兼容）、`internal/specrune`
-// 包名绝不改写。本文件的替换目标一律是带点的路径 token（旧根），与该约束天然错开。
+// <!-- specrune-hook-injected --> 哨兵；上游旧名只读兼容）、无点的包路径 token（`internal/<pkg>`）
+// 绝不改写。本文件的替换目标一律是带点的路径 token（旧根），与该约束天然错开。
 
 // HasLegacyWorkflow 报告 root 是否为旧根项目（存在旧根 workflow.md）。
 func HasLegacyWorkflow(root string) bool {

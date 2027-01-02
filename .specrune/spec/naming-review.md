@@ -8,4 +8,4 @@
 
 弃用 `SpecForge`（赛道内已被通用化、npm scope 被占）与其余候选的实测记录留在任务归档。
 
-验证：go test ./internal/specrune（遗留名集中与哨兵/环境变量断言）。
+验证：go test ./internal/cli（遗留名集中与哨兵/环境变量断言）。

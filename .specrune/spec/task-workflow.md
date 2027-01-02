@@ -26,7 +26,7 @@
 
 **R5 校验器自己要有测试**：现有各项检查各至少一条用例；豁免正例（两份模板的建任务步不被报出）；真实缺陷反例（删掉某必做步引用必须报出）；同一套断言参数化跑过 native 与 tdd。只有正例没有反例的测试恒真。
 
-验证：go test ./internal/specrune（`TestValidateWorkflow_CleanOnEveryShippedWorkflow`、`TestValidateWorkflow_ReportsTheFourStructuralDefects`、`TestValidateWorkflow_RequiredStepReachability`、`TestCitesStepRecognizesEveryCitationForm`）。
+验证：go test ./internal/cli（`TestValidateWorkflow_CleanOnEveryShippedWorkflow`、`TestValidateWorkflow_ReportsTheFourStructuralDefects`、`TestValidateWorkflow_RequiredStepReachability`、`TestCitesStepRecognizesEveryCitationForm`）。
 
 ### 已知边界 {#validate-workflow-known-limits}
 
@@ -44,7 +44,7 @@
 
 同一套断言参数化跑过 native 与 tdd 两份模板（只测一份会漏）；豁免正例与真实缺陷反例成对（反例真删引用并断言变红）；区间引用展开有独立用例（tdd 依赖它，漏了不会在 native 上暴露）。
 
-验证：go test ./internal/specrune（`TestValidateWorkflow_CleanOnEveryShippedWorkflow`、`TestCitesStepRecognizesEveryCitationForm`、`TestCitationFormsSurviveWithoutTheRescuingBlock`）。
+验证：go test ./internal/cli（`TestValidateWorkflow_CleanOnEveryShippedWorkflow`、`TestCitesStepRecognizesEveryCitationForm`、`TestCitationFormsSurviveWithoutTheRescuingBlock`）。
 
 ---
 
@@ -72,7 +72,7 @@
 
 **R4 流程表面同步**：两份模板（工作区 `workflow.md` 与 tdd 模板）的 `canceled` 块改写为一条命令 + 留痕说明，并与脚手架块正文逐字一致；共享入口（start/continue 路由表）的正文只在 `specrune-next` 技能里，宿主工作流命令已移除。
 
-验证：go test ./internal/cli ./internal/specrune（`TestTaskSetStatusCanceledUnbindsWithoutCompleting` 与 start 捡回/提示断言）。
+验证：go test ./internal/cli（`TestTaskSetStatusCanceledUnbindsWithoutCompleting` 与 start 捡回/提示断言）。
 
 ### 已知边界 {#start-revives-known-limits}
 
@@ -90,7 +90,7 @@
 
 状态分支逐条独立用例（`planning → in_progress` 无回归、`canceled → in_progress` 新行为、`completed` 不被翻的反向断言）——只测同族的一个成员，其余漏改必然全绿；「保活提示在每条成功路径上输出一次」是承重断言（降级分支 / 默认非 verbose / verbose 三处调用点各自断言一次输出，不只断言状态），实现收进一个共享函数而非复制提示串；`start → 干活 → finish` 全程畅通有端到端用例；`notes` 追加而非覆盖单独断言（预置手写内容且末行缺换行的旧 notes）；父任务进度数字不因翻回变化有断言；流程表面一致性按模板参数化，`canceled` 块指引不再出现「需要两条命令」措辞。
 
-验证：go test ./internal/cli ./internal/specrune（状态三分支、提示三路径、notes 追加与端到端断言）。
+验证：go test ./internal/cli（状态三分支、提示三路径、notes 追加与端到端断言）。
 
 ---
 
@@ -134,7 +134,7 @@ token，禁止旧停点（`hands the ledger to the user`、`needs the user's agr
 `TestPhase2ReviewLoopContract`/`TestPhase2BreadcrumbsCarryReviewLoop` 锁 Phase 2；
 DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点轮次一致。
 
-验证：go test ./internal/specrune（工作流/技能/agent 一致性）；node --test plugins/dsh/test/*.mjs。
+验证：go test ./internal/cli（工作流/技能/agent 一致性）；node --test plugins/dsh/test/*.mjs。
 
 ---
 
@@ -142,7 +142,7 @@ DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点
 
 任务 design.md 的结构化决策摘要（选择、原因、代价/权衡、影响范围、重新评估条件）才是提升候选的输入。review/finish 逐条检查跨任务、长期有效、可验证、当前仍有效四项条件，且目标 spec、冲突结果、取代关系必须明确。合格摘要通过 `specrune-update-spec` 以最小补丁写入现行 spec，保留来源任务及 `取代：req:<file>#<slug>`；不安全或写入失败只提示并保留任务记录，不阻断归档。不得复制或过滤整份 design、创建独立决策目录、写 session/mem，或回溯已归档任务。——来源任务：`11-27-decision-promotion-loop`。
 
-验证：go test ./internal/specrune（`TestWorkflowDecisionPromotionGuidanceConsistent`、`TestFinishDecisionPromotionChecklist`）。
+验证：go test ./internal/cli（`TestWorkflowDecisionPromotionGuidanceConsistent`、`TestFinishDecisionPromotionChecklist`）。
 
 ## design.md 备选章节：别名约定与执法点 {#design-alias-convention}
 
@@ -150,13 +150,13 @@ DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点
 
 只认 `## 备选方案` 与 `## Alternatives considered` 两个别名，不多认；立共同锚点而不是放宽匹配（多认一种会回到标题各写各的原点，认不出的门会被绕过）。判据（唯一实现 `headingIsAlternatives`）四条：ATX 二级标题（更深层不算）；剥掉开头章节编号前缀；标题正文与别名相等（非包含），或基础部分与尾部括号注记各命中一个不同别名（双语双锚）；英文别名大小写不敏感。放宽只到这四处：`## 备选方案与风险`、`## 备选方案（补充）`、重复同一别名的注记、注记后还有正文、基础部分被括号切开的写法均判红。不做第二套围栏状态机，复用唯一实现（req:consistency#fence-state-single-source）——方向上围栏内标题只会让门放过，不会错拦合法启动。
 
-验证：go test ./internal/specrune（`TestValidateProject_AcceptsAlternativesAliases`、`TestValidateProject_RejectsNonExactHeading`）。
+验证：go test ./internal/cli（`TestValidateProject_AcceptsAlternativesAliases`、`TestValidateProject_RejectsNonExactHeading`）。
 
 ### 只查活跃任务 {#design-active-tasks-only}
 
 `archive/` 下的 design.md 一律豁免（为一个月前的决策补写「当时否掉了什么」是编造）；活跃任务判定复用既有「活跃任务非归档」的落点（不另造第二套定义，接受它与「必须有 task.json」的既有细微分歧）。
 
-验证：go test ./internal/specrune（`TestValidateProject_ExemptsArchivedTasks`）。
+验证：go test ./internal/cli（`TestValidateProject_ExemptsArchivedTasks`）。
 
 ### 执法点 {#design-enforcement-points}
 
@@ -168,19 +168,19 @@ DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点
 
 零副作用由位置保证：插入点之前的动作全是只读或纯内存，第一处写在其后；CLI 测试断言被拒后 status 仍是 `planning`、branch 仍为 `null`、会话目录为空。不提供旁路 flag（有 design.md 却缺备选段没有合法状态）。
 
-验证：go test ./internal/specrune ./internal/cli（`TestValidateProject_FlagsDesignWithoutAlternatives`、`TestValidateProject_StartTaskRejectSameAsValidate`、`TestStartTask_GateHasNoSideEffect`、`TestValidateProject_UnknownBareSlugIsNotGreen`）。
+验证：go test ./internal/cli（`TestValidateProject_FlagsDesignWithoutAlternatives`、`TestValidateProject_StartTaskRejectSameAsValidate`、`TestStartTask_GateHasNoSideEffect`、`TestValidateProject_UnknownBareSlugIsNotGreen`）。
 
 ### 顺带修掉「`task validate` 对拼错任务名恒绿」 {#task-validate-typo-fix}
 
 `task validate` 走的是字面路径拼接而非后缀匹配，传裸 slug 会去校验不存在的路径而被当成没问题。修法：解析出的目录不存在时报 problem，不合并两套解析（字面拼接是所有按裸名读 task.json 的调用点既有契约）。副作用须知：修好后 `task validate <裸 slug>` 会如实报错，规范引用是完整目录名（`task start` 仍接受 slug，它走后缀匹配）——两侧接受的形式本来就不同。
 
-验证：go test ./internal/specrune（`TestValidateProject_UnknownBareSlugIsNotGreen`）。
+验证：go test ./internal/cli（`TestValidateProject_UnknownBareSlugIsNotGreen`）。
 
 ### 写入侧：标题形态的唯一权威是 skill 的 Artifact rules {#design-alternatives-write-side}
 
 判据只在判据函数一处，写入侧权威只在 brainstorm skill 的 Artifact rules 一处：design.md 条目点名 `## 备选方案`（可接受英文别名），写明标题只承载锚点、理由写在该节正文里；workflow 指引引用权威不另立措辞；拒绝提示是第二现场，措辞必须逐字可过闸。禁止第二套说法；标题带括号注记仍判红，写入侧不放宽；提示里不留可抄的括号说明（会被抄进标题或正文）。存量归档不翻旧账，本节只在写入时生效。
 
-验证：go test ./internal/specrune（`TestAlternativesGuidanceTitleEntryHasNoParenthetical`、`TestAlternativesGuidanceHeadingPassesGate`、`TestBrainstormSkillDesignHeadingPassesGate`）。
+验证：go test ./internal/cli（`TestAlternativesGuidanceTitleEntryHasNoParenthetical`、`TestAlternativesGuidanceHeadingPassesGate`、`TestBrainstormSkillDesignHeadingPassesGate`）。
 
 ---
 
@@ -191,10 +191,10 @@ DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点
 - 骨架产出且仅产出六个二级标题，顺序固定：`## Goal`、`## Confirmed Facts`、`## Requirements`、`## Acceptance Criteria`、`## Out of Scope`、`## Open Questions`；除 Goal 承自任务描述外各带一个占位。
 - 不输出写作说明节；指引由 workflow §1.1 与 skill 承载。
 - workflow §1.1（native 与 tdd 模板及安装副本）必须列出同一章节集，措辞可因模板不同、语义一致。
-- 骨架同时是宿主换行契约，见 `core/internal/specrune/io.go` 头注。
+- 骨架同时是宿主换行契约，见 `core/internal/disk/io.go` 头注。
 
-判据与锚点：骨架 `DefaultPRDContent`（`core/internal/specrune/io.go`）；workflow 指引 `core/internal/workflow/workflowtemplates.go`（`DefaultWorkflowMD` / `TDDWorkflowMD`）、安装副本 `.specrune/workflow.md` §1.1；唯一权威 `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules；磁盘语义 req:core/disk-format#artifacts-and-manifest。
+判据与锚点：骨架 `DefaultPRDContent`（`core/internal/disk/io.go`）；workflow 指引 `core/internal/workflow/workflowtemplates.go`（`DefaultWorkflowMD` / `TDDWorkflowMD`）、安装副本 `.specrune/workflow.md` §1.1；唯一权威 `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules；磁盘语义 req:core/disk-format#artifacts-and-manifest。
 
 守护：`TestWorkflowTemplatesListSkeletonSections` 断言骨架二级标题集合与顺序、两份模板 §1.1 均点名六章节、skill 的 Artifact rules 含同一章节集（大小写不敏感）——三处任一改动其余未跟即红。三处曾各说各话导致每份新 prd 都被重排，来历见任务记录 `10-10-prd-skeleton-align-skill`。
 
-验证：go test ./internal/specrune（`TestWorkflowTemplatesListSkeletonSections`）。
+验证：go test ./internal/cli（`TestWorkflowTemplatesListSkeletonSections`）。

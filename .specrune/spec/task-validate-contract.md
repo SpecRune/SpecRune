@@ -20,10 +20,10 @@ problems 包含清单校验：坏行（非 JSON 对象、缺 `file`/`path`）和
 
 测试逐格覆盖“有/无 problems × JSON/文本”，同一份 problem 集合两侧退出码一致；缺任务引用在无 `.specrune` 当前目录也要断言为 2。
 
-验证：go test ./internal/cli ./internal/specrune（退出码矩阵与用法错优先断言）。
+验证：go test ./internal/cli（退出码矩阵与用法错优先断言）。
 
 ## 不做 {#task-validate-not-done}
 
 不改 `silentExit` 语义、不增删 `task validate` 参数或载荷字段、不改其他命令退出码、不调整 CI 门禁步骤。
 
-验证方式：`验证：go test ./internal/cli ./internal/specrune`（`task_validate_test.go`、`ops_test.go`）。
+验证方式：`验证：go test ./internal/cli`（`task_validate_test.go`、`ops_test.go`）。

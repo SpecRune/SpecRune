@@ -57,11 +57,11 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 - **派发指引必须无条件注入**：桥不可用也要注入（req:subagents#host-dispatch-brief）——派发不依赖 SpecRune
   二进制在场；探不到任何一家工具时明说「就地做」，并禁止声称派发过子代理。
 
-验证：go test ./internal/cli ./internal/specrune（派发指引、递归闸门与派发步骤断言）。
+验证：go test ./internal/cli（派发指引、递归闸门与派发步骤断言）。
 
 ## 子代理技能加载 {#subagent-skill-loading}
 
-验证：go test ./internal/specrune（四平台模板与技能兜底断言）。
+验证：go test ./internal/cli（四平台模板与技能兜底断言）。
 
 ### 契约 {#subagent-skill-load-contract}
 
@@ -85,7 +85,7 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
   并按它加载角色技能）、Codex `SubagentStart`、DSH 角色 prompt / system prelude、OpenCode
   子代理 system 段在派发或首轮注入同一技能名与不可用停止指令。旧模板或用户自定义模板不会
 
-验证：go test ./internal/specrune（`TestSubagentDispatchInjectsRoleSkill` 与四平台模板断言）。
+验证：go test ./internal/cli（`TestSubagentDispatchInjectsRoleSkill` 与四平台模板断言）。
 
 ### 守护机制 {#subagent-skill-guard}
 
@@ -100,7 +100,7 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
   `TestSkillCopiesMatchEmbeddedSourceEverywhere` 锁嵌入源与安装副本一致；
   `agents_consistency_test.go` 覆盖 agent 模板源/安装副本。
 
-验证：go test ./internal/specrune（`agents_consistency_test.go`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。
+验证：go test ./internal/cli（`agents_consistency_test.go`、`TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource`）。
 
 ---
 
