@@ -8,6 +8,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // TestDetachHookProcessSetsSetpgid 钉住「Start 之前调用即生效」。
@@ -17,7 +20,7 @@ import (
 // 发信号等于自杀。守卫已移除，本用例锁住这个回归。
 func TestDetachHookProcessSetsSetpgid(t *testing.T) {
 	cmd := &exec.Cmd{}
-	detachHookProcess(cmd)
+	disk.DetachHookProcess(cmd)
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
 		t.Fatal("Start 前调用 detachHookProcess 必须设置 Setpgid")
 	}
@@ -57,7 +60,7 @@ func TestKillHookTreeSparesOwnProcessGroup(t *testing.T) {
 		t.Skipf("子进程 pgid %d 与本进程 %d 不同，未隔离场景不成立", childPGID, ownPGID)
 	}
 
-	killHookTree(cmd)
+	disk.KillHookTree(cmd)
 
 	// 测试进程必须活着走到这里：向自己的进程组发 SIGKILL 会让本进程
 	// 直接消失，`go test` 报 signal: killed——正是这条用例要抓的回归。
@@ -85,7 +88,7 @@ func TestRunHookCommandIsolatesProcessGroup(t *testing.T) {
 			t.Skipf("环境无 %s，构造不出钩子子进程，跳过: %v", bin, err)
 		}
 	}
-	stdout, _, timedOut, err := runHookCommand("sleep 10 >/dev/null 2>&1 & echo $!", t.TempDir(), nil)
+	stdout, _, timedOut, err := config.RunHookCommand("sleep 10 >/dev/null 2>&1 & echo $!", t.TempDir(), nil)
 	if timedOut {
 		t.Fatalf("钩子不该走到超时路径（后台进程已重定向 stdout）")
 	}
