@@ -40,9 +40,9 @@ npm 测试由 `task pr` 串起，本地等价入口是 `task npm:test`；覆盖 
 
 ## 安装形态识别 {#install-awareness}
 
-判定来源优先是启动器注入的 `SPECRUNE_LAUNCHER=npm`，其次可执行路径是否位于 node_modules，否则 standalone；实现在 `core/internal/specrune/installchannel.go`。`upgrade` 必须在任何网络请求前对 npm 渠道转 npm 升级链，`--check` 不触碰 GitHub；不能绕过 npm 直接替换全局 CLI，否则 shim 与平台包记录脱节。安装器经 npx 运行不落 npm 全局，后续提示使用 npx 形式；非 npx 才对应当前包命令。`doctor` 报告安装渠道与共享 CLI；共享 CLI 只比较路径归组，不比较插件版本，范围限 project 安装。运行期不做 npm 探测；宿主的定位顺序以各宿主运行时源码和测试为准，显式 `SPECRUNE_BIN` 覆盖优先于 PATH，PATH 优先于历史写死路径；Windows `.cmd/.bat` 必须通过兼容 spawn 方式并杀整棵进程树。详见 req:upgrade-contract#auto-update-contract 与 req:upgrade-contract#installer-self-update。
+判定来源优先是启动器注入的 `SPECRUNE_LAUNCHER=npm`，其次可执行路径是否位于 node_modules，否则 standalone；实现在 `core/internal/install/installchannel.go`。`upgrade` 必须在任何网络请求前对 npm 渠道转 npm 升级链，`--check` 不触碰 GitHub；不能绕过 npm 直接替换全局 CLI，否则 shim 与平台包记录脱节。安装器经 npx 运行不落 npm 全局，后续提示使用 npx 形式；非 npx 才对应当前包命令。`doctor` 报告安装渠道与共享 CLI；共享 CLI 只比较路径归组，不比较插件版本，范围限 project 安装。运行期不做 npm 探测；宿主的定位顺序以各宿主运行时源码和测试为准，显式 `SPECRUNE_BIN` 覆盖优先于 PATH，PATH 优先于历史写死路径；Windows `.cmd/.bat` 必须通过兼容 spawn 方式并杀整棵进程树。详见 req:upgrade-contract#auto-update-contract 与 req:upgrade-contract#installer-self-update。
 
-验证：go test ./internal/specrune ./internal/cli（`TestInstallChannelForMatchesNodeModules` 与升级渠道分流断言）。
+验证：go test ./internal/install ./internal/cli（`TestInstallChannelForMatchesNodeModules` 与升级渠道分流断言）。
 
 ## 反模式 {#anti-patterns}
 

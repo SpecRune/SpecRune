@@ -16,7 +16,7 @@ CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在
 
 ## internal 包职责 {#internal-packages}
 
-包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `specrune`、`task`、`workflow`、`session`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
+包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `install`（技能/嵌入资产安装、清单剪枝、迁移与自动升级）、`project`（init 脚手架、旧根迁移、导入备份、消融事务与 monorepo 探测）、`doctor`（体检与提示面统计）、`specrune`（只剩任务/会话生命周期的跨上下文编排包装）、`task`、`workflow`、`session`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，`project → install` 是两者间唯一方向，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
 
 验证：go test ./internal/specrune（导入方向允许表断言）。
 
@@ -40,9 +40,9 @@ CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在
 
 ## 技能落点与受管边界 {#skills-landing}
 
-技能正文唯一来源是 `core/internal/specrune/assets/skills/`（`go:embed`）；安装器写入共享根与可选的宿主落点，`init` 不安装技能。global 与 project 两种 scope 各自的清单是所有权记录：**只删除清单登记且哈希匹配的具体文件，清单外文件永不碰；`.agents/` 根目录永不整目录删除**。链接跟共享根走，复制形态逐文件刷新，改过的副本保留并告警。`skills migrate` 先写目标再删源匹配文件，用户改过的保留；项目与全局同时受管时只提示，不自动搬。`.specrune-disabled` 是本地禁用标记，删除后恢复，不归技能清理流程管。完整命令与落点表见 req:skills-commands#skills-command-contract、req:skills-commands#skills-copy-refresh。
+技能正文唯一来源是 `core/internal/install/assets/skills/`（`go:embed`）；安装器写入共享根与可选的宿主落点，`init` 不安装技能。global 与 project 两种 scope 各自的清单是所有权记录：**只删除清单登记且哈希匹配的具体文件，清单外文件永不碰；`.agents/` 根目录永不整目录删除**。链接跟共享根走，复制形态逐文件刷新，改过的副本保留并告警。`skills migrate` 先写目标再删源匹配文件，用户改过的保留；项目与全局同时受管时只提示，不自动搬。`.specrune-disabled` 是本地禁用标记，删除后恢复，不归技能清理流程管。完整命令与落点表见 req:skills-commands#skills-command-contract、req:skills-commands#skills-copy-refresh。
 
-验证：go test ./internal/specrune ./internal/cli（技能落点、清单归属与副本刷新断言）。
+验证：go test ./internal/install ./internal/cli（技能落点、清单归属与副本刷新断言）。
 
 ## 反模式 {#anti-patterns}
 
