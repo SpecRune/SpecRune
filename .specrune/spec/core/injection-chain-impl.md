@@ -24,7 +24,7 @@
 
 ## 字节预算 {#byte-budget-table}
 
-三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在 `core/internal/specrune/config.go` 与 `context.go` / `snapshot.go` 的常量里；逐轮注入体量闸门在 `core/internal/specrune/injection_invariants_test.go`。闸门与实测差一个数量级，说明回归会立刻被测试抓住；放大预算前先想清楚是内容变多了还是「以防万一」预留的。
+三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在 `core/internal/config/config.go` 与 `context.go` / `snapshot.go` 的常量里；逐轮注入体量闸门在 `core/internal/specrune/injection_invariants_test.go`。闸门与实测差一个数量级，说明回归会立刻被测试抓住；放大预算前先想清楚是内容变多了还是「以防万一」预留的。
 
 验证：go test ./internal/specrune（`injection_invariants_test.go` 的总量闸门）。
 

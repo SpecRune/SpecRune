@@ -46,7 +46,7 @@
 
 ## 外部命令与网络 {#external-commands-network}
 
-CLI 的网络调用仅限升级/发布链，查询、下载、校验、替换任一步失败都必须保持现有二进制字节不变，且不设自动回滚。确认型破坏操作在非交互 shell 中必须拒绝并要求显式同意，不能默认同意。子进程遵守三条纪律：隔离设置在 `Start()` 前完成；绝不给自身进程组发信号，不确定时只杀直接子进程；超时设置 `WaitDelay` 并把宽限归一成超时且保留已捕获输出，共享输出缓冲必须并发安全。具体实现与测试见 `core/internal/cli`、`core/internal/specrune/git.go`、`core/internal/specrune/hooks.go`。
+CLI 的网络调用仅限升级/发布链，查询、下载、校验、替换任一步失败都必须保持现有二进制字节不变，且不设自动回滚。确认型破坏操作在非交互 shell 中必须拒绝并要求显式同意，不能默认同意。子进程遵守三条纪律：隔离设置在 `Start()` 前完成；绝不给自身进程组发信号，不确定时只杀直接子进程；超时设置 `WaitDelay` 并把宽限归一成超时且保留已捕获输出，共享输出缓冲必须并发安全。具体实现与测试见 `core/internal/cli`、`core/internal/disk/git.go`、`core/internal/config/hooks.go`。
 
 验证：go test ./internal/specrune ./internal/cli（外部命令超时、进程组与确认型操作断言）。
 
