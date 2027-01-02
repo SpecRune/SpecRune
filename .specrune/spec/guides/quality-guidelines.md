@@ -12,7 +12,7 @@
 
 仓库唯一入口是根目录 `Taskfile.yml`；Go 命令在 `core/` module 内执行，产物落 `bin/`。静态单二进制、版本号来自 `git describe --tags`，由构建注入。`bin/` 是发版产物，不随工作区更新；验证 CLI 行为必须运行当前源码的构建（`cd core && go run ./cmd/specrune ...`），不能用过期二进制下结论。
 
-验证：go test ./internal/specrune（`TestOnlyOneGoModule`）；构建入口由 `task pr` 的 build 步骤实际执行证明。
+验证：go test ./internal/archtest（`TestOnlyOneGoModule`）；构建入口由 `task pr` 的 build 步骤实际执行证明。
 
 ## 发布流水线与工具链版本来源 {#ci-version-source}
 
@@ -87,4 +87,4 @@ CI 与本地发布统一复用 `task pr`，不要在多个地方复制步骤清�
 
 在仓库根执行 `task pr`，在 `core/` 执行 `gofmt -l .` 与 `go vet ./...`；检查必须针对要推送的那份提交，任何一项红都不建 PR。具体步骤由 `Taskfile.yml` 的 `pr` 任务维护，不在此复制清单。
 
-验证：go test ./internal/specrune（`TestOnlyOneGoModule`、`TestSpecCheckGateWorkflowsDelegateToTaskPr`）；CI 与 Taskfile 一致性由 `task pr` 实际执行证明。
+验证：go test ./internal/archtest ./internal/specrune（`TestOnlyOneGoModule`、`TestSpecCheckGateWorkflowsDelegateToTaskPr`）；CI 与 Taskfile 一致性由 `task pr` 实际执行证明。

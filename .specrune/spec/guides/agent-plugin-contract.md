@@ -16,7 +16,7 @@
 产品版本每发一版都变，拿它做门槛等于每次发版都要求插件同步升级；协议版本只在
 「删字段或改语义」时升 major。
 
-**协议版本：`1`**（`core/internal/specrune/protocol.go` 的
+**协议版本：`1`**（`core/internal/disk/protocol.go` 的
 `specrune.ProtocolVersion`，唯一来源）。
 
 **插件与 CLI 的代际是解耦的**：插件包不再携带 CLI 二进制，两者各自独立升级，
