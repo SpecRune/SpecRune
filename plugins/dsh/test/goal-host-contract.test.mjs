@@ -927,6 +927,24 @@ test("J. 续轮模板核对原任务、用户授权和项目步骤，不依赖�
   assert.doesNotMatch(SKILL, /No breadcrumb (arrives|is injected)|carries no workflow breadcrumb|It is injected every turn|breadcrumb already carries the summary|Follow the breadcrumb only/i);
 });
 
+test("J. 拒绝新目标不创建，撤回授权先核对当前目标，暂停后回读", () => {
+  const entry = SKILL.slice(SKILL.indexOf("## When to use"), SKILL.indexOf("## Check the binding"))
+    .replace(/\s+/g, " ");
+  assert.match(entry, /`get_goal`.*(?:declin|refus|forbid).*(?:never|do not) create/i);
+  assert.match(entry, /withdraw.*`active`.*`update_goal`.*`pause`.*`get_goal`/i);
+  for (const field of ["`goal_id`", "`revision`", "`paused`", "`disarmed`"]) {
+    assert.ok(entry.includes(field), `暂停或回读缺少 ${field}`);
+  }
+});
+
+test("J. 每轮校验传入当前绑定的完整任务引用", () => {
+  const round = SKILL.slice(SKILL.indexOf("## Every round"), SKILL.indexOf("### Review rounds"))
+    .replace(/\s+/g, " ");
+  assert.match(round, /full `taskRef`/i);
+  assert.match(round, /`specrune task validate <taskRef>`/);
+  assert.doesNotMatch(SKILL, /`specrune task validate`/);
+});
+
 test("J. 暂停由用户恢复，终态回复后不再调用工具", () => {
   assert.match(SKILL, /\| .*paused.*\| .*user.*`\/goal resume`/i);
   assert.match(SKILL, /`complete` or `blocked`[\s,]+call no more tools/i);
@@ -953,6 +971,21 @@ test("J. 收尾清单把 record 放在 archive 之前（按步骤序号）", () 
   assert.ok(arc > 0, "Before archiving 的有序清单里必须有一整步做 task archive");
   assert.ok(rec < arc, `record 步骤（${rec}）必须在 archive 步骤（${arc}）之前`);
   assert.match(before, /never the reverse/i, "要写明顺序不能反");
+});
+
+test("J. 归档须核对本次结果，仅跨设备且内容一致时允许目录身份变化", () => {
+  const archive = SKILL.slice(SKILL.indexOf("## Before archiving"), SKILL.indexOf("## Never call"))
+    .replace(/\s+/g, " ");
+  assert.match(archive, /`specrune task archive <taskRef> --json`/);
+  assert.match(archive, /`specrune task current --json`[^.]*exit 1/i);
+  for (const field of ["`contextKey`", "`source: none`", "no `taskRef`", "`archivedRef`",
+    "`completed`", "`instance_id`", "history"]) {
+    assert.ok(archive.includes(field), `归档复核缺少 ${field}`);
+  }
+  const beforeDevices = archive.split(/same device|device IDs differ/i)[0];
+  assert.match(beforeDevices, /this session.*authorized.*successful JSON.*stop writes/i);
+  assert.match(archive, /same device.*original directory ID.*stop.*inode.*birth time/i);
+  assert.match(archive, /device IDs differ.*accept.*contents.*history/i);
 });
 
 test("J. update-spec 的触发条件可判定", () => {
