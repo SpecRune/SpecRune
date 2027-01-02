@@ -581,6 +581,7 @@ interface Operation {
 
 interface Run extends WorkflowSession {
   active: Promise<boolean>;
+  suspended?: boolean;
 }
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr。插件跑在宿主进程里，
@@ -633,17 +634,14 @@ interface HostSessionApi {
 }
 
 // 注入在身份不明时按主会话降级。回执必须核实本次会话及其目录，不能沿用缓存。
-async function sessionInfo(api: HostSessionApi, sessionID: string, cwd: string) {
+async function sessionInfo(api: HostSessionApi, sessionID: string) {
   if (!api.get) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const info = await Promise.race([
+    return await Promise.race([
       api.get({ sessionID }),
       new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), BRIDGE_FALLBACK_MS); }),
     ]);
-    if (info?.id !== undefined && info.id !== sessionID) return;
-    if (info?.location?.directory !== undefined && info.location.directory !== cwd) return;
-    return info;
   } catch {
     debug("session.get 失败，保留注入并跳过回执");
   } finally {
@@ -882,7 +880,7 @@ async function injectContext(
   sessionApi: HostSessionApi,
   prompt: string,
   subagents: Set<string>,
-): Promise<string | undefined> {
+): Promise<"confirmed" | "unavailable" | undefined> {
   // 会话中途才放上禁用标记时也要停下；setup 时已禁用的项目根本不会注册到这里。
   if (projectDisabled(repoRoot)) {
     debug("项目已禁用（缺少 .specrune/ 或存在 .specrune-disabled），跳过注入");
@@ -891,11 +889,14 @@ async function injectContext(
   try {
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
     // 角色查询与两段上下文共用等待窗口，宿主查询卡住也不能阻止注入。
-    const [info, split] = await Promise.all([
-      sessionInfo(sessionApi, ev.sessionID, cwd),
+    const [session, split] = await Promise.all([
+      sessionInfo(sessionApi, ev.sessionID),
       client.call<SessionCtxResult>("session.context", { ...params, mode: "split" }, repoRoot),
     ]);
     // 仅注入可复用先前确认的子身份。回执仍需要本次查询成功。
+    const mismatch = (session?.id !== undefined && session.id !== ev.sessionID) ||
+      (session?.location?.directory !== undefined && session.location.directory !== cwd);
+    const info = mismatch ? undefined : session;
     const scope = JSON.stringify([repoRoot, ev.sessionID]);
     const isSub = info ? !!info.parentID : subagents.has(scope);
     if (info?.parentID && !subagents.has(scope)) {
@@ -980,8 +981,11 @@ async function injectContext(
     // 预算放弃不是「桥挂了」：本轮无答案但桥健康，下一轮照旧。把它当故障告警
     // 等于每轮都喊一次狼来了。
     if (!split.ok && split.reason !== "error" && split.reason !== "budget") warnOnceBridgeDown();
-    if (info && !info.parentID && info.id === ev.sessionID && split.ok &&
-        validFrame(split.value) && split.value.workflowReceipts === 1) return info.location?.directory;
+    // 身份冲突或能力降级使旧运行失效。只有暂时查不到时才允许下轮重新核实。
+    if (mismatch || info?.parentID ||
+        (split.ok && (!validFrame(split.value) || split.value.workflowReceipts !== 1))) return;
+    if (split.ok && info && info.id === ev.sessionID && info.location?.directory === cwd) return "confirmed";
+    return "unavailable";
   } catch (e) {
     process.stderr.write(`[specrune] 注入失败（已跳过本轮）：${(e as Error).message}\n`);
   }
@@ -1114,7 +1118,7 @@ const setup = async (ctx: {
     const prompt = promptFor(id, repoRoot());
     if (!prompt?.run) return;
     const run = prompt.run;
-    if (run.cwd === ctx.location?.directory && !projectDisabled(run.repoRoot)) return run;
+    if (run.cwd === ctx.location?.directory && !projectDisabled(run.repoRoot)) return run.suspended ? undefined : run;
     prompt.run = undefined;
   }
 
@@ -1138,17 +1142,19 @@ const setup = async (ctx: {
     const id = ev.sessionID;
     const root = repoRoot();
     const prompt = promptFor(id, root);
-    const cwd = await injectContext(ev, root, directory(), ctx.session, prompt?.text ?? "", subagents);
+    const cwd = directory();
+    const status = await injectContext(ev, root, cwd, ctx.session, prompt?.text ?? "", subagents);
     if (!prompt || promptFor(id, repoRoot()) !== prompt) return;
     const pending = prompt.pending;
     prompt.pending = false;
     const contextKey = `opencode_${id}`;
     if (typeof id !== "string" || !/^[\w.-]*[a-zA-Z0-9]$/.test(id) || contextKey.length > 160 ||
-        !cwd || cwd !== ctx.location?.directory || !path.isAbsolute(cwd) || projectDisabled(root)) {
+        !status || cwd !== ctx.location?.directory || !path.isAbsolute(cwd) || projectDisabled(root)) {
       prompt.run = undefined;
       return;
     }
-    if (!pending) return;
+    if (prompt.run) prompt.run.suspended = status === "unavailable";
+    if (!pending || status === "unavailable") return;
     const session = { repoRoot: root, contextKey, cwd };
     const active = receipts.record(session, "active");
     prompt.run = { ...session, active };
@@ -1182,13 +1188,13 @@ const setup = async (ctx: {
       if (!ev.input || typeof ev.input !== "object") return;
       const call = calls.get(ev.input);
       calls.set(ev.input, null);
-      if (!call || !ev.sessionID || call.id !== ev.id || call.messageID !== ev.messageID || call.tool !== ev.tool ||
-          !(await call.accepted) || current(ev.sessionID) !== call.run) return;
+      if (!call || !ev.sessionID || call.id !== ev.id || call.messageID !== ev.messageID || call.tool !== ev.tool) return;
       const run = call.run;
-      const outcome = toolOutcome(ev);
-      await receipts.record(run, "end", { operation: call.operation, outcome });
-      // 宿主中断时不会再触发 idle。
-      if (ev.error?.metadata?.interrupted && current(ev.sessionID) === run) await stop(ev.sessionID);
+      if (!run.suspended && await call.accepted && current(ev.sessionID) === run) {
+        await receipts.record(run, "end", { operation: call.operation, outcome: toolOutcome(ev) });
+      }
+      // begin 可能已写入但没有回包。宿主明确中断时不会再触发 idle。
+      if (ev.error?.metadata?.interrupted && prompts.get(ev.sessionID)?.run === run) await stop(ev.sessionID);
     });
     await ctx.session.hook("experimental.idle", async ({ sessionID }) => stop(sessionID));
   } catch {

@@ -672,9 +672,10 @@ export function apply(ctx, config) {
     if (cached && cached.cwd === sessionCwd(session) && cached.isSubagent === isChild(session)) return cached;
   };
   // 只有领取消息和开始组装才确定新的项目归属。
-  const selectState = (session) => {
+  const selectState = (session, { newMessage = false } = {}) => {
     const root = repoRootFor(session);
-    const cached = readState(session);
+    // 每条新消息独占一份状态，旧组装恢复时会因对象不再匹配而放弃写回。
+    const cached = !newMessage && readState(session);
     if (cached && cached.root === root) return cached;
     const state = root && { root, cwd: sessionCwd(session), isSubagent: isChild(session) };
     volatileCache.set(cacheKey(session), state);
@@ -683,7 +684,7 @@ export function apply(ctx, config) {
   const stashUserMessage = (session, message) => {
     const sessionId = session?.id;
     if (!sessionId || message?.source?.kind !== "user" || !Array.isArray(message.content) || !message.content.length) return;
-    const state = selectState(session);
+    const state = selectState(session, { newMessage: true });
     if (!state) return;
     // 纯图片也是新消息，空文本清除上一轮的跳过关键字。
     state.prompt = message.content.filter((b) => b?.type === "text").map((b) => b.text).join("\n");

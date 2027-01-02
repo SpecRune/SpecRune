@@ -1030,6 +1030,8 @@ interface ToolEvent {
 function toolOutcome(ev: ToolEvent, aborted: boolean) {
   if (aborted) return "canceled";
   if (ev.isError === true) return "failed";
+  // 派发成功只确认工具已受理，无法证明子任务已完成。
+  if (DELEGATE_TOOL_HINTS.some((name) => name === ev.toolName)) return "unknown";
   if (ev.isError === false && Array.isArray(ev.content)) return "succeeded";
   return "unknown";
 }
