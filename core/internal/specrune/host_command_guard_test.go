@@ -95,7 +95,7 @@ func TestActiveDocsDoNotAdvertiseRemovedWorkflowCommands(t *testing.T) {
 	root := repoRootT(t)
 	docs := classDocs(t, root, []string{
 		"README.md",
-		"core/internal/specrune/assets/skills",
+		"core/internal/install/assets/skills",
 		".agents/skills",
 		"plugins/opencode/README.md",
 		"plugins/pi/README.md",

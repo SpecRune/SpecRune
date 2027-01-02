@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 	"specrune/internal/ui"
 )
 
@@ -97,7 +97,7 @@ func applyConflictChoice(choice string, applyAll *string) string {
 
 // migrationOptions 是单条迁移项的选项表，与上游一致：备份执行是默认——
 // 它在任何磁盘状态下都不丢内容。
-func migrationOptions(item specrune.MigrationItem) []ui.Option {
+func migrationOptions(item install.MigrationItem) []ui.Option {
 	label := item.From
 	if item.To != "" {
 		label = fmt.Sprintf("%s → %s", item.From, item.To)
@@ -111,14 +111,14 @@ func migrationOptions(item specrune.MigrationItem) []ui.Option {
 
 // applyMigrationChoice 把三选一翻译成迁移动作；choice 为 "" 时返回 ""，
 // 由调用方落回默认兜底。纯函数，单测锚点。
-func applyMigrationChoice(choice string) specrune.MigrationAction {
+func applyMigrationChoice(choice string) install.MigrationAction {
 	switch choice {
 	case "backup-rename":
-		return specrune.MigrationActionBackupRename
+		return install.MigrationActionBackupRename
 	case "proceed":
-		return specrune.MigrationActionProceed
+		return install.MigrationActionProceed
 	case "skip":
-		return specrune.MigrationActionSkip
+		return install.MigrationActionSkip
 	}
 	return ""
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // doctor_installchannel_test.go 锁死 doctor 的安装渠道输出（req:npm/npm-distribution#launcher-contract）：
@@ -16,15 +16,15 @@ func TestDoctorOutputsInstallChannel(t *testing.T) {
 	for _, tc := range []struct {
 		name, env, want string
 	}{
-		{"npm", "npm", specrune.InstallChannelNPM},
-		{"standalone", "", specrune.InstallChannelStandalone},
+		{"npm", "npm", install.InstallChannelNPM},
+		{"standalone", "", install.InstallChannelStandalone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, app := initProject(t)
 			var out, stderr strings.Builder
 			app.Stdout = &out
 			app.Stderr = &stderr
-			t.Setenv(specrune.LauncherEnv, tc.env)
+			t.Setenv(install.LauncherEnv, tc.env)
 
 			app.Run([]string{"doctor"})
 			if !strings.Contains(out.String(), "安装渠道: "+tc.want) {

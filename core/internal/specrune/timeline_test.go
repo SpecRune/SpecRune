@@ -9,6 +9,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/project"
 	"specrune/internal/session"
 )
 
@@ -37,7 +38,7 @@ func timelineFixture(t *testing.T, dev string) string {
 func timelineEntry(num int, title, date, task, branch, status string, commits []string, next []string) string {
 	var b strings.Builder
 	b.WriteString("\n## Session " + strconv.Itoa(num) + ": " + title + "\n")
-	b.WriteString("<!-- " + LegacyJournalMarker + " v=2 fp=deadbeefdeadbeef -->\n\n")
+	b.WriteString("<!-- " + disk.LegacyJournalMarker + " v=2 fp=deadbeefdeadbeef -->\n\n")
 	b.WriteString("**Date**: " + date + "\n")
 	b.WriteString("**Task**: " + task + "\n")
 	if branch != "" {
@@ -311,7 +312,7 @@ func TestTimelineIgnoresUnconvertedJournal(t *testing.T) {
 	if got := session.AllTimelineEntries(root); len(got) != 0 {
 		t.Fatalf("读侧不该读未迁移的旧 journal，实际 %+v", got)
 	}
-	if _, err := ConvertLegacyJournals(root); err != nil {
+	if _, err := project.ConvertLegacyJournals(root); err != nil {
 		t.Fatal(err)
 	}
 	got := session.AllTimelineEntries(root)

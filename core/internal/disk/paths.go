@@ -352,8 +352,8 @@ func ResolveForContainment(p string) string {
 
 // Within 判定 path 是否词法上位于 root 之内，不解析符号链接。
 //
-// 不要与 withinPath 合并：本函数允许「以 .. 开头」的段名（`/repo/..foo` 算在内），
-// withinPath 判它越界。managedremoval.go 的删除授权闸门依赖后者更严的语义。
+// 不要与 WithinPath 合并：本函数允许「以 .. 开头」的段名（`/repo/..foo` 算在内），
+// WithinPath 判它越界。managedremoval.go 的删除授权闸门依赖后者更严的语义。
 // 需要「解析链接后」的语义请先过 ResolveForContainment。
 func Within(path, root string) bool {
 	normPath := NormForCompare(path)

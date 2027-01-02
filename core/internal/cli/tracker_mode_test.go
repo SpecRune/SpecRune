@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"specrune/internal/config"
+	"specrune/internal/project"
 	"specrune/internal/specrune"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
@@ -141,7 +142,7 @@ func onlineProject(t *testing.T, fx *bodyFixture) (root string, app *App, ref st
 	t.Helper()
 	t.Setenv("TRACKER_TEST_TOKEN", "s3cr3t-value-xyz")
 	root = t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := tracker.Config{
@@ -411,7 +412,7 @@ func gitlabOnlineProject(t *testing.T, fx *gitlabCommentsFixture) (root string, 
 	t.Helper()
 	t.Setenv("TRACKER_TEST_TOKEN", "s3cr3t-value-xyz")
 	root = t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+	if _, err := project.InitProject(root, project.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := tracker.Config{

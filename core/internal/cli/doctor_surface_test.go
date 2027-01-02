@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/doctor"
 )
 
 // 锁 doctor 的提示面报告两条出口：--json 的 promptSurface 对象与文本摘要行，
@@ -35,7 +35,7 @@ func TestDoctorReportsPromptSurface(t *testing.T) {
 	t.Setenv(disk.EnvDeveloper, "")
 
 	root, app := initProject(t)
-	want := specrune.BuildPromptSurface(root)
+	want := doctor.BuildPromptSurface(root)
 	if want.Breadcrumbs.States == 0 {
 		t.Fatal("夹具前提不成立：初始化后的 workflow.md 应含面包屑状态块")
 	}
@@ -47,7 +47,7 @@ func TestDoctorReportsPromptSurface(t *testing.T) {
 		t.Fatalf("doctor --json 退出码 = %d，stderr=%s", code, stderr.String())
 	}
 	var payload struct {
-		PromptSurface *specrune.PromptSurface `json:"promptSurface"`
+		PromptSurface *doctor.PromptSurface `json:"promptSurface"`
 	}
 	if err := json.Unmarshal([]byte(out.String()), &payload); err != nil {
 		t.Fatalf("doctor --json 输出无法解析: %v\n%s", err, out.String())
@@ -64,7 +64,7 @@ func TestDoctorReportsPromptSurface(t *testing.T) {
 	if code := app.Run([]string{"doctor"}); code != 0 {
 		t.Fatalf("doctor 退出码 = %d，stderr=%s", code, stderr.String())
 	}
-	if !strings.Contains(out.String(), specrune.FormatPromptSurface(want)) {
+	if !strings.Contains(out.String(), doctor.FormatPromptSurface(want)) {
 		t.Fatalf("doctor 文本缺少提示面摘要行:\n%s", out.String())
 	}
 

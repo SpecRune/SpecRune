@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
 )
 
 // 本文件锁住自动跟随升级的判定与副作用边界（req:upgrade-contract#auto-update-contract）：
@@ -142,7 +142,7 @@ func TestAutoUpdateNeededVersionRules(t *testing.T) {
 // TestAutoUpdateSpawnsProjectAndOutdatedPlugins 覆盖项目骨架与插件两条升级路径。
 func TestAutoUpdateSpawnsProjectAndOutdatedPlugins(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
@@ -200,7 +200,7 @@ func TestAutoUpdateSpawnsProjectAndOutdatedPlugins(t *testing.T) {
 // TestAutoUpdateRunsOncePerCLIVersion 钉住同版本去重：第二次调用不再扫描/spawn。
 func TestAutoUpdateRunsOncePerCLIVersion(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -222,7 +222,7 @@ func TestAutoUpdateRunsOncePerCLIVersion(t *testing.T) {
 // 参与，被杀的持锁者不会留下一把要等的锁。
 func TestAutoUpdateLiveLockBlocksAndStaleLockFileDoesNot(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -263,7 +263,7 @@ func TestAutoUpdateLiveLockBlocksAndStaleLockFileDoesNot(t *testing.T) {
 // 重新打开后同一 CLI 版本仍可触发（disabled 状态不参与同版本去重）。
 func TestAutoUpdateConfigDisabledOnlyChecks(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
@@ -294,7 +294,7 @@ func TestAutoUpdateConfigDisabledOnlyChecks(t *testing.T) {
 // TestAutoUpdateMissingNpxRecordsManualCommand 钉住「找不到 npx 只记录命令」。
 func TestAutoUpdateMissingNpxRecordsManualCommand(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.4"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "opencode", "0.9.3")
@@ -329,7 +329,7 @@ func TestAutoUpdateMissingNpxRecordsManualCommand(t *testing.T) {
 // adapter 时既不定位 npx 也不 spawn，只记一条不带命令的跳过项。
 func TestAutoUpdateSkipsUnknownPluginAdapter(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.4"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "evil", "0.1.0")
@@ -358,7 +358,7 @@ func TestAutoUpdateSkipsUnknownPluginAdapter(t *testing.T) {
 // TestAutoUpdateEnvKillSwitch 钉住 SPECRUNE_AUTO_UPDATE=0：安装器递归调用不被自动升级。
 func TestAutoUpdateEnvKillSwitch(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "0")
@@ -377,7 +377,7 @@ func TestAutoUpdateEnvKillSwitch(t *testing.T) {
 func TestHookServeAutoUpdateSpawnFailureDoesNotAffectResponse(t *testing.T) {
 	root, _ := initProject(t)
 	seedSpec(t, root)
-	if err := specrune.WriteInstalledVersion(root, "0.9.0"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.0"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -412,7 +412,7 @@ func TestHookServeAutoUpdateSpawnFailureDoesNotAffectResponse(t *testing.T) {
 // 只在版本真正对齐后的下一次检测写入，不在点火时乐观写。
 func TestAutoUpdateMarksCompletedWhenVersionsAlign(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.4"); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeAutoUpdateState(root, autoUpdateState{
@@ -439,7 +439,7 @@ func TestAutoUpdateMarksCompletedWhenVersionsAlign(t *testing.T) {
 // CLI 时不重扫、不 spawn、不覆写状态（较旧 CLI 不得把记录改回自己）。
 func TestAutoUpdateOlderCLIDoesNotRescanOrRewrite(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.5"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdateStateForTest(t, root, autoUpdateState{
@@ -482,7 +482,7 @@ func TestAutoUpdateOlderCLIDoesNotRescanOrRewrite(t *testing.T) {
 // 保护：较旧 CLI 不得把较新记录覆写成 disabled，也不得 spawn。
 func TestAutoUpdateDisabledRecordNotOverwrittenByOlderCLI(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.5"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdateStateForTest(t, root, autoUpdateState{
@@ -525,7 +525,7 @@ func TestAutoUpdateDisabledRecordNotOverwrittenByOlderCLI(t *testing.T) {
 // 确保流程一定走到抢锁）。
 func TestAutoUpdateLockRecheckSeesNewerRecord(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdateStateForTest(t, root, autoUpdateState{
@@ -560,7 +560,7 @@ func TestAutoUpdateLockRecheckSeesNewerRecord(t *testing.T) {
 // 同时跑时，先赢的一方已写盘，后赢的一方只能在锁内重读后发现并让位。
 func TestAutoUpdateLockRecheckSeesSameVersionRecord(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdateStateForTest(t, root, autoUpdateState{
@@ -595,7 +595,7 @@ func TestAutoUpdateLockRecheckSeesSameVersionRecord(t *testing.T) {
 // 骨架：插件落后不阻塞 started → completed，也不触发插件目录扫描。
 func TestAutoUpdateCompletesWhenProjectAdvancedIgnoringPlugin(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.5"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "pi", "0.9.2")
@@ -631,7 +631,7 @@ func TestAutoUpdateCompletesWhenProjectAdvancedIgnoringPlugin(t *testing.T) {
 // dev 构建记录与同号发布版必须继续全量检测，让发布版能推进 `.version`。
 func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.11.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.11.4"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdateStateForTest(t, root, autoUpdateState{
@@ -663,7 +663,7 @@ func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
 // dsh 例外：它自 0.3.0 起是 DSH 标准组合包，更新权归 DSH 插件管理器，跟随链跳过它。
 func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.14.0"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.14.0"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "pi", "0.13.5")
@@ -746,7 +746,7 @@ func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
 // （req:upgrade-contract#auto-update-trigger）。
 func TestAutoUpdateSkipsOrphanPluginState(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.4"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
@@ -783,7 +783,7 @@ func TestAutoUpdateSkipsOrphanPluginState(t *testing.T) {
 // 状态目录不可写时必须放弃点火，否则每一轮 hook 都会重复 spawn。
 func TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	// 用同名目录占住状态文件路径：锁能拿到，但 WriteFileAtomic 无法覆盖目录。
@@ -913,7 +913,7 @@ func TestAutoUpdateEarlyReturnSkipsScan(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	maybeTriggerAutoUpdate(root, "0.9.4")
@@ -936,7 +936,7 @@ func writeAutoUpdateStateForTest(t *testing.T, root string, state autoUpdateStat
 // 不能只停在状态里。
 func TestAutoUpdateSpawnFailureIsLogged(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
@@ -990,7 +990,7 @@ func readAutoUpdateLogForTest(t *testing.T, path string) string {
 // 整体改名为 .log.1（只留一代，旧的 .1 被覆盖），本次摘要写进新建的空日志。
 func TestAutoUpdateLogRotatesWhenOversize(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -1016,7 +1016,7 @@ func TestAutoUpdateLogRotatesWhenOversize(t *testing.T) {
 // TestAutoUpdateLogBelowCapIsAppended 钉住未超限时不轮转：日志原样保留，本次摘要追加在后。
 func TestAutoUpdateLogBelowCapIsAppended(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -1041,7 +1041,7 @@ func TestAutoUpdateLogBelowCapIsAppended(t *testing.T) {
 // rename 失败——Windows 上旧进程还握着日志句柄时是同一种失败。
 func TestAutoUpdateLogRotationFailureStillSpawns(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -1142,7 +1142,7 @@ func TestAutoUpdateLockHelperProcess(t *testing.T) {
 // 抢不到，同时证明跨进程的互斥是真的。
 func TestAutoUpdateLockReleasedWhenHolderKilled(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	holder := exec.Command(os.Args[0], "-test.run=^TestAutoUpdateLockHelperProcess$")
@@ -1215,7 +1215,7 @@ func TestAutoUpdateUnlockMakesLockAvailableBeforeClose(t *testing.T) {
 // 每轮出现一次，没有轮转日志会无限长。
 func TestAutoUpdateLockFailureLogRotatesWhenOversize(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")
@@ -1241,7 +1241,7 @@ func TestAutoUpdateLockFailureLogRotatesWhenOversize(t *testing.T) {
 // 不触发、不写状态，日志里有一行。
 func TestAutoUpdateLockUnavailableIsLogged(t *testing.T) {
 	root, _ := initProject(t)
-	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+	if err := install.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(envAutoUpdate, "")

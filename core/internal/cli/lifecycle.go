@@ -8,7 +8,8 @@ import (
 	"strings"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
+	"specrune/internal/install"
+	"specrune/internal/project"
 	"specrune/internal/workflow"
 )
 
@@ -209,17 +210,17 @@ func (a *App) cmdUpdate(args []string) error {
 		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init。", workflowDir)
 	}
 	// 两处同时受管是重复注入的风险，但搬哪一边是用户的选择；update 只提示。
-	if projectManaged, globalManaged := specrune.ManagedSkillsScopes(root); projectManaged && globalManaged {
+	if projectManaged, globalManaged := install.ManagedSkillsScopes(root); projectManaged && globalManaged {
 		a.uiErr().Warn("! 检测到项目与全局两处都有受管技能；update 不会自动搬移。" +
 			"用 `specrune skills migrate --scope global` 或 `--scope project` 统一切换。")
 	}
 
-	projectVersion := specrune.ReadInstalledVersion(root)
+	projectVersion := install.ReadInstalledVersion(root)
 	cliVersion := a.Version
 	// 占位符版本（无 ldflags 的 go build、无 tag 环境的 task build）不可信：
 	// 不能参与降级判定，也不能写进版本戳，见 IsPlaceholderVersion。
-	devBuild := specrune.IsPlaceholderVersion(cliVersion)
-	cmp := specrune.CompareVersions(cliVersion, projectVersion)
+	devBuild := install.IsPlaceholderVersion(cliVersion)
+	cmp := install.CompareVersions(cliVersion, projectVersion)
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune Update")
 	fmt.Fprintln(a.Stdout, "════════════════")
@@ -244,28 +245,28 @@ func (a *App) cmdUpdate(args []string) error {
 	// 三态读清单：损坏必须与「空」分开（req:core/storage-guidelines#manifest-read-states）。
 	// 损坏时既不产生「被你删除」，也不剪枝——剪枝要按模板表认领，而模板表本身
 	// 就依赖清单判定装配状态，拿一份读不懂的清单当地基只会把错误放大。
-	hashes, manifestState := specrune.LoadManifest(root)
+	hashes, manifestState := install.LoadManifest(root)
 	// 技能清单是三向合并基线与删除授权的一部分；存在但读不懂时不能降级成
 	// 「没有技能」——那会让下面的剪枝把技能条目当孤儿写掉。与 .template-hashes
 	// 的 Corrupt 处理不同，这里没有安全的降级路径，直接失败并给出修复入口。
-	if _, _, skErr := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root)); skErr != nil {
+	if _, _, skErr := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(root)); skErr != nil {
 		return fmt.Errorf("项目技能清单损坏，无法判断技能所有权：%v\n  修复或删除 %s 后重试；可先运行 `specrune doctor` 查看详情。",
-			skErr, specrune.ProjectSkillsManifestPath(root))
+			skErr, install.ProjectSkillsManifestPath(root))
 	}
-	hashes = specrune.MergeProjectSkillHashes(root, hashes)
-	manifestTrusted := manifestState == specrune.ManifestOK
+	hashes = install.MergeProjectSkillHashes(root, hashes)
+	manifestTrusted := manifestState == install.ManifestOK
 	isFirstHashTracking := len(hashes) == 0
-	if !manifestTrusted && manifestState == specrune.ManifestCorrupt {
+	if !manifestTrusted && manifestState == install.ManifestCorrupt {
 		fmt.Fprintln(a.Stdout, "清单不可用：.specrune/.template-hashes.json 存在但已损坏（非法 JSON 或非 v2 schema）。")
 		fmt.Fprintln(a.Stdout, "  本次按「没有基线」处理：缺失的受管文件会被补齐，内容对不上的会进冲突队列，")
 		fmt.Fprintln(a.Stdout, "  但不会有任何文件被判成「被你删除」。清单将在本次更新后按磁盘实际内容重建。")
 		fmt.Fprintln(a.Stdout)
 	}
 
-	prune := specrune.PruneResult{Hashes: hashes}
+	prune := install.PruneResult{Hashes: hashes}
 	if manifestTrusted {
 		var perr error
-		prune, perr = specrune.PruneOrphanManifestKeys(root, hashes, specrune.PruneOptions{Persist: new(!dryRun)})
+		prune, perr = install.PruneOrphanManifestKeys(root, hashes, install.PruneOptions{Persist: new(!dryRun)})
 		if perr != nil {
 			return perr
 		}
@@ -290,20 +291,20 @@ func (a *App) cmdUpdate(args []string) error {
 	// 复制形态技能副本的刷新证据（req:skills-commands#skills-command-contract）：
 	// 旧共享根内容只在此刻、写模板之前读得到。拍不到不阻断 update——退化成
 	// 「没有基线就保留并提示 skills install --force」。
-	skillSnapshot, snapErr := specrune.SnapshotProjectSkillExtras(root)
+	skillSnapshot, snapErr := install.SnapshotProjectSkillExtras(root)
 	if snapErr != nil {
 		a.uiErr().Warn("! 读取技能共享根快照失败，本次无法引导没有基线的技能副本：%v", snapErr)
 	}
-	templates := specrune.UpdateTemplateSet(root)
-	skipPaths := specrune.LoadUpdateSkipPaths(root)
-	templates = specrune.ApplyUpdateSkip(templates, skipPaths)
+	templates := install.UpdateTemplateSet(root)
+	skipPaths := install.LoadUpdateSkipPaths(root)
+	templates = install.ApplyUpdateSkip(templates, skipPaths)
 
 	// safe-file-delete 与下面的路径迁移分开分类：它的安全性由哈希白名单保证。
 	currentPaths := map[string]bool{}
 	for p := range templates {
 		currentPaths[p] = true
 	}
-	safeDeletes := specrune.ClassifySafeFileDeletes(specrune.AllMigrations(), root, skipPaths, currentPaths, false)
+	safeDeletes := install.ClassifySafeFileDeletes(install.AllMigrations(), root, skipPaths, currentPaths, false)
 	hasSafeDeletes := false
 	for _, c := range safeDeletes {
 		if c.Action == "delete" {
@@ -316,23 +317,23 @@ func (a *App) cmdUpdate(args []string) error {
 	// 本身是用户该知道的信息；重命名/删除不可逆，执行仍走总确认与逐项选择。
 	// 历史迁移源检查不依赖版本区间：unknown 版本拿不到区间，但磁盘上的旧路径
 	// 仍然可见，必须继续清理或报告（req:prd R7）。
-	var classified *specrune.ClassifiedMigrations
-	pending := specrune.MigrationsForVersion(projectVersion, cliVersion)
-	pending = append(pending, specrune.CollectOrphanedMigrations(root, pending)...)
+	var classified *install.ClassifiedMigrations
+	pending := install.MigrationsForVersion(projectVersion, cliVersion)
+	pending = append(pending, install.CollectOrphanedMigrations(root, pending)...)
 	if len(pending) > 0 {
 		fmt.Fprintln(a.Stdout, "\n分析迁移...")
-		classified = specrune.ClassifyMigrations(pending, root, hashes, templates)
+		classified = install.ClassifyMigrations(pending, root, hashes, templates)
 		a.printMigrationSummary(classified)
 	}
 
-	changes, cerr := specrune.AnalyzeChanges(root, hashes, templates, skipPaths)
+	changes, cerr := install.AnalyzeChanges(root, hashes, templates, skipPaths)
 	if !manifestTrusted {
-		changes, cerr = specrune.AnalyzeChangesUnverified(root, hashes, templates, skipPaths)
+		changes, cerr = install.AnalyzeChangesUnverified(root, hashes, templates, skipPaths)
 	}
 	if cerr != nil {
 		return cerr
 	}
-	repairs := specrune.CollectUnchangedFileHashRepairs(changes, hashes)
+	repairs := install.CollectUnchangedFileHashRepairs(changes, hashes)
 	a.printChangeSummary(changes, root)
 
 	// workflow.md 可能整页由用户改动过（冲突时会被跳过），模板升级之外还欠一笔
@@ -378,7 +379,7 @@ func (a *App) cmdUpdate(args []string) error {
 	// 撤除已废弃的 journal 归并规则，必须在「无事可做」的提前返回之前跑，
 	// 否则老仓库不会在 update 时清掉那条指向已消失文件的规则。
 	if !dryRun {
-		if _, gerr := specrune.RemoveJournalMergeRule(root); gerr != nil {
+		if _, gerr := project.RemoveJournalMergeRule(root); gerr != nil {
 			return gerr
 		}
 	}
@@ -400,13 +401,13 @@ func (a *App) cmdUpdate(args []string) error {
 		// 正是唯一会让错条目再次被跳过的运行。
 		if !dryRun {
 			if len(repairs) > 0 {
-				if err := specrune.UpdateHashes(root, repairs); err != nil {
+				if err := install.UpdateHashes(root, repairs); err != nil {
 					return err
 				}
 			}
 			// 技能清单与 .template-hashes.json 必须同步刷新，否则下一轮会把
 			// 刚写出的技能内容误判成用户改动（见 SyncProjectSkillManifestHashes）。
-			if err := specrune.SyncProjectSkillManifestHashes(root, repairs); err != nil {
+			if err := install.SyncProjectSkillManifestHashes(root, repairs); err != nil {
 				return err
 			}
 		}
@@ -419,7 +420,7 @@ func (a *App) cmdUpdate(args []string) error {
 			return nil
 		}
 		if !dryRun && !devBuild {
-			if err := specrune.WriteInstalledVersion(root, cliVersion); err != nil {
+			if err := install.WriteInstalledVersion(root, cliVersion); err != nil {
 				return err
 			}
 		}
@@ -452,7 +453,7 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	backupDir, berr := specrune.CreateBackup(root)
+	backupDir, berr := install.CreateBackup(root)
 	if berr != nil {
 		return berr
 	}
@@ -466,7 +467,7 @@ func (a *App) cmdUpdate(args []string) error {
 	// （skillSnapshot）。先把它固化进清单：刷新写到一半中断，重跑才拿得到证据。
 	// 固化不了只告警，退回本次进程里的一次性证据
 	// （req:skills-commands#skills-copy-refresh）。
-	if bootWarns, berr := specrune.BootstrapProjectSkillExtraBaselines(root, skillSnapshot); berr != nil {
+	if bootWarns, berr := install.BootstrapProjectSkillExtraBaselines(root, skillSnapshot); berr != nil {
 		a.uiErr().Warn("! 技能副本基线没有固化，没有基线的副本本次只能凭覆盖前的共享根内容刷新: %v", berr)
 	} else {
 		for _, w := range bootWarns {
@@ -477,12 +478,12 @@ func (a *App) cmdUpdate(args []string) error {
 	if classified != nil {
 		// 迁移放在备份之后、模板写入之前：模板写入会把新路径建出来，
 		// 那时重命名迁移的「目标已存在」分支就会误判成冲突。
-		result, merr := specrune.ExecuteMigrations(classified, root, templates, func(item specrune.MigrationItem) specrune.MigrationAction {
+		result, merr := install.ExecuteMigrations(classified, root, templates, func(item install.MigrationItem) install.MigrationAction {
 			if force {
-				return specrune.MigrationActionProceed
+				return install.MigrationActionProceed
 			}
 			if skipAll {
-				return specrune.MigrationActionSkip
+				return install.MigrationActionSkip
 			}
 			// 交互环境逐条三选一（备份执行 / 直接执行 / 跳过），与上游一致；
 			// 拿不到交互（管道 / CI）落回最安全的「先备份再执行」——它在
@@ -493,7 +494,7 @@ func (a *App) cmdUpdate(args []string) error {
 					return act
 				}
 			}
-			return specrune.MigrationActionBackupRename
+			return install.MigrationActionBackupRename
 		})
 		if merr != nil {
 			return merr
@@ -503,7 +504,7 @@ func (a *App) cmdUpdate(args []string) error {
 
 	safeDeleted := 0
 	if hasSafeDeletes {
-		safeDeleted = specrune.ExecuteSafeFileDeletes(safeDeletes, root)
+		safeDeleted = install.ExecuteSafeFileDeletes(safeDeletes, root)
 		if safeDeleted > 0 {
 			fmt.Fprintf(a.Stdout, "\n清理了 %d 个已废弃文件。\n", safeDeleted)
 		}
@@ -605,17 +606,17 @@ func (a *App) cmdUpdate(args []string) error {
 	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完模板后
 	// 保留原戳，等真正的发布版跑 update 时再推进。
 	if !devBuild {
-		if err := specrune.WriteInstalledVersion(root, cliVersion); err != nil {
+		if err := install.WriteInstalledVersion(root, cliVersion); err != nil {
 			return err
 		}
 	}
 	if len(filesToHash) > 0 {
-		if err := specrune.UpdateHashes(root, filesToHash); err != nil {
+		if err := install.UpdateHashes(root, filesToHash); err != nil {
 			return err
 		}
 	}
 	// 技能由独立清单管理；update 写出技能文件后必须同步刷新它的哈希。
-	if err := specrune.SyncProjectSkillManifestHashes(root, filesToHash); err != nil {
+	if err := install.SyncProjectSkillManifestHashes(root, filesToHash); err != nil {
 		return err
 	}
 	skillRefresh, err := a.refreshSkillCopies(root, skillSnapshot, nil, addedSkillNames(changes), false)
@@ -660,8 +661,8 @@ func (a *App) cmdUpdate(args []string) error {
 // 只在 dry-run 下传入——那是本次还将写出的共享根内容，计划按它判定；added 是
 // 本次在共享根新建的技能名，额外落点里只有它们才新建目录。没有项目技能清单时
 // 返回 nil。
-func (a *App) refreshSkillCopies(root string, snapshot, pending specrune.SkillSharedSnapshot, added map[string]bool, dryRun bool) (*specrune.SkillsResult, error) {
-	res, err := specrune.RefreshProjectSkillExtras(root, snapshot, pending, added, dryRun)
+func (a *App) refreshSkillCopies(root string, snapshot, pending install.SkillSharedSnapshot, added map[string]bool, dryRun bool) (*install.SkillsResult, error) {
+	res, err := install.RefreshProjectSkillExtras(root, snapshot, pending, added, dryRun)
 	if err != nil || res == nil || (len(res.Created) == 0 && len(res.Refreshed) == 0 && len(res.Kept) == 0 && len(res.Warnings) == 0) {
 		return res, err
 	}
@@ -694,14 +695,14 @@ func (a *App) refreshSkillCopies(root string, snapshot, pending specrune.SkillSh
 
 // pendingSkillWrites 收集本次 update 将写出的共享根技能文件（键相对共享根）。
 // 冲突文件只有 --force 才会被覆盖，其余开关下不动共享根。
-func pendingSkillWrites(changes *specrune.ChangeAnalysis, force bool) specrune.SkillSharedSnapshot {
-	prefix := specrune.SharedSkillDir + "/"
-	var out specrune.SkillSharedSnapshot
-	add := func(files []specrune.FileChange) {
+func pendingSkillWrites(changes *install.ChangeAnalysis, force bool) install.SkillSharedSnapshot {
+	prefix := install.SharedSkillDir + "/"
+	var out install.SkillSharedSnapshot
+	add := func(files []install.FileChange) {
 		for _, f := range files {
 			if rel, ok := strings.CutPrefix(f.RelativePath, prefix); ok {
 				if out == nil {
-					out = specrune.SkillSharedSnapshot{}
+					out = install.SkillSharedSnapshot{}
 				}
 				out[rel] = f.NewContent
 			}
@@ -717,8 +718,8 @@ func pendingSkillWrites(changes *specrune.ChangeAnalysis, force bool) specrune.S
 
 // addedSkillNames 返回本次在共享根新建 SKILL.md 的技能名：额外落点里缺失的技能
 // 目录只有属于这里才新建，其余按用户删除处理。
-func addedSkillNames(changes *specrune.ChangeAnalysis) map[string]bool {
-	marker := specrune.SharedSkillDir + "/"
+func addedSkillNames(changes *install.ChangeAnalysis) map[string]bool {
+	marker := install.SharedSkillDir + "/"
 	var out map[string]bool
 	for _, f := range changes.New {
 		rel, ok := strings.CutPrefix(f.RelativePath, marker)
@@ -756,7 +757,7 @@ func resolveConflictAction(force, skipAll, createNew bool) string {
 	return ""
 }
 
-func writeTemplateFile(file specrune.FileChange) error {
+func writeTemplateFile(file install.FileChange) error {
 	perm := os.FileMode(0o644)
 	if strings.HasSuffix(file.RelativePath, ".sh") || strings.HasSuffix(file.RelativePath, ".py") {
 		perm = 0o755
@@ -764,7 +765,7 @@ func writeTemplateFile(file specrune.FileChange) error {
 	return disk.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
 }
 
-func workflowFileWillBeOverwritten(files []specrune.FileChange) bool {
+func workflowFileWillBeOverwritten(files []install.FileChange) bool {
 	for _, file := range files {
 		if file.RelativePath == workflowHashKey {
 			return true
@@ -773,8 +774,8 @@ func workflowFileWillBeOverwritten(files []specrune.FileChange) bool {
 	return false
 }
 
-func (a *App) printSafeFileDeleteSummary(classified []specrune.SafeFileDelete) {
-	var toDelete, modified, updateSkip []specrune.SafeFileDelete
+func (a *App) printSafeFileDeleteSummary(classified []install.SafeFileDelete) {
+	var toDelete, modified, updateSkip []install.SafeFileDelete
 	for _, c := range classified {
 		switch c.Action {
 		case "delete":
@@ -856,7 +857,7 @@ func pruneNotes(pruned []string, workflowConsequence string) []string {
 	return notes
 }
 
-func (a *App) printChangeSummary(changes *specrune.ChangeAnalysis, root string) {
+func (a *App) printChangeSummary(changes *install.ChangeAnalysis, root string) {
 	fmt.Fprintln(a.Stdout, "\n扫描改动...")
 
 	if len(changes.New) > 0 {
@@ -958,7 +959,7 @@ func (a *App) cmdUninstall(args []string) error {
 		return nil
 	}
 
-	hashes := specrune.LoadHashes(root)
+	hashes := install.LoadHashes(root)
 	if len(hashes) == 0 {
 		return fmt.Errorf("找到了 .specrune/ 但没有清单文件，无法判断哪些平台文件是本工具写入的。\n" +
 			"  若确认不再需要，可手工删除 .specrune/。")
@@ -967,14 +968,14 @@ func (a *App) cmdUninstall(args []string) error {
 	// 项目技能由独立清单管理（`.specrune/.state/skills.json`）。先读它再剪枝：
 	// 清单损坏时必须在任何写盘（剪枝的 Persist）之前失败，否则技能条目会先被
 	// 当成孤儿剪掉，用户失去后续 --force 清理的授权。
-	skillRemoval, serr := specrune.BuildProjectSkillsRemoval(root)
+	skillRemoval, serr := install.BuildProjectSkillsRemoval(root)
 	if serr != nil {
 		return serr
 	}
 
 	// 清单自愈必须在建计划之前跑：被污染的条目一旦进了删除列表，
 	// 用户的平台运行时数据就会被 unlink。
-	prune, perr := specrune.PruneOrphanManifestKeys(root, hashes, specrune.PruneOptions{Persist: new(!dryRun)})
+	prune, perr := install.PruneOrphanManifestKeys(root, hashes, install.PruneOptions{Persist: new(!dryRun)})
 	if perr != nil {
 		return perr
 	}
@@ -997,7 +998,7 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	maps.Copy(hashes, skillRemoval.Files)
 
-	plan, berr := specrune.BuildManagedRemovalPlan(root, hashes, specrune.BuildManagedRemovalPlanOptions{})
+	plan, berr := install.BuildManagedRemovalPlan(root, hashes, install.BuildManagedRemovalPlanOptions{})
 	if berr != nil {
 		return berr
 	}
@@ -1039,8 +1040,8 @@ func (a *App) cmdUninstall(args []string) error {
 		}
 	}
 
-	summary := specrune.ExecuteManagedRemovalPlan(root, plan)
-	specrune.CleanupEmptyProjectDirs(root, skillRemoval.Dirs)
+	summary := install.ExecuteManagedRemovalPlan(root, plan)
+	install.CleanupEmptyProjectDirs(root, skillRemoval.Dirs)
 	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，移除 %d 个目录。\n",
 		summary.DeletedFiles, summary.DeletedDirs)
 	fmt.Fprintln(a.Stdout, "宿主插件（全局安装）不在 CLI 的卸载范围；需要时运行对应插件的 `uninstall`。")
@@ -1084,10 +1085,10 @@ func collectUncommittedData(root string) []string {
 	return files
 }
 
-func (a *App) printUninstallPlan(root string, plan *specrune.ManagedRemovalPlan) {
+func (a *App) printUninstallPlan(root string, plan *install.ManagedRemovalPlan) {
 	fmt.Fprintln(a.Stdout, "\nSpecRune 卸载计划")
 
-	var present []specrune.PlannedDeletion
+	var present []install.PlannedDeletion
 	for _, d := range plan.Deletions {
 		if !d.Missing {
 			present = append(present, d)
@@ -1135,41 +1136,41 @@ func (a *App) cmdAblate(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("ablate"))
 	}
 
-	projectRoot := specrune.CanonicalProjectRoot(root)
-	stateRoot := specrune.GetAblationStateRoot()
-	if err := specrune.AssertExternalStateRoot(projectRoot, stateRoot); err != nil {
+	projectRoot := project.CanonicalProjectRoot(root)
+	stateRoot := project.GetAblationStateRoot()
+	if err := project.AssertExternalStateRoot(projectRoot, stateRoot); err != nil {
 		return err
 	}
-	paths, perr := specrune.GetTransactionPaths(projectRoot, stateRoot)
+	paths, perr := project.GetTransactionPaths(projectRoot, stateRoot)
 	if perr != nil {
 		return perr
 	}
-	if info, err := specrune.LstatIfPresent(paths.TransactionDir); err != nil {
+	if info, err := install.LstatIfPresent(paths.TransactionDir); err != nil {
 		return err
 	} else if info != nil {
 		return fmt.Errorf("该项目已经处于消融状态，或上一次消融被中断。先运行 `specrune restore`。")
 	}
 
 	workflowDir := filepath.Join(projectRoot, disk.DirWorkflow)
-	if info, err := specrune.LstatIfPresent(workflowDir); err != nil {
+	if info, err := install.LstatIfPresent(workflowDir); err != nil {
 		return err
 	} else if info == nil {
 		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune。")
 		return nil
 	}
 
-	hashes := specrune.LoadHashes(projectRoot)
+	hashes := install.LoadHashes(projectRoot)
 	if len(hashes) == 0 {
 		return fmt.Errorf("清单缺失或不是 v2 schema。消融前请先运行当前的 `specrune update`。")
 	}
 
 	// 与 uninstall 同源：先读项目技能清单，损坏时在剪枝（即使只在内存里）之前失败。
-	skillRemoval, serr := specrune.BuildProjectSkillsRemoval(projectRoot)
+	skillRemoval, serr := install.BuildProjectSkillsRemoval(projectRoot)
 	if serr != nil {
 		return serr
 	}
 
-	prune, prerr := specrune.PruneOrphanManifestKeys(projectRoot, hashes, specrune.PruneOptions{Persist: new(false)})
+	prune, prerr := install.PruneOrphanManifestKeys(projectRoot, hashes, install.PruneOptions{Persist: new(false)})
 	if prerr != nil {
 		return prerr
 	}
@@ -1193,7 +1194,7 @@ func (a *App) cmdAblate(args []string) error {
 	}
 	maps.Copy(hashes, skillRemoval.Files)
 
-	plan, berr := specrune.BuildManagedRemovalPlan(projectRoot, hashes, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true})
+	plan, berr := install.BuildManagedRemovalPlan(projectRoot, hashes, install.BuildManagedRemovalPlanOptions{StrictPaths: true})
 	if berr != nil {
 		return fmt.Errorf("%v\n  把受管文件恢复成本工具生成的样子，或删掉它那条过期清单条目，然后重试。", berr)
 	}
@@ -1218,11 +1219,11 @@ func (a *App) cmdAblate(args []string) error {
 		return eerr
 	}
 
-	tx, serr := specrune.StageAblationTransaction(specrune.StageAblationInput{
+	tx, serr := project.StageAblationTransaction(project.StageAblationInput{
 		ProjectRoot: projectRoot,
 		Manifest:    hashes,
 		Entries:     entries,
-	}, specrune.StageAblationOptions{Version: a.Version})
+	}, project.StageAblationOptions{Version: a.Version})
 	if serr != nil {
 		return serr
 	}
@@ -1230,9 +1231,9 @@ func (a *App) cmdAblate(args []string) error {
 	failed := func(err error) error {
 		// 自动回滚：一次失败的消融如果不回滚，用户得到的就是一个半删除的
 		// 项目，而不是「什么都没发生」。
-		if rerr := specrune.RollbackAblationTransaction(tx, false); rerr != nil {
-			if tx.State.Status != specrune.AblationPreparing && tx.State.Status != specrune.AblationRestoring {
-				_ = specrune.TransitionAblationState(tx, specrune.AblationStatusConflict)
+		if rerr := project.RollbackAblationTransaction(tx, false); rerr != nil {
+			if tx.State.Status != project.AblationPreparing && tx.State.Status != project.AblationRestoring {
+				_ = project.TransitionAblationState(tx, project.AblationStatusConflict)
 			}
 			return fmt.Errorf("消融失败且自动回滚未完成，恢复状态仍留在 %s。\n  原始错误：%v\n  回滚错误：%v",
 				tx.Paths.TransactionDir, err, rerr)
@@ -1243,10 +1244,10 @@ func (a *App) cmdAblate(args []string) error {
 	if err := applyAblationPlan(projectRoot, plan, prunable, tx); err != nil {
 		return failed(err)
 	}
-	if err := specrune.VerifyAblatedState(tx); err != nil {
+	if err := project.VerifyAblatedState(tx); err != nil {
 		return failed(err)
 	}
-	if err := specrune.TransitionAblationState(tx, specrune.AblationApplied); err != nil {
+	if err := project.TransitionAblationState(tx, project.AblationApplied); err != nil {
 		return failed(err)
 	}
 
@@ -1256,8 +1257,8 @@ func (a *App) cmdAblate(args []string) error {
 	return nil
 }
 
-func (a *App) printAblatePlan(plan *specrune.ManagedRemovalPlan, prunable []string, transactionDir string) {
-	var deletions []specrune.PlannedDeletion
+func (a *App) printAblatePlan(plan *install.ManagedRemovalPlan, prunable []string, transactionDir string) {
+	var deletions []install.PlannedDeletion
 	for _, d := range plan.Deletions {
 		if !d.Missing && !isWorkflowPath(d.PosixPath) {
 			deletions = append(deletions, d)
@@ -1286,7 +1287,7 @@ func isWorkflowPath(relativePath string) bool {
 	return relativePath == disk.DirWorkflow || strings.HasPrefix(relativePath, disk.DirWorkflow+"/")
 }
 
-func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemovalPlan) []string {
+func collectPrunableDirectories(projectRoot string, plan *install.ManagedRemovalPlan) []string {
 	deleted := map[string]bool{}
 	for _, d := range plan.Deletions {
 		if d.Missing || isWorkflowPath(d.PosixPath) {
@@ -1321,7 +1322,7 @@ func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemova
 		if cached, ok := memo[dir]; ok {
 			return cached
 		}
-		info, err := specrune.LstatIfPresent(dir)
+		info, err := install.LstatIfPresent(dir)
 		if err != nil || info == nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			memo[dir] = false
 			return false
@@ -1338,7 +1339,7 @@ func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemova
 			if aerr == nil && deleted[absChild] {
 				continue
 			}
-			childInfo, lerr := specrune.LstatIfPresent(child)
+			childInfo, lerr := install.LstatIfPresent(child)
 			if lerr != nil || childInfo == nil {
 				empty = false
 				break
@@ -1369,7 +1370,7 @@ func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemova
 
 // 排除 `.specrune` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
-	for _, managed := range specrune.AllManagedDirs() {
+	for _, managed := range install.AllManagedDirs() {
 		if managed == disk.DirWorkflow {
 			continue
 		}
@@ -1393,7 +1394,7 @@ func sortByDepthDesc(paths []string) {
 // `.pi/skills` 这类目录不在受管目录领地里，collectPrunableDirectories 的
 // 领地判断会直接跳过它们；这里只按「删除计划是否覆盖其全部子项」判断，绝不
 // 越过项目根。
-func collectPrunableSkillDirs(projectRoot string, plan *specrune.ManagedRemovalPlan, dirs []string) []string {
+func collectPrunableSkillDirs(projectRoot string, plan *install.ManagedRemovalPlan, dirs []string) []string {
 	deleted := map[string]bool{}
 	for _, d := range plan.Deletions {
 		if d.Missing {
@@ -1460,16 +1461,16 @@ func uniqueSortedDepthDesc(paths []string) []string {
 }
 
 // buildAblationEntries 为每条计划项建立「前 / 期望后」指纹对。
-func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string) ([]specrune.AblationEntry, error) {
-	var entries []specrune.AblationEntry
+func buildAblationEntries(projectRoot string, plan *install.ManagedRemovalPlan, prunable []string) ([]project.AblationEntry, error) {
+	var entries []project.AblationEntry
 	seen := map[string]bool{}
-	add := func(relativePath string, pre, expected specrune.PathFingerprint) {
+	add := func(relativePath string, pre, expected project.PathFingerprint) {
 		if seen[relativePath] {
 			return
 		}
 		seen[relativePath] = true
-		entry := specrune.AblationEntry{RelativePath: relativePath, Pre: pre, ExpectedAblated: expected}
-		if pre.Kind != specrune.PathAbsent {
+		entry := project.AblationEntry{RelativePath: relativePath, Pre: pre, ExpectedAblated: expected}
+		if pre.Kind != project.PathAbsent {
 			entry.BackupPath = "backup/" + relativePath
 		}
 		entries = append(entries, entry)
@@ -1479,35 +1480,35 @@ func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan,
 		if isWorkflowPath(d.PosixPath) {
 			continue
 		}
-		pre, err := specrune.FingerprintPath(d.AbsPath)
+		pre, err := project.FingerprintPath(d.AbsPath)
 		if err != nil {
 			return nil, err
 		}
-		if pre.Kind == specrune.PathDirectory {
+		if pre.Kind == project.PathDirectory {
 			return nil, fmt.Errorf("清单条目是目录而不是受管叶子文件: %s", d.PosixPath)
 		}
-		add(d.PosixPath, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
+		add(d.PosixPath, pre, project.PathFingerprint{Kind: project.PathAbsent})
 	}
 
 	for _, dir := range prunable {
 		abs := filepath.Join(projectRoot, filepath.FromSlash(dir))
-		pre, err := specrune.FingerprintPath(abs)
+		pre, err := project.FingerprintPath(abs)
 		if err != nil {
 			return nil, err
 		}
-		add(dir, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
+		add(dir, pre, project.PathFingerprint{Kind: project.PathAbsent})
 	}
 
 	workflowAbs := filepath.Join(projectRoot, disk.DirWorkflow)
-	pre, err := specrune.FingerprintPath(workflowAbs)
+	pre, err := project.FingerprintPath(workflowAbs)
 	if err != nil {
 		return nil, err
 	}
-	add(disk.DirWorkflow, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
+	add(disk.DirWorkflow, pre, project.PathFingerprint{Kind: project.PathAbsent})
 	return entries, nil
 }
 
-func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string, tx *specrune.LoadedAblationTransaction) error {
+func applyAblationPlan(projectRoot string, plan *install.ManagedRemovalPlan, prunable []string, tx *project.LoadedAblationTransaction) error {
 	for _, d := range plan.Deletions {
 		if d.Missing || isWorkflowPath(d.PosixPath) {
 			continue
@@ -1525,7 +1526,7 @@ func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, pr
 	}
 
 	workflowAbs := filepath.Join(projectRoot, disk.DirWorkflow)
-	info, err := specrune.LstatIfPresent(workflowAbs)
+	info, err := install.LstatIfPresent(workflowAbs)
 	if err != nil {
 		return err
 	}
@@ -1568,7 +1569,7 @@ func (a *App) cmdRestore(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("restore"))
 	}
 
-	tx, lerr := specrune.LoadAblationTransaction(root)
+	tx, lerr := project.LoadAblationTransaction(root)
 	if lerr != nil {
 		return lerr
 	}
@@ -1587,7 +1588,7 @@ func (a *App) cmdRestore(args []string) error {
 		}
 	}
 
-	if err := specrune.RestoreAblationTransaction(tx, specrune.RestoreAblationOptions{
+	if err := project.RestoreAblationTransaction(tx, project.RestoreAblationOptions{
 		DryRun:             dryRun,
 		DeleteAfterRestore: !dryRun,
 	}); err != nil {
@@ -1603,7 +1604,7 @@ func (a *App) cmdRestore(args []string) error {
 	return nil
 }
 
-func (a *App) printMigrationSummary(c *specrune.ClassifiedMigrations) {
+func (a *App) printMigrationSummary(c *install.ClassifiedMigrations) {
 	total := len(c.Auto) + len(c.Confirm) + len(c.DropSource) + len(c.Conflict) + len(c.Skip)
 	if total == 0 {
 		fmt.Fprintln(a.Stdout, "  没有需要应用的迁移。")
@@ -1643,18 +1644,18 @@ func (a *App) printMigrationSummary(c *specrune.ClassifiedMigrations) {
 	}
 }
 
-func (a *App) printMigrationItem(indent string, item specrune.MigrationItem) {
+func (a *App) printMigrationItem(indent string, item install.MigrationItem) {
 	switch item.Type {
-	case specrune.MigrationRename:
+	case install.MigrationRename:
 		fmt.Fprintf(a.Stdout, "%s%s → %s\n", indent, item.From, item.To)
-	case specrune.MigrationRenameDir:
+	case install.MigrationRenameDir:
 		fmt.Fprintf(a.Stdout, "%s[目录] %s/ → %s/\n", indent, item.From, item.To)
 	default:
 		fmt.Fprintf(a.Stdout, "%s✕ %s\n", indent, item.From)
 	}
 }
 
-func (a *App) printMigrationResult(r specrune.MigrationResult) {
+func (a *App) printMigrationResult(r install.MigrationResult) {
 	var parts []string
 	if r.Renamed > 0 {
 		parts = append(parts, fmt.Sprintf("重命名 %d", r.Renamed))

@@ -15,11 +15,12 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"specrune/internal/specrune/assets"
-	"specrune/internal/workflow"
 	"strconv"
 	"strings"
 	"testing"
+
+	"specrune/internal/install/assets"
+	"specrune/internal/workflow"
 )
 
 // assetDocs 收集所有可能引用命令行的嵌入文本，键为来源标识（报错时定位用）。

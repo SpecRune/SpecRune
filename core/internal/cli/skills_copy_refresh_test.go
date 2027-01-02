@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
-	"specrune/internal/specrune/assets"
+	"specrune/internal/install"
+	"specrune/internal/install/assets"
 )
 
 // skills_copy_refresh_test.go 锁住 `specrune update` 对复制形态技能副本的刷新
@@ -70,14 +70,14 @@ func seedCopyLanding(t *testing.T, sharedBody, copyBody string, baseline bool) (
 		want:   copyRefreshAsset(t),
 	}
 
-	manifest := specrune.SkillsManifest{
-		Version:  specrune.SkillsManifestVersion,
-		Scope:    specrune.SkillsScopeProject,
+	manifest := install.SkillsManifest{
+		Version:  install.SkillsManifestVersion,
+		Scope:    install.SkillsScopeProject,
 		Adapters: []string{"dsh"},
-		Extras: []specrune.SkillsExtra{{
+		Extras: []install.SkillsExtra{{
 			Adapter: "dsh",
 			Root:    filepath.Join(root, ".dsh", "skills"),
-			Mode:    specrune.SkillsModeCopy,
+			Mode:    install.SkillsModeCopy,
 		}},
 	}
 	for _, s := range assets.Skills() {
@@ -87,16 +87,16 @@ func seedCopyLanding(t *testing.T, sharedBody, copyBody string, baseline bool) (
 		}
 		writeCopyRefreshFile(t, filepath.Join(root, ".agents", "skills", s.Name, filepath.FromSlash(s.Rel)), sharedText)
 		writeCopyRefreshFile(t, filepath.Join(root, ".dsh", "skills", s.Name, filepath.FromSlash(s.Rel)), copyText)
-		manifest.Files = append(manifest.Files, specrune.SkillsManifestFile{
-			Path: ".agents/skills/" + s.Name + "/" + s.Rel, SHA256: specrune.ComputeHash(sharedText),
+		manifest.Files = append(manifest.Files, install.SkillsManifestFile{
+			Path: ".agents/skills/" + s.Name + "/" + s.Rel, SHA256: install.ComputeHash(sharedText),
 		})
 		if baseline {
-			manifest.Extras[0].Files = append(manifest.Extras[0].Files, specrune.SkillsManifestFile{
-				Path: s.Name + "/" + s.Rel, SHA256: specrune.ComputeHash(copyText),
+			manifest.Extras[0].Files = append(manifest.Extras[0].Files, install.SkillsManifestFile{
+				Path: s.Name + "/" + s.Rel, SHA256: install.ComputeHash(copyText),
 			})
 		}
 	}
-	if err := specrune.SaveSkillsManifest(specrune.ProjectSkillsManifestPath(root), &manifest); err != nil {
+	if err := install.SaveSkillsManifest(install.ProjectSkillsManifestPath(root), &manifest); err != nil {
 		t.Fatal(err)
 	}
 	return l, app
@@ -123,9 +123,9 @@ func (l copyLanding) extraBaseline(t *testing.T) string {
 }
 
 // dshExtra 返回项目清单里的 dsh 额外落点条目。
-func dshExtra(t *testing.T, root string) specrune.SkillsExtra {
+func dshExtra(t *testing.T, root string) install.SkillsExtra {
 	t.Helper()
-	manifest, ok, err := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root))
+	manifest, ok, err := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(root))
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
@@ -135,14 +135,14 @@ func dshExtra(t *testing.T, root string) specrune.SkillsExtra {
 		}
 	}
 	t.Fatalf("项目技能清单应记录 dsh 额外落点，实际 %#v", manifest.Extras)
-	return specrune.SkillsExtra{}
+	return install.SkillsExtra{}
 }
 
 // setExtraMode 改写清单里 dsh 落点的 mode。
 func setExtraMode(t *testing.T, root, mode string) {
 	t.Helper()
-	manifestPath := specrune.ProjectSkillsManifestPath(root)
-	manifest, ok, err := specrune.LoadSkillsManifest(manifestPath)
+	manifestPath := install.ProjectSkillsManifestPath(root)
+	manifest, ok, err := install.LoadSkillsManifest(manifestPath)
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
@@ -151,7 +151,7 @@ func setExtraMode(t *testing.T, root, mode string) {
 			manifest.Extras[i].Mode = mode
 		}
 	}
-	if err := specrune.SaveSkillsManifest(manifestPath, manifest); err != nil {
+	if err := install.SaveSkillsManifest(manifestPath, manifest); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,14 +176,14 @@ func refreshPlan(out string) []string {
 }
 
 // setSkillManifestHash 把一条清单记录的哈希改成 hash；没有这条就追加。
-func setSkillManifestHash(files []specrune.SkillsManifestFile, path, hash string) []specrune.SkillsManifestFile {
+func setSkillManifestHash(files []install.SkillsManifestFile, path, hash string) []install.SkillsManifestFile {
 	for i := range files {
 		if files[i].Path == path {
 			files[i].SHA256 = hash
 			return files
 		}
 	}
-	return append(files, specrune.SkillsManifestFile{Path: path, SHA256: hash})
+	return append(files, install.SkillsManifestFile{Path: path, SHA256: hash})
 }
 
 func runUpdate(t *testing.T, app *App, args ...string) string {
@@ -210,7 +210,7 @@ func TestUpdateRefreshesUnmodifiedSkillCopies(t *testing.T) {
 	if got := l.read(t, l.abs); got != l.want {
 		t.Fatalf("update 应把未改动的副本刷新到共享根内容，实际 %q", got)
 	}
-	if got := l.extraBaseline(t); got != specrune.ComputeHash(l.want) {
+	if got := l.extraBaseline(t); got != install.ComputeHash(l.want) {
 		t.Fatalf("刷新后应更新逐文件基线，实际 %q", got)
 	}
 	rel := ".dsh/skills/" + copyRefreshSkill + "/" + copyRefreshRel
@@ -233,13 +233,13 @@ func TestUpdateRefreshesSkillCopiesAtAlreadyLatestExit(t *testing.T) {
 
 	// 回到中断点之后的状态：共享根与主清单已是最新，副本与基线停在旧版本。
 	writeCopyRefreshFile(t, l.abs, copyRefreshOld)
-	manifest, ok, err := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(l.root))
+	manifest, ok, err := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(l.root))
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	manifest.Extras[0].Files = setSkillManifestHash(manifest.Extras[0].Files,
-		copyRefreshSkill+"/"+copyRefreshRel, specrune.ComputeHash(copyRefreshOld))
-	if err := specrune.SaveSkillsManifest(specrune.ProjectSkillsManifestPath(l.root), manifest); err != nil {
+		copyRefreshSkill+"/"+copyRefreshRel, install.ComputeHash(copyRefreshOld))
+	if err := install.SaveSkillsManifest(install.ProjectSkillsManifestPath(l.root), manifest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -250,7 +250,7 @@ func TestUpdateRefreshesSkillCopiesAtAlreadyLatestExit(t *testing.T) {
 	if got := l.read(t, l.abs); got != l.want {
 		t.Fatalf("「已经是最新的」出口也应把落后的副本续上，实际 %q", got)
 	}
-	if got := l.extraBaseline(t); got != specrune.ComputeHash(l.want) {
+	if got := l.extraBaseline(t); got != install.ComputeHash(l.want) {
 		t.Fatalf("续跑后基线应更新，实际 %q", got)
 	}
 }
@@ -260,13 +260,13 @@ func TestUpdateRefreshesSkillCopiesAtAlreadyLatestExit(t *testing.T) {
 func TestUpdateKeepsModifiedSkillCopyFileAndNamesIt(t *testing.T) {
 	l, app := seedCopyLanding(t, copyRefreshOld, "mine\n", false)
 	// 基线记录的是我们上次写出的内容，不是用户改后的内容。
-	manifest, ok, err := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(l.root))
+	manifest, ok, err := install.LoadSkillsManifest(install.ProjectSkillsManifestPath(l.root))
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	manifest.Extras[0].Files = setSkillManifestHash(manifest.Extras[0].Files,
-		copyRefreshSkill+"/"+copyRefreshRel, specrune.ComputeHash(copyRefreshOld))
-	if err := specrune.SaveSkillsManifest(specrune.ProjectSkillsManifestPath(l.root), manifest); err != nil {
+		copyRefreshSkill+"/"+copyRefreshRel, install.ComputeHash(copyRefreshOld))
+	if err := install.SaveSkillsManifest(install.ProjectSkillsManifestPath(l.root), manifest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -295,7 +295,7 @@ func TestUpdateBootstrapsLegacySkillCopyBaseline(t *testing.T) {
 	if got := l.read(t, l.abs); got != l.want {
 		t.Fatalf("旧清单经一次性证据引导后应刷新副本，实际 %q", got)
 	}
-	if got := l.extraBaseline(t); got != specrune.ComputeHash(l.want) {
+	if got := l.extraBaseline(t); got != install.ComputeHash(l.want) {
 		t.Fatalf("引导刷新后应写入逐文件基线，实际 %q", got)
 	}
 
@@ -307,7 +307,7 @@ func TestUpdateBootstrapsLegacySkillCopyBaseline(t *testing.T) {
 	if !strings.Contains(out, copyRefreshRel) || !strings.Contains(out, "skills install --force") {
 		t.Fatalf("拿不到证据时应点名该文件并提示 skills install --force，实际输出:\n%s", out)
 	}
-	if got := l.extraBaseline(t); got == specrune.ComputeHash(l.want) {
+	if got := l.extraBaseline(t); got == install.ComputeHash(l.want) {
 		t.Fatalf("没刷新的文件不得被记成「已对齐到当前内容」的基线，实际 %q", got)
 	}
 }
@@ -316,7 +316,7 @@ func TestUpdateBootstrapsLegacySkillCopyBaseline(t *testing.T) {
 // 副本、共享根、清单一个字节都不动。
 func TestUpdateSkillCopyRefreshDryRunWritesNothing(t *testing.T) {
 	l, app := seedCopyLanding(t, copyRefreshOld, copyRefreshOld, true)
-	manifestPath := specrune.ProjectSkillsManifestPath(l.root)
+	manifestPath := install.ProjectSkillsManifestPath(l.root)
 	before, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
@@ -350,28 +350,28 @@ func TestUpdateLeavesGlobalSkillCopiesAlone(t *testing.T) {
 	abs := filepath.Join(home, ".dsh", "skills", copyRefreshSkill, filepath.FromSlash(copyRefreshRel))
 	writeCopyRefreshFile(t, shared, copyRefreshOld)
 	writeCopyRefreshFile(t, abs, copyRefreshOld)
-	manifestPath, err := specrune.SkillsManifestPath(specrune.SkillsScopeGlobal, "")
+	manifestPath, err := install.SkillsManifestPath(install.SkillsScopeGlobal, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := specrune.SkillsManifest{
-		Version: specrune.SkillsManifestVersion,
-		Scope:   specrune.SkillsScopeGlobal,
-		Files: []specrune.SkillsManifestFile{{
+	manifest := install.SkillsManifest{
+		Version: install.SkillsManifestVersion,
+		Scope:   install.SkillsScopeGlobal,
+		Files: []install.SkillsManifestFile{{
 			Path:   copyRefreshSkill + "/" + copyRefreshRel,
-			SHA256: specrune.ComputeHash(copyRefreshOld),
+			SHA256: install.ComputeHash(copyRefreshOld),
 		}},
-		Extras: []specrune.SkillsExtra{{
+		Extras: []install.SkillsExtra{{
 			Adapter: "dsh",
 			Root:    filepath.Join(home, ".dsh", "skills"),
-			Mode:    specrune.SkillsModeCopy,
-			Files: []specrune.SkillsManifestFile{{
+			Mode:    install.SkillsModeCopy,
+			Files: []install.SkillsManifestFile{{
 				Path:   copyRefreshSkill + "/" + copyRefreshRel,
-				SHA256: specrune.ComputeHash(copyRefreshOld),
+				SHA256: install.ComputeHash(copyRefreshOld),
 			}},
 		}},
 	}
-	if err := specrune.SaveSkillsManifest(manifestPath, &manifest); err != nil {
+	if err := install.SaveSkillsManifest(manifestPath, &manifest); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(manifestPath)
@@ -408,7 +408,7 @@ func TestUpdateRefreshesSkillCopiesInMixedLanding(t *testing.T) {
 	if !strings.Contains(out, "已刷新复制形态的技能副本 1 个文件") {
 		t.Fatalf("update 应报告刷新的副本文件，实际输出:\n%s", out)
 	}
-	if mode := dshExtra(t, l.root).Mode; mode != specrune.SkillsModeCopy {
+	if mode := dshExtra(t, l.root).Mode; mode != install.SkillsModeCopy {
 		t.Fatalf("刷新后清单 mode 应按磁盘形态回到 copy，实际 %q", mode)
 	}
 }
@@ -432,15 +432,15 @@ func TestUpdateLeavesLinkedSkillExtrasAlone(t *testing.T) {
 			t.Skipf("本机不允许创建符号链接，跳过链接形态用例: %v", err)
 		}
 	}
-	manifestPath := specrune.ProjectSkillsManifestPath(l.root)
-	manifest, ok, err := specrune.LoadSkillsManifest(manifestPath)
+	manifestPath := install.ProjectSkillsManifestPath(l.root)
+	manifest, ok, err := install.LoadSkillsManifest(manifestPath)
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	// 真实的链接安装不产生逐文件基线。
-	manifest.Extras[0].Mode = specrune.SkillsModeSymlink
+	manifest.Extras[0].Mode = install.SkillsModeSymlink
 	manifest.Extras[0].Files = nil
-	if err := specrune.SaveSkillsManifest(manifestPath, manifest); err != nil {
+	if err := install.SaveSkillsManifest(manifestPath, manifest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -461,7 +461,7 @@ func TestUpdateLeavesLinkedSkillExtrasAlone(t *testing.T) {
 	if got := l.read(t, l.abs); got != l.want {
 		t.Fatalf("链接形态下共享根升级后应读到新内容，实际 %q", got)
 	}
-	if mode := dshExtra(t, l.root).Mode; mode != specrune.SkillsModeSymlink {
+	if mode := dshExtra(t, l.root).Mode; mode != install.SkillsModeSymlink {
 		t.Fatalf("链接形态落点的清单 mode 应保持 symlink，实际 %q", mode)
 	}
 }
@@ -552,11 +552,11 @@ func TestUpdateSkillCopyDryRunPlan(t *testing.T) {
 // 进计划。（这条差异在输出里看不见——同一条副本路径两种情况都进计划，
 // 区别只在刷新后的内容——所以直接锁函数。）
 func TestPendingSkillWritesFollowsWhatUpdateWillWrite(t *testing.T) {
-	shared := specrune.SharedSkillDir + "/"
-	changes := &specrune.ChangeAnalysis{
-		New:        []specrune.FileChange{{RelativePath: shared + "a/SKILL.md", NewContent: "new"}},
-		AutoUpdate: []specrune.FileChange{{RelativePath: shared + "b/SKILL.md", NewContent: "auto"}},
-		Conflict: []specrune.FileChange{
+	shared := install.SharedSkillDir + "/"
+	changes := &install.ChangeAnalysis{
+		New:        []install.FileChange{{RelativePath: shared + "a/SKILL.md", NewContent: "new"}},
+		AutoUpdate: []install.FileChange{{RelativePath: shared + "b/SKILL.md", NewContent: "auto"}},
+		Conflict: []install.FileChange{
 			{RelativePath: shared + "c/SKILL.md", NewContent: "conflict"},
 			{RelativePath: "README.md", NewContent: "not a skill"},
 		},
@@ -591,18 +591,18 @@ func TestUpdateCreatesLandingDirForSkillAddedThisRun(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(l.root, ".dsh", "skills", skill)); err != nil {
 		t.Fatal(err)
 	}
-	manifestPath := specrune.ProjectSkillsManifestPath(l.root)
-	manifest, ok, err := specrune.LoadSkillsManifest(manifestPath)
+	manifestPath := install.ProjectSkillsManifestPath(l.root)
+	manifest, ok, err := install.LoadSkillsManifest(manifestPath)
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
-	manifest.Files = slices.DeleteFunc(manifest.Files, func(f specrune.SkillsManifestFile) bool {
+	manifest.Files = slices.DeleteFunc(manifest.Files, func(f install.SkillsManifestFile) bool {
 		return strings.HasPrefix(f.Path, ".agents/skills/"+skill+"/")
 	})
-	manifest.Extras[0].Files = slices.DeleteFunc(manifest.Extras[0].Files, func(f specrune.SkillsManifestFile) bool {
+	manifest.Extras[0].Files = slices.DeleteFunc(manifest.Extras[0].Files, func(f install.SkillsManifestFile) bool {
 		return strings.HasPrefix(f.Path, skill+"/")
 	})
-	if err := specrune.SaveSkillsManifest(manifestPath, manifest); err != nil {
+	if err := install.SaveSkillsManifest(manifestPath, manifest); err != nil {
 		t.Fatal(err)
 	}
 
@@ -658,15 +658,15 @@ func TestUpdateDoesNotResurrectDeletedSkillLink(t *testing.T) {
 			t.Skipf("本机不允许创建符号链接，跳过链接形态用例: %v", err)
 		}
 	}
-	manifestPath := specrune.ProjectSkillsManifestPath(l.root)
-	manifest, ok, err := specrune.LoadSkillsManifest(manifestPath)
+	manifestPath := install.ProjectSkillsManifestPath(l.root)
+	manifest, ok, err := install.LoadSkillsManifest(manifestPath)
 	if err != nil || !ok {
 		t.Fatalf("项目技能清单应存在: ok=%v err=%v", ok, err)
 	}
 	// 真实的链接安装就是这个形态：没有逐文件基线。
-	manifest.Extras[0].Mode = specrune.SkillsModeSymlink
+	manifest.Extras[0].Mode = install.SkillsModeSymlink
 	manifest.Extras[0].Files = nil
-	if err := specrune.SaveSkillsManifest(manifestPath, manifest); err != nil {
+	if err := install.SaveSkillsManifest(manifestPath, manifest); err != nil {
 		t.Fatal(err)
 	}
 

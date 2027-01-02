@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/install"
 )
 
 // startWorktreeFixture 在 linked worktree 内建一个带 task.json 的活跃任务。
@@ -145,7 +146,7 @@ func TestStartTaskReadFailureStillSucceeds(t *testing.T) {
 // 用只读父目录注入写失败（WriteFileAtomic 在该目录建临时文件会失败）。Windows
 // 的 chmod 不构成写入屏障，与 importbackup_test.go 的同类注入一样跳过。
 func TestStartTaskWriteFailureKeepsWorktreePathAndWarns(t *testing.T) {
-	if IsWindows() {
+	if install.IsWindows() {
 		t.Skip("Windows 的 chmod 不构成写入屏障，无法注入写失败")
 	}
 	_, wtRoot, taskJSON := startWorktreeFixture(t, "10-09-fail")

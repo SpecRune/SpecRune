@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/install"
+	"specrune/internal/project"
 )
 
 // TestInitWritesScaffoldVersion 钉「init 写 ScaffoldVersion 常量」
@@ -19,14 +20,14 @@ func TestInitWritesScaffoldVersion(t *testing.T) {
 		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
 			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 	}
-	if got := specrune.ReadInstalledVersion(root); got != specrune.ScaffoldVersion {
-		t.Errorf(".version 应为脚手架版本 %q，实际 %q", specrune.ScaffoldVersion, got)
+	if got := install.ReadInstalledVersion(root); got != project.ScaffoldVersion {
+		t.Errorf(".version 应为脚手架版本 %q，实际 %q", project.ScaffoldVersion, got)
 	}
 	raw, err := os.ReadFile(filepath.Join(root, ".specrune", ".version"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != specrune.ScaffoldVersion {
-		t.Errorf(".version 应恰为 %q（不带结尾换行），实际 %q", specrune.ScaffoldVersion, raw)
+	if string(raw) != project.ScaffoldVersion {
+		t.Errorf(".version 应恰为 %q（不带结尾换行），实际 %q", project.ScaffoldVersion, raw)
 	}
 }

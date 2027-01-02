@@ -23,14 +23,11 @@ const (
 // 豁免表用仓库相对 POSIX 路径作键。
 var (
 	exemptFileLines = map[string]bool{
-		"core/internal/specrune/skillsinstall.go": true,
-		"core/internal/specrune/updater.go":       true,
-		"core/internal/cli/task.go":               true,
-		"core/internal/cli/lifecycle.go":          true,
+		"core/internal/cli/task.go":      true,
+		"core/internal/cli/lifecycle.go": true,
 	}
 	exemptPackageLines = map[string]bool{
-		"core/internal/specrune": true,
-		"core/internal/cli":      true,
+		"core/internal/cli": true,
 	}
 )
 

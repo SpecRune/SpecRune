@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
-	"specrune/internal/specrune/assets"
+	"specrune/internal/install/assets"
 )
 
 // install_modes_e2e_test.go 以隔离 HOME / USERPROFILE / DSH_HOME 的方式跑
