@@ -973,7 +973,7 @@ test("J. 收尾清单把 record 放在 archive 之前（按步骤序号）", () 
   assert.match(before, /never the reverse/i, "要写明顺序不能反");
 });
 
-test("J. 归档须核对本次结果，仅跨设备且内容一致时允许目录身份变化", () => {
+test("J. 归档须核对本次结果和预期内容，仅跨设备时允许目录身份变化", () => {
   const archive = SKILL.slice(SKILL.indexOf("## Before archiving"), SKILL.indexOf("## Never call"))
     .replace(/\s+/g, " ");
   assert.match(archive, /`specrune task archive <taskRef> --json`/);
@@ -984,8 +984,14 @@ test("J. 归档须核对本次结果，仅跨设备且内容一致时允许目�
   }
   const beforeDevices = archive.split(/same device|device IDs differ/i)[0];
   assert.match(beforeDevices, /this session.*authorized.*successful JSON.*stop writes/i);
+  assert.match(beforeDevices, /on every device.*expected `task\.json`.*in memory.*pre-archive snapshot.*never edit/i);
+  assert.match(beforeDevices, /`status` must change from `done` to `completed` or stay `completed`/);
+  assert.match(beforeDevices, /both states.*`completedAt` was missing, `null` or blank.*local date.*archive command ran.*YYYY-MM-DD/i);
+  assert.match(beforeDevices, /otherwise require its original value/i);
+  assert.match(beforeDevices, /parsed `task\.json`.*expected values.*JSON formatting and key order/i);
+  assert.match(beforeDevices, /other fields.*`instance_id`.*absence.*other files and history must match exactly/i);
   assert.match(archive, /same device.*original directory ID.*stop.*inode.*birth time/i);
-  assert.match(archive, /device IDs differ.*accept.*contents.*history/i);
+  assert.match(archive, /device IDs differ.*accept.*all other checks pass.*expected contents.*history/i);
 });
 
 test("J. update-spec 的触发条件可判定", () => {
