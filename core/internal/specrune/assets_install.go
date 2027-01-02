@@ -34,7 +34,7 @@ func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (
 	for _, s := range assets.Skills() {
 		rel := SharedSkillDir + "/" + s.Name + "/" + s.Rel
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
-		existed := fileExists(abs)
+		existed := disk.FileExists(abs)
 		if existed && !force {
 			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(s.Content) {
 				recorder.Record(rel)

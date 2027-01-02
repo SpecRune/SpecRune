@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/spec"
 	"specrune/internal/specrune/assets"
 )
 
@@ -186,12 +187,12 @@ const fenceMark = "\x00"
 func agentDocBody(content string) []string {
 	content = agentCommentRe.ReplaceAllString(content, "")
 	body := make([]string, strings.Count(content, "\n")+1)
-	var f fenceState
+	var f spec.FenceState
 	for i, line := range strings.Split(content, "\n") {
 		switch {
-		case f.fenceLine(line):
+		case f.FenceLine(line):
 			body[i] = fenceMark
-		case f.length == 0:
+		case f.Length == 0:
 			body[i] = line
 		}
 	}

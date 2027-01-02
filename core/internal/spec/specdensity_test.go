@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"os"

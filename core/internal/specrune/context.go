@@ -13,6 +13,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
 // Budget 跟踪已经写入子代理上下文的累计字节数。
@@ -169,7 +170,7 @@ type materialized struct {
 	BudgetDrop bool
 	// Appendix 是末段附录被切出的事实（req:injection-chain#injection-snapshot 的账本透传）：
 	// 附录未注入是**有意**的，与 Dropped 的「没读到」不是一回事，必须能在快照里区分。
-	Appendix *SnapshotAppendix
+	Appendix *spec.SnapshotAppendix
 }
 
 // CompileParams 是上下文编译的输入。
@@ -378,7 +379,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		// 这时候说「没有注入」是谎话。
 		if config.IsOnlineTracker(repoRoot) {
 			rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
-			if !fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
+			if !disk.FileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
 				if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
 					onlineBodyNotice = fmt.Sprintf("[SpecRune] 在线模式的任务正文缓存缺失（%s）。本次没有注入 prd/design/implement；"+
 						"跑 `specrune task doc %s --refresh` 建缓存后重试，或直接用 `specrune task doc %s <文档>` 读正文。",
@@ -736,7 +737,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	}
 	var out []candidate
 	for _, s := range specs {
-		if !fileExists(filepath.Join(taskDir, s.name)) {
+		if !disk.FileExists(filepath.Join(taskDir, s.name)) {
 			continue
 		}
 		out = append(out, candidate{
@@ -755,7 +756,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	// mode 后残留的 .runtime 缓存）被缓存污染；反过来在线任务若残留 prd.md，
 	// 也不能让残留 md 压过权威缓存。
 	if config.IsOnlineTracker(repoRoot) {
-		if rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
+		if rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); disk.FileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
 			return []candidate{{
 				Rel:         rel,
 				Source:      "artifact",
@@ -901,9 +902,9 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 	// 附录先切、截断后施加：max_file_bytes 的两份实现（上游与 design）都只说「正文」
 	// 预算，把附录算进 cap 会让一个纯附录文件把正文挤成截断提示。任务产物不切——
 	// 作者与读者是同一批人，切了会找不到自己刚写的验收标准（design「适用范围」）。
-	body, appendix, appendixWarning := data, (*SnapshotAppendix)(nil), ""
+	body, appendix, appendixWarning := data, (*spec.SnapshotAppendix)(nil), ""
 	if !c.IsArtifact {
-		body, appendix, appendixWarning = splitAppendix(data)
+		body, appendix, appendixWarning = spec.SplitAppendix(data)
 	}
 	if appendixWarning != "" {
 		appendixWarning = fmt.Sprintf("%s: %s", appendixWarning, c.Rel)
@@ -919,7 +920,7 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		if content != "" && !strings.HasSuffix(content, "\n") {
 			content += "\n"
 		}
-		content += appendixNotice(c.Rel, appendix)
+		content += spec.AppendixNotice(c.Rel, appendix)
 	}
 	withWarn := func(w string) string {
 		switch {

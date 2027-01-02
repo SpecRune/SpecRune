@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"regexp"
@@ -41,7 +41,7 @@ func AnalyzeSpecVerification(repoRoot string) (SpecVerificationReport, error) {
 	}
 	report := SpecVerificationReport{Missing: []SpecBlockVerification{}}
 	for _, sf := range ListSpecs(repoRoot, cfg, "") {
-		if sf.IsIndex || isGateExcluded(sf.Path) {
+		if sf.IsIndex || IsGateExcluded(sf.Path) {
 			continue
 		}
 		lines := strings.Split(strings.ReplaceAll(sf.Content, "\r\n", "\n"), "\n")

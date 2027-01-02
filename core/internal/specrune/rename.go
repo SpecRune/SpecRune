@@ -132,7 +132,7 @@ func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, 
 			continue
 		}
 		jsonPath := filepath.Join(candidate, disk.FileTaskJSON)
-		if !fileExists(jsonPath) {
+		if !disk.FileExists(jsonPath) {
 			continue
 		}
 		data, err := disk.ReadJSONMap(jsonPath)

@@ -1,36 +1,21 @@
-// Package specrune 实现与上游完全兼容的数据层。
+// Package spec 集中规范树（`.specrune/spec/`）的索引、校验、修复、断言、验证、
+// 影响面、术语、模板与附录切分。
 //
-// 兼容性是硬要求：本包读取 `.specrune/` 下的全部文件格式，且**不修改**
-// 上游字段。所有自有扩展数据写入独立命名空间 `.specrune/.state/`。
+// 兼容性是硬要求：读取既有磁盘格式，且**不修改**上游字段；自有扩展数据写入
+// 独立命名空间 `.specrune/.state/`。对齐的规范侧格式（逐项来自上游源码）：
 //
-// 对齐的格式（逐项来自上游源码）：
-//
-//	.specrune/config.yaml                     配置（session_commit_message / packages / ...）
-//	.specrune/.version                        项目版本号
-//	.specrune/.developer                      gitignore 的开发者身份（name=<x>）
-//	.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 //	.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-//	.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
-//	.specrune/tasks/<MM-DD-slug>/prd.md       需求
-//	.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
-//	.specrune/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
+//	.specrune/spec/guides/index.md            跨包共享指南
 //	.specrune/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
 //	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
-//	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
-//	.specrune/tasks/archive/<YYYY-MM>/...         归档
-//	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
-//	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
-//
-// `.specrune/workspace/`（旧 index + journal）与 `.specrune/scripts/`（上游 Python
-// 运行时）是上游遗留：journal 由 import 一次性转换为记录后，两者整树清理，不再
-// 存在于正常仓库中（req:sessions-memory#journal-to-session-conversion）。
-package specrune
+package spec
 
 import (
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"specrune/internal/config"
@@ -143,13 +128,40 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 	}
 	sf.Content = body
 	sf.IsIndex = filepath.Base(absPath) == disk.FileRepoIndex
-	sf.Title = firstHeading(body)
+	sf.Title = FirstHeading(body)
 	sf.BodyLines, sf.Headings = specDensity(body)
 
 	if sf.IsIndex {
 		sf.IndexRefs = parseIndexRefs(rel, body)
 	}
 	return sf
+}
+
+// ListSpecs 列出全部规范文件及其元数据（控制台的规范覆盖视图用）。
+func ListSpecs(repoRoot string, cfg *config.Config, pkg string) []SpecFile {
+	var out []SpecFile
+	targets := []string{disk.SpecDir(repoRoot, "")}
+	if pkg != "" {
+		targets = []string{disk.SpecDir(repoRoot, pkg)}
+	}
+	for _, base := range targets {
+		_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".md") {
+				return nil
+			}
+			sf := LoadSpecFile(repoRoot, path)
+			out = append(out, sf)
+			return nil
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
 }
 
 // specDensity 返回一份规范正文的「厚度」两个分量：实质正文行数与标题数。
@@ -193,7 +205,8 @@ func specDensity(body string) (bodyLines, headings int) {
 	return bodyLines, headings
 }
 
-func firstHeading(body string) string {
+// FirstHeading 返回正文里第一个一级标题（`# `）的文本；没有时返回 ""。
+func FirstHeading(body string) string {
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
 		if after, ok := strings.CutPrefix(line, "# "); ok {

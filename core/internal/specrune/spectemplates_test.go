@@ -3,34 +3,31 @@ package specrune
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
-// 这些测试锁定的是「init 铺出来的规范目录」与其**文件集合**契约。
+// 本文件锁定 init 铺出来的规范目录与其**文件集合**契约（InitProject 的落盘行为）：
+// 项目类型分派、不覆盖用户编辑、config.yaml 只追加、换行与跳过说明。
 //
-// 每层只有一份 index.md：它说明块的形状、给一个例子、留一张空的文件表。
-// 上游模板给每层铺六七个主题文件，正文是「(To be filled by the team)」——
-// 空节让读者以为规范已经完整，而内容为零。`.specrune/spec/` 仍是被
-// `implement.jsonl` 按路径引用、由子代理按路径读取的目录，所以 file set 仍是
-// 契约：多铺的代价是噪音，少铺的代价是子代理报告「规范不存在」。
+// 规范模板本身（正文护栏、类型解析、包名归一化）由 internal/spec 的测试覆盖。
 
 // wantSpecFiles 是层目录名对应的落盘文件（每层只有一份 index.md）。
 //
-// 用层名而不是项目类型作键：层集合已由 SpecLayersForType 决定，这张表只锁
+// 用层名而不是项目类型作键：层集合已由 spec.SpecLayersForType 决定，这张表只锁
 // 「某个层目录下应有什么文件」，不必为 fullstack 再重复一遍加法。
 var wantSpecFiles = map[string][]string{
 	"backend":  {"backend/index.md"},
 	"frontend": {"frontend/index.md"},
 }
 
-func specFilesForType(t SpecProjectType) []string {
+func specFilesForType(t spec.SpecProjectType) []string {
 	var out []string
-	for _, layer := range SpecLayersForType(t) {
+	for _, layer := range spec.SpecLayersForType(t) {
 		out = append(out, wantSpecFiles[layer]...)
 	}
 	return dedupeSorted(out)
@@ -119,21 +116,21 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 	cases := []struct {
 		name        string
 		files       map[string]string
-		explicit    SpecProjectType
-		wantType    SpecProjectType
+		explicit    spec.SpecProjectType
+		wantType    spec.SpecProjectType
 		wantSpecSet []string
 	}{
 		{
 			name:        "backend-only: go.mod",
 			files:       map[string]string{"go.mod": "module demo\n"},
-			wantType:    SpecTypeBackend,
-			wantSpecSet: specFilesForType(SpecTypeBackend),
+			wantType:    spec.SpecTypeBackend,
+			wantSpecSet: specFilesForType(spec.SpecTypeBackend),
 		},
 		{
 			name:        "frontend-only: vite config",
 			files:       map[string]string{"vite.config.ts": "export default {}\n"},
-			wantType:    SpecTypeFrontend,
-			wantSpecSet: specFilesForType(SpecTypeFrontend),
+			wantType:    spec.SpecTypeFrontend,
+			wantSpecSet: specFilesForType(spec.SpecTypeFrontend),
 		},
 		{
 			name: "fullstack: go.mod + react dep",
@@ -141,21 +138,21 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 				"go.mod":       "module demo\n",
 				"package.json": `{"dependencies":{"react":"^19.0.0"}}`,
 			},
-			wantType:    SpecTypeFullstack,
-			wantSpecSet: specFilesForType(SpecTypeFullstack),
+			wantType:    spec.SpecTypeFullstack,
+			wantSpecSet: specFilesForType(spec.SpecTypeFullstack),
 		},
 		{
 			name:        "unknown falls back to fullstack",
 			files:       map[string]string{"README.md": "# nothing to go on\n"},
-			wantType:    SpecTypeFullstack,
-			wantSpecSet: specFilesForType(SpecTypeFullstack),
+			wantType:    spec.SpecTypeFullstack,
+			wantSpecSet: specFilesForType(spec.SpecTypeFullstack),
 		},
 		{
 			name:        "explicit --type wins over detection",
 			files:       map[string]string{"go.mod": "module demo\n"},
-			explicit:    SpecTypeFrontend,
-			wantType:    SpecTypeFrontend,
-			wantSpecSet: specFilesForType(SpecTypeFrontend),
+			explicit:    spec.SpecTypeFrontend,
+			wantType:    spec.SpecTypeFrontend,
+			wantSpecSet: specFilesForType(spec.SpecTypeFrontend),
 		},
 	}
 	for _, c := range cases {
@@ -169,39 +166,6 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 				t.Fatalf("规范文件集合不符\n  实际: %v\n  期望: %v", got, c.wantSpecSet)
 			}
 		})
-	}
-}
-
-// TestSpecIndexLinksResolve 检查 index 里的相对链接都指向真实文件。
-//
-// 这条在真实项目里很容易悄悄坏掉：index 是唯一入口，链接指向一个不存在的
-// 文件时，读者（人或子代理）得出的结论是「这份规范不存在」，而不是
-// 「链接写错了」。初铺的 index 只有一张空表，故零链接是合法状态；此时真正
-// 该断言的不是链接，而是那张空表壳仍可被 `specs --fix` 认成唯一落点。
-func TestSpecIndexLinksResolve(t *testing.T) {
-	_, root := initInto(t, map[string]string{
-		"go.mod":       "module demo\n",
-		"package.json": `{"dependencies":{"react":"^19.0.0"}}`,
-	}, InitParams{})
-
-	linkRe := regexp.MustCompile(`\]\(\./([^)]+)\)`)
-	for _, layer := range SpecLayersForType(SpecTypeFullstack) {
-		rel := layer + "/index.md"
-		p := filepath.Join(root, disk.DirWorkflow, disk.DirSpec, filepath.FromSlash(rel))
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatalf("读取 %s 失败: %v", rel, err)
-		}
-		if anchor, cands := indexAppendAnchor(filepath.ToSlash(filepath.Join(disk.DirWorkflow, disk.DirSpec, rel)), string(raw)); anchor == 0 || len(cands) != 1 {
-			t.Errorf("%s 没有唯一的文件表落点（anchor=%d, 候选=%d）：specs --fix 无法自动收录", rel, anchor, len(cands))
-		}
-		links := linkRe.FindAllStringSubmatch(string(raw), -1)
-		for _, m := range links {
-			target := filepath.Join(filepath.Dir(p), filepath.FromSlash(m[1]))
-			if _, err := os.Stat(target); err != nil {
-				t.Errorf("%s 链接指向不存在的文件: %s", rel, m[1])
-			}
-		}
 	}
 }
 
@@ -234,25 +198,6 @@ func TestSpecDocsAreLF(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-// TestSpecDocsContainNoSpliceJunk 锁死模板拼接事故：fence/tick 必须在原始字符串
-// 字面量外拼接。拼接表达式一旦写进字面量，就会原样落盘到用户仓库（2026-09-26
-// 事故：当时的三份 guides 文档与两个 directory 模板的代码围栏全部损坏）。
-func TestSpecDocsContainNoSpliceJunk(t *testing.T) {
-	var docs []SpecDoc
-	for _, layer := range SpecLayersForType(SpecTypeFullstack) {
-		docs = append(docs, specDocsForLayer(layer, "")...)
-		docs = append(docs, specDocsForLayer(layer, "api/")...)
-	}
-	for _, doc := range docs {
-		for _, junk := range []string{"+ tick +", "+ fence +"} {
-			if strings.Contains(doc.Content, junk) {
-				t.Errorf("%s 含拼接残渣 %q——fence/tick 必须在字面量外拼接",
-					filepath.ToSlash(doc.Rel), junk)
-			}
-		}
 	}
 }
 
@@ -365,47 +310,6 @@ func TestMonorepoPerPackageSpecType(t *testing.T) {
 	}
 }
 
-// TestParseSpecProjectType 锁定 --type 的取值面。
-func TestParseSpecProjectType(t *testing.T) {
-	cases := []struct {
-		in   string
-		want SpecProjectType
-		ok   bool
-	}{
-		{"", "", true},
-		{"auto", "", true},
-		{"backend", SpecTypeBackend, true},
-		{"Backend", SpecTypeBackend, true},
-		{" frontend ", SpecTypeFrontend, true},
-		{"fullstack", SpecTypeFullstack, true},
-		{"both", SpecTypeFullstack, true},
-		{"unknown", "", false},
-		{"web", "", false},
-	}
-	for _, c := range cases {
-		got, ok := ParseSpecProjectType(c.in)
-		if ok != c.ok || got != c.want {
-			t.Errorf("ParseSpecProjectType(%q) = (%q, %v)，期望 (%q, %v)",
-				c.in, got, ok, c.want, c.ok)
-		}
-	}
-}
-
-// TestSanitizePkgName 锁定包名到目录名的映射。
-func TestSanitizePkgName(t *testing.T) {
-	cases := map[string]string{
-		"api":            "api",
-		"@acme/desktop":  "desktop",
-		"@acme/cli-core": "cli-core",
-		"  plain  ":      "plain",
-	}
-	for in, want := range cases {
-		if got := SanitizePkgName(in); got != want {
-			t.Errorf("SanitizePkgName(%q) = %q，期望 %q", in, got, want)
-		}
-	}
-}
-
 // TestMonorepoConfigIsAppendedNotRewritten 锁定包声明的落盘方式。
 //
 // 三条都不变量：
@@ -459,7 +363,6 @@ func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 	if strings.Contains(text, "./packages/web") {
 		t.Error("包路径没有被归一化（仍含 ./ 前缀）")
 	}
-
 	// 幂等：第二次调用不得再追加一段。
 	if err := EnsureMonorepoConfig(root, map[string]string{"other": "packages/other"}); err != nil {
 		t.Fatal(err)
@@ -483,57 +386,6 @@ func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 	}
 }
 
-// TestSpecTemplatesCarryGuards 锁定「下游起步即有护栏」：生成的规范必须带
-// 锚点、可求值的断言，以及至少一条 req: 引用（能否解析由
-// TestFreshInitPassesSpecCheck 覆盖）。
-//
-// 这不是文档完整性测试。模板里没有锚点与断言时，下游项目拿到的是一份无法被
-// specs --check 校验的裸文档：代码一动，规范里的说法就静默变成错的，而错法
-// 没有任何输出。req: 引用同理——没有它，锚点只是装饰，anchor-ref 无物可解。
-func TestSpecTemplatesCarryGuards(t *testing.T) {
-	for _, typ := range []SpecProjectType{SpecTypeBackend, SpecTypeFrontend, SpecTypeFullstack} {
-		t.Run(string(typ), func(t *testing.T) {
-			_, root := initInto(t, nil, InitParams{ProjectType: typ})
-			anchors, asserts, reqs := 0, 0, 0
-			base := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
-			err := filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
-				if err != nil || info.IsDir() {
-					return err
-				}
-				raw, rerr := os.ReadFile(p)
-				if rerr != nil {
-					return rerr
-				}
-				for line := range strings.SplitSeq(string(raw), "\n") {
-					trimmed := strings.TrimSpace(line)
-					if headingLevel(trimmed) > 0 && headingAnchorRe.MatchString(trimmed) {
-						anchors++
-					}
-					if trimmed == assertFenceTag {
-						asserts++
-					}
-					if reqMarkerRe.MatchString(trimmed) {
-						reqs++
-					}
-				}
-				return nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if anchors == 0 {
-				t.Error("生成的规范里没有任何 {#slug} 锚点——下游无法建立可校验的引用")
-			}
-			if asserts == 0 {
-				t.Error("生成的规范里没有 assert 围栏——下游起步就没有事实断言")
-			}
-			if reqs == 0 {
-				t.Error("生成的规范里没有任何 req: 引用——锚点无法被 anchor-ref 解析，下游看不到跨文件引用的活样例")
-			}
-		})
-	}
-}
-
 // TestFreshInitPassesSpecCheck 是模板层的验收闸门：全新项目 init 完就能过
 // specs --check，且断言真的被求值。
 //
@@ -544,24 +396,24 @@ func TestFreshInitPassesSpecCheck(t *testing.T) {
 		name string
 		p    InitParams
 	}{
-		{name: "backend", p: InitParams{ProjectType: SpecTypeBackend}},
-		{name: "frontend", p: InitParams{ProjectType: SpecTypeFrontend}},
-		{name: "fullstack", p: InitParams{ProjectType: SpecTypeFullstack}},
+		{name: "backend", p: InitParams{ProjectType: spec.SpecTypeBackend}},
+		{name: "frontend", p: InitParams{ProjectType: spec.SpecTypeFrontend}},
+		{name: "fullstack", p: InitParams{ProjectType: spec.SpecTypeFullstack}},
 		{name: "monorepo", p: InitParams{Packages: map[string]string{"api": "services/api"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, root := initInto(t, nil, tc.p)
-			problems, err := CheckSpecRefs(root)
+			problems, err := spec.CheckSpecRefs(root)
 			if err != nil {
 				t.Fatalf("CheckSpecRefs 失败: %v", err)
 			}
 			for _, p := range problems {
-				if !IsExampleRef(p) {
+				if !spec.IsExampleRef(p) {
 					t.Errorf("全新项目出现真错误: %s:%d [%s] %s", p.SpecPath, p.Line, p.Kind, p.Ref)
 				}
 			}
-			if n := CountSpecAssertions(root); n == 0 {
+			if n := spec.CountSpecAssertions(root); n == 0 {
 				t.Error("assertionCount = 0：模板没有可求值的断言，下游对事实漂移没有防御")
 			}
 		})

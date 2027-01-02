@@ -10,6 +10,7 @@ import (
 	"specrune/internal/config"
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
+	"specrune/internal/spec"
 	"specrune/internal/specrune"
 )
 
@@ -441,7 +442,7 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 // specsCheck 校验规格内引用的存在性（req:consistency#spec-ref-check）。
 // 进程内实现、不经 RPC：检查无状态、纯只读、面向 CI 闸门（req:architecture#daemon-rpc-retired）。
 func (a *App) specsCheck(root string, flags *argSet) error {
-	problems, err := specrune.CheckSpecRefs(root)
+	problems, err := spec.CheckSpecRefs(root)
 	if err != nil {
 		return err
 	}
@@ -454,7 +455,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	// 逐轮注入里 1.4 KB 的清单收益是负的；`--verbose` 保留全量供审计。
 	real := 0
 	for _, p := range problems {
-		if !specrune.IsExampleRef(p) {
+		if !spec.IsExampleRef(p) {
 			real++
 		}
 	}
@@ -464,10 +465,10 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	examples := 0
 	assertFalse := 0
 	for _, p := range problems {
-		if specrune.IsExampleRef(p) {
+		if spec.IsExampleRef(p) {
 			examples++
 		}
-		if p.Kind == specrune.RefKindAssertion {
+		if p.Kind == spec.RefKindAssertion {
 			assertFalse++
 		}
 	}
@@ -476,10 +477,10 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if perr := a.printJSON(specrune.CheckOutput{
+		if perr := a.printJSON(spec.CheckOutput{
 			Problems:       problems,
-			AssertionCount: specrune.CountSpecAssertions(root),
-			Tree:           specrune.CountSpecTree(root),
+			AssertionCount: spec.CountSpecAssertions(root),
+			Tree:           spec.CountSpecTree(root),
 		}); perr != nil {
 			return perr
 		}
@@ -494,7 +495,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	summary := fmt.Sprintf("specs --check：共 %d 个问题（真错误 %d）", len(problems), real)
 	return a.boundedTextOutput(root, "specs check", summary, verbose, func() error {
 		for _, p := range problems {
-			if !verbose && specrune.IsExampleRef(p) {
+			if !verbose && spec.IsExampleRef(p) {
 				continue
 			}
 			fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
@@ -554,13 +555,13 @@ func (a *App) specsImpact(root string, flags *argSet) error {
 		if since == "" {
 			since = "HEAD"
 		}
-		changed, err := specrune.ChangedFilesSince(root, since)
+		changed, err := spec.ChangedFilesSince(root, since)
 		if err != nil {
 			return err
 		}
 		files = changed
 	}
-	report, err := specrune.AnalyzeSpecImpact(root, files)
+	report, err := spec.AnalyzeSpecImpact(root, files)
 	if err != nil {
 		return err
 	}
@@ -598,7 +599,7 @@ func (a *App) specsImpact(root string, flags *argSet) error {
 // explicit verification pointer. It is advisory by default; --strict or
 // spec_check.strict turns missing associations into exit code 1.
 func (a *App) specsVerify(root string, flags *argSet) error {
-	report, err := specrune.AnalyzeSpecVerification(root)
+	report, err := spec.AnalyzeSpecVerification(root)
 	if err != nil {
 		return err
 	}
@@ -637,7 +638,7 @@ func (a *App) specsVerify(root string, flags *argSet) error {
 // 只报告不判定：体积该多大取决于项目。这条的价值在**可 diff**——两次运行的两个数字
 // 放一起，「spec 这个月胖了没有」就不再需要临时写脚本去数。
 func (a *App) printTreeBaseline(root string) {
-	st := specrune.CountSpecTree(root)
+	st := spec.CountSpecTree(root)
 	if st.Files == 0 {
 		return
 	}
@@ -654,7 +655,7 @@ func (a *App) printTreeBaseline(root string) {
 // --check 做闸门。
 func (a *App) specsFix(root string, flags *argSet) error {
 	var out strings.Builder
-	if _, err := specrune.RunSpecFix(root, &out); err != nil {
+	if _, err := spec.RunSpecFix(root, &out); err != nil {
 		return err
 	}
 	if err := a.boundedTextOutput(root, "specs fix", "specs --fix：完整输出已超过输出预算", false, func() error {
@@ -667,12 +668,12 @@ func (a *App) specsFix(root string, flags *argSet) error {
 	// 这里不再重复——「✓ 已自动提交」文案只留给真实提交
 	// （req:cli-contract#ipc-payload-contract）。
 	// 退出码与 --check 同判据：剩余真错误（非警告级）> 0 则 1。
-	problems, err := specrune.CheckSpecRefs(root)
+	problems, err := spec.CheckSpecRefs(root)
 	if err != nil {
 		return err
 	}
 	for _, p := range problems {
-		if !specrune.IsExampleRef(p) {
+		if !spec.IsExampleRef(p) {
 			return &silentExit{code: 1}
 		}
 	}
@@ -878,7 +879,7 @@ func (a *App) cmdSpecs(args []string) error {
 	if cerr != nil {
 		return cerr
 	}
-	specs := specrune.ListSpecs(root, cfg, pkg)
+	specs := spec.ListSpecs(root, cfg, pkg)
 	res.Entries = make([]ipc.SpecEntry, 0, len(specs))
 	for _, s := range specs {
 		res.Entries = append(res.Entries, ipc.SpecEntry{
@@ -1013,10 +1014,10 @@ func (a *App) specsTerms(root string, flags *argSet) error {
 	if err != nil {
 		return err
 	}
-	terms := specrune.ListTerms(root, cfg, flags.flag("package"))
+	terms := spec.ListTerms(root, cfg, flags.flag("package"))
 	if flags.boolFlag("json") {
 		return a.printJSON(struct {
-			Terms []specrune.Term `json:"terms"`
+			Terms []spec.Term `json:"terms"`
 		}{terms})
 	}
 	if len(terms) == 0 {

@@ -2,6 +2,8 @@ package specrune
 
 import (
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,13 +13,14 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 	"specrune/internal/specrune/assets"
 )
 
 // 闸门测试的运行契约（design.md D4，2026-10-06 check 阶段实测）：
 //
-// 本文件承载读 module 外仓库文件的 CI 闸门：spec 树的悬空引用检查（CheckSpecRefs
-// + IsExampleRef）与体量预算（spec 文件大小 / 活跃任务清单条目文件大小），以及已安装
+// 本文件承载读 module 外仓库文件的 CI 闸门：spec 树的悬空引用检查（spec.CheckSpecRefs
+// + spec.IsExampleRef）与体量预算（spec 文件大小 / 活跃任务清单条目文件大小），以及已安装
 // 资产副本与嵌入源的一致性（技能副本）。
 // 本测试读的是 **module 外**的真实规格树（仓库根 .specrune/spec/，
 // repoRoot = 包目录回退三级）。go test 的结果缓存只复核
@@ -42,7 +45,7 @@ import (
 const gateTestPrefix = "TestSpecCheckGate"
 
 // TestSpecCheckGateIsGreen 是 req:consistency#spec-ref-check 的 CI 闸门：拿**本仓真实**的
-// `.specrune/spec/`（单层：根目录是行为权威）跑 CheckSpecRefs，随 `task test`
+// `.specrune/spec/`（单层：根目录是行为权威）跑 spec.CheckSpecRefs，随 `task test`
 // 自动执行。Go 注释里的 req: 标记由 TestSpecCheckGateRepoGoCommentsAreGreen
 // 单独守护，不属于产品 specs --check 的扫描面。
 //
@@ -76,25 +79,25 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 		t.Fatalf("仓库根锚点损坏: %s 不是目录。锚点契约要求此处是规格树根，"+
 			"闸门必须失败而非跳过。", specRoot)
 	}
-	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(RequirementsDirRel))); err != nil {
+	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(spec.RequirementsDirRel))); err != nil {
 		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。它是行为权威，锚点 {#slug} 的落点。",
-			RequirementsDirRel, err)
+			spec.RequirementsDirRel, err)
 	} else if !info.IsDir() {
-		t.Fatalf("仓库根锚点损坏: %s 不是目录。", RequirementsDirRel)
+		t.Fatalf("仓库根锚点损坏: %s 不是目录。", spec.RequirementsDirRel)
 	}
 
-	problems, err := CheckSpecRefs(root)
+	problems, err := spec.CheckSpecRefs(root)
 	if err != nil {
-		t.Fatalf("CheckSpecRefs 对真实树执行失败（repoRoot=%s）: %v", root, err)
+		t.Fatalf("spec.CheckSpecRefs 对真实树执行失败（repoRoot=%s）: %v", root, err)
 	}
 
 	// 判真错误与 CLI 退出码共用同一入口 IsExampleRef（design.md D3）：
 	// path-example 是 req:consistency#example-classification-exit-code 设计内的文档示例分类（占位模式、机器本地路径、
 	// 已核对过的行号锚点等），解析不出是应该的，不计入闸门。在测试里另写
 	// 一份过滤逻辑，迟早与 CLI 漂移成两套标准。
-	var real []RefProblem
+	var real []spec.RefProblem
 	for _, p := range problems {
-		if !IsExampleRef(p) {
+		if !spec.IsExampleRef(p) {
 			real = append(real, p)
 		}
 	}
@@ -197,7 +200,7 @@ func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
 	if err != nil {
 		t.Fatalf("读 %s 失败: %v", path, err)
 	}
-	bodyPart, _, _ := splitAppendix(data)
+	bodyPart, _, _ := spec.SplitAppendix(data)
 	return int64(len(bodyPart)), int64(len(data))
 }
 
@@ -523,10 +526,10 @@ func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
 	write("core/internal/foo/foo.go", "package foo\n\n// 见 req:scope#goals 与 req:scope#nope。\n")
 
 	problems := checkGoSourceAnchorsInRoot(root, "core")
-	if got := findProblems(problems, RefKindAnchor, "req:scope#nope"); len(got) != 1 {
+	if got := findProblems(problems, spec.RefKindAnchor, "req:scope#nope"); len(got) != 1 {
 		t.Fatalf("Go 注释里悬空的 req: 标记应报 1 条 anchor-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindAnchor, "req:scope#goals"); len(got) != 0 {
+	if got := findProblems(problems, spec.RefKindAnchor, "req:scope#goals"); len(got) != 0 {
 		t.Fatalf("可解析的 req: 标记不应报: %+v", got)
 	}
 }
@@ -540,9 +543,9 @@ func TestSpecCheckGateRepoGoCommentsAreGreen(t *testing.T) {
 		t.Fatalf("仓库根锚点缺失: core/go.mod 不存在（%v）", err)
 	}
 	problems := checkGoSourceAnchorsInRoot(root, "core")
-	var real []RefProblem
+	var real []spec.RefProblem
 	for _, p := range problems {
-		if !IsExampleRef(p) {
+		if !spec.IsExampleRef(p) {
 			real = append(real, p)
 		}
 	}
@@ -574,18 +577,18 @@ func TestSpecCheckGateExcludesHistoryTrees(t *testing.T) {
 		write(rel, "# 历史/运行期\n\n提 req:scope#nope 与 req:scope#ghost。\n")
 	}
 
-	problems, err := CheckSpecRefs(root)
+	problems, err := spec.CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range problems {
-		if isGateExcluded(p.SpecPath) {
+		if spec.IsGateExcluded(p.SpecPath) {
 			t.Fatalf("被排除树里的文件不应被扫：%+v", p)
 		}
 	}
 	// 排除清单必须覆盖设计要求的四棵树本身。
 	for _, tree := range []string{".specrune/tasks", ".specrune/sessions", ".specrune/.state", ".git"} {
-		if !isGateExcluded(tree + "/x.md") {
+		if !spec.IsGateExcluded(tree + "/x.md") {
 			t.Fatalf("排除清单未覆盖 %s", tree)
 		}
 	}
@@ -691,13 +694,13 @@ func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
 		}
 		return string(raw)
 	}
-	index := read(RequirementsDirRel + "/index.md")
+	index := read(spec.RequirementsDirRel + "/index.md")
 	for _, want := range []string{"req:write-time-conflict#write-time-contract", "取代："} {
 		if !strings.Contains(index, want) {
 			t.Errorf("spec/index.md 的写作规范缺 %q——supersedes 形态/检索判据未落进写作规范", want)
 		}
 	}
-	contract := read(RequirementsDirRel + "/write-time-conflict.md")
+	contract := read(spec.RequirementsDirRel + "/write-time-conflict.md")
 	for _, want := range []string{"{#write-time-contract}", "取代：", "session log --grep"} {
 		if !strings.Contains(contract, want) {
 			t.Errorf("write-time-conflict.md 的契约块缺 %q", want)
@@ -759,13 +762,13 @@ func TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles(t *testing.T) {
 					problems = append(problems, fmt.Sprintf("%s:%d 规范路径不存在: %s", rel, i+1, p))
 				}
 			}
-			for _, m := range reqAnyRe.FindAllStringSubmatch(line, -1) {
+			for _, m := range spec.ReqAnyRe.FindAllStringSubmatch(line, -1) {
 				file, slug := m[1], m[2]
 				if strings.ContainsAny(file, "<>") || strings.ContainsAny(slug, "<>") {
 					continue // `<file>` 占位形态是写法示例
 				}
 				var hit string
-				for _, cand := range specRefCandidates(root, file) {
+				for _, cand := range spec.SpecRefCandidates(root, file) {
 					if info, err := os.Stat(cand); err == nil && !info.IsDir() {
 						hit = cand
 						break
@@ -782,7 +785,7 @@ func TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles(t *testing.T) {
 				if err != nil {
 					t.Fatalf("读 %s 失败: %v", hit, err)
 				}
-				if !fileHasAnchor(cand, slug) {
+				if !spec.FileHasAnchor(cand, slug) {
 					problems = append(problems, fmt.Sprintf("%s:%d req: 指向的锚点不存在: req:%s#%s", rel, i+1, file, slug))
 				}
 			}
@@ -792,4 +795,94 @@ func TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles(t *testing.T) {
 		t.Fatalf("仓库外围文档（根目录 md / docs / .github）里有 %d 条悬空的规范引用:\n%s",
 			len(problems), strings.Join(problems, "\n"))
 	}
+}
+
+// findProblems 过滤出指定 kind 与 ref 的问题条目（与 spec 包测试同形，供本文件断言用）。
+func findProblems(problems []spec.RefProblem, kind, ref string) []spec.RefProblem {
+	var out []spec.RefProblem
+	for _, p := range problems {
+		if p.Kind == kind && p.Ref == ref {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// checkGoSourceAnchorsInRoot 是 SpecRune 仓库自己的 dogfood 测试实现，不属于
+// 产品 `specs --check`：下游项目不假设使用 Go，也不假设注释里写 `req:`。
+// 用 go/scanner 抽取注释，而不是逐行嗅探 `//`——字符串 / 字符 / 原始字符串
+// 字面量里的 `req:` 是夹具数据，不是活引用。
+//
+// 判据（排除树、锚点解析、req: 标记形态）全部走 spec 的导出 API，不在测试里
+// 另立一套口径。
+func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []spec.RefProblem {
+	var problems []spec.RefProblem
+	_ = filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(sourceRoot)), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(repoRoot, path)
+		if d.IsDir() {
+			if spec.IsGateExcluded(rel) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil
+		}
+		for _, c := range goCommentsInFile(raw) {
+			for _, m := range spec.ReqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
+				file, slug := c.Text[m[2]:m[3]], c.Text[m[4]:m[5]]
+				if spec.AnchorTargetExists(repoRoot, file+"#"+slug) {
+					continue
+				}
+				problems = append(problems, spec.RefProblem{
+					SpecPath: rel,
+					// 块注释可跨行：命中处相对注释起点的换行数换成绝对行号。
+					Line:    c.Line + strings.Count(c.Text[:m[0]], "\n"),
+					Kind:    spec.RefKindAnchor,
+					Ref:     "req:" + file + "#" + slug,
+					Message: "req: 标记指向的锚点不存在",
+				})
+			}
+		}
+		return nil
+	})
+	return problems
+}
+
+// goComment 是一段注释：起始行（1 基）与正文（含 `//` 或 `/* */` 定界符）。
+type goComment struct {
+	Line int
+	Text string
+}
+
+// goCommentsInFile 返回 raw 里全部注释。
+//
+// 用 go/scanner（ScanComments 模式）而不是正则匹配 `//`：扫描器按 Go 词法区分注释与
+// 字符串字面量，字符串里的 `req:` 因此不会混进活引用面。
+// 错误处理器传 nil——坏文件不该让整轮检查失败。
+func goCommentsInFile(raw []byte) []goComment {
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(raw))
+	var s scanner.Scanner
+	s.Init(file, raw, nil, scanner.ScanComments)
+	var out []goComment
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.COMMENT {
+			continue
+		}
+		out = append(out, goComment{Line: fset.Position(pos).Line, Text: lit})
+	}
+	return out
 }

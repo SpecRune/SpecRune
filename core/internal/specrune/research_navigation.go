@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
 // EntryKindNavigation marks a delivered pointer, never a delivered file body.
@@ -39,7 +40,7 @@ func compileResearchNavigation(repoRoot string, priority map[string]bool, maxTot
 			unavailable = append(unavailable, navigationFailure(c.Rel, err))
 			continue
 		}
-		title := firstHeading(string(data))
+		title := spec.FirstHeading(string(data))
 		if title == "" {
 			title = filepath.Base(c.Rel)
 		}

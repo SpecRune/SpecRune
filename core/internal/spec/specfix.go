@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 // 规格自愈（req:consistency#spec-ref-check 规格引用校验的自愈层）：specs --check 只暴露腐化，
 // 本文件把其中**机械可判**的三类修掉——index-ref、path-ref、index-orphan。

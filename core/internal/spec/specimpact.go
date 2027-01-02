@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"cmp"
@@ -109,7 +109,7 @@ func AnalyzeSpecImpact(repoRoot string, changedFiles []string) (SpecImpactReport
 	}
 	matched := map[string]bool{}
 	for _, sf := range ListSpecs(repoRoot, cfg, "") {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		specDir := filepath.Dir(sf.AbsPath)
@@ -131,7 +131,7 @@ func AnalyzeSpecImpact(repoRoot string, changedFiles []string) (SpecImpactReport
 				}
 				for _, baseDir := range refBases(repoRoot, specDir) {
 					abs := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(base)))
-					rel := repoRelative(repoRoot, abs)
+					rel := disk.RepoRelative(repoRoot, abs)
 					if rel == "" {
 						continue
 					}
