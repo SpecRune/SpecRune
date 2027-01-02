@@ -16,7 +16,7 @@ CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在
 
 ## internal 包职责 {#internal-packages}
 
-包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `specrune`、`task`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
+包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `specrune`、`task`、`workflow`、`session`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
 
 验证：go test ./internal/specrune（导入方向允许表断言）。
 
@@ -28,7 +28,7 @@ CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在
 
 ## 运行时落盘位置 {#runtime-paths}
 
-机器本地运行态只落在仓库内 `.specrune/.runtime/` 与 `.specrune/.state/`，不要引入仓库外的资源路径。判据是**清空后能否重建**：能重建的放 `.runtime/`（会话指针、短 TTL 票据），不能重建的证据放 `.state/`（快照与索引等）。不要用“谁写的”判断。历史快照是排查证据，清 runtime 不应毁掉它。路径常量与生成逻辑以 `core/internal/disk/paths.go` 和 `core/internal/specrune/snapshot.go` 为准；`.state/`/`.runtime/` 内容由 `.specrune/.gitignore` 忽略。
+机器本地运行态只落在仓库内 `.specrune/.runtime/` 与 `.specrune/.state/`，不要引入仓库外的资源路径。判据是**清空后能否重建**：能重建的放 `.runtime/`（会话指针、短 TTL 票据），不能重建的证据放 `.state/`（快照与索引等）。不要用“谁写的”判断。历史快照是排查证据，清 runtime 不应毁掉它。路径常量与生成逻辑以 `core/internal/disk/paths.go` 和 `core/internal/session/snapshot.go` 为准；`.state/`/`.runtime/` 内容由 `.specrune/.gitignore` 忽略。
 
 验证：go test ./internal/specrune（运行时落盘位置与可重建判据断言）。
 

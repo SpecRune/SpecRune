@@ -50,7 +50,7 @@
 
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
-一个会话一份 markdown，`<id>` 文件名即寻址键（ID 形态与多条取最新规则由 `core/internal/specrune/sessionrecord_test.go` 钉住）。记录内容（frontmatter 键集、章节同构、畸形记录跳过语义、`schema` 版本）归 req:sessions-memory#record-contract，本节不重复抄一份。
+一个会话一份 markdown，`<id>` 文件名即寻址键（ID 形态与多条取最新规则由 `core/internal/session/sessionrecord_test.go` 钉住）。记录内容（frontmatter 键集、章节同构、畸形记录跳过语义、`schema` 版本）归 req:sessions-memory#record-contract，本节不重复抄一份。
 
 验证：go test ./internal/specrune（`sessionrecord_test.go` 的记录形态断言）。
 

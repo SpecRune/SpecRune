@@ -38,8 +38,7 @@ builder 之前：`strings.ReplaceAll(body, "{task}", in.TaskID)`，仅在
 改它反而会让存量与模板不一致。
 
 ```assert
-has-count core/internal/specrune/scaffold.go {task} 8
-has-count core/internal/specrune/workflowtemplates.go {task} 6
+has-count core/internal/workflow/workflowtemplates.go {task} 14
 has-count .specrune/workflow.md {task} 8
 ```
 
