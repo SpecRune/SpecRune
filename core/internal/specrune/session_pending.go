@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // 只读兼容其他版本留下的会话变更记录。指针未确认期间，不能将它
@@ -43,5 +45,5 @@ func sessionPending(path string, raw []byte) (bool, error) {
 	if id == "" || err != nil || !bytes.Equal(current, raw) {
 		return false, errWorkflow
 	}
-	return state.Versions[HashValue(id+"/"+info.ModTime().UTC().Format(time.RFC3339Nano)+"/"+string(raw))], nil
+	return state.Versions[disk.HashValue(id+"/"+info.ModTime().UTC().Format(time.RFC3339Nano)+"/"+string(raw))], nil
 }

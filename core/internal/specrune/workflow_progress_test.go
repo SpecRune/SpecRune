@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 func TestWorkflowReceiptDefinition(t *testing.T) {
@@ -48,7 +50,7 @@ func TestWorkflowReceiptFanOut(t *testing.T) {
 		t.Run(tc.step, func(t *testing.T) {
 			root := t.TempDir()
 			ledger := filepath.Join(wfFixture(t, root), "review.md")
-			writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), tc.text)
+			writeFile(t, filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD), tc.text)
 			wfBind(t, root, wfPi, wfTask)
 			body := ""
 			for i, verdict := range []string{"red", "red", "green"} {
@@ -91,7 +93,7 @@ func TestWorkflowReceiptFanOutRejectsConflicts(t *testing.T) {
 		head + op + wfFanOut + strings.Replace(result, "Verdict: green", "Verdict: red", 1),
 		finding + head + op + wfFanOut + result,
 	} {
-		if _, _, ok := workflowReview([]byte(body), reviewBaseline{Digest: HashValue("")}, wfOp); ok {
+		if _, _, ok := workflowReview([]byte(body), reviewBaseline{Digest: disk.HashValue("")}, wfOp); ok {
 			t.Fatalf("invalid fan-out accepted: %s", body)
 		}
 	}
@@ -140,7 +142,7 @@ func TestWorkflowReceiptDisplaced(t *testing.T) {
 		t.Error("accepted simultaneous review after eviction")
 	}
 	writeFile(t, ledger, "### Round 1\nReviewer: specrune-check\nOperation: "+wfOp+"\nCandidate: green\nVerdict: green\n")
-	writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), "#### 4.7 Publish\n")
+	writeFile(t, filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD), "#### 4.7 Publish\n")
 	end := WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
 	wfRecord(t, root, wfPi, end)
 	wfRecord(t, root, wfPi, end)

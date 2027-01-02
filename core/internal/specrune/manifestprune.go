@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -441,11 +442,11 @@ func channelSkillDeletes() []MigrationItem {
 // 拦得住删除类迁移；import 的保护面独立在 specrune.LegacyRootCleanup 里
 // （坏块时保留整树）。
 var ProtectedPaths = []string{
-	DirWorkflow + "/" + DirTasks,
-	DirWorkflow + "/" + DirSpec,
-	DirWorkflow + "/" + DirSessions,
-	DirWorkflow + "/" + FileDeveloper,
-	DirWorkflow + "/" + FileCurrentTask,
+	disk.DirWorkflow + "/" + disk.DirTasks,
+	disk.DirWorkflow + "/" + disk.DirSpec,
+	disk.DirWorkflow + "/" + disk.DirSessions,
+	disk.DirWorkflow + "/" + disk.FileDeveloper,
+	disk.DirWorkflow + "/" + disk.FileCurrentTask,
 }
 
 // IsProtectedPath 判断一个 POSIX 相对路径是否属于用户数据。
@@ -464,7 +465,7 @@ func IsProtectedPath(posixPath string) bool {
 // 仍应用模板更新」的路径，这是有意为之——一个不知道自己版本的旧项目，最需要
 // 的恰恰是把模板更新到当前。
 func ReadInstalledVersion(cwd string) string {
-	raw, err := os.ReadFile(filepath.Join(cwd, DirWorkflow, FileVersion))
+	raw, err := os.ReadFile(filepath.Join(cwd, disk.DirWorkflow, disk.FileVersion))
 	if err != nil {
 		return "unknown"
 	}
@@ -476,7 +477,7 @@ func ReadInstalledVersion(cwd string) string {
 // 与 init 一致：**不带结尾换行**。上游写的是裸字符串；多一个字节不改变语义，
 // 但会让两个实现交替写入时每次都产生一字节 diff。
 func WriteInstalledVersion(cwd, version string) error {
-	return WriteFileAtomic(filepath.Join(cwd, DirWorkflow, FileVersion), []byte(version), 0o644)
+	return disk.WriteFileAtomic(filepath.Join(cwd, disk.DirWorkflow, disk.FileVersion), []byte(version), 0o644)
 }
 
 // IsPlaceholderVersion 判断版本串是否为构建占位符而非真实发布版本。

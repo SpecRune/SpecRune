@@ -7,15 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func writeWorkflowForSync(t *testing.T, content string) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o700); err != nil {
 		t.Fatalf("建 .specrune: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileWorkflowMD), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), []byte(content), 0o600); err != nil {
 		t.Fatalf("写 workflow.md: %v", err)
 	}
 	return root
@@ -69,7 +71,7 @@ func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) 
 		StatusInProgressImplementInline, StatusInProgressCheckInline)
 	const userNote = "\n# my own note\n"
 	root := writeWorkflowForSync(t, oldTpl+userNote)
-	path := filepath.Join(root, DirWorkflow, FileWorkflowMD)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -192,7 +194,7 @@ func TestApplyWorkflowSyncHandlesMissingTrailingNewline(t *testing.T) {
 	oldTpl := strings.TrimRight(dropStateBlocks(t, DefaultWorkflowMD(),
 		StatusInProgressImplementInline, StatusInProgressCheckInline), "\n")
 	root := writeWorkflowForSync(t, oldTpl)
-	path := filepath.Join(root, DirWorkflow, FileWorkflowMD)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 
 	if _, err := ApplyWorkflowSync(root); err != nil {
 		t.Fatalf("ApplyWorkflowSync: %v", err)

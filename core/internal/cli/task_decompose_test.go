@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -22,12 +23,12 @@ import (
 // 刻意**不**预写 decompose_reason：本文件测的正是闸门，夹具不能先把闸门解开。
 func newDecomposeTask(t *testing.T, slug string) (*App, string, string) {
 	t.Helper()
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, _ := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "拆分", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	return app, root, specrune.DatePrefix() + "-" + slug
+	return app, root, disk.DatePrefix() + "-" + slug
 }
 
 func writePRDFor(t *testing.T, root, ref, body string) {
@@ -41,7 +42,7 @@ func writePRDFor(t *testing.T, root, ref, body string) {
 
 func writePRDFile(t *testing.T, taskDir, body string) {
 	t.Helper()
-	if err := specrune.WriteTextHostNewline(filepath.Join(taskDir, specrune.FilePRD), body, 0o644); err != nil {
+	if err := disk.WriteTextHostNewline(filepath.Join(taskDir, disk.FilePRD), body, 0o644); err != nil {
 		t.Fatalf("写 prd.md: %v", err)
 	}
 }
@@ -467,7 +468,7 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create --depends-on: %v", err)
 	}
-	ref := specrune.DatePrefix() + "-depflagc"
+	ref := disk.DatePrefix() + "-depflagc"
 	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +484,7 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create --depends-on a,b: %v", err)
 	}
-	dirD, err := specrune.ResolveTaskDir(specrune.DatePrefix()+"-depflagd", root)
+	dirD, err := specrune.ResolveTaskDir(disk.DatePrefix()+"-depflagd", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +536,7 @@ func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 	if err := app.cmdTask([]string{"create", "子任务", "--slug", slug, "--description", "d", "--parent", parentRef, "--no-start"}); err != nil {
 		t.Fatalf("create child %s: %v", slug, err)
 	}
-	return specrune.DatePrefix() + "-" + slug
+	return disk.DatePrefix() + "-" + slug
 }
 
 // writeDependsOn 直接把依赖表写进子任务的 task.json。

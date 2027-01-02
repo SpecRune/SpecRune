@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // import 备份/恢复的测试集中在「全量语义」上——与 lifecycle_test.go 的
@@ -15,10 +17,10 @@ import (
 func TestCreateFullBackupIncludesUserData(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "managed")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "spec/frontend/index.md"), "spec")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workspace/alice/journal-1.md"), "private")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "spec/frontend/index.md"), "spec")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workspace/alice/journal-1.md"), "private")
 	writeFile(t, filepath.Join(dir, ".cursor/rules/x.md"), "upstream")
 	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
 
@@ -36,10 +38,10 @@ func TestCreateFullBackupIncludesUserData(t *testing.T) {
 	}
 	for _, rel := range []string{
 		".pi/agents/a.md",
-		filepath.Join(DirWorkflow, "workflow.md"),
-		filepath.Join(DirWorkflow, "tasks/01-01-x/task.json"),
-		filepath.Join(DirWorkflow, "spec/frontend/index.md"),
-		filepath.Join(DirWorkflow, "workspace/alice/journal-1.md"),
+		filepath.Join(disk.DirWorkflow, "workflow.md"),
+		filepath.Join(disk.DirWorkflow, "tasks/01-01-x/task.json"),
+		filepath.Join(disk.DirWorkflow, "spec/frontend/index.md"),
+		filepath.Join(disk.DirWorkflow, "workspace/alice/journal-1.md"),
 		".cursor/rules/x.md",
 		".gitattributes",
 	} {
@@ -51,12 +53,12 @@ func TestCreateFullBackupIncludesUserData(t *testing.T) {
 
 func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x/task.json"), "{}")
 	// 嵌在受管目录内的可再生物必须被排除清单拦下。
 	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
 	// import 日志建在备份之前（newImportLog 先于 CreateFullBackup）——
 	// .state/ 若不排除，恢复 undo 的「备份里有→不删」判据失灵。
-	writeFile(t, filepath.Join(dir, DirWorkflow, DirState, "import-x.log"), "log")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.DirState, "import-x.log"), "log")
 
 	backup, err := CreateFullBackup(dir)
 	if err != nil {
@@ -68,7 +70,7 @@ func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(backup, ".pi/node_modules/pkg/index.js")); !os.IsNotExist(err) {
 		t.Fatal("受管目录内嵌 node_modules 不应进备份")
 	}
-	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, DirState, "import-x.log")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(backup, disk.DirWorkflow, disk.DirState, "import-x.log")); !os.IsNotExist(err) {
 		t.Fatal(".state/ 运行时数据不应进备份（否则恢复无法把它 undo）")
 	}
 }
@@ -83,7 +85,7 @@ func TestCreateFullBackupSameSecondReuse(t *testing.T) {
 		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
 
 		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+		writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
 
 		first, err := CreateFullBackup(dir)
 		if err != nil {
@@ -118,7 +120,7 @@ func TestListBackupsOrdersNewestFirst(t *testing.T) {
 		".backup-2026-10-02T23-59-59",
 		"not-a-backup",
 	} {
-		if err := os.MkdirAll(filepath.Join(dir, DirWorkflow, name), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow, name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -137,8 +139,8 @@ func TestListBackupsOrdersNewestFirst(t *testing.T) {
 
 func TestRestoreBackupRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "原内容")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "原内容")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`)
 
 	backup, err := CreateFullBackup(dir)
 	if err != nil {
@@ -148,10 +150,10 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 
 	// 导入「改坏」两个文件 + 留下补缺产物（.state/ 日志、新建的
 	// .developer——备份里都没有）。
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "改动后")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "broken")
-	writeFile(t, filepath.Join(dir, DirWorkflow, DirState, "import-x.log"), "log")
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileDeveloper), "name=x\n")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "改动后")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x/task.json"), "broken")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.DirState, "import-x.log"), "log")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileDeveloper), "name=x\n")
 
 	dry, err := RestoreBackup(dir, name, true)
 	if err != nil {
@@ -163,10 +165,10 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 	if len(dry.Removed) != 2 { // .state/ 与 .developer（.gitattributes 现场没有）
 		t.Fatalf("dry-run 应预览移除 2 个补缺产物: %+v", dry.Removed)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, "workflow.md")); string(got) != "改动后" {
+	if got, _ := os.ReadFile(filepath.Join(dir, disk.DirWorkflow, "workflow.md")); string(got) != "改动后" {
 		t.Fatal("dry-run 不得写入")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, disk.DirState)); err != nil {
 		t.Fatal("dry-run 不得移除")
 	}
 
@@ -178,26 +180,26 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 		t.Fatalf("应回拷 2 个文件、移除 2 个补缺产物: %+v", res)
 	}
 	for _, c := range []struct{ path, want string }{
-		{filepath.Join(DirWorkflow, "workflow.md"), "原内容"},
-		{filepath.Join(DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`},
+		{filepath.Join(disk.DirWorkflow, "workflow.md"), "原内容"},
+		{filepath.Join(disk.DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`},
 	} {
 		if got, _ := os.ReadFile(filepath.Join(dir, c.path)); string(got) != c.want {
 			t.Fatalf("%s 应恢复为 %q，得到 %q", c.path, c.want, string(got))
 		}
 	}
 	// undo：补缺产物随恢复移除（detect 判据归零——项目回到可导入状态）。
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, disk.DirState)); !os.IsNotExist(err) {
 		t.Fatal("恢复应移除备份中不存在的 .state/")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, FileDeveloper)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, disk.FileDeveloper)); !os.IsNotExist(err) {
 		t.Fatal("恢复应移除备份中不存在的 .developer")
 	}
 }
 
 func TestRestoreBackupFailureDoesNotAbort(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x/task.json"), "{}")
 
 	backup, err := CreateFullBackup(dir)
 	if err != nil {
@@ -207,7 +209,7 @@ func TestRestoreBackupFailureDoesNotAbort(t *testing.T) {
 	// 在恢复目标处放一个与备份文件同名的**目录**：WriteFile 落进去必
 	// 失败（EISDIR）——稳定复现「单文件失败不中断、进 Failed 清单」
 	//（Windows 上对应被占用文件的 sharing violation）。
-	blocked := filepath.Join(dir, DirWorkflow, "tasks/01-01-x")
+	blocked := filepath.Join(dir, disk.DirWorkflow, "tasks/01-01-x")
 	if err := os.RemoveAll(blocked); err != nil {
 		t.Fatal(err)
 	}
@@ -223,14 +225,14 @@ func TestRestoreBackupFailureDoesNotAbort(t *testing.T) {
 	if len(res.Restored) == 0 {
 		t.Fatal("其余文件仍应回拷成功")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("非阻塞文件应已恢复")
 	}
 }
 
 func TestRestoreBackupRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"../..", ".backup-x/../../elsewhere", "plain"} {
@@ -256,7 +258,7 @@ func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
 	dir := t.TempDir()
 	locked := filepath.Join(dir, ".pi/agents/locked.md")
 	writeFile(t, locked, "managed")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
 	if err := os.Chmod(locked, 0o000); err != nil {
 		t.Skipf("无法收紧权限，跳过注入用例: %v", err)
 	}
@@ -271,11 +273,11 @@ func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
 // 含整树与根规则文件、排除可再生物。
 func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "wf")
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "tasks/01-01-x/task.json"), "{}")
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".gitignore"), ".developer\n")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, ".gitignore"), ".developer\n")
 	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
-	writeFile(t, filepath.Join(dir, ".gitignore"), LegacyDirWorkflow+"/tmp/\n")
+	writeFile(t, filepath.Join(dir, ".gitignore"), disk.LegacyDirWorkflow+"/tmp/\n")
 	writeFile(t, filepath.Join(dir, ".dsh/plugin.js"), "{}")
 	writeFile(t, filepath.Join(dir, ".cursor/rules/x.md"), "upstream")
 	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
@@ -291,13 +293,13 @@ func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
 		t.Fatalf("旧根备份目录名应带 import 段: %s", base)
 	}
 	// 备份落在旧根内部（随搬迁进入新根）。
-	if filepath.Dir(backup) != filepath.Join(dir, LegacyDirWorkflow) {
-		t.Fatalf("旧根备份应落在 %s 内，得到 %s", LegacyDirWorkflow, filepath.Dir(backup))
+	if filepath.Dir(backup) != filepath.Join(dir, disk.LegacyDirWorkflow) {
+		t.Fatalf("旧根备份应落在 %s 内，得到 %s", disk.LegacyDirWorkflow, filepath.Dir(backup))
 	}
 	for _, rel := range []string{
-		filepath.Join(LegacyDirWorkflow, "workflow.md"),
-		filepath.Join(LegacyDirWorkflow, "tasks/01-01-x/task.json"),
-		filepath.Join(LegacyDirWorkflow, ".gitignore"),
+		filepath.Join(disk.LegacyDirWorkflow, "workflow.md"),
+		filepath.Join(disk.LegacyDirWorkflow, "tasks/01-01-x/task.json"),
+		filepath.Join(disk.LegacyDirWorkflow, ".gitignore"),
 		".gitattributes",
 		".gitignore",
 		".dsh/plugin.js",
@@ -315,8 +317,8 @@ func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
 // TestMigrateLegacyWorkflowRename 钉整目录搬迁 + 内部子目录改名 + 幂等空转。
 func TestMigrateLegacyWorkflowRename(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "wf")
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".specrune/snapshots/a.json"), "{}")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, ".specrune/snapshots/a.json"), "{}")
 
 	res, err := MigrateLegacyWorkflow(dir)
 	if err != nil {
@@ -325,16 +327,16 @@ func TestMigrateLegacyWorkflowRename(t *testing.T) {
 	if res.Mode != "rename" {
 		t.Fatalf("目标不存在应为 rename 模式，得到 %s", res.Mode)
 	}
-	if res.InternalDir != DirWorkflow+"/"+DirState {
-		t.Fatalf("内部状态应改名 %s，得到 %q", DirState, res.InternalDir)
+	if res.InternalDir != disk.DirWorkflow+"/"+disk.DirState {
+		t.Fatalf("内部状态应改名 %s，得到 %q", disk.DirState, res.InternalDir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("workflow.md 应已搬迁")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState, "snapshots/a.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, disk.DirState, "snapshots/a.json")); err != nil {
 		t.Fatal("内部状态应改名 .state")
 	}
-	if _, err := os.Stat(filepath.Join(dir, LegacyDirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, disk.LegacyDirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal("旧根应已消失")
 	}
 
@@ -348,9 +350,9 @@ func TestMigrateLegacyWorkflowRename(t *testing.T) {
 // 移除 .specrune 搬迁产物、保留备份目录。
 func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "original")
-	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".gitignore"), ".developer\n")
-	writeFile(t, filepath.Join(dir, ".gitattributes"), LegacyDirWorkflow+"/x merge=union\n")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, "workflow.md"), "original")
+	writeFile(t, filepath.Join(dir, disk.LegacyDirWorkflow, ".gitignore"), ".developer\n")
+	writeFile(t, filepath.Join(dir, ".gitattributes"), disk.LegacyDirWorkflow+"/x merge=union\n")
 
 	backup, err := CreateLegacyFullBackup(dir)
 	if err != nil {
@@ -360,7 +362,7 @@ func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := filepath.Base(backup)
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name, LegacyDirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, name, disk.LegacyDirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("备份应随搬迁落到新根下")
 	}
 
@@ -371,13 +373,13 @@ func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 	if len(res.Failed) != 0 {
 		t.Fatalf("恢复不应有失败: %v", res.Failed)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, LegacyDirWorkflow, "workflow.md")); string(got) != "original" {
-		t.Fatalf("%s/workflow.md 应恢复为 original，得到 %q", LegacyDirWorkflow, got)
+	if got, _ := os.ReadFile(filepath.Join(dir, disk.LegacyDirWorkflow, "workflow.md")); string(got) != "original" {
+		t.Fatalf("%s/workflow.md 应恢复为 original，得到 %q", disk.LegacyDirWorkflow, got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, "workflow.md")); !os.IsNotExist(err) {
 		t.Fatal("搬迁后的 .specrune/workflow.md 应移除")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow, name)); err != nil {
 		t.Fatal("备份目录应保留")
 	}
 }
@@ -386,12 +388,12 @@ func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 // 运行时指针与 .current-task。
 func TestRewriteLegacyRulesAndRuntime(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".gitattributes"), LegacyDirWorkflow+"/workspace/*/journal-*.md merge=union\n")
-	writeFile(t, filepath.Join(dir, ".gitignore"), LegacyDirWorkflow+"/tmp/\n")
-	writeFile(t, filepath.Join(dir, DirWorkflow, ".gitignore"), ".developer\n.specrune/\n")
-	writeFile(t, filepath.Join(dir, DirWorkflow, DirRuntime, "sessions", "s.json"),
-		`{"current_task":"`+LegacyDirWorkflow+`/tasks/01-01-x"}`)
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileCurrentTask), LegacyDirWorkflow+"/tasks/01-01-x")
+	writeFile(t, filepath.Join(dir, ".gitattributes"), disk.LegacyDirWorkflow+"/workspace/*/journal-*.md merge=union\n")
+	writeFile(t, filepath.Join(dir, ".gitignore"), disk.LegacyDirWorkflow+"/tmp/\n")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, ".gitignore"), ".developer\n.specrune/\n")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.DirRuntime, "sessions", "s.json"),
+		`{"current_task":"`+disk.LegacyDirWorkflow+`/tasks/01-01-x"}`)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileCurrentTask), disk.LegacyDirWorkflow+"/tasks/01-01-x")
 
 	if _, err := RewriteLegacyRules(dir); err != nil {
 		t.Fatal(err)
@@ -407,15 +409,15 @@ func TestRewriteLegacyRulesAndRuntime(t *testing.T) {
 	if !strings.Contains(string(gi), ".specrune/tmp/") {
 		t.Fatalf(".gitignore 应改写:\n%s", gi)
 	}
-	igi, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, ".gitignore"))
+	igi, _ := os.ReadFile(filepath.Join(dir, disk.DirWorkflow, ".gitignore"))
 	if !strings.Contains(string(igi), ".state/") || strings.Contains(string(igi), ".specrune/") {
 		t.Fatalf("内部 .gitignore 应把 .specrune/ 改为 .state/:\n%s", igi)
 	}
-	rt, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, DirRuntime, "sessions", "s.json"))
-	if !strings.Contains(string(rt), ".specrune/tasks/01-01-x") || strings.Contains(string(rt), LegacyDirWorkflow) {
+	rt, _ := os.ReadFile(filepath.Join(dir, disk.DirWorkflow, disk.DirRuntime, "sessions", "s.json"))
+	if !strings.Contains(string(rt), ".specrune/tasks/01-01-x") || strings.Contains(string(rt), disk.LegacyDirWorkflow) {
 		t.Fatalf("运行时指针应改写:\n%s", rt)
 	}
-	ct, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, FileCurrentTask))
+	ct, _ := os.ReadFile(filepath.Join(dir, disk.DirWorkflow, disk.FileCurrentTask))
 	if !strings.Contains(string(ct), ".specrune/tasks/01-01-x") {
 		t.Fatalf(".current-task 应改写:\n%s", ct)
 	}

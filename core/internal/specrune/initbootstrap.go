@@ -10,6 +10,8 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
+
+	"specrune/internal/disk"
 )
 
 // JoinerTaskPrefix 是新开发者加入已有项目时的任务前缀，后接开发者 slug。
@@ -99,7 +101,7 @@ func emptyTaskJSON() map[string]any {
 		"priority":         "P2",
 		"creator":          "",
 		"assignee":         "",
-		"createdAt":        Today(),
+		"createdAt":        disk.Today(),
 		"completedAt":      nil,
 		"branch":           nil,
 		"base_branch":      nil,
@@ -124,7 +126,7 @@ func emptyTaskJSON() map[string]any {
 //
 // 返回 done=false 表示目录已存在、被跳过。
 func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, prdContent string) (bool, error) {
-	taskDir := filepath.Join(repoRoot, DirWorkflow, DirTasks, taskName)
+	taskDir := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirTasks, taskName)
 	if _, err := os.Stat(taskDir); err == nil {
 		return false, nil
 	} else if !os.IsNotExist(err) {
@@ -145,11 +147,11 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 		_ = os.RemoveAll(taskDir)
 		return false, err
 	}
-	if err := WriteFileAtomic(filepath.Join(taskDir, FileTaskJSON), enc, 0o644); err != nil {
+	if err := disk.WriteFileAtomic(filepath.Join(taskDir, disk.FileTaskJSON), enc, 0o644); err != nil {
 		_ = os.RemoveAll(taskDir)
 		return false, err
 	}
-	if err := WriteFileAtomic(filepath.Join(taskDir, FilePRD), []byte(prdContent), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(filepath.Join(taskDir, disk.FilePRD), []byte(prdContent), 0o644); err != nil {
 		_ = os.RemoveAll(taskDir)
 		return false, err
 	}

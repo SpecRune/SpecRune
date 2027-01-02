@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -15,7 +16,7 @@ import (
 
 func newInitApp(t *testing.T) (*App, string) {
 	t.Helper()
-	t.Setenv(specrune.EnvDeveloper, "alice")
+	t.Setenv(disk.EnvDeveloper, "alice")
 	root := t.TempDir()
 	return &App{
 		Version: "0.1.0",
@@ -93,7 +94,7 @@ func TestInitSurvivesCorruptSkillsManifest(t *testing.T) {
 // 状态时必须明确提示「删除标记才激活」，且不擅自删除用户的标记文件。
 func TestInitWarnsWhenProjectDisabledMarkerExists(t *testing.T) {
 	app, root := newInitApp(t)
-	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	marker := filepath.Join(root, disk.FileProjectDisabled)
 	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestInitWarnsWhenProjectDisabledMarkerExists(t *testing.T) {
 			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 	}
 	errOut := app.Stderr.(*strings.Builder).String()
-	for _, want := range []string{"仍处于禁用状态", specrune.FileProjectDisabled, "删除"} {
+	for _, want := range []string{"仍处于禁用状态", disk.FileProjectDisabled, "删除"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("init 提示应含 %q，stderr:\n%s", want, errOut)
 		}

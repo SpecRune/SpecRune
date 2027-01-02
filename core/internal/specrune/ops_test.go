@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // ops_test.go 守 ValidateProject 对清单的两条可见性（req:task-validate-contract#task-validate-contract）。
@@ -14,7 +16,7 @@ import (
 func TestValidateProjectReportsSkippedRows(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "11-24-badrows")
 	writeFile(t, filepath.Join(root, ".specrune", "spec", "a.md"), "# a\n")
-	writeFile(t, filepath.Join(taskDir, FileImplementJL), strings.Join([]string{
+	writeFile(t, filepath.Join(taskDir, disk.FileImplementJL), strings.Join([]string{
 		`{"file": ".specrune/spec/a.md", "reason": "存在"}`,
 		`{"file": ".specrune/spec/b.md" ,,}`,
 		``,
@@ -35,7 +37,7 @@ func TestValidateProjectReportsSkippedRows(t *testing.T) {
 
 func TestValidateProjectReportsDanglingFileReference(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "11-24-dangling")
-	writeFile(t, filepath.Join(taskDir, FileCheckJL),
+	writeFile(t, filepath.Join(taskDir, disk.FileCheckJL),
 		`{"file": ".specrune/tasks/11-24-dangling/research/nowhere.md", "reason": "报告还没写"}`+"\n")
 
 	problems := ValidateProject(root, "11-24-dangling", "")
@@ -55,7 +57,7 @@ func TestValidateProjectReportsDanglingFileReference(t *testing.T) {
 func TestValidateProjectCleanManifestStaysGreen(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "11-24-clean")
 	writeFile(t, filepath.Join(root, ".specrune", "spec", "a.md"), "# a\n")
-	writeFile(t, filepath.Join(taskDir, FileImplementJL),
+	writeFile(t, filepath.Join(taskDir, disk.FileImplementJL),
 		`{"file": ".specrune/spec/a.md", "reason": "存在"}`+"\n")
 
 	if problems := ValidateProject(root, "11-24-clean", ""); len(problems) != 0 {

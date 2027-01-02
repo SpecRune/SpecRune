@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // LegacyCleanup 的行为面（10-04-import-assemble-legacy-cleanup）：
@@ -96,8 +98,8 @@ func TestRestoreBackupHomePrefixAndManifest(t *testing.T) {
 	writeFileT(t, root, AssembledManifestRel, ".pi/agents/specrune-start.md\n")
 
 	// 备份：导入前快照（上游原件 + ~/AGENTS.md 原文）。
-	writeFileT(t, root, DirWorkflow+"/.backup-2026-10-04T00-00-00/"+legacyCmd, "legacy")
-	writeFileT(t, root, DirWorkflow+"/.backup-2026-10-04T00-00-00/"+BackupHomePrefix+"/AGENTS.md", "原文含上游块")
+	writeFileT(t, root, disk.DirWorkflow+"/.backup-2026-10-04T00-00-00/"+legacyCmd, "legacy")
+	writeFileT(t, root, disk.DirWorkflow+"/.backup-2026-10-04T00-00-00/"+BackupHomePrefix+"/AGENTS.md", "原文含上游块")
 
 	res, err := RestoreBackup(root, ".backup-2026-10-04T00-00-00", false)
 	if err != nil {

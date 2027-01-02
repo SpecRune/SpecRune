@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 // 本测试接管 .specrune/spec/scope.md 里「YAML 子集只支持哪几种形态」的散文：
@@ -24,7 +26,7 @@ nested:
 flow: [p, q]
 quoted_hash: "#not-comment"
 `
-	got, err := ParseYAMLSubset(src)
+	got, err := config.ParseYAMLSubset(src)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -55,14 +57,14 @@ func TestParseYAMLSubsetRejectsUnsupportedForms(t *testing.T) {
 		"非映射项":   "a: 1\nplain line\n",
 	}
 	for name, src := range cases {
-		if m, err := ParseYAMLSubset(src); err == nil {
+		if m, err := config.ParseYAMLSubset(src); err == nil {
 			t.Errorf("%s: 应该报错，实际得到 %#v", name, m)
 		}
 	}
 }
 
 func TestParseFrontmatter(t *testing.T) {
-	meta, body, ok := ParseFrontmatter("---\ntitle: t\nflag: true\n---\nbody\n")
+	meta, body, ok := config.ParseFrontmatter("---\ntitle: t\nflag: true\n---\nbody\n")
 	if !ok || body != "body\n" {
 		t.Fatalf("ok=%v body=%q", ok, body)
 	}
@@ -71,7 +73,7 @@ func TestParseFrontmatter(t *testing.T) {
 	}
 	// 没有或不完整的 frontmatter 不是错误，原样返回。
 	for _, src := range []string{"body\n", "---\ntitle: t\n"} {
-		if _, b, ok := ParseFrontmatter(src); ok || !strings.HasPrefix(src, b) {
+		if _, b, ok := config.ParseFrontmatter(src); ok || !strings.HasPrefix(src, b) {
 			t.Errorf("%q 应原样返回，ok=%v body=%q", src, ok, b)
 		}
 	}

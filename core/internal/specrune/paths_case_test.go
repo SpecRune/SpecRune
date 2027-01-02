@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 大小写不敏感卷上的路径形态归一（req:sessions-memory#read-side-single-generation）：进入形态 ≠ 真实形态时
@@ -41,7 +43,7 @@ func TestNormalizeRepoRootCaseForm(t *testing.T) {
 	}
 
 	t.Run("真实形态幂等", func(t *testing.T) {
-		if got := NormalizeRepoRoot(repo); got != canonical {
+		if got := disk.NormalizeRepoRoot(repo); got != canonical {
 			t.Fatalf("真实形态应原样返回（仅 symlink 解析），want %q，得到 %q", canonical, got)
 		}
 	})
@@ -54,14 +56,14 @@ func TestNormalizeRepoRootCaseForm(t *testing.T) {
 			t.Skip("卷大小写敏感：进入形态无法命中真实目录，无归一对象")
 		}
 		alias := filepath.Join(base, "specrune")
-		if got := NormalizeRepoRoot(alias); got != canonical {
+		if got := disk.NormalizeRepoRoot(alias); got != canonical {
 			t.Fatalf("别名形态 %q 应归一到 %q，得到 %q", alias, canonical, got)
 		}
 	})
 
 	t.Run("不存在路径容忍", func(t *testing.T) {
 		missing := filepath.Join(base, "NoRepo", "Never")
-		if got := NormalizeRepoRoot(missing); got != missing {
+		if got := disk.NormalizeRepoRoot(missing); got != missing {
 			// EvalSymlinks 失败退字面：段不存在时保留输入形态。
 			t.Fatalf("不存在的路径应退回字面 %q，得到 %q", missing, got)
 		}
@@ -76,7 +78,7 @@ func TestNormalizeRepoRootCaseForm(t *testing.T) {
 		}
 		// 只有末段错形态：前缀真实、尾部小写，逐段归一必须补齐。
 		mixed := strings.ToLower(repo)
-		if got := NormalizeRepoRoot(mixed); got != canonical {
+		if got := disk.NormalizeRepoRoot(mixed); got != canonical {
 			t.Fatalf("深层别名形态 %q 应归一到 %q，得到 %q", mixed, canonical, got)
 		}
 	})

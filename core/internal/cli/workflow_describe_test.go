@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -27,7 +28,7 @@ func TestWorkflowDescribeJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, root := newInitApp(t)
-			if err := specrune.WriteFileAtomic(filepath.Join(root, workflowHashKey), []byte(tc.text), 0o600); err != nil {
+			if err := disk.WriteFileAtomic(filepath.Join(root, workflowHashKey), []byte(tc.text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			args := []string{"workflow", "describe", "--json"}
@@ -85,7 +86,7 @@ func TestWorkflowDescribeErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, root := newInitApp(t)
-			if err := os.Mkdir(specrune.WorkflowDir(root), 0o700); err != nil {
+			if err := os.Mkdir(disk.WorkflowDir(root), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if tc.text != "" {
@@ -104,7 +105,7 @@ func TestWorkflowDescribeErrors(t *testing.T) {
 func TestWorkflowDescribeGroupHelp(t *testing.T) {
 	app, root := newInitApp(t)
 	t.Chdir(root)
-	if err := specrune.WriteFileAtomic(filepath.Join("help", workflowHashKey), []byte("#### 1.2 测试"), 0o600); err != nil {
+	if err := disk.WriteFileAtomic(filepath.Join("help", workflowHashKey), []byte("#### 1.2 测试"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := treeFingerprint(t, root)

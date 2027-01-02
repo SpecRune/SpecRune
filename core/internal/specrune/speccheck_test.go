@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 造一个最小规格项目：backend 层两份规格 + 根目录散文（行为权威）+ core 源码。
@@ -437,7 +439,7 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 
 	// 判据⑤（运行期产物）要读 gitignore，而本夹具**刻意不放 .gitignore**：
 	// 于是该判据在这条用例里恒不命中，用例只覆盖前四条。
-	ignore := newGitIgnoreChecker(root)
+	ignore := disk.NewGitIgnoreChecker(root)
 	ex := func(specDir, tok string) bool {
 		_, ok := pathExampleReason(root, specDir, tok, ignore)
 		return ok
@@ -620,7 +622,7 @@ func TestRuntimeArtifactRuleIsNarrow(t *testing.T) {
 func TestRuntimeArtifactRuleRequiresCurrentAbsence(t *testing.T) {
 	root, _ := runtimeArtifactFixture(t)
 	specDir := filepath.Join(root, ".specrune", "spec", "backend")
-	ignore := newGitIgnoreChecker(root)
+	ignore := disk.NewGitIgnoreChecker(root)
 	runtimeDir := filepath.Join(root, ".specrune", ".state", "snapshots")
 	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -685,7 +687,7 @@ func TestRuntimeArtifactRuleWalksWholeBaseChain(t *testing.T) {
 	root := writeCheckFixture(t)
 	writeSpecFile(t, root, ".specrune/.gitignore", "/.state/\n")
 	specDir := filepath.Join(root, ".specrune", "spec", "backend")
-	ignore := newGitIgnoreChecker(root)
+	ignore := disk.NewGitIgnoreChecker(root)
 
 	// 经 `.specrune/` 基准（基准链第 4 环）才匹配锚定规则
 	if _, ok := pathExampleReason(root, specDir, ".state/", ignore); !ok {
@@ -698,7 +700,7 @@ func TestRuntimeArtifactRuleWalksWholeBaseChain(t *testing.T) {
 	// 无锚点规则下同样成立（本仓真实形态）
 	root2 := writeCheckFixture(t)
 	writeSpecFile(t, root2, ".specrune/.gitignore", ".state/\n")
-	if _, ok := pathExampleReason(root2, specDir, ".state/", newGitIgnoreChecker(root2)); !ok {
+	if _, ok := pathExampleReason(root2, specDir, ".state/", disk.NewGitIgnoreChecker(root2)); !ok {
 		t.Error("无锚点规则 `.state/` 下也应归为示例")
 	}
 }

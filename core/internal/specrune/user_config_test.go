@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 func isolateUserHome(t *testing.T) string {
@@ -39,14 +41,14 @@ func TestLoadUserConfigReadsHomeDecisionsSettings(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gotPath, err := UserConfigPath()
+	gotPath, err := config.UserConfigPath()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != path {
 		t.Fatalf("UserConfigPath() = %q, want %q", gotPath, path)
 	}
-	cfg, err := LoadUserConfig()
+	cfg, err := config.LoadUserConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,14 +57,14 @@ func TestLoadUserConfigReadsHomeDecisionsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !settings.Enabled || settings.Model != "typesafe/jev-latest" || settings.APIKey != "global-file-test-key" || settings.APIKeyRequired ||
-		settings.ReviewFindingThreshold != 0.65 || settings.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold {
+		settings.ReviewFindingThreshold != 0.65 || settings.RequestRouteThreshold != config.DefaultDecisionsRequestRouteThreshold {
 		t.Fatalf("unexpected settings: %+v", settings)
 	}
 }
 
 func TestLoadUserConfigMissingUsesDisabledDefaults(t *testing.T) {
 	isolateUserHome(t)
-	cfg, err := LoadUserConfig()
+	cfg, err := config.LoadUserConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,7 @@ func TestLoadUserConfigMissingUsesDisabledDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Enabled || settings.Model != DefaultDecisionsModel || settings.BaseURL != DefaultDecisionsBaseURL {
+	if settings.Enabled || settings.Model != config.DefaultDecisionsModel || settings.BaseURL != config.DefaultDecisionsBaseURL {
 		t.Fatalf("unexpected defaults: %+v", settings)
 	}
 }
@@ -84,7 +86,7 @@ func TestLoadUserConfigRejectsMalformedYAML(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("decisions:\n  api_key: &broken\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := LoadUserConfig()
+	_, err := config.LoadUserConfig()
 	if err == nil {
 		t.Fatal("want parse error")
 	}
@@ -120,7 +122,7 @@ func TestLoadUserConfigErrorCarriesNoConfigValue(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := LoadUserConfig()
+			_, err := config.LoadUserConfig()
 			if err == nil {
 				t.Fatal("want parse error")
 			}
@@ -140,7 +142,7 @@ func TestLoadUserConfigErrorCarriesNoConfigValue(t *testing.T) {
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadUserConfig()
+		_, err := config.LoadUserConfig()
 		if err == nil {
 			t.Fatal("want read error")
 		}
@@ -159,7 +161,7 @@ func TestLoadUserConfigFallsBackToLegacyHomePath(t *testing.T) {
 	if err := os.WriteFile(path, []byte("decisions:\n  enabled: true\n  api_key: legacy-key\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadUserConfig()
+	cfg, err := config.LoadUserConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +190,7 @@ func TestLoadUserConfigPrefersConfigDirOverLegacy(t *testing.T) {
 	if err := os.WriteFile(current, []byte("decisions:\n  enabled: true\n  api_key: current-key\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadUserConfig()
+	cfg, err := config.LoadUserConfig()
 	if err != nil {
 		t.Fatal(err)
 	}

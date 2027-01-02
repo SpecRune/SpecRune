@@ -5,7 +5,7 @@ import (
 	"flag"
 	"fmt"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // cmdPlatforms 实现 `specrune platforms`：报告运行时探测到的宿主身份。
@@ -20,7 +20,7 @@ func (a *App) cmdPlatforms(args []string) error {
 		return err
 	}
 
-	host := specrune.DetectPlatform()
+	host := disk.DetectPlatform()
 	if *jsonFlag {
 		out := struct {
 			Platform string `json:"platform"`

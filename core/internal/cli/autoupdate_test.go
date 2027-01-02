@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -27,7 +28,7 @@ import (
 // 与真实安装器不会在 project 落这两种状态同形。
 func writeAutoUpdatePluginState(t *testing.T, root, adapter, version string) {
 	t.Helper()
-	dir := filepath.Join(specrune.SpecruneDir(root), "plugins")
+	dir := filepath.Join(disk.SpecruneDir(root), "plugins")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestAutoUpdateConfigDisabledOnlyChecks(t *testing.T) {
 	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
 	}
-	configPath := filepath.Join(specrune.WorkflowDir(root), specrune.FileConfig)
+	configPath := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
 	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: false\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func TestHookServeAutoUpdateSpawnFailureDoesNotAffectResponse(t *testing.T) {
 		t.Fatalf("自动升级 spawn 失败不得让 hook-serve 报错: %v", err)
 	}
 	resp := readHookResponse(t, bufio.NewReader(&out))
-	if got, _ := resp["protocol"].(float64); int(got) != specrune.ProtocolVersion {
+	if got, _ := resp["protocol"].(float64); int(got) != disk.ProtocolVersion {
 		t.Fatalf("失败路径仍须回协议帧: %+v", resp)
 	}
 	if !strings.Contains(stableOf(t, resp), "## PATHS") {
@@ -876,7 +877,7 @@ func TestAutoUpdateEarlyReturnSkipsScan(t *testing.T) {
 	}
 	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
 
-	configPath := filepath.Join(specrune.WorkflowDir(root), specrune.FileConfig)
+	configPath := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
 	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: false\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -39,7 +40,7 @@ const (
 var skillSymlink = os.Symlink
 
 // skillExtraWriteFile 是副本文件写入的测试接缝，用来模拟「刷新到一半中断」。
-var skillExtraWriteFile = WriteFileAtomic
+var skillExtraWriteFile = disk.WriteFileAtomic
 
 // SkillSharedSnapshot 是某个时点共享根的内容快照：键是相对共享根的 POSIX
 // 路径，值是文件内容。
@@ -687,7 +688,7 @@ func copySkillTree(sharedDir, targetDir string) error {
 		if rerr != nil {
 			return rerr
 		}
-		return WriteFileAtomic(dst, raw, 0o644)
+		return disk.WriteFileAtomic(dst, raw, 0o644)
 	})
 }
 

@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // projectdisabled_test.go 锁住项目级禁用的统一判据：
@@ -15,46 +18,46 @@ import (
 
 func TestProjectDisabledBySpecruneDir(t *testing.T) {
 	root := t.TempDir()
-	if !ProjectDisabled(root) {
+	if !config.ProjectDisabled(root) {
 		t.Fatal("没有 .specrune/ 时必须禁用")
 	}
-	if reason := ProjectDisabledReason(root); !strings.Contains(reason, DirWorkflow) {
+	if reason := config.ProjectDisabledReason(root); !strings.Contains(reason, disk.DirWorkflow) {
 		t.Fatalf("禁用原因应点名缺少的目录，got %q", reason)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow), []byte("not a dir"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow), []byte("not a dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !ProjectDisabled(root) {
+	if !config.ProjectDisabled(root) {
 		t.Fatal(".specrune 是文件而不是目录时必须禁用")
 	}
-	if err := os.Remove(filepath.Join(root, DirWorkflow)); err != nil {
+	if err := os.Remove(filepath.Join(root, disk.DirWorkflow)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if ProjectDisabled(root) {
+	if config.ProjectDisabled(root) {
 		t.Fatal("存在 .specrune/ 且无标记时必须启用")
 	}
-	if reason := ProjectDisabledReason(root); reason != "" {
+	if reason := config.ProjectDisabledReason(root); reason != "" {
 		t.Fatalf("启用状态下原因必须为空，got %q", reason)
 	}
 }
 
 func TestProjectDisabledByMarker(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	marker := filepath.Join(root, FileProjectDisabled)
+	marker := filepath.Join(root, disk.FileProjectDisabled)
 	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !ProjectDisabled(root) {
-		t.Fatalf("存在 %s 时必须禁用", FileProjectDisabled)
+	if !config.ProjectDisabled(root) {
+		t.Fatalf("存在 %s 时必须禁用", disk.FileProjectDisabled)
 	}
-	if reason := ProjectDisabledReason(root); !strings.Contains(reason, FileProjectDisabled) {
+	if reason := config.ProjectDisabledReason(root); !strings.Contains(reason, disk.FileProjectDisabled) {
 		t.Fatalf("禁用原因应点名标记文件，got %q", reason)
 	}
 
@@ -62,7 +65,7 @@ func TestProjectDisabledByMarker(t *testing.T) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	if ProjectDisabled(root) {
+	if config.ProjectDisabled(root) {
 		t.Fatal("删除标记后必须恢复")
 	}
 }

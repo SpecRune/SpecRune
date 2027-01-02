@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // doctor_test.go 覆盖 req:codex-host#codex-scope-assets：manifest 引用悬空、坏卡、证据悬空、
@@ -14,7 +16,7 @@ func newDoctorRepo(t *testing.T) string {
 	t.Helper()
 	isolateDoctorHome(t)
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow, DirTasks, "t-doc"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow, disk.DirTasks, "t-doc"), 0o700); err != nil {
 		t.Fatalf("建任务目录失败: %v", err)
 	}
 	return root
@@ -22,7 +24,7 @@ func newDoctorRepo(t *testing.T) string {
 
 func writeReport(t *testing.T, root, name, content string) {
 	t.Helper()
-	dir := filepath.Join(TasksDir(root), "t-doc", DirResearch)
+	dir := filepath.Join(disk.TasksDir(root), "t-doc", disk.DirResearch)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("建 research/ 失败: %v", err)
 	}
@@ -84,7 +86,7 @@ func TestDoctorNoCardWarnThenFix(t *testing.T) {
 	if !res.OK() || len(res.Fixed) != 1 {
 		t.Fatalf("应补 1 张卡: errors=%v fixed=%v", res.Errors, res.Fixed)
 	}
-	raw, err := os.ReadFile(filepath.Join(TasksDir(root), "t-doc", DirResearch, "old.md"))
+	raw, err := os.ReadFile(filepath.Join(disk.TasksDir(root), "t-doc", disk.DirResearch, "old.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +186,7 @@ func TestDoctorManifestBadRowIsError(t *testing.T) {
 func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 	root := newDoctorRepo(t)
 	// archive 下的旧报告不改写、不追责（req:codex-host#codex-scope-assets）。
-	archDir := filepath.Join(ArchiveDir(root), "2026-10", "t-old", DirResearch)
+	archDir := filepath.Join(disk.ArchiveDir(root), "2026-10", "t-old", disk.DirResearch)
 	if err := os.MkdirAll(archDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +215,7 @@ func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 // 越界产物，记 errors（req:codex-host#codex-scope-assets）；--fix 只报不删。
 func TestDoctorResearchLaneOutOfBounds(t *testing.T) {
 	root := newDoctorRepo(t)
-	researchDir := filepath.Join(TasksDir(root), "t-doc", DirResearch)
+	researchDir := filepath.Join(disk.TasksDir(root), "t-doc", disk.DirResearch)
 	if err := os.MkdirAll(filepath.Join(researchDir, "_refs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +279,7 @@ func TestDoctorResearchLaneClean(t *testing.T) {
 // 面板能读但不再是新产物形态；doctor 给 warning 提示迁移，不是 error。
 func TestDoctorWarnsLegacyRootResearch(t *testing.T) {
 	root := newDoctorRepo(t)
-	taskDir := filepath.Join(TasksDir(root), "t-doc")
+	taskDir := filepath.Join(disk.TasksDir(root), "t-doc")
 	if err := os.WriteFile(filepath.Join(taskDir, "research-legacy.md"), []byte("# legacy\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +307,7 @@ func TestDoctorWarnsLegacyRootResearch(t *testing.T) {
 // 旧命名时零告警。
 func TestDoctorRootResearchCompatibleNoWarn(t *testing.T) {
 	root := newDoctorRepo(t)
-	if err := os.WriteFile(filepath.Join(TasksDir(root), "t-doc", "research.md"), []byte("# report\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(disk.TasksDir(root), "t-doc", "research.md"), []byte("# report\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -321,7 +323,7 @@ func TestDoctorRootResearchCompatibleNoWarn(t *testing.T) {
 // TestDoctorArchiveIgnoresLegacyRootResearch：archive/ 豁免旧根命名的迁移提醒。
 func TestDoctorArchiveIgnoresLegacyRootResearch(t *testing.T) {
 	root := newDoctorRepo(t)
-	archTask := filepath.Join(ArchiveDir(root), "2026-10", "t-old")
+	archTask := filepath.Join(disk.ArchiveDir(root), "2026-10", "t-old")
 	if err := os.MkdirAll(archTask, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -392,14 +394,14 @@ func TestDoctorReportsProjectDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Doctor: %v", err)
 	}
-	if !res.Disabled || !strings.Contains(res.DisabledReason, DirWorkflow) {
+	if !res.Disabled || !strings.Contains(res.DisabledReason, disk.DirWorkflow) {
 		t.Fatalf("缺 .specrune/ 应报告禁用与原因，got disabled=%v reason=%q", res.Disabled, res.DisabledReason)
 	}
 	if !res.OK() {
 		t.Fatalf("禁用不是错误，errors=%v", res.Errors)
 	}
 
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	res, err = Doctor(root, false)
@@ -410,14 +412,14 @@ func TestDoctorReportsProjectDisabled(t *testing.T) {
 		t.Fatalf("已初始化且无标记时不应禁用: %q", res.DisabledReason)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, FileProjectDisabled), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.FileProjectDisabled), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err = Doctor(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Disabled || !strings.Contains(res.DisabledReason, FileProjectDisabled) {
+	if !res.Disabled || !strings.Contains(res.DisabledReason, disk.FileProjectDisabled) {
 		t.Fatalf("标记文件应报告禁用与原因，got disabled=%v reason=%q", res.Disabled, res.DisabledReason)
 	}
 	if !res.OK() {
@@ -429,11 +431,11 @@ func TestDoctorReportsProjectDisabled(t *testing.T) {
 // mode / research / implement / check，未知键（如 finish）是 warning 而非 error。
 func TestDoctorWarnsUnknownDispatchPhases(t *testing.T) {
 	root := newDoctorRepo(t)
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o700); err != nil {
 		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	cfg := "dispatch:\n  finish: inline\n  plan: auto\n"
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileConfig), []byte(cfg), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileConfig), []byte(cfg), 0o600); err != nil {
 		t.Fatalf("写 config.yaml 失败: %v", err)
 	}
 
@@ -460,10 +462,10 @@ func TestDoctorWarnsUnknownDispatchPhases(t *testing.T) {
 // 用户必须看到 error（退出码 1），不能静默按默认配置继续。
 func TestDoctorConfigParseErrorIsError(t *testing.T) {
 	root := newDoctorRepo(t)
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o700); err != nil {
 		t.Fatalf("建 .specrune 失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileConfig), []byte("not a mapping\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileConfig), []byte("not a mapping\n"), 0o600); err != nil {
 		t.Fatalf("写 config.yaml 失败: %v", err)
 	}
 

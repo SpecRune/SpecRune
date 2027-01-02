@@ -3,6 +3,8 @@ package specrune
 import (
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 // TestRenderSessionTextPathsLockArchiveLine 钉住 req:sessions-memory#archive-path-self-discovery 契约：注入文本的
@@ -15,7 +17,7 @@ func TestRenderSessionTextPathsLockArchiveLine(t *testing.T) {
 	out := RenderSessionText(&SessionContext{
 		Developer: "tester",
 		RepoRoot:  t.TempDir(),
-	}, &Config{})
+	}, &config.Config{})
 
 	for _, want := range []string{
 		"Workspace: .specrune/workspace/tester/",

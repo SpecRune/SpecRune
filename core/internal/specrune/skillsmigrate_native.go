@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 func MigrateSkills(opts SkillsOptions) (*SkillsResult, error) {
@@ -28,7 +30,7 @@ func MigrateSkills(opts SkillsOptions) (*SkillsResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	projectRoot = NormalizeRepoRoot(projectRoot)
+	projectRoot = disk.NormalizeRepoRoot(projectRoot)
 
 	if targetScope == SkillsScopeGlobal {
 		return migrateProjectToGlobal(opts, projectRoot)

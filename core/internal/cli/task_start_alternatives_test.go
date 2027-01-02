@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -28,7 +29,7 @@ const altProblemText = "design.md 缺少备选方案章节（## 备选方案 / #
 func newAlternativesCLITask(t *testing.T, slug, design string) (*App, string, string) {
 	t.Helper()
 	app, root, _, _ := newStatusTestTask(t, slug)
-	dir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
+	dir := filepath.Join(disk.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
 	if err := os.WriteFile(filepath.Join(dir, "design.md"), []byte(design), 0o644); err != nil {
 		t.Fatalf("写 design.md: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestTaskValidateAgreesWithStart(t *testing.T) {
 		t.Errorf("报错未说明找不到任务:\n%s", out.String())
 	}
 
-	dir := filepath.Join(specrune.TasksDir(root), ref)
+	dir := filepath.Join(disk.TasksDir(root), ref)
 	if err := os.WriteFile(filepath.Join(dir, "design.md"),
 		[]byte("# design\n\n## 备选方案\n\n否决了 B。\n"), 0o644); err != nil {
 		t.Fatalf("改写 design.md: %v", err)

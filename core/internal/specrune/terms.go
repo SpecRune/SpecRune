@@ -3,6 +3,8 @@ package specrune
 import (
 	"regexp"
 	"strings"
+
+	"specrune/internal/config"
 )
 
 // termSlugPrefix 是术语块的约定前缀。它不是保留命名空间：锚点正则按字面量读 slug，
@@ -30,7 +32,7 @@ var termAvoidRe = regexp.MustCompile(`^\*\*(?:避用|Avoid)\*\*\s*(?:[（(][^）
 // 解析口径与 `specs --check` 同源（headingLevel / headingAnchorRe / fencedLines），
 // 不另写一套：技能里若贴正则，规则一改就是每份分发副本各错各的，而且没有信号。
 // 围栏内的伪标题不算定义——示例里的术语块不能进词表。
-func ListTerms(repoRoot string, cfg *Config, pkg string) []Term {
+func ListTerms(repoRoot string, cfg *config.Config, pkg string) []Term {
 	var out []Term
 	for _, sf := range ListSpecs(repoRoot, cfg, pkg) {
 		out = append(out, termsInSpec(sf.Path, sf.Content)...)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -31,7 +32,7 @@ func TestDoctorReportsPromptSurface(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 
 	root, app := initProject(t)
 	want := specrune.BuildPromptSurface(root)

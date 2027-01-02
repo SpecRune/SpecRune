@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // maxInjectedBytes 是逐轮注入（stable + volatile 两段合计）的体量上限。
@@ -32,16 +35,16 @@ const maxInjectedBytes = 15 * 1024
 // 而宿主会在某个不透明阈值上静默截断——表现为「注入时灵时不灵」，没有任何报错。
 // 这条断言让那种增长在提交时就失败。
 func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 
 	// 制造真实的体量压力：时间线（volatile，数据源为逐会话记录单代，req:sessions-memory#read-side-single-generation）与
 	// 任务清单都是易变段里随推进增长的部分。空 fixture 会让这条断言变成永远绿的
 	// 摆设，所以这里刻意把它们填起来。
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dev := filepath.Join(root, DirWorkflow, FileDeveloper)
+	dev := filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)
 	if err := os.WriteFile(dev, []byte("name=tester\ninitialized_at=2026-10-02T00:00:00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +64,7 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
-	cfg := &Config{}
+	cfg := &config.Config{}
 	stable := RenderSessionStable(ctx, cfg)
 	volatile := RenderSessionVolatile(ctx, cfg)
 
@@ -88,12 +91,12 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 // 本用例从**另一侧**钉同一条不变量：只动易变事实（活跃任务清单）时，稳定段必须
 // 逐字节不变。比「跑两轮比相等」更强——它排除了「两轮恰好都没变」这种假绿。
 func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper),
 		[]byte("name=tester\ninitialized_at=2026-10-02T00:00:00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +108,7 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"继续"},
 	})
 
-	cfg := &Config{}
+	cfg := &config.Config{}
 	before, err := BuildSessionContext(root, "driftguard", SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
@@ -115,11 +118,11 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 
 	// 只动易变事实：新增一个活跃任务，它只进 ## TASKS（volatile），
 	// 稳定段里没有任何读者。
-	taskDir := filepath.Join(TasksDir(root), "10-02-drift")
+	taskDir := filepath.Join(disk.TasksDir(root), "10-02-drift")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON),
 		[]byte(`{"id":"drift","name":"drift","title":"易变任务","status":"in_progress"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -150,12 +153,12 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 //
 // 这里从磁盘出发写真实记录（而不是再拼一个 struct），走的正是生产路径。
 func TestStableSegmentSurvivesSessionRecordWithoutByteDrift(t *testing.T) {
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper),
 		[]byte("name=tester\ninitialized_at=2026-10-02T00:00:00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +169,7 @@ func TestStableSegmentSurvivesSessionRecordWithoutByteDrift(t *testing.T) {
 		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"继续"},
 	})
 
-	cfg := &Config{}
+	cfg := &config.Config{}
 	before, err := BuildSessionContext(root, "recordguard", SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)

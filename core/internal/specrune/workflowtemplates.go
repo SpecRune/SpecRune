@@ -1,5 +1,9 @@
 package specrune
 
+import (
+	"specrune/internal/disk"
+)
+
 // 本文件提供可切换的 workflow.md 模板，对应上游 workflow 命令的
 // 模板清单。上游有三种内置模板，外加从注册表网络拉取的 marketplace 模板；
 // 后者依赖网络且在离线构建里没有意义，本实现只内置 native / tdd 两种——
@@ -102,7 +106,7 @@ parses the [workflow-state:*] blocks below.
 ### Developer Identity
 
 .specrune/.developer holds your name and is gitignored. Override with the
-` + EnvDeveloper + ` environment variable. Tasks record a creator and an
+` + disk.EnvDeveloper + ` environment variable. Tasks record a creator and an
 assignee; assignee defaults to you.
 
 ### Spec System

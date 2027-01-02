@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
@@ -60,7 +62,7 @@ func deriveInitFacts(root string, flags *argSet) initFacts {
 	facts.Packages, facts.PackagesSrc = deriveInitPackages(root)
 	facts.Tracker, facts.TrackerSrc = deriveInitTracker(root)
 	facts.TrackerFrozen = frozenTrackerFields(root)
-	facts.Host = specrune.DetectPlatform()
+	facts.Host = disk.DetectPlatform()
 	if facts.Host != "" {
 		facts.SkillsReady = slices.Contains(specrune.InstalledSkillsAdapters(root), facts.Host)
 	}
@@ -79,10 +81,10 @@ func deriveInitDeveloper(root string, flags *argSet) (string, string) {
 	if v := gitUserName(root); v != "" {
 		return v, "git config user.name"
 	}
-	if v := strings.TrimSpace(os.Getenv(specrune.EnvDeveloper)); v != "" {
-		return v, "环境变量 " + specrune.EnvDeveloper
+	if v := strings.TrimSpace(os.Getenv(disk.EnvDeveloper)); v != "" {
+		return v, "环境变量 " + disk.EnvDeveloper
 	}
-	if v := specrune.Developer(root); v != "" {
+	if v := disk.Developer(root); v != "" {
 		return v, ".developer"
 	}
 	return "", ""
@@ -95,8 +97,8 @@ func deriveInitDeveloper(root string, flags *argSet) (string, string) {
 // 谁：不覆写的话用户在屏上看见自己的名字，回车后文件里还是上一个名字，工作区
 // 目录也跟着对不上。同值时不覆写，保住 initialized_at 不被无意义地刷新。
 func developerNeedsOverwrite(root, want string) bool {
-	path := filepath.Join(specrune.WorkflowDir(root), specrune.FileDeveloper)
-	have := specrune.ReadDeveloperFile(path)
+	path := filepath.Join(disk.WorkflowDir(root), disk.FileDeveloper)
+	have := disk.ReadDeveloperFile(path)
 	return have != "" && strings.TrimSpace(have) != strings.TrimSpace(want)
 }
 
@@ -114,7 +116,7 @@ func deriveInitProjectType(root string, flags *argSet) (string, string) {
 //
 // 已声明时以声明为准与 InitProject 的判据一致（它不回写同样的数据，避免格式抖动）。
 func deriveInitPackages(root string) (map[string]string, string) {
-	if cfg, err := specrune.LoadConfig(root); err == nil && cfg != nil {
+	if cfg, err := config.LoadConfig(root); err == nil && cfg != nil {
 		if declared := cfg.Packages(); len(declared) > 0 {
 			out := make(map[string]string, len(declared))
 			for name, pc := range declared {
@@ -134,7 +136,7 @@ func deriveInitPackages(root string) (map[string]string, string) {
 // remote 认不出时按 local 推导，来源写「未识别 git remote」——空着会让用户
 // 以为屏上那行配置凭空出现。
 func deriveInitTracker(root string) (tracker.Config, string) {
-	if cfg, err := specrune.LoadConfig(root); err == nil && cfg != nil {
+	if cfg, err := config.LoadConfig(root); err == nil && cfg != nil {
 		if ext, ok := cfg.ExternalTrackerSection(); ok {
 			c := ext.Normalize()
 			if c.Mode == "" {
@@ -218,7 +220,7 @@ func renderInitFacts(facts initFacts) []previewLine {
 // frozenTrackerFields 返回 config.yaml 追踪段里已有非空值的字段名。
 func frozenTrackerFields(root string) map[string]bool {
 	out := map[string]bool{}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil || cfg == nil {
 		return out
 	}
@@ -261,7 +263,7 @@ func deriveInitRewrites(root string, facts initFacts) []string {
 	}
 	var current tracker.Config
 	hasSection := false
-	if cfg, err := specrune.LoadConfig(root); err == nil && cfg != nil {
+	if cfg, err := config.LoadConfig(root); err == nil && cfg != nil {
 		if ext, ok := cfg.ExternalTrackerSection(); ok {
 			current, hasSection = *ext, true
 		}
@@ -533,7 +535,7 @@ func boolIndex(v bool) int {
 
 // hostHasSkills 判断当前宿主是否已装技能（只读两个清单，不探测网络）。
 func hostHasSkills(root string) bool {
-	host := specrune.DetectPlatform()
+	host := disk.DetectPlatform()
 	if host == "" {
 		return false
 	}

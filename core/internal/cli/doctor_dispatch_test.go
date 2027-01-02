@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // TestDoctorUnknownDispatchPhaseWarnsWithoutFailing 钉住 Phase 3 边界的 CLI 侧：
@@ -16,7 +16,7 @@ func TestDoctorUnknownDispatchPhaseWarnsWithoutFailing(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	root, app := initProject(t)
 
-	path := filepath.Join(specrune.WorkflowDir(root), specrune.FileConfig)
+	path := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
 	if err := os.WriteFile(path, []byte("dispatch:\n  finish: inline\n"), 0o600); err != nil {
 		t.Fatalf("写 config.yaml 失败: %v", err)
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
@@ -168,10 +170,10 @@ func (a *App) cmdInit(args []string) error {
 	// 的全局配置经常不是本项目身份，写错会进 .developer 与 workspace 目录。
 	developer := developerFlag
 	if developer == "" {
-		developer = strings.TrimSpace(os.Getenv(specrune.EnvDeveloper))
+		developer = strings.TrimSpace(os.Getenv(disk.EnvDeveloper))
 	}
 	if developer == "" {
-		developer = specrune.Developer(root)
+		developer = disk.Developer(root)
 	}
 	if developer == "" && a.stdinInteractive() {
 		name, nerr := a.askDeveloperName()
@@ -186,7 +188,7 @@ func (a *App) cmdInit(args []string) error {
 	// 悄悄改变 spec 目录布局是惊吓，stderr 提示即可。
 	if len(packages) == 0 {
 		alreadyDeclared := false
-		if cfg, cfgErr := specrune.LoadConfig(root); cfgErr == nil && cfg != nil {
+		if cfg, cfgErr := config.LoadConfig(root); cfgErr == nil && cfg != nil {
 			alreadyDeclared = cfg.IsMonorepo()
 		}
 		if detected := specrune.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
@@ -220,7 +222,7 @@ func (a *App) cmdInit(args []string) error {
 		Force:       forceFlag,
 	}, jsonOut, trackerCfg, initOutputOptions{
 		Verbose:     flags.boolFlag("verbose"),
-		Host:        specrune.DetectPlatform(),
+		Host:        disk.DetectPlatform(),
 		SkillsReady: hostHasSkills(root),
 	})
 }
@@ -327,9 +329,9 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tra
 	}
 	// init 不会替用户删除禁用标记：放开项目是用户的决定。但必须明确告诉
 	// 用户「初始化完成 ≠ 已激活」，否则症状是「明明 init 了，宿主还是不理我」。
-	if _, serr := os.Lstat(filepath.Join(root, specrune.FileProjectDisabled)); serr == nil {
+	if _, serr := os.Lstat(filepath.Join(root, disk.FileProjectDisabled)); serr == nil {
 		res.Notes = append(res.Notes, "初始化完成，但项目仍处于禁用状态：根目录存在 "+
-			specrune.FileProjectDisabled+"。删除该文件后宿主才会自动激活。")
+			disk.FileProjectDisabled+"。删除该文件后宿主才会自动激活。")
 	}
 	// --json 下追踪段必须先落盘再出文档：探测结果的 source 是这份 JSON 的一部分，
 	// 分两次打印会得到两个文档，管道里的 json 解析直接失败。行式输出保持旧顺序

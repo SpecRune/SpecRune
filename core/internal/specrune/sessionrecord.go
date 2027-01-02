@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 const (
@@ -83,7 +85,7 @@ type SessionRecord struct {
 // 与 `SessionsDir`（运行时指针 `.specrune/.runtime/sessions`）同名末段但父目录
 // 不同：记录是权威数据（进版本库），指针是可丢弃的运行态。
 func SessionRecordsDir(repoRoot string) string {
-	return filepath.Join(WorkflowDir(repoRoot), DirSessions)
+	return filepath.Join(disk.WorkflowDir(repoRoot), disk.DirSessions)
 }
 
 // sessionRecordFiles 返回记录目录下全部 `*.md`，按文件名升序。
@@ -326,7 +328,7 @@ func sessionRecordIdentity(contextKey string) string {
 	if v := strings.TrimSpace(contextKey); v != "" {
 		return v
 	}
-	return strings.TrimSpace(os.Getenv(EnvContextID))
+	return strings.TrimSpace(os.Getenv(disk.EnvContextID))
 }
 
 // commitOIDs 把提交证据压成 OID 列表（时间线只展示 OID）。

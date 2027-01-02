@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 // TestPrepareHookCmdIsolatesBeforeStart 钉住「隔离在 Start 之前」。
@@ -13,7 +15,7 @@ import (
 // helper 返回时进程尚未启动（Process == nil），隔离必须已经就位；平台标志
 // 本身由 hookproc_unix_test.go / hookproc_windows_test.go 断言。
 func TestPrepareHookCmdIsolatesBeforeStart(t *testing.T) {
-	cmd := prepareHookCmd("exit 0", t.TempDir(), os.Environ())
+	cmd := config.PrepareHookCmd("exit 0", t.TempDir(), os.Environ())
 	if cmd.Process != nil {
 		t.Fatal("prepareHookCmd 不得在 Start 前持有进程句柄")
 	}
@@ -29,7 +31,7 @@ func TestPrepareHookCmdIsolatesBeforeStart(t *testing.T) {
 // 是数据竞争（-race 直接报）。互斥缓冲必须做到：不 panic、内容完整——
 // 每次写入要么整块在、要么整块不在，不会撕裂或丢失。
 func TestSyncBufferConcurrentWriteRead(t *testing.T) {
-	var buf syncBuffer
+	var buf config.SyncBuffer
 	const chunk = "0123456789abcdef"
 	const writes = 1000
 

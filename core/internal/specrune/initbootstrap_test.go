@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // TestSlugifyDeveloperName 锁定开发者名到目录名的转换。
@@ -64,13 +66,13 @@ func TestInitCreatesNoTaskOnFirstRun(t *testing.T) {
 	if res.InitTask != "" {
 		t.Fatalf("首次 init 不应创建任务，却报了 %q", res.InitTask)
 	}
-	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
+	tasksDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks)
 	entries, err := os.ReadDir(tasksDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != DirArchive {
+		if e.IsDir() && e.Name() != disk.DirArchive {
 			t.Errorf("首次 init 的任务目录不应有任务，却发现 %q", e.Name())
 		}
 	}
@@ -84,11 +86,11 @@ func TestInitTaskCreationIsIdempotent(t *testing.T) {
 	}
 
 	// 用户在任务目录里放了自己的东西，第二次 init 不能把它盖掉。
-	taskDir := filepath.Join(root, DirWorkflow, DirTasks, "01-user-task")
+	taskDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks, "01-user-task")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prdPath := filepath.Join(taskDir, FilePRD)
+	prdPath := filepath.Join(taskDir, disk.FilePRD)
 	if err := os.WriteFile(prdPath, []byte("user edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestInitTaskCreationIsIdempotent(t *testing.T) {
 		t.Errorf("重复 init 改写了用户任务内容: %q", got)
 	}
 	// 同一开发者重复 init 不该冒出一个 onboarding 任务。
-	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow, DirTasks))
+	entries, err := os.ReadDir(filepath.Join(root, disk.DirWorkflow, disk.DirTasks))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +128,7 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟另一个人 clone：`.specrune/` 在，本机身份文件不在。
-	if err := os.Remove(filepath.Join(root, DirWorkflow, FileDeveloper)); err != nil {
+	if err := os.Remove(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,12 +140,12 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 	if res.InitTask != want {
 		t.Fatalf("InitTask = %q, 期望 %q", res.InitTask, want)
 	}
-	taskDir := filepath.Join(root, DirWorkflow, DirTasks, want)
-	rawTask, err := os.ReadFile(filepath.Join(taskDir, FileTaskJSON))
+	taskDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks, want)
+	rawTask, err := os.ReadFile(filepath.Join(taskDir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawPRD, err := os.ReadFile(filepath.Join(taskDir, FilePRD))
+	rawPRD, err := os.ReadFile(filepath.Join(taskDir, disk.FilePRD))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,11 +195,11 @@ func TestInitJoinerTaskWhenTasksDirEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟另一位同事 clone：tasks 只剩 .gitkeep/archive，本机身份文件不在。
-	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
-	if err := os.MkdirAll(filepath.Join(tasksDir, DirArchive), 0o755); err != nil {
+	tasksDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks)
+	if err := os.MkdirAll(filepath.Join(tasksDir, disk.DirArchive), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, DirWorkflow, FileDeveloper)); err != nil {
+	if err := os.Remove(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"specrune/internal/disk"
 )
 
 // EntryKindNavigation marks a delivered pointer, never a delivered file body.
@@ -98,7 +100,7 @@ func navigationFailure(rel string, err error) DroppedEntry {
 // resolved using the same containment guard as file reads, including an external
 // .specrune root. A recursion stack rejects symlink cycles without hiding errors.
 func researchNavigationCandidates(repoRoot string, priority map[string]bool) ([]candidate, []DroppedEntry) {
-	specRoot := SpecDir(repoRoot, "")
+	specRoot := disk.SpecDir(repoRoot, "")
 	var roots []candidate
 	groups := map[string][]candidate{}
 	var unavailable []DroppedEntry
@@ -107,7 +109,7 @@ func researchNavigationCandidates(repoRoot string, priority map[string]bool) ([]
 	visit = func(rel string) {
 		full := filepath.Join(specRoot, filepath.FromSlash(rel))
 		resolved, err := resolveContained(repoRoot, full)
-		logical := DirWorkflow + "/" + DirSpec
+		logical := disk.DirWorkflow + "/" + disk.DirSpec
 		if rel != "" {
 			logical += "/" + rel
 		}
@@ -141,7 +143,7 @@ func researchNavigationCandidates(repoRoot string, priority map[string]bool) ([]
 			childFull := filepath.Join(specRoot, filepath.FromSlash(child))
 			info, err := os.Stat(childFull)
 			if err != nil {
-				unavailable = append(unavailable, navigationFailure(DirWorkflow+"/"+DirSpec+"/"+child, err))
+				unavailable = append(unavailable, navigationFailure(disk.DirWorkflow+"/"+disk.DirSpec+"/"+child, err))
 				continue
 			}
 			if info.IsDir() {
@@ -151,7 +153,7 @@ func researchNavigationCandidates(repoRoot string, priority map[string]bool) ([]
 			if !info.Mode().IsRegular() || strings.ToLower(filepath.Ext(entry.Name())) != ".md" {
 				continue
 			}
-			c := candidate{Rel: DirWorkflow + "/" + DirSpec + "/" + child, Source: "scope", Kind: "file"}
+			c := candidate{Rel: disk.DirWorkflow + "/" + disk.DirSpec + "/" + child, Source: "scope", Kind: "file"}
 			if group, _, nested := strings.Cut(child, "/"); nested {
 				groups[group] = append(groups[group], c)
 			} else {

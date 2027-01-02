@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // compile_research_stale_test.go 锁住 req:sessions-memory#task-worktree-path-record：编译期消费前版本核对。
@@ -25,7 +27,7 @@ func initGitRepo(t *testing.T, root string) {
 		{"add", "-A"},
 		{"commit", "-q", "-m", "init"},
 	} {
-		if code, out, err := RunGit(args, root); err != nil || code != 0 {
+		if code, out, err := disk.RunGit(args, root); err != nil || code != 0 {
 			t.Fatalf("git %v 失败: code=%d err=%v out=%s", args, code, err, out)
 		}
 	}
@@ -51,7 +53,7 @@ func staleGitRepo(t *testing.T, taskName string) (root, taskDir, oldRev, headRev
 		{"add", "-A"},
 		{"commit", "-q", "-m", "research"},
 	} {
-		if code, out, err := RunGit(args, root); err != nil || code != 0 {
+		if code, out, err := disk.RunGit(args, root); err != nil || code != 0 {
 			t.Fatalf("git %v 失败: code=%d err=%v out=%s", args, code, err, out)
 		}
 	}

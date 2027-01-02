@@ -10,17 +10,16 @@
 package specrune
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 const (
@@ -32,9 +31,6 @@ const (
 	// ShellTicketTTLSeconds 是 shell 票据的有效期（秒）。它只负责把钩子刚看到的
 	// 会话身份递给紧随其后的一次工具调用，30 秒足够，又短到不会误伤下一个命令。
 	ShellTicketTTLSeconds = 30
-
-	// KeySanitizeMaxLen 是会话标识片段的最大长度（对齐上游 `[:160]`）。
-	KeySanitizeMaxLen = 160
 
 	// ShellTicketDirName 是 shell 票据目录名。
 	ShellTicketDirName = "shell-tickets"
@@ -82,74 +78,6 @@ var (
 	nestedKeys = []string{"input", "properties", "event", "hook_input", "hookInput"}
 )
 
-// knownPlatforms 是会被认作上下文键前缀的平台名：钩子没报平台时从 `<platform>_` 前缀反推，
-// 使会话文件的 platform 字段不退化成 "session"。
-var knownPlatforms = map[string]bool{
-	"codex": true, "cursor": true, "opencode": true,
-	"gemini": true, "droid": true, "qoder": true, "codebuddy": true,
-	"kiro": true, "copilot": true, "pi": true, "trae": true,
-	"kimi": true, "snow": true, "dsh": true,
-}
-
-// envKeyTable 是「平台 → 该平台导出的环境变量名」的有序表。
-//
-// 只保留实测验证过的名字：绝大多数猜测出来的 `<PLATFORM>_SESSION_ID` 从未存在，
-// 未验证的平台在表里没有条目，只能经由 SPECRUNE_CONTEXT_ID 或 shell 票据解析。
-// 顺序有语义：表按序扫描，可能被别的宿主继承的条目不能排在前面。
-type envKeyTable []struct {
-	Platform string
-	Keys     []string
-}
-
-// envSessionKeys 是会话标识环境变量表。
-//
-// 表序保留既有兼容行为；环境变量可能被外层宿主继承，静态顺序无法判定嵌套方向。
-// 已知当前会话身份的调用方应显式传 ContextKeyOverride，而不是依赖表序。
-var envSessionKeys = envKeyTable{
-	{"dsh", []string{"DSH_SESSION_ID"}},
-	// codex-cli 注入到 shell 子进程；原生 Codex Hook 由事件 session_id 定位，不回退到此表。
-	{"codex", []string{"CODEX_THREAD_ID"}},
-	// 只有钩子作用域可见：钩子运行器会设置，shell 工具不会带进子进程。
-	{"gemini", []string{"GEMINI_SESSION_ID"}},
-	// 同上：Qoder IDE 插件的钩子执行期间注入。
-	{"qoder", []string{"QODER_SESSION_ID"}},
-	// 未经证实（文档里没有），保留历史名作为兜底。
-	{"kiro", []string{"KIRO_SESSION_ID"}},
-	// 未经证实，保留历史名作为兜底。
-	{"copilot", []string{"COPILOT_SESSION_ID", "COPILOT_SESSIONID"}},
-	// Snow 按设计导出（它的 sessionIdentityEnv.ts 明确为上游准备）。
-	{"snow", []string{"SNOW_SESSION_ID"}},
-}
-
-// envConversationKeys 是会话「对话 id」环境变量表。
-var envConversationKeys = envKeyTable{
-	// cursor-agent（CLI）真实导出但未进文档，Cursor IDE 侧未证实。
-	{"cursor", []string{"CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID"}},
-}
-
-// envTranscriptKeys 是 transcript 路径环境变量表。
-var envTranscriptKeys = envKeyTable{
-	// 只有钩子作用域可见。
-	{"cursor", []string{"CURSOR_TRANSCRIPT_PATH"}},
-	// 以下几项只做过会话表的审计，不要把「未研究」读成「已证实为假」。
-	{"gemini", []string{"GEMINI_TRANSCRIPT_PATH"}},
-	{"droid", []string{"FACTORY_TRANSCRIPT_PATH", "DROID_TRANSCRIPT_PATH"}},
-	{"qoder", []string{"QODER_TRANSCRIPT_PATH"}},
-	{"codebuddy", []string{"CODEBUDDY_TRANSCRIPT_PATH"}},
-}
-
-var envPlatformAliases = map[string]string{
-	"factory":        "droid",
-	"factory-ai":     "droid",
-	"github-copilot": "copilot",
-}
-
-// contextKeyPlatformAliases 把上下文键里的平台名归一。
-var contextKeyPlatformAliases = map[string]string{
-	// Factory Droid 的配置目录是 `.factory/`，按安装目录自称的平台会报 factory，兄弟钩子报 droid。
-	"factory": "droid",
-}
-
 // ActiveTask 是活跃任务的解析结果。
 type ActiveTask struct {
 	// TaskRef 是仓库内相对 POSIX 路径（如 `.specrune/tasks/09-09-x`）；
@@ -190,41 +118,16 @@ func (a ActiveTask) BreadcrumbID(repoRoot string) string {
 	if a.Stale {
 		return base
 	}
-	abs, err := ResolveTaskRef(a.TaskRef, repoRoot)
+	abs, err := disk.ResolveTaskRef(a.TaskRef, repoRoot)
 	if err != nil {
 		return base
 	}
 	if t, lerr := LoadTask(abs); lerr == nil && t != nil {
-		if id := strings.TrimSpace(stringValue(t.Raw["id"])); id != "" {
+		if id := strings.TrimSpace(disk.StringValue(t.Raw["id"])); id != "" {
 			return id
 		}
 	}
 	return base
-}
-
-var keySanitizer = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
-// SanitizeKey 把任意字符串压成可安全用作文件名的键。
-func SanitizeKey(raw string) string {
-	// 前缀归一（10-31 实录）：新宿主 env 的 DSH_SESSION_ID 是裸 uuid，旧版带
-	// session- 前缀，assemble 侧 session.id 恒带前缀——plugin.js 的
-	// sanitizeDshSessionKey 同步剥 session- 前缀，Go 侧在此对齐，两种宿主
-	// 形态归一到同一键（只剥 JS 侧会在旧宿主下互指不上，fork f65b3939 的
-	// 回归修正）。
-	raw = strings.TrimPrefix(strings.TrimSpace(raw), "session-")
-	out := keySanitizer.ReplaceAllString(raw, "_")
-	out = strings.Trim(out, "._-")
-	if len(out) > KeySanitizeMaxLen {
-		out = out[:KeySanitizeMaxLen]
-	}
-	return out
-}
-
-// HashValue 返回 sha256 前 24 个十六进制字符（对齐上游 _hash_value）：
-// 标识 sanitize 后留不下可用字符时（全中文、全符号），也要有稳定且不冲突的文件名。
-func HashValue(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])[:24]
 }
 
 // asDict 只在值是对象时返回它。
@@ -235,15 +138,6 @@ func asDict(v any) map[string]any {
 	return nil
 }
 
-// stringValue 只在值是非空字符串时返回它。
-func stringValue(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(s)
-}
-
 // lookupString 在载荷里按候选键名找字符串，先查本层所有键再递归进嵌套容器
 // （宿主把同一个字段放在本层或 `input` 下面都可能，本层优先）。
 func lookupString(data map[string]any, keys []string) string {
@@ -251,7 +145,7 @@ func lookupString(data map[string]any, keys []string) string {
 		return ""
 	}
 	for _, k := range keys {
-		if v := stringValue(data[k]); v != "" {
+		if v := disk.StringValue(data[k]); v != "" {
 			return v
 		}
 	}
@@ -271,7 +165,7 @@ func lookupString(data map[string]any, keys []string) string {
 // 文件；所以按证据强弱排序，拿不准就返回 "session"。
 func detectPlatform(data map[string]any, platform string) string {
 	if strings.TrimSpace(platform) != "" {
-		if k := SanitizeKey(platform); k != "" {
+		if k := disk.SanitizeKey(platform); k != "" {
 			return k
 		}
 		return "session"
@@ -281,33 +175,18 @@ func detectPlatform(data map[string]any, platform string) string {
 			keySpecrunePlatformPrefixed, keySpecrunePlatform,
 			keyPlatform, keySource,
 		} {
-			if v := stringValue(data[k]); v != "" {
-				if k2 := SanitizeKey(v); k2 != "" {
+			if v := disk.StringValue(data[k]); v != "" {
+				if k2 := disk.SanitizeKey(v); k2 != "" {
 					return k2
 				}
 				return "session"
 			}
 		}
-		if stringValue(data["cursor_version"]) != "" {
+		if disk.StringValue(data["cursor_version"]) != "" {
 			return "cursor"
 		}
 	}
 	return "session"
-}
-
-// contextKeyFor 组装上下文键。transcript 走哈希因为它是长文件路径，会得到不可读的文件名；
-// 会话 id 是短标识，保留原值让 `ls .specrune/.runtime/sessions/` 直接可读。
-func contextKeyFor(platformName, kind, value string) string {
-	if alias, ok := contextKeyPlatformAliases[platformName]; ok {
-		platformName = alias
-	}
-	if kind == "transcript" {
-		return platformName + "_transcript_" + HashValue(value)
-	}
-	if safe := SanitizeKey(value); safe != "" {
-		return platformName + "_" + safe
-	}
-	return platformName + "_" + HashValue(value)
 }
 
 // ResolveOptions 是一次身份解析的全部输入。
@@ -362,17 +241,17 @@ func (o ResolveOptions) env() func(string) string {
 // 票据排在最后是有意的：一个真的把身份导出到 shell 的平台，应当压过
 // 一张可能已经过期的票据。
 func ResolveContextKeyFull(o ResolveOptions) string {
-	if k := SanitizeKey(o.ContextKeyOverride); k != "" {
+	if k := disk.SanitizeKey(o.ContextKeyOverride); k != "" {
 		return k
 	}
 	env := o.env()
 
 	if o.AllowEnvironmentContext {
-		if v := strings.TrimSpace(env(EnvContextID)); v != "" {
-			if k := SanitizeKey(v); k != "" {
+		if v := strings.TrimSpace(env(disk.EnvContextID)); v != "" {
+			if k := disk.SanitizeKey(v); k != "" {
 				return k
 			}
-			return HashValue(v)
+			return disk.HashValue(v)
 		}
 	}
 
@@ -390,13 +269,13 @@ func ResolveContextKeyFull(o ResolveOptions) string {
 			base = "session"
 		}
 		if v := lookupString(data, sessionKeys); v != "" {
-			return contextKeyFor(base, "session", v)
+			return disk.ContextKeyFor(base, "session", v)
 		}
 		if v := lookupString(data, conversationKeys); v != "" {
-			return contextKeyFor(base, "conversation", v)
+			return disk.ContextKeyFor(base, "conversation", v)
 		}
 		if v := lookupString(data, transcriptKeys); v != "" {
-			return contextKeyFor(base, "transcript", v)
+			return disk.ContextKeyFor(base, "transcript", v)
 		}
 	}
 
@@ -416,11 +295,11 @@ func ResolveContextKeyFull(o ResolveOptions) string {
 // 只有环境阶段的平台名可能带别名（例如 "factory" → "droid"）；表里的
 // 名字是规范名。平台在表里没有条目时返回空——**这是正常情况不是错误**：
 // 没有可靠变量名的平台本就该缺席。
-func iterEnvKeys(table envKeyTable, platformName string) envKeyTable {
+func iterEnvKeys(table disk.EnvKeyTable, platformName string) disk.EnvKeyTable {
 	if platformName == "" {
 		return table
 	}
-	var out envKeyTable
+	var out disk.EnvKeyTable
 	for _, e := range table {
 		if e.Platform == platformName {
 			out = append(out, e)
@@ -434,7 +313,7 @@ func envPlatformName(platformName string) string {
 	if platformName == "" || platformName == "session" {
 		return ""
 	}
-	if alias, ok := envPlatformAliases[platformName]; ok {
+	if alias, ok := disk.EnvPlatformAliases[platformName]; ok {
 		return alias
 	}
 	return platformName
@@ -447,24 +326,24 @@ func envPlatformName(platformName string) string {
 func lookupEnvContextKey(env func(string) string, platformName string) string {
 	scoped := envPlatformName(platformName)
 
-	for _, e := range iterEnvKeys(envSessionKeys, scoped) {
+	for _, e := range iterEnvKeys(disk.EnvSessionKeys, scoped) {
 		for _, k := range e.Keys {
 			if v := strings.TrimSpace(env(k)); v != "" {
-				return contextKeyFor(e.Platform, "session", v)
+				return disk.ContextKeyFor(e.Platform, "session", v)
 			}
 		}
 	}
-	for _, e := range iterEnvKeys(envConversationKeys, scoped) {
+	for _, e := range iterEnvKeys(disk.EnvConversationKeys, scoped) {
 		for _, k := range e.Keys {
 			if v := strings.TrimSpace(env(k)); v != "" {
-				return contextKeyFor(e.Platform, "conversation", v)
+				return disk.ContextKeyFor(e.Platform, "conversation", v)
 			}
 		}
 	}
-	for _, e := range iterEnvKeys(envTranscriptKeys, scoped) {
+	for _, e := range iterEnvKeys(disk.EnvTranscriptKeys, scoped) {
 		for _, k := range e.Keys {
 			if v := strings.TrimSpace(env(k)); v != "" {
-				return contextKeyFor(e.Platform, "transcript", v)
+				return disk.ContextKeyFor(e.Platform, "transcript", v)
 			}
 		}
 	}
@@ -473,7 +352,7 @@ func lookupEnvContextKey(env func(string) string, platformName string) string {
 
 // ShellTicketDirs 返回票据目录（现行 + 旧版）。
 func ShellTicketDirs(repoRoot string) []string {
-	runtimeDir := filepath.Join(repoRoot, DirWorkflow, DirRuntime)
+	runtimeDir := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirRuntime)
 	return []string{
 		filepath.Join(runtimeDir, ShellTicketDirName),
 		filepath.Join(runtimeDir, ShellTicketLegacyDirName),
@@ -497,7 +376,7 @@ func lookupShellTicketContextKey(o ResolveOptions) string {
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	root := FindRepoRoot(cwd)
+	root := disk.FindRepoRoot(cwd)
 	if root == "" {
 		return ""
 	}
@@ -559,7 +438,7 @@ func matchingTicketContextKey(path, repoRoot string, now float64, o ResolveOptio
 	}
 
 	// cwd 落在仓库外 → 拒绝。cwd 缺失视为通过（老票据没有这个字段）。
-	if cwd := stringValue(data[keyCwd]); cwd != "" {
+	if cwd := disk.StringValue(data[keyCwd]); cwd != "" {
 		if !pathWithin(cwd, repoRoot) {
 			return ""
 		}
@@ -568,7 +447,7 @@ func matchingTicketContextKey(path, repoRoot string, now float64, o ResolveOptio
 	if !ticketMatchesArgs(data, repoRoot, o) {
 		return ""
 	}
-	return stringValue(data[keyContextKey])
+	return disk.StringValue(data[keyContextKey])
 }
 
 func numValue(v any) (float64, bool) {
@@ -594,7 +473,7 @@ func numValue(v any) (float64, bool) {
 // 「解析」这一步由 `resolveForContainment` 承担，**顺序契约（Abs 先于 Eval）
 // 写在那里**——这里不要为了「少一次 Clean」把它内联回来。
 func pathWithin(path, root string) bool {
-	return within(resolveForContainment(path), resolveForContainment(root))
+	return disk.Within(disk.ResolveForContainment(path), disk.ResolveForContainment(root))
 }
 
 // ticketMatchesArgs 判定票据是否为「当前正在执行的这条命令」而写。
@@ -614,13 +493,13 @@ func ticketMatchesArgs(data map[string]any, repoRoot string, o ResolveOptions) b
 		if m == nil {
 			continue
 		}
-		if stringValue(m["name"]) != want {
+		if disk.StringValue(m["name"]) != want {
 			continue
 		}
 		if want != "start" {
 			return true
 		}
-		return taskRefsMatch(stringValue(m["task_ref"]), o.TicketTaskRef, repoRoot)
+		return taskRefsMatch(disk.StringValue(m["task_ref"]), o.TicketTaskRef, repoRoot)
 	}
 	return false
 }
@@ -633,12 +512,12 @@ func taskRefsMatch(left, right, repoRoot string) bool {
 	if left == "" || right == "" {
 		return false
 	}
-	lp, lerr := ResolveTaskRef(left, repoRoot)
-	rp, rerr := ResolveTaskRef(right, repoRoot)
+	lp, lerr := disk.ResolveTaskRef(left, repoRoot)
+	rp, rerr := disk.ResolveTaskRef(right, repoRoot)
 	if lerr == nil && rerr == nil {
 		return sameFileish(lp, rp)
 	}
-	return NormalizeTaskRef(left) == NormalizeTaskRef(right)
+	return disk.NormalizeTaskRef(left) == disk.NormalizeTaskRef(right)
 }
 
 func sameFileish(a, b string) bool {
@@ -660,11 +539,11 @@ func sameFileish(a, b string) bool {
 // 必须是当前有效的引用；存储一个指向已消失目录的绝对路径，就是让那个
 // 坏指针在之后的每一轮里被重放。
 func CanonicalTaskRef(taskRef, repoRoot string) (string, error) {
-	norm := NormalizeTaskRef(taskRef)
+	norm := disk.NormalizeTaskRef(taskRef)
 	if norm == "" {
 		return "", fmt.Errorf("任务引用为空")
 	}
-	full, err := ResolveTaskRef(norm, repoRoot)
+	full, err := disk.ResolveTaskRef(norm, repoRoot)
 	if err != nil {
 		return "", err
 	}
@@ -685,7 +564,7 @@ func CanonicalTaskRef(taskRef, repoRoot string) (string, error) {
 //
 // rename 需要同时命名移动的两侧，而其中一侧必然已经不存在。
 func RelativeTaskRef(taskRef, repoRoot string) string {
-	norm := NormalizeTaskRef(taskRef)
+	norm := disk.NormalizeTaskRef(taskRef)
 	if norm == "" {
 		return ""
 	}
@@ -697,7 +576,7 @@ func RelativeTaskRef(taskRef, repoRoot string) string {
 	}
 	// `.specrune` 是指向外部的符号链接时，它的真实位置是第二个合理基准；
 	// 落在两个基准之外的引用一律拒绝，而不是存成绝对路径。
-	workflowReal := WorkflowDir(repoRoot)
+	workflowReal := disk.WorkflowDir(repoRoot)
 	if w, err := filepath.EvalSymlinks(workflowReal); err == nil {
 		workflowReal = w
 	}
@@ -709,7 +588,7 @@ func RelativeTaskRef(taskRef, repoRoot string) string {
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return ""
 	}
-	return filepath.ToSlash(filepath.Join(DirWorkflow, rel))
+	return filepath.ToSlash(filepath.Join(disk.DirWorkflow, rel))
 }
 
 // relWithin 求 path 相对 root 的 POSIX 相对路径，越界报错。
@@ -718,9 +597,9 @@ func RelativeTaskRef(taskRef, repoRoot string) string {
 // Eval」的顺序契约），差别只在返回形态：这里要的是**越界时的具体错误**，
 // 不只是布尔。
 func relWithin(path, root string) (string, error) {
-	resolved := resolveForContainment(path)
-	realRoot := resolveForContainment(root)
-	if !within(resolved, realRoot) {
+	resolved := disk.ResolveForContainment(path)
+	realRoot := disk.ResolveForContainment(root)
+	if !disk.Within(resolved, realRoot) {
 		return "", fmt.Errorf("路径逃出了仓库范围: %s", path)
 	}
 	rel, err := filepath.Rel(realRoot, resolved)
@@ -732,11 +611,11 @@ func relWithin(path, root string) (string, error) {
 
 // SessionPath 返回会话文件路径。
 func SessionPath(repoRoot, contextKey string) string {
-	return filepath.Join(SessionsDir(repoRoot), contextKey+".json")
+	return filepath.Join(disk.SessionsDir(repoRoot), contextKey+".json")
 }
 
 // readSessionCompat 读会话绑定，带旧键回退（10-31 键归一判例）：裸 uuid 键
-// miss 时回退查 dsh_session-<同名> ——SanitizeKey 剥 session- 前缀后，归一
+// miss 时回退查 dsh_session-<同名> ——disk.SanitizeKey 剥 session- 前缀后，归一
 // 前落盘的存量绑定（文件名带前缀）不迁移也能命中。回退只读：写路径一律写
 // 新键，旧文件在下次绑定时自然被新键取代。
 func readSessionCompat(repoRoot, contextKey string) map[string]any {
@@ -751,7 +630,7 @@ func readSessionCompat(repoRoot, contextKey string) map[string]any {
 
 // 取消、归档和重命名要处理磁盘上的原引用，包括暂时不可见的版本。
 func readSessionRaw(path string) map[string]any {
-	data, _ := ReadJSONMap(path)
+	data, _ := disk.ReadJSONMap(path)
 	return data
 }
 
@@ -787,7 +666,7 @@ func writeSessionRaw(path string, data map[string]any) bool {
 	}
 	// 会话文件也归宿主换行那一组：
 	// 内容是 `json.dumps(..., indent=2, ensure_ascii=False)` 再补一个换行。
-	return WriteTextHostNewline(path, string(raw)+"\n", 0o644) == nil
+	return disk.WriteTextHostNewline(path, string(raw)+"\n", 0o644) == nil
 }
 
 func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
@@ -801,7 +680,7 @@ func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
 		if before, _, ok := strings.Cut(contextKey, "_"); ok {
 			prefix = before
 		}
-		if knownPlatforms[prefix] {
+		if disk.KnownPlatforms[prefix] {
 			platformName = prefix
 		}
 	}
@@ -878,7 +757,7 @@ func hasExplicitIdentity(o ResolveOptions) bool {
 }
 
 var errNoSessionIdentity = fmt.Errorf("无法确定会话身份，无法绑定活跃任务。\n" +
-	"  会话身份来自：扩展侧显式传入 / " + EnvContextID + " / 平台原生会话环境变量。\n" +
+	"  会话身份来自：扩展侧显式传入 / " + disk.EnvContextID + " / 平台原生会话环境变量。\n" +
 	"  这里不做推断：没有身份就没有活跃任务——" +
 	"「会话目录里只有一个文件，那它就是活跃的」会产生跨窗口误认领。")
 
@@ -892,12 +771,12 @@ func ErrNoSessionIdentity() error { return errNoSessionIdentity }
 func ClearTaskFromSessions(repoRoot, taskRef string) int {
 	target, err := CanonicalTaskRef(taskRef, repoRoot)
 	if err != nil {
-		target = NormalizeTaskRef(taskRef)
+		target = disk.NormalizeTaskRef(taskRef)
 	}
 	if target == "" {
 		return 0
 	}
-	dir := SessionsDir(repoRoot)
+	dir := disk.SessionsDir(repoRoot)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
@@ -912,13 +791,13 @@ func ClearTaskFromSessions(repoRoot, taskRef string) int {
 		if ctx == nil {
 			continue
 		}
-		current := stringValue(ctx[keyCurrentTask])
+		current := disk.StringValue(ctx[keyCurrentTask])
 		if current == "" {
 			continue
 		}
 		currentRef, cerr := CanonicalTaskRef(current, repoRoot)
 		if cerr != nil {
-			currentRef = NormalizeTaskRef(current)
+			currentRef = disk.NormalizeTaskRef(current)
 		}
 		if currentRef != target {
 			continue
@@ -944,7 +823,7 @@ func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
 	if target == "" || replacement == "" {
 		return 0
 	}
-	dir := SessionsDir(repoRoot)
+	dir := disk.SessionsDir(repoRoot)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
@@ -964,7 +843,7 @@ func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
 		if ctx == nil {
 			continue
 		}
-		current := stringValue(ctx[keyCurrentTask])
+		current := disk.StringValue(ctx[keyCurrentTask])
 		if current == "" {
 			continue
 		}
@@ -998,7 +877,7 @@ func ResolveActiveTaskFull(repoRoot string, o ResolveOptions) ActiveTask {
 	if contextKey != "" {
 		ctx := readSessionCompat(repoRoot, contextKey)
 		if ctx != nil {
-			if a := activeFromRef(stringValue(ctx[keyCurrentTask]), repoRoot, SourceSession, contextKey); a != nil {
+			if a := activeFromRef(disk.StringValue(ctx[keyCurrentTask]), repoRoot, SourceSession, contextKey); a != nil {
 				a.StatusHint = taskStatusHint(*a, repoRoot)
 				return *a
 			}
@@ -1012,7 +891,7 @@ func activeFromRef(taskRef, repoRoot, sourceType, contextKey string) *ActiveTask
 	if taskRef == "" {
 		return nil
 	}
-	resolved, err := ResolveTaskRef(taskRef, repoRoot)
+	resolved, err := disk.ResolveTaskRef(taskRef, repoRoot)
 	stale := err != nil
 	if !stale {
 		if info, serr := os.Stat(resolved); serr != nil || !info.IsDir() {
@@ -1020,7 +899,7 @@ func activeFromRef(taskRef, repoRoot, sourceType, contextKey string) *ActiveTask
 		}
 	}
 	return &ActiveTask{
-		TaskRef:    NormalizeTaskRef(taskRef),
+		TaskRef:    disk.NormalizeTaskRef(taskRef),
 		Source:     sourceType,
 		ContextKey: contextKey,
 		Stale:      stale,
@@ -1036,7 +915,7 @@ func taskStatusHint(a ActiveTask, repoRoot string) string {
 	if a.Stale || a.TaskRef == "" {
 		return ""
 	}
-	abs, err := ResolveTaskRef(a.TaskRef, repoRoot)
+	abs, err := disk.ResolveTaskRef(a.TaskRef, repoRoot)
 	if err != nil {
 		return ""
 	}
@@ -1071,7 +950,7 @@ type ContextKeyParams struct {
 
 // ListSessions 列出所有会话文件，供看板展示。
 func ListSessions(repoRoot string) []map[string]any {
-	entries, err := os.ReadDir(SessionsDir(repoRoot))
+	entries, err := os.ReadDir(disk.SessionsDir(repoRoot))
 	if err != nil {
 		return nil
 	}
@@ -1081,12 +960,12 @@ func ListSessions(repoRoot string) []map[string]any {
 			continue
 		}
 		key := strings.TrimSuffix(e.Name(), ".json")
-		ctx := readSessionBinding(filepath.Join(SessionsDir(repoRoot), e.Name()))
+		ctx := readSessionBinding(filepath.Join(disk.SessionsDir(repoRoot), e.Name()))
 		out = append(out, map[string]any{
 			"contextKey": key,
-			"platform":   stringValue(ctx[keyPlatform]),
-			"taskRef":    NormalizeTaskRef(stringValue(ctx[keyCurrentTask])),
-			"lastSeenAt": stringValue(ctx[keyLastSeenAt]),
+			"platform":   disk.StringValue(ctx[keyPlatform]),
+			"taskRef":    disk.NormalizeTaskRef(disk.StringValue(ctx[keyCurrentTask])),
+			"lastSeenAt": disk.StringValue(ctx[keyLastSeenAt]),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -1098,4 +977,92 @@ func ListSessions(repoRoot string) []map[string]any {
 // utcNow 返回秒精度 UTC 时间戳，格式与上游一致。
 func utcNow() string {
 	return time.Now().UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
+}
+
+// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（req:codex-host#codex-session-injection）。
+func ResolveSession(explicitContextKey string) (platform, contextKey string, err error) {
+	return ResolveSessionFor(ResolveOptions{ContextKeyOverride: explicitContextKey})
+}
+
+// ResolveSessionFor 在检查环境身份后允许无环境身份的 CLI 查询既有 shell 票据。
+// 显式参数及 SPECRUNE_CONTEXT_ID 优先；仅无显式覆盖时检查原生身份冲突。
+// 冲突必须在票据查找（可能清理过期文件）之前返回。
+// Hook / 插件显式载荷使用 ResolveContextKeyFull，不经过此 CLI 边界。
+func ResolveSessionFor(o ResolveOptions) (platform, contextKey string, err error) {
+	if disk.SanitizeKey(o.ContextKeyOverride) == "" && strings.TrimSpace(o.env()(disk.EnvContextID)) == "" {
+		if err := checkSessionEnvironment(o.env()); err != nil {
+			return "", "", err
+		}
+	}
+	o.AllowEnvironmentContext = true
+	contextKey = ResolveContextKeyFull(o)
+	if p := platformFromContextKey(contextKey); p != "" {
+		return p, contextKey, nil
+	}
+	return disk.DetectPlatform(), contextKey, nil
+}
+
+// checkSessionEnvironment 比较规范化后的最终键，而不是变量值或平台目录。
+// 同一个变量可能有多个平台映射（例如 Factory 的别名）；沿用其首个映射，
+// 同平台别名变量则分别检查，避免旧顺序静默隐藏冲突。
+func checkSessionEnvironment(env func(string) string) error {
+	keys := make(map[string]bool)
+	seen := make(map[string]bool)
+	platformKinds := make(map[string]string)
+	var sources []string
+	add := func(name, key string) {
+		keys[key] = true
+		sources = append(sources, name+"="+key)
+	}
+	for _, group := range []struct {
+		table disk.EnvKeyTable
+		kind  string
+	}{
+		{disk.EnvSessionKeys, "session"},
+		{disk.EnvConversationKeys, "conversation"},
+		{disk.EnvTranscriptKeys, "transcript"},
+	} {
+		for _, entry := range group.table {
+			platform := entry.Platform
+			if alias, ok := disk.ContextKeyPlatformAliases[platform]; ok {
+				platform = alias
+			}
+			// 同宿主保留 session > conversation > transcript 的降级语义。
+			if kind := platformKinds[platform]; kind != "" && kind != group.kind {
+				continue
+			}
+			for _, name := range entry.Keys {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				if v := strings.TrimSpace(env(name)); v != "" {
+					platformKinds[platform] = group.kind
+					add(name, disk.ContextKeyFor(entry.Platform, group.kind, v))
+				}
+			}
+		}
+	}
+	if len(keys) > 1 {
+		return fmt.Errorf("会话身份冲突：%s。请清理继承的会话环境变量，或显式传入 --context-key <key>", strings.Join(sources, ", "))
+	}
+	return nil
+}
+
+// platformFromContextKey 从上下文键的 `<platform>_` 前缀反推平台。
+//
+// 这是上游 `_context_metadata` 的兜底：钩子没报平台时，键前缀是唯一的
+// 线索；不这么做的话会话文件里的 platform 会退化成 "session"。
+func platformFromContextKey(contextKey string) string {
+	if contextKey == "" {
+		return ""
+	}
+	prefix := contextKey
+	if before, _, ok := strings.Cut(contextKey, "_"); ok {
+		prefix = before
+	}
+	if disk.KnownPlatforms[prefix] {
+		return prefix
+	}
+	return ""
 }

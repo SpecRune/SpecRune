@@ -1,6 +1,10 @@
 package specrune
 
-import "testing"
+import (
+	"testing"
+
+	"specrune/internal/config"
+)
 
 func TestAnalyzeSpecVerificationCountsAssertPointersAndMissingBlocks(t *testing.T) {
 	root := t.TempDir()
@@ -20,7 +24,7 @@ func TestAnalyzeSpecVerificationCountsAssertPointersAndMissingBlocks(t *testing.
 func TestSpecCheckStrictConfig(t *testing.T) {
 	root := t.TempDir()
 	writeImpactTestFile(t, root, ".specrune/config.yaml", "spec_check:\n  strict: true\n")
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}

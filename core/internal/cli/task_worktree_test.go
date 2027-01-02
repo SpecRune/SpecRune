@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 func runGitCLI(t *testing.T, dir string, args ...string) {
@@ -46,17 +46,17 @@ func linkedWorktreeApp(t *testing.T) (app *App, wtRoot, taskRef string) {
 	wtRoot = filepath.Join(t.TempDir(), "wt")
 	runGitCLI(t, main, "worktree", "add", "-q", wtRoot)
 
-	workflowDir := filepath.Join(wtRoot, specrune.DirWorkflow)
+	workflowDir := filepath.Join(wtRoot, disk.DirWorkflow)
 	taskRef = "10-09-wt"
 	taskDir := filepath.Join(workflowDir, "tasks", taskRef)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workflowDir, specrune.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workflowDir, disk.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"id":"10-09-wt","name":"10-09-wt","title":"wt","description":"d","status":"planning","creator":"tester","assignee":"tester","createdAt":"2026-10-09","branch":null,"worktree_path":null,"decompose_reason":"测试夹具：单点改动，不拆分","notes":"","meta":{}}`
-	if err := os.WriteFile(filepath.Join(taskDir, specrune.FileTaskJSON), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +88,7 @@ func TestTaskStartRecordsWorktreeInLinkedCheckout(t *testing.T) {
 		t.Errorf("start 输出缺 worktree 反馈行:\n%s", got.stdout)
 	}
 
-	data, err := specrune.ReadJSONMap(filepath.Join(wtRoot, specrune.DirWorkflow, "tasks", ref, specrune.FileTaskJSON))
+	data, err := disk.ReadJSONMap(filepath.Join(wtRoot, disk.DirWorkflow, "tasks", ref, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}

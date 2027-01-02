@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func TestResearchNavigationCoversRootAndNestedWithoutBodies(t *testing.T) {
@@ -85,7 +87,7 @@ func TestResearchNavigationDanglingRootIsUnavailable(t *testing.T) {
 	if len(missing.Warnings) != 0 || len(missing.Dropped) != 0 || !strings.Contains(missing.Block, "No specification files") {
 		t.Fatalf("a genuinely absent spec root should be an ordinary empty map: warnings=%v dropped=%v block=%s", missing.Warnings, missing.Dropped, missing.Block)
 	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "missing-directory"), SpecDir(root, "")); err != nil {
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing-directory"), disk.SpecDir(root, "")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	res := compileFor(t, root, task, "research")
@@ -101,10 +103,10 @@ func TestResearchNavigationExternalWorkflowRoot(t *testing.T) {
 	root, task := compileFixture(t, "navigation-external")
 	writeSpecFile(t, root, ".specrune/spec/deep/topic.md", "# External workflow title\nbody\n")
 	storage := filepath.Join(t.TempDir(), "workflow")
-	if err := os.Rename(WorkflowDir(root), storage); err != nil {
+	if err := os.Rename(disk.WorkflowDir(root), storage); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(storage, WorkflowDir(root)); err != nil {
+	if err := os.Symlink(storage, disk.WorkflowDir(root)); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	res := compileFor(t, root, task, "research")
@@ -120,10 +122,10 @@ func TestResearchNavigationDirectoryEscapeAndCycle(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "secret.md"), []byte("# OUTSIDE_DIRECTORY_SECRET\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(SpecDir(root, ""), "escape")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(disk.SpecDir(root, ""), "escape")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := os.Symlink(SpecDir(root, ""), filepath.Join(SpecDir(root, ""), "cycle")); err != nil {
+	if err := os.Symlink(disk.SpecDir(root, ""), filepath.Join(disk.SpecDir(root, ""), "cycle")); err != nil {
 		t.Fatal(err)
 	}
 	res := compileFor(t, root, task, "research")
@@ -136,7 +138,7 @@ func TestResearchNavigationMissingTitleAndUnreadableEntry(t *testing.T) {
 	root, task := compileFixture(t, "navigation-unreadable")
 	writeSpecFile(t, root, ".specrune/spec/no-title.md", "ordinary body without title\n")
 	writeSpecFile(t, root, ".specrune/spec/unreadable.md", "# Hidden\n")
-	path := filepath.Join(SpecDir(root, ""), "unreadable.md")
+	path := filepath.Join(disk.SpecDir(root, ""), "unreadable.md")
 	if err := os.Chmod(path, 0); err != nil {
 		t.Skipf("cannot restrict file: %v", err)
 	}

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 	"specrune/internal/specrune"
 )
@@ -129,15 +131,15 @@ var (
 )
 
 func autoUpdateStatePath(repoRoot string) string {
-	return filepath.Join(specrune.SpecruneDir(repoRoot), autoUpdateStateName)
+	return filepath.Join(disk.SpecruneDir(repoRoot), autoUpdateStateName)
 }
 
 func autoUpdateLockPath(repoRoot string) string {
-	return filepath.Join(specrune.SpecruneDir(repoRoot), autoUpdateLockName)
+	return filepath.Join(disk.SpecruneDir(repoRoot), autoUpdateLockName)
 }
 
 func autoUpdateLogPath(repoRoot string) string {
-	return filepath.Join(specrune.SpecruneDir(repoRoot), autoUpdateLogName)
+	return filepath.Join(disk.SpecruneDir(repoRoot), autoUpdateLogName)
 }
 
 // 开发占位符（*-dev / unknown / 空串）既证明不了「新」也证明不了「旧」，一律
@@ -164,7 +166,7 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 	if specrune.IsPlaceholderVersion(cliVersion) {
 		return
 	}
-	if specrune.ProjectDisabled(repoRoot) {
+	if config.ProjectDisabled(repoRoot) {
 		return
 	}
 
@@ -243,7 +245,7 @@ func autoUpdateRecordedNewer(state autoUpdateState, cliVersion string) bool {
 
 // autoUpdateEnabled 读 `auto_update.enabled`，缺省 true；配置损坏也按 true 处理。
 func autoUpdateEnabled(repoRoot string) bool {
-	cfg, err := specrune.LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil || cfg == nil {
 		return true
 	}
@@ -255,7 +257,7 @@ func autoUpdateEnabled(repoRoot string) bool {
 	if !ok {
 		return true
 	}
-	return specrune.IsTrueConfigValue(value)
+	return config.IsTrueConfigValue(value)
 }
 
 // 只读 `.specrune/.state/plugins/*.json`；读不懂或没有 version 的文件跳过。
@@ -277,7 +279,7 @@ func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCa
 // 名单外的 adapter 也返回（pkg 为空），调用方据此跳过并在日志里点名，而不是静默丢弃。
 // 排序让状态文件在同样输入下逐字节稳定。
 func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
-	dir := filepath.Join(specrune.SpecruneDir(repoRoot), "plugins")
+	dir := filepath.Join(disk.SpecruneDir(repoRoot), "plugins")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -585,7 +587,7 @@ func writeAutoUpdateState(repoRoot string, state autoUpdateState) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return specrune.WriteFileAtomic(autoUpdateStatePath(repoRoot), raw, 0o644)
+	return disk.WriteFileAtomic(autoUpdateStatePath(repoRoot), raw, 0o644)
 }
 
 var errAutoUpdateLockBusy = errors.New("auto-update lock held by another process")

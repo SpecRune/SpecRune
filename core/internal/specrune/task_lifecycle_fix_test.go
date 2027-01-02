@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 2026-10-11 任务生命周期审计的回归。
@@ -21,10 +23,10 @@ import (
 func auditRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o700); err != nil {
 		t.Fatalf("建 .specrune 失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, "workflow.md"),
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, "workflow.md"),
 		[]byte(breadcrumbWorkflowMD), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}
@@ -52,8 +54,8 @@ func auditTask(t *testing.T, root, slug string) (ref, name, dir string) {
 // 于是一次被篡改/陈旧的指针就能让它在 tasks 树之外（乃至仓库外）写 task.json。
 func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 	cases := []struct{ name, ref string }{
-		{"逃出 tasks 树", DirWorkflow + "/" + DirTasks + "/../../outside"},
-		{"逃出仓库", DirWorkflow + "/" + DirTasks + "/../../../outside-repo"},
+		{"逃出 tasks 树", disk.DirWorkflow + "/" + disk.DirTasks + "/../../outside"},
+		{"逃出仓库", disk.DirWorkflow + "/" + disk.DirTasks + "/../../../outside-repo"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,7 +73,7 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.RemoveAll(escapedDir) })
-			decoy := filepath.Join(escapedDir, FileTaskJSON)
+			decoy := filepath.Join(escapedDir, disk.FileTaskJSON)
 			original := []byte(`{"name":"victim","status":"planning"}`)
 			if err := os.WriteFile(decoy, original, 0o600); err != nil {
 				t.Fatal(err)
@@ -88,7 +90,7 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 				t.Errorf("越界 finish 改写了仓库外的 %s: %s", decoy, got)
 			}
 			ctx := readSessionRaw(SessionPath(root, key))
-			if got := stringValue(ctx[keyCurrentTask]); got != tc.ref {
+			if got := disk.StringValue(ctx[keyCurrentTask]); got != tc.ref {
 				t.Errorf("失败的 finish 改动了会话指针: %q -> %q", tc.ref, got)
 			}
 		})
@@ -100,7 +102,7 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 func TestFinishStalePointerKeepsItsMessage(t *testing.T) {
 	root := auditRepo(t)
 	const key = "ws-stale"
-	ref := DirWorkflow + "/" + DirTasks + "/10-01-gone"
+	ref := disk.DirWorkflow + "/" + disk.DirTasks + "/10-01-gone"
 	writeSessionRaw(SessionPath(root, key), map[string]any{keyCurrentTask: ref})
 
 	_, err := FinishTask(root, key, false)
@@ -175,12 +177,12 @@ func TestArchiveKeepsChildParentThatPointsElsewhere(t *testing.T) {
 	// add-subtask 留下的状态）。
 	child := readTaskJSONOrFail(t, cDir)
 	child["parent"] = bName
-	if err := WriteTaskJSON(filepath.Join(cDir, FileTaskJSON), child); err != nil {
+	if err := WriteTaskJSON(filepath.Join(cDir, disk.FileTaskJSON), child); err != nil {
 		t.Fatal(err)
 	}
 	aData := readTaskJSONOrFail(t, aDir)
 	aData["children"] = []any{filepath.Base(cDir)}
-	if err := WriteTaskJSON(filepath.Join(aDir, FileTaskJSON), aData); err != nil {
+	if err := WriteTaskJSON(filepath.Join(aDir, disk.FileTaskJSON), aData); err != nil {
 		t.Fatal(err)
 	}
 
@@ -269,7 +271,7 @@ func TestArchiveWarnsWhenRecordedBranchIsGone(t *testing.T) {
 	ref, _, dir := auditTask(t, root, "bw")
 	data := readTaskJSONOrFail(t, dir)
 	data["branch"] = "feature/already-deleted"
-	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 

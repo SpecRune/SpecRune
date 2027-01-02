@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 	"specrune/internal/tracker"
 )
 
@@ -211,13 +211,13 @@ func credentialHost(cfg *tracker.Config) (string, error) {
 }
 
 func remoteCredentialHost(root string) string {
-	name, err := specrune.DefaultRemoteName(root)
+	name, err := disk.DefaultRemoteName(root)
 	if err != nil {
 		return ""
 	}
 	// 原始 URL：`git remote get-url` 会把公司镜像的 insteadOf 改写带进来，
 	// 拿改写后的 host 比会把「同源」判成「外发」。
-	raw, err := specrune.GitRemoteURL(root, name)
+	raw, err := disk.GitRemoteURL(root, name)
 	if err != nil {
 		return ""
 	}

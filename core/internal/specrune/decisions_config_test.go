@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 func TestDecisionsSettingsDefaults(t *testing.T) {
-	var nilConfig *UserConfig
-	for name, cfg := range map[string]*UserConfig{
+	var nilConfig *config.UserConfig
+	for name, cfg := range map[string]*config.UserConfig{
 		"nil":    nilConfig,
 		"empty":  {Raw: map[string]any{}},
 		"absent": {Raw: map[string]any{"other": map[string]any{"x": true}}},
@@ -25,7 +27,7 @@ func TestDecisionsSettingsDefaults(t *testing.T) {
 			if got.Enabled {
 				t.Fatal("enabled should default to false")
 			}
-			if got.Model != DefaultDecisionsModel || got.BaseURL != DefaultDecisionsBaseURL || got.APIKey != "" || got.APIKeyRequired != DefaultDecisionsAPIKeyRequired || got.TimeoutMS != DefaultDecisionsTimeoutMS || got.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
+			if got.Model != config.DefaultDecisionsModel || got.BaseURL != config.DefaultDecisionsBaseURL || got.APIKey != "" || got.APIKeyRequired != config.DefaultDecisionsAPIKeyRequired || got.TimeoutMS != config.DefaultDecisionsTimeoutMS || got.RequestRouteThreshold != config.DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != config.DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != config.DefaultDecisionsSpecConflictThreshold {
 				t.Fatalf("unexpected defaults: %+v", got)
 			}
 		})
@@ -33,7 +35,7 @@ func TestDecisionsSettingsDefaults(t *testing.T) {
 }
 
 func TestDecisionsSettingsExplicit(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 
 			"enabled":          true,
@@ -55,20 +57,20 @@ func TestDecisionsSettingsExplicit(t *testing.T) {
 }
 
 func TestDecisionsSettingsEnabledOnlyUsesDefaults(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{"enabled": true},
 	}}
 	got, err := cfg.DecisionsSettings()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.Model != DefaultDecisionsModel || got.BaseURL != DefaultDecisionsBaseURL || got.APIKey != "" || got.APIKeyRequired != DefaultDecisionsAPIKeyRequired || got.TimeoutMS != DefaultDecisionsTimeoutMS || got.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
+	if got.Model != config.DefaultDecisionsModel || got.BaseURL != config.DefaultDecisionsBaseURL || got.APIKey != "" || got.APIKeyRequired != config.DefaultDecisionsAPIKeyRequired || got.TimeoutMS != config.DefaultDecisionsTimeoutMS || got.RequestRouteThreshold != config.DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != config.DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != config.DefaultDecisionsSpecConflictThreshold {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
 }
 
 func TestDecisionsSettingsReadsAPIKeyFromConfig(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled": true,
 			"api_key": "  global-test-key  ",
@@ -84,7 +86,7 @@ func TestDecisionsSettingsReadsAPIKeyFromConfig(t *testing.T) {
 }
 
 func TestDecisionsSettingsRejectsNonStringAPIKeyWithoutLeakingValue(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled": true,
 			"api_key": map[string]any{"value": "secret-api-key-value"},
@@ -109,7 +111,7 @@ func TestDecisionsSettingsModelIDs(t *testing.T) {
 		"typesafe/jev-1.14.0",
 		"my-gateway.internal/jev-2.0.1",
 	} {
-		cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{
+		cfg := &config.UserConfig{Raw: map[string]any{"decisions": map[string]any{
 			"enabled": true, "model": model,
 		}}}
 		got, err := cfg.DecisionsSettings()
@@ -137,7 +139,7 @@ func TestDecisionsSettingsBaseURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{
+			cfg := &config.UserConfig{Raw: map[string]any{"decisions": map[string]any{
 				"enabled": true, "base_url": tc.raw,
 			}}}
 			got, err := cfg.DecisionsSettings()
@@ -152,11 +154,11 @@ func TestDecisionsSettingsBaseURL(t *testing.T) {
 }
 
 func TestDecisionsSettingsYAMLDecimalIsAccepted(t *testing.T) {
-	tree, err := ParseYAMLSubset("decisions:\n  enabled: true\n  thresholds:\n    request_route: 0.80\n    review_risk: 0.75\n    spec_conflict: 0.85\n")
+	tree, err := config.ParseYAMLSubset("decisions:\n  enabled: true\n  thresholds:\n    request_route: 0.80\n    review_risk: 0.75\n    spec_conflict: 0.85\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := (&UserConfig{Raw: tree}).DecisionsSettings()
+	got, err := (&config.UserConfig{Raw: tree}).DecisionsSettings()
 	if err != nil {
 		t.Fatalf("0.80 should be accepted as a number: %v", err)
 	}
@@ -166,7 +168,7 @@ func TestDecisionsSettingsYAMLDecimalIsAccepted(t *testing.T) {
 }
 
 func TestDecisionsSettingsNewThresholdsDefaultIndependently(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"request_route": 0.55},
@@ -176,10 +178,10 @@ func TestDecisionsSettingsNewThresholdsDefaultIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RequestRouteThreshold != 0.55 || got.ReviewRiskThreshold != DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
+	if got.RequestRouteThreshold != 0.55 || got.ReviewRiskThreshold != config.DefaultDecisionsReviewRiskThreshold || got.SpecConflictThreshold != config.DefaultDecisionsSpecConflictThreshold {
 		t.Fatalf("thresholds = %+v", got)
 	}
-	cfg = &UserConfig{Raw: map[string]any{
+	cfg = &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"review_risk": 0.66},
@@ -189,7 +191,7 @@ func TestDecisionsSettingsNewThresholdsDefaultIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != 0.66 || got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
+	if got.RequestRouteThreshold != config.DefaultDecisionsRequestRouteThreshold || got.ReviewRiskThreshold != 0.66 || got.SpecConflictThreshold != config.DefaultDecisionsSpecConflictThreshold {
 		t.Fatalf("thresholds = %+v", got)
 	}
 }
@@ -243,7 +245,7 @@ func TestDecisionsSettingsInvalid(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (&UserConfig{Raw: tc.raw}).DecisionsSettings()
+			_, err := (&config.UserConfig{Raw: tc.raw}).DecisionsSettings()
 			if err == nil {
 				t.Fatal("want error")
 			}
@@ -258,7 +260,7 @@ func TestDecisionsSettingsInvalid(t *testing.T) {
 }
 
 func TestDecisionsSettingsDisabledIgnoresInvalidRest(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled": false, "model": "jev-latest", "base_url": "not a url", "timeout_ms": -1,
 			"api_key": map[string]any{"value": "ignored"}, "api_key_required": "no",
@@ -277,7 +279,7 @@ func TestDecisionsSettingsDisabledIgnoresInvalidRest(t *testing.T) {
 func TestDecisionsSettingsAcceptBoundaryNumbers(t *testing.T) {
 	for _, key := range []string{"request_route", "review_risk", "spec_conflict"} {
 		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
-			cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{
+			cfg := &config.UserConfig{Raw: map[string]any{"decisions": map[string]any{
 				"enabled": true, "thresholds": map[string]any{key: raw},
 			}}}
 			if _, err := cfg.DecisionsSettings(); err != nil {
@@ -286,7 +288,7 @@ func TestDecisionsSettingsAcceptBoundaryNumbers(t *testing.T) {
 		}
 	}
 	for _, raw := range []any{100, 30000, int64(100), float64(30000)} {
-		cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{
+		cfg := &config.UserConfig{Raw: map[string]any{"decisions": map[string]any{
 			"enabled": true, "timeout_ms": raw,
 		}}}
 		if _, err := cfg.DecisionsSettings(); err != nil {
@@ -310,8 +312,8 @@ func TestDecisionsSettingsRejectsUnknownKeysOnlyWhenEnabled(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := (&UserConfig{Raw: tc.raw}).DecisionsSettings()
-			cfgErr, ok := errors.AsType[*DecisionsConfigError](err)
+			_, err := (&config.UserConfig{Raw: tc.raw}).DecisionsSettings()
+			cfgErr, ok := errors.AsType[*config.DecisionsConfigError](err)
 			if !ok {
 				t.Fatalf("want *DecisionsConfigError, got %T: %v", err, err)
 			}
@@ -327,7 +329,7 @@ func TestDecisionsSettingsRejectsUnknownKeysOnlyWhenEnabled(t *testing.T) {
 		})
 	}
 	// 未启用时不解析其余字段：未知键与不合法的值都不报错。
-	cfg := &UserConfig{Raw: map[string]any{"decisions": map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{"decisions": map[string]any{
 		"enabled": false, "api_keys": secret, "thresholds": map[string]any{"review_risks": "bad"},
 	}}}
 	got, err := cfg.DecisionsSettings()
@@ -337,11 +339,11 @@ func TestDecisionsSettingsRejectsUnknownKeysOnlyWhenEnabled(t *testing.T) {
 }
 
 func TestDecisionsConfigDiagnosisNamesWithoutValues(t *testing.T) {
-	cfgErr := &DecisionsConfigError{Field: "thresholds.review_risks", Problem: "不是支持的阈值项"}
-	if got := DecisionsConfigDiagnosis(fmt.Errorf("wrap: %w", cfgErr)); got != "decisions.thresholds.review_risks 无效：不是支持的阈值项" {
+	cfgErr := &config.DecisionsConfigError{Field: "thresholds.review_risks", Problem: "不是支持的阈值项"}
+	if got := config.DecisionsConfigDiagnosis(fmt.Errorf("wrap: %w", cfgErr)); got != "decisions.thresholds.review_risks 无效：不是支持的阈值项" {
 		t.Fatalf("config error diagnosis = %q", got)
 	}
-	if got := (&DecisionsConfigError{Field: decisionsConfigKey, Problem: "必须是映射"}).Error(); got != "decisions 无效：必须是映射" {
+	if got := (&config.DecisionsConfigError{Field: config.DecisionsConfigKey, Problem: "必须是映射"}).Error(); got != "decisions 无效：必须是映射" {
 		t.Fatalf("block-level error = %q", got)
 	}
 
@@ -360,11 +362,11 @@ func TestDecisionsConfigDiagnosisNamesWithoutValues(t *testing.T) {
 			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := LoadUserConfig()
+			_, err := config.LoadUserConfig()
 			if err == nil {
 				t.Fatal("want parse error")
 			}
-			diag := DecisionsConfigDiagnosis(err)
+			diag := config.DecisionsConfigDiagnosis(err)
 			if strings.Contains(diag, "sk-live-secret-value") {
 				t.Fatalf("diagnosis echoes a config value: %q", diag)
 			}

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 附录正文不进块，块尾换成一行指针；账本随快照落盘。
@@ -92,7 +94,7 @@ func TestAppendixNotInjectedBodyGetsPointer(t *testing.T) {
 func TestAppendixSkippedForArtifact(t *testing.T) {
 	root, taskDir := compileFixture(t, "artifact")
 	const marker = "ARTIFACT-APPENDIX-7731"
-	if err := os.WriteFile(filepath.Join(TasksDir(root), taskDir, FilePRD),
+	if err := os.WriteFile(filepath.Join(disk.TasksDir(root), taskDir, disk.FilePRD),
 		[]byte("# PRD\n\n需求\n\n## 附录\n\n"+marker+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestAppendixSkippedForArtifact(t *testing.T) {
 	if strings.Contains(res.Block, "appendix omitted") {
 		t.Fatalf("任务产物不该产生附录指针：\n%s", res.Block)
 	}
-	entry := entryFor(t, res, ".specrune/tasks/"+taskDir+"/"+FilePRD)
+	entry := entryFor(t, res, ".specrune/tasks/"+taskDir+"/"+disk.FilePRD)
 	if entry == nil {
 		t.Fatalf("产物条目缺失：%+v", res.Entries)
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // 仅供短期回执使用。零值表示无可核对的任务。
@@ -136,7 +138,7 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 	if !validTaskReference(ref) {
 		return workflowTask{}, ""
 	}
-	if parent, err := os.Lstat(TasksDir(root)); err != nil || !parent.IsDir() {
+	if parent, err := os.Lstat(disk.TasksDir(root)); err != nil || !parent.IsDir() {
 		return workflowTask{}, ""
 	}
 	dir := filepath.Join(root, filepath.FromSlash(ref))
@@ -145,7 +147,7 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 		return workflowTask{}, ""
 	}
 	name := workflowEntry(dir, info)
-	actual := DirWorkflow + "/" + DirTasks + "/" + name
+	actual := disk.DirWorkflow + "/" + disk.DirTasks + "/" + name
 	current, err := os.Lstat(dir)
 	if !validTaskReference(actual) || err != nil || !os.SameFile(current, info) {
 		return workflowTask{}, ""
@@ -154,7 +156,7 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 	if id == "" {
 		return workflowTask{}, ""
 	}
-	hash := HashValue(id)
+	hash := disk.HashValue(id)
 	task := workflowTask{ref: actual, id: hash, instance: hash}
 	// 取消、归档可能经由 /var 等别名进入，与窗口读者使用同一真实根。
 	resolved, err := filepath.EvalSymlinks(root)
@@ -162,7 +164,7 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 		return workflowTask{}, ""
 	}
 	// 从同一份 task.json 取状态和实例号，避免跨越原地覆盖拼出错误的绑定。
-	body, err := workflowBytes(filepath.Join(resolved, filepath.FromSlash(actual), FileTaskJSON))
+	body, err := workflowBytes(filepath.Join(resolved, filepath.FromSlash(actual), disk.FileTaskJSON))
 	var data map[string]any
 	if err != nil || json.Unmarshal(body, &data) != nil {
 		return workflowTask{}, ""
@@ -172,9 +174,9 @@ func workflowTarget(root, ref string) (workflowTask, string) {
 		if !receiptID.MatchString(instance) {
 			return workflowTask{}, ""
 		}
-		task.instance = HashValue(hash + "/" + instance)
+		task.instance = disk.HashValue(hash + "/" + instance)
 	}
-	return task, stringValue(data["status"])
+	return task, disk.StringValue(data["status"])
 }
 
 // 只继承同一会话仍然有效的绑定，读取前与观察路径一样核对物理根目录。
@@ -200,9 +202,9 @@ func workflowStartBinding(root, key, ref string, ctx map[string]any) workflowObs
 		(target.instance == target.id || loadErr == nil && s.Generations[target.instance] != "") {
 		target.binding = previous.binding
 	} else {
-		target.binding = HashValue(rand.Text())
+		target.binding = disk.HashValue(rand.Text())
 	}
-	ctx[keyContextHash] = HashValue(key)
+	ctx[keyContextHash] = disk.HashValue(key)
 	ctx[keyWorkflowTaskHash] = target.id
 	ctx[keyWorkflowBinding] = target.binding
 	if loadErr != nil {
@@ -213,7 +215,7 @@ func workflowStartBinding(root, key, ref string, ctx map[string]any) workflowObs
 
 func workflowHost(key string) string {
 	host := platformFromContextKey(key)
-	if host == "" || key == host || SanitizeKey(key) != key || strings.HasPrefix(key, "pi_process_") {
+	if host == "" || key == host || disk.SanitizeKey(key) != key || strings.HasPrefix(key, "pi_process_") {
 		return ""
 	}
 	return host
@@ -228,7 +230,7 @@ func workflowFileVersion(path string) string {
 	if id == "" {
 		return ""
 	}
-	return HashValue(id + "/" + info.ModTime().UTC().Format(time.RFC3339Nano))
+	return disk.HashValue(id + "/" + info.ModTime().UTC().Format(time.RFC3339Nano))
 }
 
 // 同一任务捡回后可以再次取消。即使状态又是 canceled，也只能投递本次写入。
@@ -237,7 +239,7 @@ func (task workflowTask) stillCanceled(root string) bool {
 	if current.instance != task.instance || current.ref != task.ref || task.cancelVersion == "" {
 		return false
 	}
-	path := filepath.Join(root, filepath.FromSlash(task.ref), FileTaskJSON)
+	path := filepath.Join(root, filepath.FromSlash(task.ref), disk.FileTaskJSON)
 	return IsUnboundStatus(status) && workflowFileVersion(path) == task.cancelVersion
 }
 
@@ -259,7 +261,7 @@ func readWorkflowPointer(path, key string) (map[string]any, error) {
 		return nil, errWorkflow
 	}
 	owner, ok := binding[keyContextHash]
-	if ok && owner != HashValue(key) || !ok && workflowEntry(path, nil) == "" {
+	if ok && owner != disk.HashValue(key) || !ok && workflowEntry(path, nil) == "" {
 		return nil, errWorkflow
 	}
 	return binding, nil

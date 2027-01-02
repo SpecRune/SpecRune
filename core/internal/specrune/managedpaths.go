@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -22,7 +23,7 @@ import (
 // `.agents` 是共享技能根：它可能早于本工具就存在（用户自己的技能），
 // 所以它只作为「受管根、不可删」登记，删的永远是清单里记过的具体文件。
 func AllManagedDirs() []string {
-	return []string{DirWorkflow, agentsSharedDir}
+	return []string{disk.DirWorkflow, agentsSharedDir}
 }
 
 // agentsSharedDir 是共享技能的根目录。
@@ -48,13 +49,13 @@ func UpdateTemplateSet(cwd string) map[string]string {
 	out := map[string]string{}
 
 	// config.yaml 走「模板 + 用户段落」：整份覆盖会丢掉 monorepo 包声明。
-	out[DirWorkflow+"/"+FileConfig] =
+	out[disk.DirWorkflow+"/"+disk.FileConfig] =
 		PreserveExistingConfigSections(cwd, DefaultConfigYAML())
-	out[DirWorkflow+"/.gitignore"] = DefaultGitignore()
+	out[disk.DirWorkflow+"/.gitignore"] = DefaultGitignore()
 	// workflow.md 由运行时解析（其中的 [workflow-state:*] 块被上下文编译读取），
 	// 所以只能整份更新：按标签块做局部合并会留下一个路由标记与正文不配套的
 	// 半新半旧文件，而那种文件解析出来的结果是错的。
-	out[DirWorkflow+"/"+FileWorkflowMD] = DefaultWorkflowMD()
+	out[disk.DirWorkflow+"/"+disk.FileWorkflowMD] = DefaultWorkflowMD()
 
 	// 核心共享资产：技能只在项目 scope 的清单存在时才纳入 update。
 	//

@@ -4,7 +4,7 @@ package cli
 //
 // 缘起：pi 扩展的 tool_call 钩子曾只拦 bash 工具（Windows 上 pi 的 shell
 // 工具叫 powershell，整条注入链路断死），且注入变量名与 Go CLI 权威读取名
-// （specrune.EnvContextID）不一致，即便注入成功 CLI 也读不到。两条断裂叠加，
+// （disk.EnvContextID）不一致，即便注入成功 CLI 也读不到。两条断裂叠加，
 // Windows 上 task start/finish 全部降级、会话指针建立不起来。
 //
 // 改名后权威名是 SPECRUNE_CONTEXT_ID，读取与注入两侧都只用它——硬切，无兼容层

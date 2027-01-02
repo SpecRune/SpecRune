@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 type specFixConfig struct {
@@ -30,10 +33,10 @@ type specFixConfig struct {
 
 // loadSpecFixConfig 从 config.yaml 读自愈开关，风格与 SessionAutoCommit 一致。
 func loadSpecFixConfig(repoRoot string) *specFixConfig {
-	cfg, _ := LoadConfig(repoRoot)
+	cfg, _ := config.LoadConfig(repoRoot)
 	auto := true
-	if v, ok := cfg.lookup("spec_check", "auto_commit"); ok {
-		auto = IsTrueConfigValue(v)
+	if v, ok := cfg.Lookup("spec_check", "auto_commit"); ok {
+		auto = config.IsTrueConfigValue(v)
 	}
 	return &specFixConfig{AutoCommit: auto}
 }
@@ -87,7 +90,7 @@ func (r *FixReport) SkippedCount() int {
 // 体量成正比，2 秒会把「仓库大了」变成「功能随机失灵」（ProbeTimeout 的既有注释）。
 func gitLastCommit(repoRoot, rel string) (hash, when string, ok bool) {
 	rel = filepath.ToSlash(rel)
-	code, out, _, err := RunGitFull([]string{"log", "-1", "--format=%h %cI", "--", rel}, repoRoot, ProbeTimeout)
+	code, out, _, err := disk.RunGitFull([]string{"log", "-1", "--format=%h %cI", "--", rel}, repoRoot, disk.ProbeTimeout)
 	if err != nil || code != 0 {
 		return "", "", false
 	}
@@ -106,13 +109,13 @@ func gitLastCommit(repoRoot, rel string) (hash, when string, ok bool) {
 // 调用方降级为只报告，不猜。
 func gitRenameTarget(repoRoot, rel string) string {
 	rel = filepath.ToSlash(rel)
-	code, out, _, err := RunGitFull([]string{
+	code, out, _, err := disk.RunGitFull([]string{
 		"log", "--diff-filter=R", "--format=", "--name-status",
-	}, repoRoot, ProbeTimeout)
+	}, repoRoot, disk.ProbeTimeout)
 	if err != nil || code != 0 {
 		return ""
 	}
-	for _, line := range nonEmptyLines(out) {
+	for _, line := range disk.NonEmptyLines(out) {
 		parts := strings.Split(line, "\t")
 		if len(parts) >= 3 && parts[0][0] == 'R' && strings.TrimSpace(parts[1]) == rel {
 			return strings.TrimSpace(parts[2])
@@ -142,7 +145,7 @@ func gitFileChangedAfter(repoRoot, specRel, targetRel string) (string, string, b
 		// 同一笔提交同时动了 spec 与目标：两边都动过，按「spec 侧也动过」处置。
 		return sHash, tHash, false
 	}
-	code, _, _, err := RunGitFull([]string{"merge-base", "--is-ancestor", sHash, tHash}, repoRoot, gitTimeout)
+	code, _, _, err := disk.RunGitFull([]string{"merge-base", "--is-ancestor", sHash, tHash}, repoRoot, disk.GitTimeout)
 	if err != nil || code != 0 {
 		return sHash, tHash, false
 	}
@@ -165,7 +168,7 @@ func CollectSpecFixes(repoRoot string) ([]specFixAction, []RefProblem, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg, _ := LoadConfig(repoRoot)
+	cfg, _ := config.LoadConfig(repoRoot)
 	specs := ListSpecs(repoRoot, cfg, "")
 	byPath := map[string]SpecFile{}
 	for _, sf := range specs {
@@ -223,7 +226,7 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 
 	// 无 git 仓库降级为只报告：改动没有 commit 兜底、git 证据也拿不到，
 	// 自动改文件的风险大于收益。这是 prd 的硬性边界，不是优化。
-	hasGit := IsGitWorktree(repoRoot)
+	hasGit := disk.IsGitWorktree(repoRoot)
 	if !hasGit {
 		stdout.WriteString("未检测到 git 仓库：降级为只报告，不做任何修改。\n\n")
 	}
@@ -489,14 +492,14 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 	n := report.FixedCount()
 	msg := fmt.Sprintf("chore(spec): 自愈 %d 处腐化", n)
 	addArgs := append([]string{"add", "--"}, changed...)
-	if code, _, err := RunGit(addArgs, repoRoot); err != nil || code != 0 {
+	if code, _, err := disk.RunGit(addArgs, repoRoot); err != nil || code != 0 {
 		return report, fmt.Errorf("git add 自愈文件失败")
 	}
 	// pathspec 逐个传参：`-- a,b` 会被 git 当成一个叫 "a,b" 的路径，逗号连接
 	// 从来不是 pathspec 语法。commit 带显式 pathspec 时，即使工作区里还有
 	// 别的已暂存改动，这次提交也只含本清单内的文件。
 	commitArgs := append([]string{"commit", "-m", msg, "--"}, changed...)
-	code, _, stderr, err := RunGitFull(commitArgs, repoRoot, gitTimeout)
+	code, _, stderr, err := disk.RunGitFull(commitArgs, repoRoot, disk.GitTimeout)
 	if err != nil || code != 0 {
 		return report, fmt.Errorf("git commit 自愈失败: %s", strings.TrimSpace(stderr))
 	}
@@ -504,7 +507,7 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 	// `[<branch>` 前缀（如 `[main abc1234] ...`），拿它当 hash 曾把 "[main" 写进
 	// 报告。commit 已成功，HEAD 就是刚才那笔，二者等价且无解析歧义。
 	report.Committed = true
-	_, hashOut, _, herr := RunGitFull([]string{"rev-parse", "--short", "HEAD"}, repoRoot, gitTimeout)
+	_, hashOut, _, herr := disk.RunGitFull([]string{"rev-parse", "--short", "HEAD"}, repoRoot, disk.GitTimeout)
 	if herr == nil {
 		report.CommitHash = strings.TrimSpace(hashOut)
 	}

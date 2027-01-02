@@ -3,6 +3,8 @@ package specrune
 import (
 	"os"
 	"path/filepath"
+
+	"specrune/internal/disk"
 )
 
 // import 后 .specrune 根下两处上游遗留目录的清理
@@ -20,8 +22,8 @@ import (
 
 // LegacyRootDirs 是 `.specrune` 根下待清理的上游遗留目录（仓库相对 POSIX）。
 var LegacyRootDirs = []string{
-	DirWorkflow + "/" + DirScripts,
-	DirWorkflow + "/" + DirWorkspace,
+	disk.DirWorkflow + "/" + disk.DirScripts,
+	disk.DirWorkflow + "/" + disk.DirWorkspace,
 }
 
 // LegacyRootCleanupResult 是一次根目录清理的产物。
@@ -53,7 +55,7 @@ func LegacyRootCleanup(root string, retained []string) *LegacyRootCleanupResult 
 
 func legacyRootCleanupWith(root string, retained []string, removeAll func(string) error) *LegacyRootCleanupResult {
 	res := &LegacyRootCleanupResult{}
-	workspaceRel := DirWorkflow + "/" + DirWorkspace
+	workspaceRel := disk.DirWorkflow + "/" + disk.DirWorkspace
 	rootAbs, aerr := filepath.Abs(root)
 	if aerr != nil {
 		return res

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // WorkflowSchema 是 protocol 1 上独立探测的可选回执能力。
@@ -118,7 +120,7 @@ func (e WorkflowEvent) valid() bool {
 	if e.Kind == "cancel" || e.Kind == "archive" {
 		return e.Source == "cli" && e.TaskRef != "" && e.Host == "" && e.Run == "" && e.Session == "" && e.WorkflowInput == (WorkflowInput{Kind: e.Kind}) && e.Verdict == ""
 	}
-	if !knownPlatforms[e.Host] || !receiptID.MatchString(e.Session) || !receiptID.MatchString(e.Run) {
+	if !disk.KnownPlatforms[e.Host] || !receiptID.MatchString(e.Session) || !receiptID.MatchString(e.Run) {
 		return false
 	}
 	switch e.Kind {
@@ -221,7 +223,7 @@ func writeWorkflow(root, key, source string, expected workflowObservation, input
 	if host == "" || expected.before == nil {
 		return errWorkflow
 	}
-	session := HashValue(key)
+	session := disk.HashValue(key)
 	return updateWorkflow(root, func(root string, s *workflowStore, now time.Time) error {
 		if !expected.current(s, session, input) {
 			return errWorkflow
@@ -291,7 +293,7 @@ func (s *workflowStore) runFor(e WorkflowEvent, binding string) string {
 	// 只读回退绑定只能记录单次事实，不接续旧运行。无任务时发起
 	// 的请求仍由 end 按原始作用域配对。
 	if e.TaskRef != "" && binding == "" {
-		return HashValue(rand.Text())
+		return disk.HashValue(rand.Text())
 	}
 	for _, p := range slices.Backward(s.history()) {
 		if p.Generation == e.Generation && (p.Kind == "archive" || p.Kind == "cancel") {
@@ -314,7 +316,7 @@ func (s *workflowStore) runFor(e WorkflowEvent, binding string) string {
 		}
 		return p.Run
 	}
-	run := HashValue(rand.Text())
+	run := disk.HashValue(rand.Text())
 	// end 只能补齐原请求，不能用抵达时的指针替原运行登记绑定。
 	if binding != "" && e.Kind != "end" {
 		if s.Bindings == nil {
@@ -362,7 +364,7 @@ func (s *workflowStore) begin(root string, e WorkflowEvent) error {
 		if s.Baselines == nil {
 			s.Baselines = make(map[uint64]reviewBaseline)
 		}
-		s.Baselines[s.Seq+1] = reviewBaseline{Size: len(base), Digest: HashValue(string(base))}
+		s.Baselines[s.Seq+1] = reviewBaseline{Size: len(base), Digest: disk.HashValue(string(base))}
 	}
 	s.add(e)
 	return nil

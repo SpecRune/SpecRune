@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -26,12 +27,12 @@ func newStatusTestTask(t *testing.T, slug string) (*App, string, string, *string
 	// 隔离宿主注入的会话身份（pi 等平台会向 shell 工具注入 SPECRUNE_CONTEXT_ID，
 	// 测试进程会继承）：否则 create/start 在临时仓库里多写一个宿主指针，
 	// 「恰有 1 个指针」类断言随宿主环境波动（req:cli-contract#ipc-payload-guard）。
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "状态", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	dir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
+	dir := filepath.Join(disk.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
 	if _, err := os.Stat(filepath.Join(dir, "task.json")); err != nil {
 		t.Fatalf("任务目录未生成: %v", err)
 	}
@@ -56,7 +57,7 @@ func readTaskJSON(t *testing.T, dir string) map[string]any {
 // sessionFiles 列出仓库里现存的会话指针文件——「解绑」的物证。
 func sessionFiles(t *testing.T, repoRoot string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(specrune.SessionsDir(repoRoot))
+	entries, err := os.ReadDir(disk.SessionsDir(repoRoot))
 	if err != nil {
 		return nil
 	}
@@ -189,7 +190,7 @@ func TestTaskSetStatusAppendsNotesWithoutClobbering(t *testing.T) {
 	// 预置一条**没有结尾换行**的老内容：这是最坏情况，追加要么逐字节
 	// 保留它，要么把它和新行连成一行——后者会让历史条目从此读不出来。
 	path := filepath.Join(dir, "task.json")
-	preset, err := specrune.ReadJSONMap(path)
+	preset, err := disk.ReadJSONMap(path)
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}
@@ -321,7 +322,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 }
 
 func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, dir, _ := newStatusTestTask(t, "noid")
 
 	if got := sessionFiles(t, root); len(got) != 0 {

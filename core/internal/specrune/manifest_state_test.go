@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -18,15 +19,15 @@ func TestLoadManifestDistinguishesCorruptFromAbsent(t *testing.T) {
 	if _, state := LoadManifest(dir); state != ManifestAbsent {
 		t.Fatalf("没有清单文件时应为 ManifestAbsent，得到 %v", state)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileHashes), "{ not json")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, FileHashes), "{ not json")
 	if _, state := LoadManifest(dir); state != ManifestCorrupt {
 		t.Fatalf("非法 JSON 应为 ManifestCorrupt，得到 %v", state)
 	}
 	// 旧扁平格式（无 __version）同样是「存在但读不懂」，不得静默丢弃。
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileHashes), `{"a.md":"deadbeef"}`)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, FileHashes), `{"a.md":"deadbeef"}`)
 	if _, state := LoadManifest(dir); state != ManifestCorrupt {
 		t.Fatalf("旧扁平格式应为 ManifestCorrupt，得到 %v", state)
 	}
@@ -82,7 +83,7 @@ func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, DirWorkflow, FileHashes), "corrupted")
+	writeFile(t, filepath.Join(root, disk.DirWorkflow, FileHashes), "corrupted")
 	if _, state := LoadManifest(root); state != ManifestCorrupt {
 		t.Fatalf("前置条件失败：清单应为 ManifestCorrupt，得到 %v", state)
 	}

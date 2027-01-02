@@ -1,4 +1,4 @@
-package specrune
+package config
 
 import (
 	"fmt"
@@ -8,6 +8,8 @@ import (
 	"specrune/internal/tracker"
 	"strconv"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // 配置默认值（与上游 config.py 逐项对齐）。
@@ -42,7 +44,7 @@ type Config struct {
 //
 // 文件不存在时返回空配置（所有取值走默认），不报错——上游同样如此。
 func LoadConfig(repoRoot string) (*Config, error) {
-	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileConfig)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -57,7 +59,7 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	return &Config{Root: repoRoot, Raw: tree}, nil
 }
 
-func (c *Config) lookup(path ...string) (any, bool) {
+func (c *Config) Lookup(path ...string) (any, bool) {
 	var cur any = c.Raw
 	for _, key := range path {
 		m, ok := cur.(map[string]any)
@@ -74,7 +76,7 @@ func (c *Config) lookup(path ...string) (any, bool) {
 
 // SessionCommitMessage 返回会话记录自动提交用的消息。
 func (c *Config) SessionCommitMessage() string {
-	if v, ok := c.lookup("session_commit_message"); ok {
+	if v, ok := c.Lookup("session_commit_message"); ok {
 		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
 			return s
 		}
@@ -84,7 +86,7 @@ func (c *Config) SessionCommitMessage() string {
 
 // SessionAutoCommit 返回是否对会话记录 / 任务归档做自动提交。
 func (c *Config) SessionAutoCommit() bool {
-	if v, ok := c.lookup("session_auto_commit"); ok {
+	if v, ok := c.Lookup("session_auto_commit"); ok {
 		return IsTrueConfigValue(v)
 	}
 	return DefaultSessionAutoCommit
@@ -98,7 +100,7 @@ func (c *Config) DispatchMode() string {
 	if c == nil {
 		return DefaultDispatchMode
 	}
-	v, ok := c.lookup("dispatch", "mode")
+	v, ok := c.Lookup("dispatch", "mode")
 	if !ok {
 		return DefaultDispatchMode
 	}
@@ -119,7 +121,7 @@ func (c *Config) SpecCheckStrict() bool {
 	if c == nil {
 		return false
 	}
-	v, ok := c.lookup("spec_check", "strict")
+	v, ok := c.Lookup("spec_check", "strict")
 	return ok && IsTrueConfigValue(v)
 }
 
@@ -132,7 +134,7 @@ func (c *Config) DispatchPhase(phase string) string {
 	if c == nil {
 		return global
 	}
-	v, ok := c.lookup("dispatch", phase)
+	v, ok := c.Lookup("dispatch", phase)
 	if !ok {
 		return global
 	}
@@ -166,7 +168,7 @@ func (c *Config) UnknownDispatchPhases() []string {
 	if c == nil {
 		return nil
 	}
-	raw, ok := c.lookup("dispatch")
+	raw, ok := c.Lookup("dispatch")
 	if !ok {
 		return nil
 	}
@@ -190,18 +192,18 @@ func (c *Config) UnknownDispatchPhases() []string {
 func (c *Config) ContextInjectionLimits() (maxFile, maxArtifact, maxTotal int) {
 	maxFile, maxArtifact, maxTotal = DefaultContextInjectionMaxFileBytes,
 		DefaultContextInjectionMaxArtifactBytes, DefaultContextInjectionMaxTotalBytes
-	if v, ok := c.lookup("context_injection", "max_file_bytes"); ok {
-		if n, ok := toInt(v); ok {
+	if v, ok := c.Lookup("context_injection", "max_file_bytes"); ok {
+		if n, ok := ToInt(v); ok {
 			maxFile = n
 		}
 	}
-	if v, ok := c.lookup("context_injection", "max_artifact_bytes"); ok {
-		if n, ok := toInt(v); ok {
+	if v, ok := c.Lookup("context_injection", "max_artifact_bytes"); ok {
+		if n, ok := ToInt(v); ok {
 			maxArtifact = n
 		}
 	}
-	if v, ok := c.lookup("context_injection", "max_total_bytes"); ok {
-		if n, ok := toInt(v); ok {
+	if v, ok := c.Lookup("context_injection", "max_total_bytes"); ok {
+		if n, ok := ToInt(v); ok {
 			maxTotal = n
 		}
 	}
@@ -222,7 +224,7 @@ func (c *Config) PromptInjectionSkipKeywords() []string {
 // PromptInjectionSkipKeyword 返回配置里的主跳过关键字（未配置时为默认词）。
 // 空串表示禁用该逃生口；判定请用 PromptInjectionSkipKeywords。
 func (c *Config) PromptInjectionSkipKeyword() string {
-	if v, ok := c.lookup("prompt_injection", "skip_keyword"); ok {
+	if v, ok := c.Lookup("prompt_injection", "skip_keyword"); ok {
 		if s, ok := v.(string); ok {
 			return s
 		}
@@ -232,7 +234,7 @@ func (c *Config) PromptInjectionSkipKeyword() string {
 
 // Packages 返回 monorepo 的包定义；单仓库模式返回 nil。
 func (c *Config) Packages() map[string]PackageConfig {
-	raw, ok := c.lookup("packages")
+	raw, ok := c.Lookup("packages")
 	if !ok {
 		return nil
 	}
@@ -265,7 +267,7 @@ func (c *Config) Packages() map[string]PackageConfig {
 
 // DefaultPackage 返回默认包名。
 func (c *Config) DefaultPackage() string {
-	if v, ok := c.lookup("default_package"); ok {
+	if v, ok := c.Lookup("default_package"); ok {
 		if s, ok := v.(string); ok {
 			return strings.TrimSpace(s)
 		}
@@ -293,7 +295,7 @@ func (c *Config) IsMonorepo() bool { return c.Packages() != nil }
 
 // SpecScope 返回规范注入的包范围，可为 "active_task"、包名列表或 nil。
 func (c *Config) SpecScope() any {
-	v, ok := c.lookup("spec_scope")
+	v, ok := c.Lookup("spec_scope")
 	if !ok {
 		return nil
 	}
@@ -302,7 +304,7 @@ func (c *Config) SpecScope() any {
 
 // Hooks 返回某类生命周期钩子命令列表。
 func (c *Config) Hooks(event string) []string {
-	v, ok := c.lookup("hooks", event)
+	v, ok := c.Lookup("hooks", event)
 	if !ok {
 		return nil
 	}
@@ -321,7 +323,7 @@ func (c *Config) Hooks(event string) []string {
 
 // ReadProjectVersion 读取 `.specrune/.version`。
 func ReadProjectVersion(repoRoot string) string {
-	raw, err := os.ReadFile(filepath.Join(WorkflowDir(repoRoot), FileVersion))
+	raw, err := os.ReadFile(filepath.Join(disk.WorkflowDir(repoRoot), disk.FileVersion))
 	if err != nil {
 		return ""
 	}
@@ -349,7 +351,7 @@ func IsTrueConfigValue(v any) bool {
 	return false
 }
 
-func toInt(v any) (int, bool) {
+func ToInt(v any) (int, bool) {
 	switch t := v.(type) {
 	case int:
 		return t, true
@@ -395,7 +397,7 @@ func (c *Config) ExternalTrackerSection() (*tracker.Config, bool) {
 	if c == nil {
 		return nil, false
 	}
-	raw, ok := c.lookup("external_tracker")
+	raw, ok := c.Lookup("external_tracker")
 	if !ok {
 		return nil, false
 	}
@@ -404,13 +406,13 @@ func (c *Config) ExternalTrackerSection() (*tracker.Config, bool) {
 		return nil, false
 	}
 	return &tracker.Config{
-		Mode:         stringValue(m["mode"]),
-		Type:         stringValue(m["type"]),
-		Owner:        stringValue(m["owner"]),
-		Project:      stringValue(m["project"]),
-		TokenEnv:     stringValue(m["token_env"]),
-		BaseURL:      stringValue(m["base_url"]),
-		WorkItemType: stringValue(m["work_item_type"]),
+		Mode:         disk.StringValue(m["mode"]),
+		Type:         disk.StringValue(m["type"]),
+		Owner:        disk.StringValue(m["owner"]),
+		Project:      disk.StringValue(m["project"]),
+		TokenEnv:     disk.StringValue(m["token_env"]),
+		BaseURL:      disk.StringValue(m["base_url"]),
+		WorkItemType: disk.StringValue(m["work_item_type"]),
 	}, true
 }
 
@@ -425,7 +427,7 @@ func SetExternalTracker(repoRoot string, cfg tracker.Config) error {
 		return err
 	}
 	cfg = cfg.Normalize()
-	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileConfig)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -437,10 +439,10 @@ func SetExternalTracker(repoRoot string, cfg tracker.Config) error {
 	if hasTopLevelKey(content, "external_tracker") {
 		return fmt.Errorf("config.yaml 已有 external_tracker 段，拒绝覆盖：请手动编辑 %s（或先删除该段后重试 init）", path)
 	}
-	eol := fileEOL(content)
+	eol := FileEOL(content)
 	section := withEOL(formatExternalTrackerSection(cfg), eol)
 	content = strings.TrimRight(content, " \t\r\n") + eol + eol + section
-	return WriteFileAtomic(path, []byte(content), 0o644)
+	return disk.WriteFileAtomic(path, []byte(content), 0o644)
 }
 
 // SetTrackerMode 改写已存在的 external_tracker 段的 mode 行。
@@ -453,14 +455,14 @@ func SetTrackerMode(repoRoot, mode string) error {
 	if mode != tracker.ModeLocal && mode != tracker.ModeOnline {
 		return fmt.Errorf("external_tracker.mode 不支持: %q（local | online）", mode)
 	}
-	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileConfig)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("读不到 %s: %w", path, err)
 	}
 	// 只改 mode 一行，行尾形式必须原样保留：CRLF 的 config.yaml 上插入 LF 会
 	// 让整份文件变成混排，diff 里看不出哪行是真的改了。
-	eol := fileEOL(string(raw))
+	eol := FileEOL(string(raw))
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
 	start, end, indent, found := externalTrackerSection(lines)
 	if !found {
@@ -479,7 +481,7 @@ func SetTrackerMode(repoRoot, mode string) error {
 	} else {
 		lines = append(lines[:start+1], append([]string{indent + "mode: " + yamlScalar(mode)}, lines[start+1:]...)...)
 	}
-	return WriteFileAtomic(path, []byte(strings.Join(lines, eol)), 0o644)
+	return disk.WriteFileAtomic(path, []byte(strings.Join(lines, eol)), 0o644)
 }
 
 // FillExternalTrackerFields 把 cfg 里非空的字段补进已有段的空位。
@@ -493,12 +495,12 @@ func SetTrackerMode(repoRoot, mode string) error {
 // 返回 changed 让调用方决定提示语：什么都没补时保持「只改 mode 一行」的现状。
 func FillExternalTrackerFields(repoRoot string, cfg tracker.Config) (changed bool, err error) {
 	cfg = cfg.Normalize()
-	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileConfig)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return false, fmt.Errorf("读不到 %s: %w", path, err)
 	}
-	eol := fileEOL(string(raw))
+	eol := FileEOL(string(raw))
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
 	start, end, indent, found := externalTrackerSection(lines)
 	if !found {
@@ -557,7 +559,7 @@ func FillExternalTrackerFields(repoRoot string, cfg tracker.Config) (changed boo
 		at--
 	}
 	lines = slices.Insert(lines, at, missing...)
-	return true, WriteFileAtomic(path, []byte(strings.Join(lines, eol)), 0o644)
+	return true, disk.WriteFileAtomic(path, []byte(strings.Join(lines, eol)), 0o644)
 }
 
 // externalTrackerSection 定位 external_tracker 段的行范围 [start, end) 与子键缩进。
@@ -634,9 +636,9 @@ func trailingComment(line string) string {
 	return rest
 }
 
-// fileEOL 返回文件的主导行尾。CRLF 文件里插入 LF 会得到混排 diff，而
+// FileEOL 返回文件的主导行尾。CRLF 文件里插入 LF 会得到混排 diff，而
 // config.yaml 是入库文件——换行形式变了等于整份文件被改。
-func fileEOL(s string) string {
+func FileEOL(s string) string {
 	if strings.Contains(s, "\r\n") {
 		return "\r\n"
 	}

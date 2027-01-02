@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // 旧根 → 新根统一迁移（req:engineering#metadata-root-rename / req:engineering#import-unified-migration）。
@@ -21,13 +23,7 @@ import (
 
 // HasLegacyWorkflow 报告 root 是否为旧根项目（存在旧根 workflow.md）。
 func HasLegacyWorkflow(root string) bool {
-	info, err := os.Stat(filepath.Join(root, LegacyDirWorkflow, FileWorkflowMD))
-	return err == nil && info.Mode().IsRegular()
-}
-
-// HasWorkflow 报告 root 是否已是 `.specrune` 项目（存在 `.specrune/workflow.md`）。
-func HasWorkflow(root string) bool {
-	info, err := os.Stat(filepath.Join(root, DirWorkflow, FileWorkflowMD))
+	info, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow, disk.FileWorkflowMD))
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -51,8 +47,8 @@ type LegacyMigrationResult struct {
 // 随后把旧内部状态子目录（旧根下的旧内部目录）改名 `.specrune/.state/`。
 func MigrateLegacyWorkflow(root string) (*LegacyMigrationResult, error) {
 	res := &LegacyMigrationResult{}
-	src := filepath.Join(root, LegacyDirWorkflow)
-	dst := filepath.Join(root, DirWorkflow)
+	src := filepath.Join(root, disk.LegacyDirWorkflow)
+	dst := filepath.Join(root, disk.DirWorkflow)
 
 	if _, err := os.Stat(src); err != nil {
 		return res, nil // 没有旧根，空转
@@ -63,7 +59,7 @@ func MigrateLegacyWorkflow(root string) (*LegacyMigrationResult, error) {
 			return nil, err
 		}
 		res.Mode = "rename"
-		res.Moved = append(res.Moved, DirWorkflow)
+		res.Moved = append(res.Moved, disk.DirWorkflow)
 	} else {
 		res.Mode = "merge"
 		if err := mergeLegacyTree(root, src, dst, res); err != nil {
@@ -81,12 +77,12 @@ func MigrateLegacyWorkflow(root string) (*LegacyMigrationResult, error) {
 
 // renameLegacyInternal 把 `.specrune/.specrune/` 改名 `.specrune/.state/`。
 func renameLegacyInternal(root, dst string, res *LegacyMigrationResult) error {
-	src := filepath.Join(dst, LegacyDirInternal)
+	src := filepath.Join(dst, disk.LegacyDirInternal)
 	info, err := os.Stat(src)
 	if err != nil || !info.IsDir() {
 		return nil
 	}
-	target := filepath.Join(dst, DirState)
+	target := filepath.Join(dst, disk.DirState)
 	if _, err := os.Stat(target); err == nil {
 		// 目标已存在：递归合并，旧内部目录只作补充。
 		if err := mergeLegacyTree(root, src, target, res); err != nil {
@@ -96,7 +92,7 @@ func renameLegacyInternal(root, dst string, res *LegacyMigrationResult) error {
 	} else if err := movePath(root, src, target); err != nil {
 		return err
 	}
-	res.InternalDir = DirWorkflow + "/" + DirState
+	res.InternalDir = disk.DirWorkflow + "/" + disk.DirState
 	return nil
 }
 
@@ -136,12 +132,12 @@ func mergeLegacyTree(root, srcDir, dstDir string, res *LegacyMigrationResult) er
 // movePath 搬迁单个文件/目录。git 仓库优先 `git mv`（保留改名历史），失败或
 // 非 git 退回 `os.Rename`。git mv 对未跟踪/被忽略条目可能报错，退回归正常态。
 func movePath(root, srcAbs, dstAbs string) error {
-	if IsGitWorktree(root) {
+	if disk.IsGitWorktree(root) {
 		if from, err1 := filepath.Rel(root, srcAbs); err1 == nil {
 			if to, err2 := filepath.Rel(root, dstAbs); err2 == nil {
-				code, _, _, err := RunGitFull(
+				code, _, _, err := disk.RunGitFull(
 					[]string{"mv", filepath.ToSlash(from), filepath.ToSlash(to)},
-					root, ProbeTimeout)
+					root, disk.ProbeTimeout)
 				if err == nil && code == 0 && pathExists(dstAbs) {
 					return nil
 				}
@@ -159,7 +155,7 @@ func movePath(root, srcAbs, dstAbs string) error {
 func RewriteLegacyRules(root string) ([]string, error) {
 	var changed []string
 	gaChanged := false
-	if ok, err := rewriteFileToken(filepath.Join(root, ".gitattributes"), LegacyDirWorkflow, DirWorkflow); err != nil {
+	if ok, err := rewriteFileToken(filepath.Join(root, ".gitattributes"), disk.LegacyDirWorkflow, disk.DirWorkflow); err != nil {
 		return changed, err
 	} else if ok {
 		gaChanged = true
@@ -172,16 +168,16 @@ func RewriteLegacyRules(root string) ([]string, error) {
 	if gaChanged {
 		changed = append(changed, ".gitattributes")
 	}
-	if ok, err := rewriteFileToken(filepath.Join(root, ".gitignore"), LegacyDirWorkflow, DirWorkflow); err != nil {
+	if ok, err := rewriteFileToken(filepath.Join(root, ".gitignore"), disk.LegacyDirWorkflow, disk.DirWorkflow); err != nil {
 		return changed, err
 	} else if ok {
 		changed = append(changed, ".gitignore")
 	}
-	internal := filepath.Join(root, DirWorkflow, ".gitignore")
+	internal := filepath.Join(root, disk.DirWorkflow, ".gitignore")
 	if ok, err := rewriteInternalStateRule(internal); err != nil {
 		return changed, err
 	} else if ok {
-		changed = append(changed, DirWorkflow+"/.gitignore")
+		changed = append(changed, disk.DirWorkflow+"/.gitignore")
 	}
 	sort.Strings(changed)
 	return changed, nil
@@ -198,7 +194,7 @@ func RewriteLegacyRules(root string) ([]string, error) {
 // .jsonl（与研究产物/归档 md 的叙述性旧路径无关：那些是历史文字）。
 func RewriteLegacyTaskManifests(root string) ([]string, error) {
 	var changed []string
-	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
+	tasksDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks)
 	walkErr := filepath.WalkDir(tasksDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // 目录不存在等：空转
@@ -206,7 +202,7 @@ func RewriteLegacyTaskManifests(root string) ([]string, error) {
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
 			return nil
 		}
-		ok, rerr := rewriteFileToken(p, LegacyDirWorkflow, DirWorkflow)
+		ok, rerr := rewriteFileToken(p, disk.LegacyDirWorkflow, disk.DirWorkflow)
 		if rerr != nil {
 			return rerr
 		}
@@ -224,7 +220,7 @@ func RewriteLegacyTaskManifests(root string) ([]string, error) {
 
 func RewriteLegacyRuntimeRefs(root string) ([]string, error) {
 	var changed []string
-	runtimeDir := filepath.Join(root, DirWorkflow, DirRuntime)
+	runtimeDir := filepath.Join(root, disk.DirWorkflow, disk.DirRuntime)
 	walkErr := filepath.WalkDir(runtimeDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // 目录不存在等：空转
@@ -232,7 +228,7 @@ func RewriteLegacyRuntimeRefs(root string) ([]string, error) {
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".json") {
 			return nil
 		}
-		ok, rerr := rewriteFileToken(p, LegacyDirWorkflow, DirWorkflow)
+		ok, rerr := rewriteFileToken(p, disk.LegacyDirWorkflow, disk.DirWorkflow)
 		if rerr != nil {
 			return rerr
 		}
@@ -244,11 +240,11 @@ func RewriteLegacyRuntimeRefs(root string) ([]string, error) {
 	if walkErr != nil {
 		return changed, walkErr
 	}
-	currentTask := filepath.Join(root, DirWorkflow, FileCurrentTask)
-	if ok, err := rewriteFileToken(currentTask, LegacyDirWorkflow, DirWorkflow); err != nil {
+	currentTask := filepath.Join(root, disk.DirWorkflow, disk.FileCurrentTask)
+	if ok, err := rewriteFileToken(currentTask, disk.LegacyDirWorkflow, disk.DirWorkflow); err != nil {
 		return changed, err
 	} else if ok {
-		changed = append(changed, DirWorkflow+"/"+FileCurrentTask)
+		changed = append(changed, disk.DirWorkflow+"/"+disk.FileCurrentTask)
 	}
 	sort.Strings(changed)
 	return changed, nil
@@ -271,7 +267,7 @@ func rewriteFileToken(path, old, new string) (bool, error) {
 	if bytes.Equal(out, raw) {
 		return false, nil
 	}
-	if err := WriteFileAtomic(path, out, 0o644); err != nil {
+	if err := disk.WriteFileAtomic(path, out, 0o644); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -291,15 +287,15 @@ func rewriteInternalStateRule(path string) (bool, error) {
 	changed := false
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
-		if t == LegacyDirInternal || t == LegacyDirInternal+"/" {
-			lines[i] = strings.Replace(line, LegacyDirInternal, DirState, 1)
+		if t == disk.LegacyDirInternal || t == disk.LegacyDirInternal+"/" {
+			lines[i] = strings.Replace(line, disk.LegacyDirInternal, disk.DirState, 1)
 			changed = true
 		}
 	}
 	if !changed {
 		return false, nil
 	}
-	if err := WriteFileAtomic(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		return false, err
 	}
 	return true, nil

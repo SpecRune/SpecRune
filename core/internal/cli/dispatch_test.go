@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -25,7 +26,7 @@ func newDispatchApp(t *testing.T, root string) *App {
 	// the Codex session that launches go test and enabling its strict guard.
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv(specrune.EnvPlatform, "")
+	t.Setenv(disk.EnvPlatform, "")
 	return &App{
 		Version: "test", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Stdin: strings.NewReader(""), Cwd: root,
@@ -295,7 +296,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	}
 	out := aliasApp.Stdout.(*bytes.Buffer).String()
 	path := dispatchPathOf(t, out)
-	want := specrune.NormalizeRepoRoot(root)
+	want := disk.NormalizeRepoRoot(root)
 	if !strings.HasPrefix(path, want) {
 		t.Fatalf("底单路径应携带真实形态 %q，得到 %q", want, out)
 	}

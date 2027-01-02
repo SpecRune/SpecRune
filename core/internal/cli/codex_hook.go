@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -77,10 +79,10 @@ func (a *App) cmdCodexHook(args []string) error {
 	default:
 		return nil
 	}
-	root := specrune.FindRepoRoot(a.Cwd)
+	root := disk.FindRepoRoot(a.Cwd)
 	// 非项目与 .specrune-disabled 显式禁用都静默返回：hook 不该在
 	// 「这个项目不用 SpecRune」时向宿主写任何诊断。
-	if specrune.ProjectDisabled(root) {
+	if config.ProjectDisabled(root) {
 		return nil
 	}
 	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{

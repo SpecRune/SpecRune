@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // session.go 实现「记录一次会话」：把收尾证据写成一条逐会话权威记录
@@ -131,7 +134,7 @@ type SessionRecordResult struct {
 type recorder struct {
 	repoRoot string
 	opts     SessionRecordOptions
-	cfg      *Config
+	cfg      *config.Config
 
 	// recordRel 是本次要 stage 的记录文件（仓库相对 POSIX 路径）。自动提交只 stage 它 +
 	// 当前任务目录，不扫整个 sessions 目录（req:sessions-memory#record-write-flow-retry）。
@@ -200,7 +203,7 @@ func journalFiles(devDir string) []string {
 	}
 	var items []item
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), FileJournal) || !strings.HasSuffix(e.Name(), ".md") {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), disk.FileJournal) || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
 		stem := strings.TrimSuffix(e.Name(), ".md")
@@ -276,7 +279,7 @@ func parseSubjectOverrides(values []string) (map[string]string, error) {
 // 按 argv 传递（绝不拼进 shell），并用 `^{commit}` 剥离，使一个看起来像十六进制的引用名
 // 不会解析到 tree 或 tag 上。对象缺失、有歧义或没有主题时返回 ""。
 func resolveCommitSubject(repoRoot, oid string) string {
-	code, out, _, err := RunGitFull([]string{"show", "-s", "--format=%s", oid + "^{commit}", "--"}, repoRoot, gitTimeout)
+	code, out, _, err := disk.RunGitFull([]string{"show", "-s", "--format=%s", oid + "^{commit}", "--"}, repoRoot, disk.GitTimeout)
 	if err != nil || code != 0 {
 		return ""
 	}
@@ -345,7 +348,7 @@ func (r *recorder) resolveSessionBranch(cliBranch string, task *TaskInfo) string
 	if cliBranch != "" {
 		return cliBranch
 	}
-	current := CurrentBranchName(r.repoRoot)
+	current := disk.CurrentBranchName(r.repoRoot)
 
 	taskBranch := ""
 	if task != nil {
@@ -354,7 +357,7 @@ func (r *recorder) resolveSessionBranch(cliBranch string, task *TaskInfo) string
 	if taskBranch == "" {
 		return current
 	}
-	if BranchRefExists(taskBranch, r.repoRoot) {
+	if disk.BranchRefExists(taskBranch, r.repoRoot) {
 		return taskBranch
 	}
 	if current != "" {
@@ -422,7 +425,7 @@ func contentAtHead(repoRoot, path string) string {
 	if rel == "" {
 		return ""
 	}
-	code, out, _, err := RunGitFull([]string{"show", "HEAD:./" + rel}, repoRoot, gitTimeout)
+	code, out, _, err := disk.RunGitFull([]string{"show", "HEAD:./" + rel}, repoRoot, disk.GitTimeout)
 	if err != nil || code != 0 {
 		return ""
 	}
@@ -479,7 +482,7 @@ func SafePathsToAdd(repoRoot, taskName, sessionRecord string) []string {
 		}
 	}
 
-	tasksDir := TasksDir(repoRoot)
+	tasksDir := disk.TasksDir(repoRoot)
 	if info, err := os.Stat(tasksDir); err != nil || !info.IsDir() {
 		return paths
 	}
@@ -487,11 +490,11 @@ func SafePathsToAdd(repoRoot, taskName, sessionRecord string) []string {
 	if taskName != "" {
 		active := filepath.Join(tasksDir, taskName)
 		if info, err := os.Stat(active); err == nil && info.IsDir() {
-			paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+taskName)
+			paths = append(paths, disk.DirWorkflow+"/"+disk.DirTasks+"/"+taskName)
 		}
-		archived := filepath.Join(tasksDir, DirArchive, taskName)
+		archived := filepath.Join(tasksDir, disk.DirArchive, taskName)
 		if info, err := os.Stat(archived); err == nil && info.IsDir() {
-			paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/"+taskName)
+			paths = append(paths, disk.DirWorkflow+"/"+disk.DirTasks+"/"+disk.DirArchive+"/"+taskName)
 		}
 		return paths
 	}
@@ -500,17 +503,17 @@ func SafePathsToAdd(repoRoot, taskName, sessionRecord string) []string {
 	if err == nil {
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
-			if e.IsDir() && e.Name() != DirArchive {
+			if e.IsDir() && e.Name() != disk.DirArchive {
 				names = append(names, e.Name())
 			}
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+name)
+			paths = append(paths, disk.DirWorkflow+"/"+disk.DirTasks+"/"+name)
 		}
 	}
-	if info, err := os.Stat(ArchiveDir(repoRoot)); err == nil && info.IsDir() {
-		paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+DirArchive)
+	if info, err := os.Stat(disk.ArchiveDir(repoRoot)); err == nil && info.IsDir() {
+		paths = append(paths, disk.DirWorkflow+"/"+disk.DirTasks+"/"+disk.DirArchive)
 	}
 	return paths
 }
@@ -530,7 +533,7 @@ func (r *recorder) autoCommitWorkspace() string {
 
 	// 根本不是 git 仓库：与「被 gitignore」一样是用户配置出来的环境，不是一次瞬时的 git
 	// 错误——重试永远不会成功，所以不能走 FAILED。
-	if code, _, _, err := RunGitFull([]string{"rev-parse", "--is-inside-work-tree"}, r.repoRoot, gitTimeout); err != nil || code != 0 {
+	if code, _, _, err := disk.RunGitFull([]string{"rev-parse", "--is-inside-work-tree"}, r.repoRoot, disk.GitTimeout); err != nil || code != 0 {
 		r.logf("[WARN] 不是 git 仓库 —— 记录已写入，跳过自动提交。")
 		return CommitOutcomeBlocked
 	}
@@ -562,7 +565,7 @@ func (r *recorder) autoCommitWorkspace() string {
 		// 当前任务未知（0 个或 ≥2 个并行会话）。不要退回「遍历 tasks_dir」，那会把别的任务
 		// 的脏目录漏进来。
 		for _, p := range SafePathsToAdd(r.repoRoot, "", r.recordRel) {
-			if !strings.HasPrefix(p, DirWorkflow+"/"+DirTasks+"/") {
+			if !strings.HasPrefix(p, disk.DirWorkflow+"/"+disk.DirTasks+"/") {
 				paths = append(paths, p)
 			}
 		}
@@ -573,7 +576,7 @@ func (r *recorder) autoCommitWorkspace() string {
 	}
 
 	addArgs := append([]string{"add", "--"}, paths...)
-	code, _, addErr, err := RunGitFull(addArgs, r.repoRoot, ProbeTimeout)
+	code, _, addErr, err := disk.RunGitFull(addArgs, r.repoRoot, disk.ProbeTimeout)
 	if err != nil || code != 0 {
 		if strings.Contains(strings.ToLower(addErr), "ignored by") {
 			r.printGitignoreWarning(paths)
@@ -588,7 +591,7 @@ func (r *recorder) autoCommitWorkspace() string {
 	}
 
 	diffArgs := append([]string{"diff", "--cached", "--quiet", "--"}, paths...)
-	if code, _, _, err := RunGitFull(diffArgs, r.repoRoot, ProbeTimeout); err == nil && code == 0 {
+	if code, _, _, err := disk.RunGitFull(diffArgs, r.repoRoot, disk.ProbeTimeout); err == nil && code == 0 {
 		r.logf("[OK] 没有需要提交的工作区改动。")
 		return CommitOutcomeSkipped
 	}
@@ -596,7 +599,7 @@ func (r *recorder) autoCommitWorkspace() string {
 	// 带上显式 pathspec 提交：裸 `git commit` 会把开发者在本脚本运行前已经 stage 好的无关
 	// 内容一起扫进这次 chore 提交。
 	commitArgs := append([]string{"commit", "-m", commitMsg, "--"}, paths...)
-	code, _, commitErr, err := RunGitFull(commitArgs, r.repoRoot, ProbeTimeout)
+	code, _, commitErr, err := disk.RunGitFull(commitArgs, r.repoRoot, disk.ProbeTimeout)
 	if err == nil && code == 0 {
 		r.logf("[OK] 已自动提交: %s", commitMsg)
 		return CommitOutcomeDone
@@ -647,14 +650,14 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	r := &recorder{repoRoot: repoRoot, opts: opts}
 	out := SessionRecordResult{}
 
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return out, err
 	}
 	r.cfg = cfg
 
 	// 身份不是写入前置（req:sessions-memory#record-identity-metadata）：developer 只是记录内标签，可空。
-	developer := Developer(repoRoot)
+	developer := disk.Developer(repoRoot)
 
 	// 预检：下列每一项都成功之前，不写任何字节。
 	if opts.IdempotencyKey != "" && !idempotencyKeyRe.MatchString(opts.IdempotencyKey) {
@@ -685,7 +688,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	})
 	var task *TaskInfo
 	if activeRef.TaskRef != "" {
-		if abs, rerr := ResolveTaskRef(activeRef.TaskRef, repoRoot); rerr == nil {
+		if abs, rerr := disk.ResolveTaskRef(activeRef.TaskRef, repoRoot); rerr == nil {
 			task, _ = LoadTask(abs)
 		}
 	}
@@ -726,7 +729,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		platform = platformFromContextKey(session)
 	}
 	if platform == "" {
-		platform = DetectPlatform()
+		platform = disk.DetectPlatform()
 	}
 
 	rec := SessionRecord{
@@ -750,7 +753,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	}
 
 	recordPath := filepath.Join(SessionRecordsDir(repoRoot), id+".md")
-	r.recordRel = DirWorkflow + "/" + DirSessions + "/" + id + ".md"
+	r.recordRel = disk.DirWorkflow + "/" + disk.DirSessions + "/" + id + ".md"
 
 	r.logf("========================================")
 	r.logf("ADD SESSION")
@@ -765,7 +768,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	}
 	r.logf("")
 
-	if err := WriteTextHostNewline(recordPath, renderSessionRecord(rec), 0o644); err != nil {
+	if err := disk.WriteTextHostNewline(recordPath, renderSessionRecord(rec), 0o644); err != nil {
 		return out, fmt.Errorf("写入会话记录 %s 失败；没有记录任何内容: %w", id+".md", err)
 	}
 	r.logf("[OK] 已写入 %s", id+".md")
@@ -793,7 +796,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		// 记录已落盘但未提交：改写 status 为 Pending，让磁盘如实反映「在途」。
 		// 重跑同 session 会覆盖并重试提交（req:sessions-memory#record-write-flow-retry）。
 		rec.Status = sessionRecordStatusPending
-		if werr := WriteTextHostNewline(recordPath, renderSessionRecord(rec), 0o644); werr != nil {
+		if werr := disk.WriteTextHostNewline(recordPath, renderSessionRecord(rec), 0o644); werr != nil {
 			r.logf("[WARN] 改写 status 为 Pending 失败: %v", werr)
 		}
 		out.State = SessionStatePending

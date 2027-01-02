@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"specrune/internal/specrune"
+	"specrune/internal/config"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
 )
@@ -141,7 +141,7 @@ func (a *App) resolveTrackerInitFrom(root string, flags *argSet, previewed *trac
 
 	var current tracker.Config
 	hasSection := false
-	if c, err := specrune.LoadConfig(root); err == nil && c != nil {
+	if c, err := config.LoadConfig(root); err == nil && c != nil {
 		if ext, ok := c.ExternalTrackerSection(); ok {
 			current, hasSection = *ext, true
 		}
@@ -218,7 +218,7 @@ func (a *App) resolveTrackerInit(root string, flags *argSet) (*trackerInitPlan, 
 
 	var current tracker.Config
 	hasSection := false
-	if cfg, err := specrune.LoadConfig(root); err == nil && cfg != nil {
+	if cfg, err := config.LoadConfig(root); err == nil && cfg != nil {
 		if ext, ok := cfg.ExternalTrackerSection(); ok {
 			current, hasSection = *ext, true
 		}
@@ -584,7 +584,7 @@ func (a *App) applyTrackerInit(root string, plan *trackerInitPlan, jsonOut bool)
 		return nil
 	}
 	if plan.Switch != "" {
-		if err := specrune.SetTrackerMode(root, plan.Switch); err != nil {
+		if err := config.SetTrackerMode(root, plan.Switch); err != nil {
 			return err
 		}
 	}
@@ -593,14 +593,14 @@ func (a *App) applyTrackerInit(root string, plan *trackerInitPlan, jsonOut bool)
 			// 段内空位回填与 mode 改写分两步：SetTrackerMode 只动 mode 一行是它的
 			// 契约，回填不碰已有值（见 FillExternalTrackerFields）。补不出东西就不报
 			// 成功行——退出码已经 0 了，再谎称改了什么比不说更贵。
-			changed, err := specrune.FillExternalTrackerFields(root, *plan.Config)
+			changed, err := config.FillExternalTrackerFields(root, *plan.Config)
 			if err != nil {
 				return err
 			}
 			if !changed {
 				plan.Config = nil
 			}
-		} else if err := specrune.SetExternalTracker(root, *plan.Config); err != nil {
+		} else if err := config.SetExternalTracker(root, *plan.Config); err != nil {
 			return err
 		}
 	}

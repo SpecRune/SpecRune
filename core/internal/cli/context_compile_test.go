@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -299,8 +300,8 @@ func TestContextCompileDefaultBudgetUnchanged(t *testing.T) {
 	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName)
 	_, _, context, snapshotID := requireKeys(t, parsed)
 	rec := loadCompileSnapshot(t, root, snapshotID)
-	if got := rec.Limits["maxTotalBytes"]; got != specrune.DefaultContextInjectionMaxTotalBytes {
-		t.Fatalf("默认预算被改动：maxTotalBytes=%d，期望 %d", got, specrune.DefaultContextInjectionMaxTotalBytes)
+	if got := rec.Limits["maxTotalBytes"]; got != config.DefaultContextInjectionMaxTotalBytes {
+		t.Fatalf("默认预算被改动：maxTotalBytes=%d，期望 %d", got, config.DefaultContextInjectionMaxTotalBytes)
 	}
 	// 默认预算下三条规范全收、零丢弃：这是「默认值没变小」的行为侧证据。
 	if len(rec.Dropped) != 0 {

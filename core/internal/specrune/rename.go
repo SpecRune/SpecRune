@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // renameIdentityFields 是 task.json 里承载任务自身 slug 的字段。
@@ -15,7 +17,7 @@ import (
 // parent / children / subtasks、jsonl 路径）存的都是**完整目录名**。
 var renameIdentityFields = []string{"id", "name"}
 
-var jsonlNames = []string{FileImplementJL, FileCheckJL}
+var jsonlNames = []string{disk.FileImplementJL, disk.FileCheckJL}
 
 // splitDatePrefix 把 `MM-DD-slug` 拆成 `("MM-DD", "slug")`。
 //
@@ -118,7 +120,7 @@ func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, 
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != DirArchive {
+		if e.IsDir() && e.Name() != disk.DirArchive {
 			names = append(names, e.Name())
 		}
 	}
@@ -126,14 +128,14 @@ func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, 
 
 	for _, name := range names {
 		candidate := filepath.Join(tasksDir, name)
-		if normForCompare(candidate) == normForCompare(taskDir) {
+		if disk.NormForCompare(candidate) == disk.NormForCompare(taskDir) {
 			continue
 		}
-		jsonPath := filepath.Join(candidate, FileTaskJSON)
+		jsonPath := filepath.Join(candidate, disk.FileTaskJSON)
 		if !fileExists(jsonPath) {
 			continue
 		}
-		data, err := ReadJSONMap(jsonPath)
+		data, err := disk.ReadJSONMap(jsonPath)
 		if err != nil {
 			unreadable = append(unreadable, jsonPath)
 			continue
@@ -186,11 +188,11 @@ func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldNa
 	pattern := regexp.MustCompile(
 		`(?:^|[^0-9A-Za-z_-])` + regexp.QuoteMeta(oldName) + `(?:[^0-9A-Za-z_-]|$)`)
 
-	workflowDir := WorkflowDir(repoRoot)
+	workflowDir := disk.WorkflowDir(repoRoot)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		return nil
 	}
-	sessionsDir := SessionsDir(repoRoot)
+	sessionsDir := disk.SessionsDir(repoRoot)
 
 	var hits []ReportedRef
 	_ = filepath.Walk(workflowDir, func(path string, info os.FileInfo, err error) error {
@@ -207,10 +209,10 @@ func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldNa
 		if rewritten[path] {
 			return nil
 		}
-		if normForCompare(path) == normForCompare(taskDir) || within(path, taskDir) {
+		if disk.NormForCompare(path) == disk.NormForCompare(taskDir) || disk.Within(path, taskDir) {
 			return nil
 		}
-		if normForCompare(filepath.Dir(path)) == normForCompare(sessionsDir) {
+		if disk.NormForCompare(filepath.Dir(path)) == disk.NormForCompare(sessionsDir) {
 			return nil
 		}
 		raw, readErr := os.ReadFile(path)
@@ -290,7 +292,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		return nil, fmt.Errorf("新 slug 与当前一致: %s", newName)
 	}
 
-	tasksDir := TasksDir(repoRoot)
+	tasksDir := disk.TasksDir(repoRoot)
 	newDir := filepath.Join(tasksDir, newName)
 	if _, err := os.Stat(newDir); err == nil {
 		return nil, fmt.Errorf("目标目录已存在: %s", repoRel(newDir, repoRoot))
@@ -298,7 +300,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 
 	oldRel := repoRel(taskDir, repoRoot)
 	newRel := repoRel(newDir, repoRoot)
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 
 	res := &RenameResult{
 		OldName:  oldName,
@@ -308,7 +310,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		Warnings: warns,
 	}
 
-	taskData, err := ReadJSONMap(taskJSON)
+	taskData, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w", taskJSON, err)
 	}
@@ -352,7 +354,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 
 	// 2. jsonl 里的路径
 	for _, j := range jsonlPlans {
-		if err := WriteTextHostNewline(j.Path, j.Content, 0o644); err != nil {
+		if err := disk.WriteTextHostNewline(j.Path, j.Content, 0o644); err != nil {
 			return nil, renameInterrupted(res, fmt.Errorf("写入 %s 失败: %w", repoRel(j.Path, repoRoot), err))
 		}
 	}

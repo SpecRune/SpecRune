@@ -7,6 +7,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // sessionctx.go 生成与上游 get_context.py 逐字对齐的 SESSION CONTEXT 文本。
@@ -29,14 +32,14 @@ const (
 )
 
 type GitInfo struct {
-	Name               string   `json:"name,omitempty"`
-	Path               string   `json:"path,omitempty"`
-	IsRepo             bool     `json:"isRepo"`
-	Branch             string   `json:"branch"`
-	IsClean            bool     `json:"isClean"`
-	UncommittedChanges int      `json:"uncommittedChanges"`
-	StatusShort        []string `json:"statusShort,omitempty"`
-	RecentCommits      []Commit `json:"recentCommits"`
+	Name               string        `json:"name,omitempty"`
+	Path               string        `json:"path,omitempty"`
+	IsRepo             bool          `json:"isRepo"`
+	Branch             string        `json:"branch"`
+	IsClean            bool          `json:"isClean"`
+	UncommittedChanges int           `json:"uncommittedChanges"`
+	StatusShort        []string      `json:"statusShort,omitempty"`
+	RecentCommits      []disk.Commit `json:"recentCommits"`
 }
 
 // collectWorktreeGitInfo 采集单个工作树的 git 快照。ok=false 表示 status 取不到
@@ -46,20 +49,20 @@ type GitInfo struct {
 // 同一份结果同时喂 `StatusShort`。`rev-parse --is-inside-work-tree` 也不预跑——
 // 它在成功路径上是一次纯浪费，只在 status 失败时才补跑一次来判断「是不是仓库」。
 func collectWorktreeGitInfo(dir, name, rel string) (GitInfo, bool) {
-	code, out, _ := RunGit([]string{"status", "--porcelain"}, dir)
+	code, out, _ := disk.RunGit([]string{"status", "--porcelain"}, dir)
 	if code != 0 {
 		return GitInfo{}, false
 	}
-	status := nonEmptyLines(out)
+	status := disk.NonEmptyLines(out)
 	return GitInfo{
 		Name:               name,
 		Path:               rel,
 		IsRepo:             true,
-		Branch:             GitBranch(dir),
+		Branch:             disk.GitBranch(dir),
 		IsClean:            len(status) == 0,
 		UncommittedChanges: len(status),
 		StatusShort:        status,
-		RecentCommits:      GitLogOneline(dir, 5),
+		RecentCommits:      disk.GitLogOneline(dir, 5),
 	}, true
 }
 
@@ -71,20 +74,20 @@ func CollectRootGitInfo(repoRoot string) GitInfo {
 	if info, ok := collectWorktreeGitInfo(repoRoot, "", ""); ok {
 		return info
 	}
-	if !IsGitWorktree(repoRoot) {
+	if !disk.IsGitWorktree(repoRoot) {
 		return GitInfo{IsRepo: false}
 	}
 	// 是工作树但 status 取不到：沿用「仓库、零改动」的既有语义，不改判定。
 	return GitInfo{
 		IsRepo:        true,
-		Branch:        GitBranch(repoRoot),
+		Branch:        disk.GitBranch(repoRoot),
 		IsClean:       true,
-		RecentCommits: GitLogOneline(repoRoot, 5),
+		RecentCommits: disk.GitLogOneline(repoRoot, 5),
 	}
 }
 
 // CollectPackageGitInfo 收集标记为独立仓库的包的 git 状态。
-func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
+func CollectPackageGitInfo(repoRoot string, cfg *config.Config) []GitInfo {
 	return collectPackageGitInfos(repoRoot, cfg)
 }
 
@@ -93,7 +96,7 @@ func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
 // 串行时 volatile 段的 git 成本是「根 + Σ包子仓库」：有 N 个独立包子仓库就慢 N 倍，
 // 而预算只有 800ms。并发后降到 max(根, 最慢的包子仓库)，与包子仓库数量无关
 // （req:architecture#bridge-budget-tiers）。
-func collectSessionGit(repoRoot string, cfg *Config) (GitInfo, []GitInfo) {
+func collectSessionGit(repoRoot string, cfg *config.Config) (GitInfo, []GitInfo) {
 	var root GitInfo
 	var pkgs []GitInfo
 	var wg sync.WaitGroup
@@ -111,7 +114,7 @@ func collectSessionGit(repoRoot string, cfg *Config) (GitInfo, []GitInfo) {
 }
 
 // collectPackageGitInfos 并发采集各包子仓库。各 goroutine 只写自己那格，无锁。
-func collectPackageGitInfos(repoRoot string, cfg *Config) []GitInfo {
+func collectPackageGitInfos(repoRoot string, cfg *config.Config) []GitInfo {
 	type pkgTarget struct{ name, rel, dir string }
 
 	var targets []pkgTarget
@@ -237,19 +240,19 @@ type SessionBuildOptions struct {
 // 只有渲染稳定段且不需要完整 JSON 时才应传 SkipGit：完整 JSON 输出要给人看完整快照，
 // 仍需 git，拿不准就别开这个开关。
 func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) (*SessionContext, error) {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	dev := Developer(repoRoot)
+	dev := disk.Developer(repoRoot)
 	ctx := &SessionContext{
 		ContextKey: contextKey,
 		Developer:  dev,
 		RepoRoot:   repoRoot,
-		ProjectVer: ReadProjectVersion(repoRoot),
+		ProjectVer: config.ReadProjectVersion(repoRoot),
 		NotInit:    dev == "",
 		Tasks: ContextTasks{
-			Directory: DirWorkflow + "/" + DirTasks,
+			Directory: disk.DirWorkflow + "/" + disk.DirTasks,
 		},
 		SchemaMarker: "specrune/1",
 	}
@@ -257,7 +260,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		ctx.Git, ctx.PackageGit = collectSessionGit(repoRoot, cfg)
 	}
 
-	tasks, err := IterActiveTasks(TasksDir(repoRoot))
+	tasks, err := IterActiveTasks(disk.TasksDir(repoRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +281,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	if active.TaskRef != "" {
 		if t, loadErr := LoadTask(mustAbs(repoRoot, active.TaskRef)); loadErr == nil && t != nil {
 			ctx.CurrentTask = &CurrentTask{
-				Path:         NormalizeTaskRef(active.TaskRef),
+				Path:         disk.NormalizeTaskRef(active.TaskRef),
 				Name:         t.Name(),
 				Title:        t.Title,
 				Status:       t.Status,
@@ -288,7 +291,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 				ContextKey:   active.ContextKey,
 				Stale:        active.Stale,
 				HasPRD:       taskHasPRD(repoRoot, t),
-				Online:       IsOnlineTracker(repoRoot),
+				Online:       config.IsOnlineTracker(repoRoot),
 				WorktreePath: str(t.Raw["worktree_path"]),
 			}
 		}
@@ -322,7 +325,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 }
 
 // RenderSessionText 生成与上游逐字对齐的 SESSION CONTEXT 文本。
-func RenderSessionText(ctx *SessionContext, cfg *Config) string {
+func RenderSessionText(ctx *SessionContext, cfg *config.Config) string {
 	lines := sessionHeader("SESSION CONTEXT")
 	lines, ok := appendDeveloperSection(lines, ctx)
 	if !ok {
@@ -347,7 +350,7 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 //
 // 时间线不在这里：会话记录会被并行会话或收尾写入，长会话中途就会变；放进稳定段等于
 // 让 system prompt 的前缀随一次 `session record` 全废（本仓 issue #199 的实测）。
-func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
+func RenderSessionStable(ctx *SessionContext, cfg *config.Config) string {
 	lines := sessionHeader("SESSION CONTEXT (STABLE)")
 	lines, ok := appendDeveloperSection(lines, ctx)
 	if !ok {
@@ -365,7 +368,7 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 //
 // 与 default 的差别是刻意的：volatile 每轮都付一次，最近提交整段不要、改动行截到
 // 5 条、任务清单一段说完。default 是与上游对齐的会话启动快照，不受此影响。
-func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
+func RenderSessionVolatile(ctx *SessionContext, cfg *config.Config) string {
 	lines := sessionHeader("SESSION CONTEXT (VOLATILE)")
 	if ctx.NotInit {
 		return strings.Join(lines, "\n")
@@ -673,12 +676,12 @@ func appendTimelineSection(lines []string, ctx *SessionContext) []string {
 
 func appendPathsSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines, "## PATHS")
-	lines = append(lines, "Workspace: "+DirWorkflow+"/"+DirWorkspace+"/"+ctx.Developer+"/")
-	lines = append(lines, "Tasks: "+DirWorkflow+"/"+DirTasks+"/")
-	lines = append(lines, "Spec: "+DirWorkflow+"/"+DirSpec+"/")
+	lines = append(lines, "Workspace: "+disk.DirWorkflow+"/"+disk.DirWorkspace+"/"+ctx.Developer+"/")
+	lines = append(lines, "Tasks: "+disk.DirWorkflow+"/"+disk.DirTasks+"/")
+	lines = append(lines, "Spec: "+disk.DirWorkflow+"/"+disk.DirSpec+"/")
 	// req:sessions-memory#archive-path-self-discovery（登记偏差）：上游 PATHS 段没有归档路径，agent 冷启动只能凭
 	// 上面的 Tasks 行猜，实测猜出 `.specrune/tasks-archive`。静态行，不影响前缀缓存。
-	lines = append(lines, "Archive: "+DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/<YYYY-MM>/")
+	lines = append(lines, "Archive: "+disk.DirWorkflow+"/"+disk.DirTasks+"/"+disk.DirArchive+"/<YYYY-MM>/")
 	lines = append(lines, "")
 	lines = append(lines, "========================================")
 	return lines
@@ -773,9 +776,9 @@ func dashIfEmpty(s string) string {
 }
 
 func mustAbs(repoRoot, ref string) string {
-	abs, err := ResolveTaskRef(ref, repoRoot)
+	abs, err := disk.ResolveTaskRef(ref, repoRoot)
 	if err != nil {
-		return filepath.Join(repoRoot, filepath.FromSlash(NormalizeTaskRef(ref)))
+		return filepath.Join(repoRoot, filepath.FromSlash(disk.NormalizeTaskRef(ref)))
 	}
 	return abs
 }

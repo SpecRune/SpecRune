@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 )
 
@@ -156,11 +157,11 @@ func TestSnapshotIndexLockIgnoresLegacyFile(t *testing.T) {
 // ErrBusy（调用方按 fail-soft 处理），且回调不被执行。
 func TestSnapshotIndexLockFailsSoftWhenBusy(t *testing.T) {
 	root := t.TempDir()
-	lock, err := tryAcquireKernelLock(snapshotIndexLockPath(root))
+	lock, err := disk.TryAcquireKernelLock(snapshotIndexLockPath(root))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.release()
+	defer lock.Release()
 
 	start := time.Now()
 	ran := false
@@ -183,9 +184,9 @@ func TestSnapshotIndexLockFailsSoftWhenBusy(t *testing.T) {
 // TestSnapshotIndexLockRejectsUnsupportedFs 钉住非 busy 的加锁错误立刻返回，
 // 不烧满重试预算。
 func TestSnapshotIndexLockRejectsUnsupportedFs(t *testing.T) {
-	oldLock := tryLockFile
-	t.Cleanup(func() { tryLockFile = oldLock })
-	tryLockFile = func(*os.File) error { return errors.New("operation not supported") }
+	oldLock := disk.TryLockFile
+	t.Cleanup(func() { disk.TryLockFile = oldLock })
+	disk.TryLockFile = func(*os.File) error { return errors.New("operation not supported") }
 
 	root := t.TempDir()
 	start := time.Now()

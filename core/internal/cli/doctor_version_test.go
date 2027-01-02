@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // TestDoctorReportsProjectVersionSkew 锁死 doctor 的版本差报告：
@@ -15,7 +15,7 @@ import (
 // 的 projectVersion 与实际文件一致。开发构建（-dev）不参与比较。
 func TestDoctorReportsProjectVersionSkew(t *testing.T) {
 	root, app := initProject(t)
-	versionPath := filepath.Join(root, specrune.DirWorkflow, specrune.FileVersion)
+	versionPath := filepath.Join(root, disk.DirWorkflow, disk.FileVersion)
 	if err := os.WriteFile(versionPath, []byte("0.8.0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestDoctorReportsProjectVersionSkew(t *testing.T) {
 // TestDoctorSkipsPlaceholderVersionSkew 锁定开发构建不因占位符版本刷警告。
 func TestDoctorSkipsPlaceholderVersionSkew(t *testing.T) {
 	root, app := initProject(t)
-	versionPath := filepath.Join(root, specrune.DirWorkflow, specrune.FileVersion)
+	versionPath := filepath.Join(root, disk.DirWorkflow, disk.FileVersion)
 	if err := os.WriteFile(versionPath, []byte("0.8.0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
