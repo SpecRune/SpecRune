@@ -18,7 +18,7 @@
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
 - 退出码：**警告级**（`IsExampleRef` 认的桶——归类为文档示例、退役块预算、裸行号引用，
   且无其他问题）= 0；其余一律**真错误** = 1；用法错误 = 2（既有约定）。
-  **本节不列 kind 名单**：分档的唯一判据是 `core/internal/specrune/speccheck.go` 的
+  **本节不列 kind 名单**：分档的唯一判据是 `core/internal/spec/speccheck.go` 的
   `IsExampleRef`，名单抄一次就会漏一个新加的类型（`anchor-duplicate` 曾因此不在退出码
   清单里）。「分类」而不是「隐藏」——默认只报计数，`--verbose` 逐条输出，`--json`
   始终包含全部条目（req:consistency#example-classification-exit-code）。
@@ -57,7 +57,7 @@
 | 类型 | 来源 | 判定 |
 |---|---|---|
 | `index-ref` | index.md 表行内的 `.md` 链接（结构判据，标题文字不参与；req:consistency#index-orphan） | 目标文件必须存在；指向子目录与上层的链接同样检查 |
-| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃与归档都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`）。markdown 链接另有口径：**跳过围栏代码块与行内反引号段内的链接**（示例不是活引用）、跳过外链与绝对路径、目标**先剥 `?query` 再剥 `#fragment`**、剥完为空则跳过、**先按链接所在文件目录解析，未命中才回退上述基准链**；覆盖面为散文文件全查、非散文文件（含子目录 index）只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖）。**已知限制**：缩进 4 空格的缩进代码块不在跳过范围，其中的链接会被报；目标若在 spec 树之外（如技能名 `start.md` 指 `.agents/skills/` 下的文件）仍报——散文里的裸文件名链接请写清相对路径。token 的形态过滤（域名、协议片段、CSS 属性、diff 前缀等）在 `core/internal/specrune/speccheck.go`，判据「宁漏报不误报」，本文件不复述 |
+| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃与归档都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`）。markdown 链接另有口径：**跳过围栏代码块与行内反引号段内的链接**（示例不是活引用）、跳过外链与绝对路径、目标**先剥 `?query` 再剥 `#fragment`**、剥完为空则跳过、**先按链接所在文件目录解析，未命中才回退上述基准链**；覆盖面为散文文件全查、非散文文件（含子目录 index）只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖）。**已知限制**：缩进 4 空格的缩进代码块不在跳过范围，其中的链接会被报；目标若在 spec 树之外（如技能名 `start.md` 指 `.agents/skills/` 下的文件）仍报——散文里的裸文件名链接请写清相对路径。token 的形态过滤（域名、协议片段、CSS 属性、diff 前缀等）在 `core/internal/spec/speccheck.go`，判据「宁漏报不误报」，本文件不复述 |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
 | `anchor-ref` | 规范正文里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>`；只指文件的 `req:<file>` 同属本类 | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md`。无锚点者没有块可指，退化为**文件存在性**判定（同一张候选表，`..` 同样拒绝）；`<` `>` 占位形态不校验。标记必须单行完整书写：行尾截断的 `req:<file>#`（`#` 后只剩空白或闭合定界符）报本类，不按无锚点文件引用静默放过 |
 | `index-orphan` | 某层 `index.md` 的**表行**（围栏外连续的 `|` 行里指向同层 `.md` 的链接；结构判据，标题层级与文字都不参与）未收录的**本层直接子 `.md`** | 文件存在但该层任何表行都没链接到它（孤儿）；收录取**全部表行链接的并集**，不区分清单表与导航表；只判直接子文件、且整份 index 无任何表行链接同层 `.md` 时跳过（req:consistency#index-orphan） |
@@ -94,14 +94,14 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 
 ### 围栏判定只有一份实现 {#fence-state-single-source}
 
-`core/internal/specrune/speccheck.go` 的 `fenceState` / `fencedLines` 是围栏代码块的**唯一**状态机，链接扫描、`fileHasAnchor`、`checkDuplicateAnchors`、`checkLineAnchors`、`retiredBlockLines` 五处共用。重审前的实现是每个消费者各写一份「行首是三个反引号或三个波浪线就翻转」的布尔——带信息串的开栏、短于开栏的标记、`~~~` 围栏里的反引号行、缩进 4 格的缩进代码块，四类同根 bug 随五份复制各留一份（缩进代码块现在不再被当围栏，但其中的链接仍不跳过，见上表已知限制）。
+`core/internal/spec/speccheck.go` 的 `FenceState` / `fencedLines` 是围栏代码块的**唯一**状态机，链接扫描、`FileHasAnchor`、`checkDuplicateAnchors`、`checkLineAnchors`、`retiredBlockLines` 五处共用。重审前的实现是每个消费者各写一份「行首是三个反引号或三个波浪线就翻转」的布尔——带信息串的开栏、短于开栏的标记、`~~~` 围栏里的反引号行、缩进 4 格的缩进代码块，四类同根 bug 随五份复制各留一份（缩进代码块现在不再被当围栏，但其中的链接仍不跳过，见上表已知限制）。
 
 两条调用约束：
 
 - **先判围栏，再加工行内容**：围栏行整行跳过，围栏外的行才做反引号剥离等处理。反过来先剥反引号会把围栏行自己剥坏——行内 `` `x` `` 被剥成两个空反引号后，行首不再是围栏标记。
 - **新增围栏感知检查必须复用 `fencedLines`**，回调拿到的是 1 基行号；不要另写状态机，两份实现必然在边界形态上分叉。
 
-守护：`TestFenceContentCloseFormDoesNotClose`、`TestFenceShorterMarkerIsContent`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping`、`TestIndentedFenceIsCodeBlock`、`TestFencedReqMarkerNotReported`、`TestFileHasAnchorSharesFenceState`（`core/internal/specrune/speccheck_test.go`）。
+守护：`TestFenceContentCloseFormDoesNotClose`、`TestFenceShorterMarkerIsContent`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping`、`TestIndentedFenceIsCodeBlock`、`TestFencedReqMarkerNotReported`、`TestFileHasAnchorSharesFenceState`（`core/internal/spec/speccheck_test.go`）。
 
 验证：go test ./internal/specrune（`TestFenceContentCloseFormDoesNotClose`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping` 等围栏状态机用例）。
 
@@ -112,7 +112,7 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 存在但从 index 走不到」。
 
 **表 = 围栏外连续以 `|` 开头的行**（非 `|` 行结束当前表）；表行**任意位置**指向**与本 `index.md`
-同目录**的 `.md` 即收录，标题文字与层级不参与判定。判据只有一份实现（`core/internal/specrune/spec.go`
+同目录**的 `.md` 即收录，标题文字与层级不参与判定。判据只有一份实现（`core/internal/spec/spec.go`
 的 `eachIndexTable` / `indexListRows`），`parseIndexRefs`、`parseIndexList`、`indexAppendAnchor`、
 `findIndexRowToRemove` 共用，否则「查得出、修不动」；围栏内伪表格由唯一围栏状态机剔除
 （req:consistency#fence-state-single-source）。缩进 4 空格的代码块不在围栏口径内，其中示例表格按
@@ -194,7 +194,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 **决定：分两类。** 满足判据的 token 归为 `path-example`：**默认只报计数**，`--verbose` 逐条
 输出，`--json` 始终包含，**不计入退出码**——退出码只由真错误决定。五条判据（占位标记 /
 `~/` 与变量前缀 / 标准库包路径 / 行号锚点 / 被目录型 gitignore 圈住的运行期产物目录）都在
-`core/internal/specrune/speccheck.go` 的 `pathExampleReason`，**判据刻意窄**：是「结构上不可能
+`core/internal/spec/speccheck.go` 的 `pathExampleReason`，**判据刻意窄**：是「结构上不可能
 是仓库内真实引用」，不是「含 `<` 就放过」；反例（`archive/2099-99/`、`core/internal/specrune/ghost.go`
 这类形似真引用的）由测试反向钉住，规则一放宽门禁就失去唯一价值。
 

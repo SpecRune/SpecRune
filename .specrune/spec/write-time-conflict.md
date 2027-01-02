@@ -98,7 +98,7 @@ spec 更新检查点。`before-dev` 用 `--terms` 对齐已有拼法，`review` 
 
 ## 守护机制 {#write-time-guard}
 
-- **取代行负例**：`core/internal/specrune/speccheck_test.go` 的
+- **取代行负例**：`core/internal/spec/speccheck_test.go` 的
   `TestSupersedesLineAnchorIsChecked`——夹具里 `取代：req:<file>#<slug>` 指向不存在的锚点
   必须报 `anchor-ref`，指向存在的不得报（负例 + 正例）。
 - **技能 ↔ 规范一致**：`core/internal/specrune/speccheck_gate_test.go` 的
