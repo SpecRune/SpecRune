@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -19,10 +20,10 @@ func TestInitTrackerOnlineFlagsWriteMode(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code, app.out(), app.Stderr.(*strings.Builder).String())
 	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeOnline {
+	if got := config.TrackerMode(root); got != tracker.ModeOnline {
 		t.Fatalf("TrackerMode = %q，应为 online", got)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestInitTrackerPlatformFlagsImplyOnline(t *testing.T) {
 		"--tracker-base-url", "http://127.0.0.1:1"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestInitTrackerPlatformFlagsDoNotRewriteExistingMode(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker-owner", "o"}); code != 0 {
 		t.Fatalf("重跑退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeLocal {
+	if got := config.TrackerMode(root); got != tracker.ModeLocal {
 		t.Errorf("平台字段不该改 mode，实际 %q", got)
 	}
 }
@@ -90,7 +91,7 @@ func TestInitTrackerLocalWritesNoSection(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
 		t.Fatalf("退出码 = %d", code)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestInitTrackerRerunKeepsExistingSection(t *testing.T) {
 		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
 		t.Fatalf("重跑 init 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,10 +143,10 @@ func TestInitTrackerSwitchModeRewritesOnlyModeLine(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
 		t.Fatalf("切 local 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeLocal {
+	if got := config.TrackerMode(root); got != tracker.ModeLocal {
 		t.Fatalf("切换后 TrackerMode = %q，应为 local", got)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestInitTrackerSwitchModeRewritesOnlyModeLine(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("切回 online 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeOnline {
+	if got := config.TrackerMode(root); got != tracker.ModeOnline {
 		t.Errorf("切回 online 后 TrackerMode = %q", got)
 	}
 }
@@ -232,7 +233,7 @@ func TestInitTrackerRejectsEmptyPlatformFlagValue(t *testing.T) {
 		if code := app.Run([]string{"init", flag}); code != 2 {
 			t.Fatalf("%s 应退出 2，实际 %d：%s", flag, code, app.Stderr.(*strings.Builder).String())
 		}
-		cfg, err := specrune.LoadConfig(root)
+		cfg, err := config.LoadConfig(root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +268,7 @@ func TestInitTrackerLocalWithPlatformFlagsIsUsageError(t *testing.T) {
 		"--tracker-owner", "o", "--tracker-project", "r"}); code != 2 {
 		t.Fatalf("矛盾组合应退出 2，实际 %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestInitTrackerRejectsEmptyModeValue(t *testing.T) {
 		if code := app.Run(args); code != 2 {
 			t.Fatalf("%v 应退出 2，实际 %d：%s", args, code, app.Stderr.(*strings.Builder).String())
 		}
-		cfg, err := specrune.LoadConfig(root)
+		cfg, err := config.LoadConfig(root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -763,7 +764,7 @@ func TestTrackerPushOnlineCreatesIssueWithPRDSection(t *testing.T) {
 	root, app := initTrackerTestProject(t)
 	fx := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fx.server.URL)
-	if err := specrune.SetTrackerMode(root, tracker.ModeOnline); err != nil {
+	if err := config.SetTrackerMode(root, tracker.ModeOnline); err != nil {
 		t.Fatal(err)
 	}
 	_, ref := writeTaskJSON(t, root, "online-push-create", "planning")

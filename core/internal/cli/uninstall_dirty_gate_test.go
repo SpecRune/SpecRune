@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // 2026-10-11 审计第四处：uninstall --yes 的脏数据闸门漏了 `.specrune/sessions`
@@ -20,7 +20,7 @@ import (
 func dirtySessionsProject(t *testing.T) (string, *App) {
 	t.Helper()
 	app, root, _ := newGapTestApp(t)
-	sessionsDir := filepath.Join(root, specrune.DirWorkflow, specrune.DirSessions)
+	sessionsDir := filepath.Join(root, disk.DirWorkflow, disk.DirSessions)
 	if err := os.MkdirAll(sessionsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestUninstallYesRefusesDirtySessions(t *testing.T) {
 	if !strings.Contains(err.Error(), "sessions") {
 		t.Errorf("闸门错误必须点明 sessions（否则用户不知道该提交什么），实际: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, specrune.DirWorkflow)); statErr != nil {
+	if _, statErr := os.Stat(filepath.Join(root, disk.DirWorkflow)); statErr != nil {
 		t.Fatal(".specrune/ 在被闸门拒绝后必须完好")
 	}
 
@@ -55,7 +55,7 @@ func TestUninstallYesRefusesDirtySessions(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatalf("SPECRUNE_ALLOW_DIRTY_UNINSTALL=1 必须能覆盖: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, specrune.DirWorkflow)); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(root, disk.DirWorkflow)); !os.IsNotExist(statErr) {
 		t.Fatal("覆盖后 .specrune/ 应被移除")
 	}
 }
@@ -73,7 +73,7 @@ func TestUninstallYesAllowsCleanRepo(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatalf("无脏数据时 uninstall --yes 不应被闸门拦下: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal("无脏数据时 .specrune/ 应被移除")
 	}
 }

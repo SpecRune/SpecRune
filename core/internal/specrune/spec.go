@@ -1,3 +1,29 @@
+// Package specrune 实现与上游完全兼容的数据层。
+//
+// 兼容性是硬要求：本包读取 `.specrune/` 下的全部文件格式，且**不修改**
+// 上游字段。所有自有扩展数据写入独立命名空间 `.specrune/.state/`。
+//
+// 对齐的格式（逐项来自上游源码）：
+//
+//	.specrune/config.yaml                     配置（session_commit_message / packages / ...）
+//	.specrune/.version                        项目版本号
+//	.specrune/.developer                      gitignore 的开发者身份（name=<x>）
+//	.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
+//	.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
+//	.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
+//	.specrune/tasks/<MM-DD-slug>/prd.md       需求
+//	.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
+//	.specrune/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
+//	.specrune/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
+//	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
+//	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
+//	.specrune/tasks/archive/<YYYY-MM>/...         归档
+//	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
+//	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
+//
+// `.specrune/workspace/`（旧 index + journal）与 `.specrune/scripts/`（上游 Python
+// 运行时）是上游遗留：journal 由 import 一次性转换为记录后，两者整树清理，不再
+// 存在于正常仓库中（req:sessions-memory#journal-to-session-conversion）。
 package specrune
 
 import (
@@ -6,6 +32,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // SpecFile 是一个规范文件的元数据与正文。
@@ -80,7 +109,7 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 	// `>= 6` 阈值又把五段 monorepo 误判成单仓库（Layer 取到包名、Package 恒空）。
 	// monorepo 布局由 SpecDir(root, pkg) 拼出、disk-format.md 明写它是包名与层的
 	// 推导来源，是活的用户场景，不能删。
-	if parts := strings.Split(rel, "/"); len(parts) >= 4 && parts[0] == DirWorkflow && parts[1] == DirSpec {
+	if parts := strings.Split(rel, "/"); len(parts) >= 4 && parts[0] == disk.DirWorkflow && parts[1] == disk.DirSpec {
 		if len(parts) >= 5 {
 			sf.Package = parts[2]
 			sf.Layer = parts[3]
@@ -97,7 +126,7 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 	sf.Bytes = len(raw)
 
 	body := content
-	if meta, rest, ok := ParseFrontmatter(content); ok {
+	if meta, rest, ok := config.ParseFrontmatter(content); ok {
 		sf.HasFrontmatter = true
 		body = rest
 		if s, ok := meta["scope"].(string); ok {
@@ -105,15 +134,15 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 		}
 		sf.Globs = stringsFromAny(meta["globs"])
 		sf.Tags = stringsFromAny(meta["tags"])
-		if n, ok := toInt(meta["priority"]); ok {
+		if n, ok := config.ToInt(meta["priority"]); ok {
 			sf.Priority = n
 		}
 		if v, ok := meta["always"]; ok {
-			sf.Always = IsTrueConfigValue(v)
+			sf.Always = config.IsTrueConfigValue(v)
 		}
 	}
 	sf.Content = body
-	sf.IsIndex = filepath.Base(absPath) == FileRepoIndex
+	sf.IsIndex = filepath.Base(absPath) == disk.FileRepoIndex
 	sf.Title = firstHeading(body)
 	sf.BodyLines, sf.Headings = specDensity(body)
 

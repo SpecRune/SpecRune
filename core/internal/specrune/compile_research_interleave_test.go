@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // Research navigation keeps cross-package round-robin ordering while large file
@@ -15,11 +17,11 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	root, taskDir := compileFixture(t, "research-interleave")
 
 	// Bodies exceed the shared cap; their small navigation rows should still fit.
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cfg := "context_injection:\n  max_file_bytes: 4096\n  max_total_bytes: 6144\n"
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, "config.yaml"), []byte(cfg), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mid := func(title string) string { return strings.Repeat(title+" 内容行\n", 50) }

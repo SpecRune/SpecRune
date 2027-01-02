@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 )
 
@@ -354,7 +355,7 @@ func writeAblationState(paths TransactionPaths, state AblationState) error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := WriteFileAtomic(paths.StateFile, data, 0o600); err != nil {
+	if err := disk.WriteFileAtomic(paths.StateFile, data, 0o600); err != nil {
 		return err
 	}
 	if !IsWindows() {
@@ -1041,15 +1042,15 @@ func WithAblationProjectLock[T any](paths TransactionPaths, operation func() (T,
 	if err != nil {
 		return zero, err
 	}
-	defer lock.release()
+	defer lock.Release()
 	return operation()
 }
 
-func acquireAblationLock(paths TransactionPaths) (*kernelLock, error) {
+func acquireAblationLock(paths TransactionPaths) (*disk.KernelLock, error) {
 	if err := ensurePrivateDir(paths.StateRoot); err != nil {
 		return nil, err
 	}
-	lock, err := tryAcquireKernelLock(paths.LockFile)
+	lock, err := disk.TryAcquireKernelLock(paths.LockFile)
 	if err == nil {
 		return lock, nil
 	}

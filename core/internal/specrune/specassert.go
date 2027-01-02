@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"specrune/internal/config"
 )
 
 // 规格断言（req:spec-assertion#spec-assertion）：契约块内的 ```assert 围栏声明
@@ -79,7 +81,7 @@ func countAssertions(specs []SpecFile) int {
 // CountSpecTree 汇总规格树的体积基线（req:spec-health#spec-tree-baseline）。
 // 口径与检查本身一致：走 ListSpecs、跳过显式排除的历史树，退役块用 RetiredBlockLines 数。
 func CountSpecTree(repoRoot string) TreeStats {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return TreeStats{}
 	}
@@ -106,7 +108,7 @@ func CountSpecTree(repoRoot string) TreeStats {
 // 删除以消除红」要的是分母。刻意**不做**「计数不得下降」的独立闸门——那会在合法
 // 删除断言时误报，只保证这个数字可读可 diff。
 func CountSpecAssertions(repoRoot string) int {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return 0
 	}

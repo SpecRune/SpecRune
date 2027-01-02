@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // PromptSurface 汇总面向模型的提示面体量，供 doctor 报告与减法评估使用。
@@ -105,7 +107,7 @@ func skillSurface(repoRoot string) SkillSurface {
 
 func specSurface(repoRoot string) SpecSurface {
 	var out SpecSurface
-	_ = filepath.WalkDir(SpecDir(repoRoot, ""), func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(disk.SpecDir(repoRoot, ""), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}

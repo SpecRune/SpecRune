@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"specrune/internal/disk"
 )
 
 // 显式评审回执只认技能示例的严格子集。逐行消费整份账本，
@@ -173,7 +175,7 @@ func (l *workflowLedger) result(round int, added, checked []string) (string, str
 
 func workflowReview(raw []byte, base reviewBaseline, operation string) (round int, verdict string, ok bool) {
 	if base.Size < 0 || base.Size >= len(raw) ||
-		!utf8.Valid(raw) || HashValue(string(raw[:base.Size])) != base.Digest ||
+		!utf8.Valid(raw) || disk.HashValue(string(raw[:base.Size])) != base.Digest ||
 		(base.Size > 0 && raw[base.Size-1] != '\n' && raw[base.Size] != '\n') {
 		return 0, "", false
 	}

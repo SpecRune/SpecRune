@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 差集检测：清单有、模板集没有
@@ -207,7 +209,7 @@ func TestPruneKeepsPendingMigrationSourceKeys(t *testing.T) {
 // 而不是失败：core/ 有可能被单独取用，那不是本仓库，而一个恒红的测试会训练
 // 所有人忽略它。本仓库里该路径恒定存在，CI 恒定执行这条断言。
 func TestRepoManifestHasNoUndistributedEntries(t *testing.T) {
-	manifest := filepath.Join("..", "..", "..", DirWorkflow, FileHashes)
+	manifest := filepath.Join("..", "..", "..", disk.DirWorkflow, FileHashes)
 	if _, err := os.Stat(manifest); err != nil {
 		t.Skipf("不在 SpecRune 仓库检出里（找不到 %s），跳过真实清单的差集守护", manifest)
 	}

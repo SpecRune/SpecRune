@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
 // 必须恒为 POSIX 相对路径，且与 InitProject 写清单时用的一致——否则 switch 后
 // update 会把用户选定的变体静默覆盖回 native。
-const workflowHashKey = specrune.DirWorkflow + "/" + specrune.FileWorkflowMD
+const workflowHashKey = disk.DirWorkflow + "/" + disk.FileWorkflowMD
 
 // 哈希边界契约（与上游一致）：
 //   - 写入 native 内容后，刷新哈希条目（它就是范本，update 应当保持它）；
@@ -89,11 +90,11 @@ func (a *App) cmdWorkflow(args []string) error {
 		return fmt.Errorf("未知模板: %s", tmplID)
 	}
 
-	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 
 	if *createNew {
 		newPath := path + ".new"
-		if err := specrune.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
+		if err := disk.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.Stdout, "已写入 %s（未替换当前 workflow.md，哈希清单未改动）。\n", newPath)
@@ -113,7 +114,7 @@ func (a *App) cmdWorkflow(args []string) error {
 				return nil
 			case "create-new":
 				newPath := path + ".new"
-				if err := specrune.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
+				if err := disk.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
 					return err
 				}
 				fmt.Fprintf(a.Stdout, "已写入 %s（未替换当前 workflow.md，哈希清单未改动）。\n", newPath)
@@ -128,7 +129,7 @@ func (a *App) cmdWorkflow(args []string) error {
 		}
 	}
 
-	if err := specrune.WriteFileAtomic(path, []byte(tmpl.Content), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(path, []byte(tmpl.Content), 0o644); err != nil {
 		return err
 	}
 
@@ -196,7 +197,7 @@ func (a *App) cmdWorkflowSync(args []string) error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%s 不存在。先运行 specrune init 或 specrune workflow --template native。",
-				filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD))
+				filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD))
 		}
 		return err
 	}
@@ -243,7 +244,7 @@ func applyWorkflowSync(root string) (*specrune.WorkflowSyncPlan, error) {
 // 哈希缺失不算 clean：非 native 变体会刻意移除哈希，重建条目会把用户选定的
 // 变体重新标记成 native 模板。
 func workflowHashClean(root string) bool {
-	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return false

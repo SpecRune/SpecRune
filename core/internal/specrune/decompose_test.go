@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func writePRD(t *testing.T, dir, body string) string {
@@ -19,7 +21,7 @@ func writePRD(t *testing.T, dir, body string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, FilePRD)
+	path := filepath.Join(dir, disk.FilePRD)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +88,7 @@ func TestTaskComplexityMissingHeadingCountsZero(t *testing.T) {
 	}
 
 	// prd.md 根本不存在同样计 0，不 panic。
-	got := TaskComplexity(filepath.Join(t.TempDir(), "nope", FilePRD))
+	got := TaskComplexity(filepath.Join(t.TempDir(), "nope", disk.FilePRD))
 	if got.Acceptance != 0 || got.Over {
 		t.Fatalf("缺 prd.md 应计 0 且不超阈值，得到 %+v", got)
 	}
@@ -167,7 +169,7 @@ func TestTaskComplexityBadThresholdFallsBack(t *testing.T) {
 
 func writeTaskForDecompose(t *testing.T, root, name, reason string, meta map[string]any) string {
 	t.Helper()
-	dir := filepath.Join(TasksDir(root), name)
+	dir := filepath.Join(disk.TasksDir(root), name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +182,7 @@ func writeTaskForDecompose(t *testing.T, root, name, reason string, meta map[str
 	if meta != nil {
 		data["meta"] = meta
 	}
-	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -205,11 +207,11 @@ func TestDepSatisfiedExcludesCanceled(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.status, func(t *testing.T) {
 			name := "09-01-dep-" + tc.status
-			dir := filepath.Join(TasksDir(root), name)
+			dir := filepath.Join(disk.TasksDir(root), name)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), map[string]any{
+			if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), map[string]any{
 				"id": name, "name": name, "title": name, "status": tc.status,
 			}); err != nil {
 				t.Fatal(err)
@@ -230,11 +232,11 @@ func TestDepSatisfiedExcludesCanceled(t *testing.T) {
 // TestDepSatisfiedReadsArchived：依赖已归档时以归档里的状态为准。
 func TestDepSatisfiedReadsArchived(t *testing.T) {
 	root := t.TempDir()
-	arch := filepath.Join(ArchiveDir(root), "2026-10", "09-01-archived-done")
+	arch := filepath.Join(disk.ArchiveDir(root), "2026-10", "09-01-archived-done")
 	if err := os.MkdirAll(arch, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteTaskJSON(filepath.Join(arch, FileTaskJSON), map[string]any{
+	if err := WriteTaskJSON(filepath.Join(arch, disk.FileTaskJSON), map[string]any{
 		"id": "archived-done", "name": "archived-done", "title": "t", "status": StatusCompleted,
 	}); err != nil {
 		t.Fatal(err)
@@ -249,18 +251,18 @@ func TestDepSatisfiedReadsArchived(t *testing.T) {
 // deps 是「子任务名 → 依赖名列表」，children 的顺序即 children 数组的顺序。
 func seedGraph(t *testing.T, root, parent string, children []string, deps map[string][]string, statuses map[string]string) {
 	t.Helper()
-	pdir := filepath.Join(TasksDir(root), parent)
+	pdir := filepath.Join(disk.TasksDir(root), parent)
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteTaskJSON(filepath.Join(pdir, FileTaskJSON), map[string]any{
+	if err := WriteTaskJSON(filepath.Join(pdir, disk.FileTaskJSON), map[string]any{
 		"id": parent, "name": parent, "title": parent, "description": "d",
 		"status": StatusInProgress, "children": refsToAny(children),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range children {
-		dir := filepath.Join(TasksDir(root), c)
+		dir := filepath.Join(disk.TasksDir(root), c)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +273,7 @@ func seedGraph(t *testing.T, root, parent string, children []string, deps map[st
 		if d := deps[c]; len(d) > 0 {
 			data["depends_on"] = refsToAny(d)
 		}
-		if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+		if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -424,13 +426,13 @@ func TestNextSubtasksParentClosed(t *testing.T) {
 	root := t.TempDir()
 	parent := "10-25-parent"
 	seedGraph(t, root, parent, []string{"10-25-a"}, nil, nil)
-	dir := filepath.Join(TasksDir(root), parent)
-	data, err := ReadJSONMap(filepath.Join(dir, FileTaskJSON))
+	dir := filepath.Join(disk.TasksDir(root), parent)
+	data, err := disk.ReadJSONMap(filepath.Join(dir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
 	data["status"] = StatusCompleted
-	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 
@@ -490,12 +492,12 @@ func TestFindDependencyCycle(t *testing.T) {
 // TestTaskFieldsReadAsEmptyWhenMissing：老仓库缺两个新字段 → 空值，不报错。
 func TestTaskFieldsReadAsEmptyWhenMissing(t *testing.T) {
 	root := t.TempDir()
-	dir := filepath.Join(TasksDir(root), "09-01-legacy")
+	dir := filepath.Join(disk.TasksDir(root), "09-01-legacy")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 故意只写老字段
-	if err := os.WriteFile(filepath.Join(dir, FileTaskJSON),
+	if err := os.WriteFile(filepath.Join(dir, disk.FileTaskJSON),
 		[]byte(`{"id":"legacy","name":"legacy","title":"老任务","description":"d","status":"planning"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -557,10 +559,10 @@ func TestDependencyProblems(t *testing.T) {
 	t.Run("干净依赖不报", func(t *testing.T) {
 		root := t.TempDir()
 		// ValidateProject 会先读 workflow.md；不给它就会报那条无关的 problem。
-		if err := os.MkdirAll(WorkflowDir(root), 0o755); err != nil {
+		if err := os.MkdirAll(disk.WorkflowDir(root), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(WorkflowDir(root), FileWorkflowMD),
+		if err := os.WriteFile(filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD),
 			[]byte(DefaultWorkflowMD()), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -582,7 +584,7 @@ func TestPendingChildrenExcludesCanceledAndFinalized(t *testing.T) {
 	seedGraph(t, root, "10-25-p", children[:1], nil, nil)
 	// 手工补齐其余子任务（不挂在 children 里也能被 PendingChildren 看到）
 	for _, c := range children[1:] {
-		dir := filepath.Join(TasksDir(root), c)
+		dir := filepath.Join(disk.TasksDir(root), c)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -590,7 +592,7 @@ func TestPendingChildrenExcludesCanceledAndFinalized(t *testing.T) {
 			"10-25-done": StatusCompleted, "10-25-canceled": StatusCanceled, "10-25-gone": StatusPlanning,
 		}[c]
 		data := map[string]any{"id": c, "name": c, "title": c, "status": status}
-		if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+		if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -621,8 +623,8 @@ func TestRenameRewritesDependsOn(t *testing.T) {
 		t.Fatalf("RenameTask: %v", err)
 	}
 
-	dir := filepath.Join(TasksDir(root), "10-25-b")
-	data, err := ReadJSONMap(filepath.Join(dir, FileTaskJSON))
+	dir := filepath.Join(disk.TasksDir(root), "10-25-b")
+	data, err := disk.ReadJSONMap(filepath.Join(dir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +632,7 @@ func TestRenameRewritesDependsOn(t *testing.T) {
 	if len(got) != 1 || got[0] != "10-25-a2" {
 		t.Fatalf("depends_on 应跟随重命名，得到 %v", got)
 	}
-	if _, err := os.Stat(filepath.Join(TasksDir(root), "10-25-a2")); err != nil {
+	if _, err := os.Stat(filepath.Join(disk.TasksDir(root), "10-25-a2")); err != nil {
 		t.Fatalf("目录未移动: %v", err)
 	}
 	// 依赖不再悬空
@@ -653,7 +655,7 @@ func TestCreateWritesDependsOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	data, err := ReadJSONMap(filepath.Join(res.TaskDir, FileTaskJSON))
+	data, err := disk.ReadJSONMap(filepath.Join(res.TaskDir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +698,7 @@ func TestCreateRejectsBadDependsOn(t *testing.T) {
 				t.Errorf("报错应含 %q，得到: %v", tc.wantSub, err)
 			}
 			// 拒绝不得留下半成品目录
-			if _, serr := os.Stat(filepath.Join(TasksDir(root), fmt.Sprintf("%s-bad-%d", DatePrefix(), i))); serr == nil {
+			if _, serr := os.Stat(filepath.Join(disk.TasksDir(root), fmt.Sprintf("%s-bad-%d", disk.DatePrefix(), i))); serr == nil {
 				t.Error("被拒的 create 不得留下任务目录")
 			}
 		})
@@ -706,10 +708,10 @@ func TestCreateRejectsBadDependsOn(t *testing.T) {
 // initTaskRepo 造一个最小可用的仓库根：需要 .specrune 目录与开发者身份。
 func initTaskRepo(t *testing.T, root string) {
 	t.Helper()
-	if err := os.MkdirAll(WorkflowDir(root), 0o755); err != nil {
+	if err := os.MkdirAll(disk.WorkflowDir(root), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(WorkflowDir(root), FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(disk.WorkflowDir(root), disk.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

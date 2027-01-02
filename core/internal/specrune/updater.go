@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // updater.go 实现 `specrune update` 的三向合并：清单哈希是 base、磁盘是 ours、模板是
@@ -247,7 +250,7 @@ func configLineIter(content string, fn func(line, trimmed string) bool) {
 // ExtractUserConfigBlocks 更要保留用户原文（缩进与注释），解析成 map[string]any 之后
 // 两者都拿不回来。
 func LoadUpdateSkipPaths(cwd string) []string {
-	raw, err := os.ReadFile(filepath.Join(cwd, DirWorkflow, FileConfig))
+	raw, err := os.ReadFile(filepath.Join(cwd, disk.DirWorkflow, disk.FileConfig))
 	if err != nil {
 		return nil
 	}
@@ -343,7 +346,7 @@ func ShouldExcludeFromBackup(relativePath string) bool {
 // CreateBackup 建立一次全量快照备份，返回备份目录（无内容时返回空串）。
 func CreateBackup(cwd string) (string, error) {
 	timestamp := time.Now().UTC().Format("2006-01-02T15-04-05")
-	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-"+timestamp)
+	backupDir := filepath.Join(cwd, disk.DirWorkflow, ".backup-"+timestamp)
 
 	var collected []string
 	for _, dir := range AllManagedDirs() {
@@ -1145,7 +1148,7 @@ func versionSegments(v string) []int {
 // 判据是「顶层键在模板里没出现过」：模板里被注释掉的示例（`# packages:`）不算出现过，
 // 因此用户真正启用的那一版会被保留。
 func PreserveExistingConfigSections(cwd, template string) string {
-	raw, err := os.ReadFile(filepath.Join(cwd, DirWorkflow, FileConfig))
+	raw, err := os.ReadFile(filepath.Join(cwd, disk.DirWorkflow, disk.FileConfig))
 	if err != nil {
 		return template
 	}
@@ -1169,7 +1172,7 @@ func PreserveExistingConfigSections(cwd, template string) string {
 // 文件不存在时返回模板；磁盘内容无法解析时报错且不改动原文件——校验器与 LoadConfig
 // 同一套，能通过这里的文件必然能被 LoadConfig 读出来。没有缺键时返回磁盘原字节。
 func MergeConfigForForce(cwd, template string) (string, error) {
-	path := filepath.Join(cwd, DirWorkflow, FileConfig)
+	path := filepath.Join(cwd, disk.DirWorkflow, disk.FileConfig)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1178,7 +1181,7 @@ func MergeConfigForForce(cwd, template string) (string, error) {
 		return "", fmt.Errorf("读取 %s 失败: %w", path, err)
 	}
 	existing := string(raw)
-	if _, err := ParseYAMLSubset(existing); err != nil {
+	if _, err := config.ParseYAMLSubset(existing); err != nil {
 		return "", fmt.Errorf("解析 %s 失败: %w", path, err)
 	}
 
@@ -1222,7 +1225,7 @@ func MergeConfigForForce(cwd, template string) (string, error) {
 		return existing, nil
 	}
 
-	eol := fileEOL(existing)
+	eol := config.FileEOL(existing)
 	var b strings.Builder
 	if prefix := strings.TrimRight(existing, " \t\r\n"); prefix != "" {
 		b.WriteString(prefix)

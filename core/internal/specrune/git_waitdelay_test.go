@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // orphanHolderCommand 返回两个 shell 片段，都制造「孙进程握着 stdout」：
@@ -53,9 +55,9 @@ func TestRunGitFullWaitDelayBoundsOrphanedPipe(t *testing.T) {
 		// 这样唯一能解释「有界返回」的机制就是 WaitDelay。
 		timeout := 30 * time.Second
 		start := time.Now()
-		code, out, _, err := RunGitFull([]string{"-c", "alias.leak=" + background, "leak"}, dir, timeout)
+		code, out, _, err := disk.RunGitFull([]string{"-c", "alias.leak=" + background, "leak"}, dir, timeout)
 		elapsed := time.Since(start)
-		if limit := gitWaitDelay + 5*time.Second; elapsed > limit {
+		if limit := disk.GitWaitDelay + 5*time.Second; elapsed > limit {
 			t.Fatalf("RunGitFull 必须在有界时间内返回（上限 %s），实际 %s——孤儿握着管道时挂住了",
 				limit, elapsed)
 		}
@@ -73,9 +75,9 @@ func TestRunGitFullWaitDelayBoundsOrphanedPipe(t *testing.T) {
 	t.Run("ctx 到期后孤儿仍握管道", func(t *testing.T) {
 		timeout := 1 * time.Second
 		start := time.Now()
-		code, _, _, err := RunGitFull([]string{"-c", "alias.hold=" + foreground, "hold"}, dir, timeout)
+		code, _, _, err := disk.RunGitFull([]string{"-c", "alias.hold=" + foreground, "hold"}, dir, timeout)
 		elapsed := time.Since(start)
-		if limit := timeout + gitWaitDelay + 5*time.Second; elapsed > limit {
+		if limit := timeout + disk.GitWaitDelay + 5*time.Second; elapsed > limit {
 			t.Fatalf("RunGitFull 必须在 timeout+WaitDelay+余量（%s）内返回，实际 %s——超时后挂在孤儿管道上",
 				limit, elapsed)
 		}

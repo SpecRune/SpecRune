@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // TestProtocolContractDocument 锁住插件契约文档与 ProtocolVersion 的一致性。
@@ -27,8 +29,8 @@ func TestProtocolContractDocument(t *testing.T) {
 	doc := string(raw)
 
 	for _, want := range []string{
-		fmt.Sprintf("协议版本：`%d`", ProtocolVersion),
-		fmt.Sprintf("（protocol %d）", ProtocolVersion),
+		fmt.Sprintf("协议版本：`%d`", disk.ProtocolVersion),
+		fmt.Sprintf("（protocol %d）", disk.ProtocolVersion),
 		"跨 major 冻结",
 		"删字段、改字段语义、改错误语义",
 	} {

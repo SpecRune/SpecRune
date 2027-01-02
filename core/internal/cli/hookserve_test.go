@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -112,8 +113,8 @@ func TestHookServeFramesCarryProtocol(t *testing.T) {
 		if !ok {
 			t.Fatalf("第 %d 帧缺少 protocol: %+v", i+1, resp)
 		}
-		if int(got) != specrune.ProtocolVersion {
-			t.Fatalf("第 %d 帧 protocol = %v, want %d", i+1, got, specrune.ProtocolVersion)
+		if int(got) != disk.ProtocolVersion {
+			t.Fatalf("第 %d 帧 protocol = %v, want %d", i+1, got, disk.ProtocolVersion)
 		}
 	}
 	if resps[1]["error"] == nil || resps[1]["error"] == "" {

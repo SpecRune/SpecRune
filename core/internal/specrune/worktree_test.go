@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // writeGitFile 在 root 下造一个 linked worktree 的 `.git` 文件（内容为 gitdir 指针）。
@@ -40,7 +42,7 @@ func fixtureWorktree(t *testing.T) (mainRoot, wtRoot string) {
 func TestMainWorktreeRoot(t *testing.T) {
 	t.Run("linked worktree 返回主检出根", func(t *testing.T) {
 		mainRoot, wtRoot := fixtureWorktree(t)
-		if got := MainWorktreeRoot(wtRoot); got != mainRoot {
+		if got := disk.MainWorktreeRoot(wtRoot); got != mainRoot {
 			t.Fatalf("MainWorktreeRoot = %q, want %q", got, mainRoot)
 		}
 	})
@@ -50,7 +52,7 @@ func TestMainWorktreeRoot(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if got := MainWorktreeRoot(root); got != "" {
+		if got := disk.MainWorktreeRoot(root); got != "" {
 			t.Fatalf("MainWorktreeRoot = %q, want 空串", got)
 		}
 	})
@@ -63,7 +65,7 @@ func TestMainWorktreeRoot(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, ".git"), []byte("/somewhere/else\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := MainWorktreeRoot(root); got != "" {
+		if got := disk.MainWorktreeRoot(root); got != "" {
 			t.Fatalf("MainWorktreeRoot = %q, want 空串", got)
 		}
 	})
@@ -78,7 +80,7 @@ func TestMainWorktreeRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeGitFile(t, wtRoot, gitdir)
-		if got := MainWorktreeRoot(wtRoot); got != "" {
+		if got := disk.MainWorktreeRoot(wtRoot); got != "" {
 			t.Fatalf("MainWorktreeRoot = %q, want 空串", got)
 		}
 	})
@@ -91,7 +93,7 @@ func TestMainWorktreeRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeGitFile(t, wtRoot, gitdir)
-		if got := MainWorktreeRoot(wtRoot); got != "" {
+		if got := disk.MainWorktreeRoot(wtRoot); got != "" {
 			t.Fatalf("MainWorktreeRoot = %q, want 空串", got)
 		}
 	})
@@ -108,8 +110,8 @@ func TestDeveloperInheritsFromMainWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 环境变量优先级最高，必须先隔离宿主可能注入的 SPECRUNE_DEVELOPER（旧名只读回退）。
-	t.Setenv(EnvDeveloper, "")
-	if got := Developer(wtRoot); got != "alice" {
+	t.Setenv(disk.EnvDeveloper, "")
+	if got := disk.Developer(wtRoot); got != "alice" {
 		t.Fatalf("Developer(worktree) = %q, want alice（应从主检出继承）", got)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 )
 
@@ -46,18 +48,18 @@ func physicalWorkflowRoot(root string) (string, string, error) {
 		return "", "", errWorkflow
 	}
 	after, err := os.Stat(resolved)
-	if err != nil || !os.SameFile(before, after) || IsFilesystemRoot(resolved) {
+	if err != nil || !os.SameFile(before, after) || disk.IsFilesystemRoot(resolved) {
 		return "", "", errWorkflow
 	}
 	id := workflowFileID(resolved, after)
 	if id == "" {
 		return "", "", errWorkflow
 	}
-	return resolved, HashValue(id), nil
+	return resolved, disk.HashValue(id), nil
 }
 
 func workflowRoot(root string) (string, string, error) {
-	if !filepath.IsAbs(root) || IsFilesystemRoot(root) || ProjectDisabled(root) {
+	if !filepath.IsAbs(root) || disk.IsFilesystemRoot(root) || config.ProjectDisabled(root) {
 		return "", "", errWorkflow
 	}
 	root, id, err := physicalWorkflowRoot(root)
@@ -65,13 +67,13 @@ func workflowRoot(root string) (string, string, error) {
 		return "", "", err
 	}
 	// 工作树间共享 .specrune 或 .runtime 会把两个序列写进同一个文件。
-	if info, err := os.Lstat(WorkflowDir(root)); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(disk.WorkflowDir(root)); err != nil || !info.IsDir() {
 		return "", "", errWorkflow
 	}
-	if info, err := os.Lstat(filepath.Join(WorkflowDir(root), FileWorkflowMD)); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Lstat(filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD)); err != nil || !info.Mode().IsRegular() {
 		return "", "", errWorkflow
 	}
-	info, err := os.Lstat(filepath.Join(WorkflowDir(root), DirRuntime))
+	info, err := os.Lstat(filepath.Join(disk.WorkflowDir(root), disk.DirRuntime))
 	if err != nil && !os.IsNotExist(err) || err == nil && !info.IsDir() {
 		return "", "", errWorkflow
 	}
@@ -79,7 +81,7 @@ func workflowRoot(root string) (string, string, error) {
 }
 
 func workflowPath(root string) string {
-	return filepath.Join(WorkflowDir(root), DirRuntime, workflowFile)
+	return filepath.Join(disk.WorkflowDir(root), disk.DirRuntime, workflowFile)
 }
 
 // 除常规文件外一律拒绝，避免一个指向仓库外的 session/账本或阻塞式管道
@@ -93,7 +95,7 @@ func workflowBytes(path string) ([]byte, error) {
 		return nil, errWorkflow
 	}
 	actual, err := filepath.EvalSymlinks(path)
-	if err != nil || normForCompare(actual) != normForCompare(path) {
+	if err != nil || disk.NormForCompare(actual) != disk.NormForCompare(path) {
 		return nil, errWorkflow
 	}
 	f, err := os.Open(path)
@@ -111,7 +113,7 @@ func workflowBytes(path string) ([]byte, error) {
 func loadWorkflowStore(root, worktree string) (*workflowStore, error) {
 	repo := worktree
 	if info, err := os.Lstat(filepath.Join(root, ".git")); err == nil && info.Mode().IsRegular() && info.Size() <= 4096 {
-		if primary := MainWorktreeRoot(root); primary != "" {
+		if primary := disk.MainWorktreeRoot(root); primary != "" {
 			_, repo, err = physicalWorkflowRoot(primary)
 			if err != nil {
 				return nil, err
@@ -232,7 +234,7 @@ func readWorkflowStore(root, epoch string, after uint64) (*workflowStore, error)
 }
 
 // 可选窗口使用独立锁，等待时间短于桥的默认预算。锁文件不写入任何内容。
-func lockWorkflow(path string) (*kernelLock, error) {
+func lockWorkflow(path string) (*disk.KernelLock, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, errWorkflow
 	}
@@ -245,9 +247,9 @@ func lockWorkflow(path string) (*kernelLock, error) {
 	}
 	until := time.Now().Add(120 * time.Millisecond)
 	for {
-		err = tryLockFile(f)
+		err = disk.TryLockFile(f)
 		if err == nil {
-			return &kernelLock{file: f}, nil
+			return disk.NewKernelLock(f), nil
 		}
 		if !errors.Is(err, fslock.ErrBusy) || time.Now().After(until) {
 			_ = f.Close()
@@ -266,7 +268,7 @@ func updateWorkflow(root string, record func(string, *workflowStore, time.Time) 
 	if err != nil {
 		return errWorkflow
 	}
-	defer lock.release()
+	defer lock.Release()
 	s, err := loadWorkflowStore(root, worktree)
 	if err != nil {
 		return err
@@ -281,7 +283,7 @@ func updateWorkflow(root string, record func(string, *workflowStore, time.Time) 
 	}
 	s.trim(now)
 	raw, err := json.Marshal(s)
-	if err != nil || len(raw) > receiptLimit || WriteFileAtomic(workflowPath(root), raw, 0o600) != nil {
+	if err != nil || len(raw) > receiptLimit || disk.WriteFileAtomic(workflowPath(root), raw, 0o600) != nil {
 		return errWorkflow
 	}
 	s.saveEvidence(root, raw)
@@ -298,8 +300,8 @@ func (s *workflowStore) add(e WorkflowEvent) {
 }
 
 func validTaskReference(ref string) bool {
-	name, ok := strings.CutPrefix(ref, DirWorkflow+"/"+DirTasks+"/")
-	return ok && name != DirArchive && len(name) <= 255 && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\") && name != "." && !keySanitizer.MatchString(name)
+	name, ok := strings.CutPrefix(ref, disk.DirWorkflow+"/"+disk.DirTasks+"/")
+	return ok && name != disk.DirArchive && len(name) <= 255 && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\") && name != "." && !disk.KeySanitizer.MatchString(name)
 }
 
 // 工作树内同一目录的多个会话共享代次。归档后即便系统复用了 inode，
@@ -314,7 +316,7 @@ func (s *workflowStore) generation(id string) string {
 	if s.Generations == nil {
 		s.Generations = map[string]string{}
 	}
-	gen := HashValue(rand.Text())
+	gen := disk.HashValue(rand.Text())
 	s.Generations[id] = gen
 	return gen
 }

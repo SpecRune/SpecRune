@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
-	"specrune/internal/specrune"
 )
 
 func TestRuntimeQueriesUseProjectWorkflow(t *testing.T) {
@@ -28,7 +28,7 @@ CUSTOM_STEP_BODY
 CUSTOM_BREADCRUMB
 [/workflow-state:no_task]
 `
-	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 	if err := os.WriteFile(path, []byte(workflow), 0o600); err != nil {
 		t.Fatalf("写入项目 workflow.md 失败: %v", err)
 	}

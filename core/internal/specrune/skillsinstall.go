@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -36,7 +37,7 @@ const (
 	// SkillsManifestVersion 是技能清单的 schema 版本。
 	SkillsManifestVersion = 1
 	// ProjectSkillsManifestRel 是项目清单相对项目根的路径。
-	ProjectSkillsManifestRel = DirWorkflow + "/" + DirState + "/skills.json"
+	ProjectSkillsManifestRel = disk.DirWorkflow + "/" + disk.DirState + "/skills.json"
 	// GlobalSkillsManifestName 是全局清单文件名（位于全局共享根内）。
 	GlobalSkillsManifestName = ".specrune-managed.json"
 )
@@ -253,7 +254,7 @@ func ResolveSkillsTargets(opts SkillsOptions) (*SkillsTargets, error) {
 	if err != nil {
 		return nil, err
 	}
-	projectRoot = NormalizeRepoRoot(projectRoot)
+	projectRoot = disk.NormalizeRepoRoot(projectRoot)
 
 	t := &SkillsTargets{
 		Adapter:        adapter,
@@ -325,7 +326,7 @@ func SaveSkillsManifest(manifestPath string, m *SkillsManifest) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return WriteFileAtomic(manifestPath, raw, 0o644)
+	return disk.WriteFileAtomic(manifestPath, raw, 0o644)
 }
 
 func normalizeSkillsManifestFiles(in []SkillsManifestFile) []SkillsManifestFile {
@@ -442,7 +443,7 @@ func backupSkillFile(abs string, raw []byte) (string, error) {
 		}
 		backup = fmt.Sprintf("%s.bak.%d", abs, i)
 	}
-	if err := WriteFileAtomic(backup, raw, 0o644); err != nil {
+	if err := disk.WriteFileAtomic(backup, raw, 0o644); err != nil {
 		return "", err
 	}
 	return backup, nil
@@ -481,9 +482,9 @@ func newSkillsResult(t *SkillsTargets) *SkillsResult {
 // 插件安装器层也会做同样的前置检查；CLI 直调时同样 fail-closed，避免在任意
 // 目录里凭空创建 .specrune/.state/skills.json。
 func ensureProjectSkillsRoot(projectRoot string) error {
-	info, err := os.Stat(filepath.Join(projectRoot, DirWorkflow))
+	info, err := os.Stat(filepath.Join(projectRoot, disk.DirWorkflow))
 	if err != nil || !info.IsDir() {
-		return fmt.Errorf("项目未初始化：%s 不存在。先运行 specrune init。", filepath.Join(projectRoot, DirWorkflow))
+		return fmt.Errorf("项目未初始化：%s 不存在。先运行 specrune init。", filepath.Join(projectRoot, disk.DirWorkflow))
 	}
 	return nil
 }
@@ -809,7 +810,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		}
 		if info == nil {
 			if !opts.DryRun {
-				if werr := WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
+				if werr := disk.WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", abs, werr)
 				}
 			}
@@ -834,7 +835,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 				if rerr := os.RemoveAll(abs); rerr != nil {
 					return nil, rerr
 				}
-				if werr := WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
+				if werr := disk.WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", abs, werr)
 				}
 			}
@@ -872,7 +873,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 					fmt.Sprintf("%s 已按 --force 覆盖，原内容备份为 %s", skillDisplayPath(t, abs), skillDisplayPath(t, backup)))
 			}
 			if !opts.DryRun {
-				if werr := WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
+				if werr := disk.WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", abs, werr)
 				}
 			}

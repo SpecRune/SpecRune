@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // compileFixture 造一个能跑 CompileContext 的最小仓库，返回仓库根与任务目录名。
@@ -24,12 +26,12 @@ import (
 func compileFixture(t *testing.T, taskName string) (root, taskDir string) {
 	t.Helper()
 	root = t.TempDir()
-	taskDir = filepath.Join(TasksDir(root), taskName)
+	taskDir = filepath.Join(disk.TasksDir(root), taskName)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatalf("建任务目录失败: %v", err)
 	}
 	// artifactCandidates 会收 prd.md；放一份让「清单缺失但仍有产物」的场景可构造。
-	if err := os.WriteFile(filepath.Join(taskDir, FilePRD),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD),
 		[]byte("# PRD\n任务需求正文\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +40,7 @@ func compileFixture(t *testing.T, taskName string) (root, taskDir string) {
 
 func writeManifest(t *testing.T, root, taskDir, agent string, lines ...string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(TasksDir(root), taskDir, agent+".jsonl"),
+	if err := os.WriteFile(filepath.Join(disk.TasksDir(root), taskDir, agent+".jsonl"),
 		[]byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

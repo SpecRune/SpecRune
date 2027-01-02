@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // TestMain 的职责：剥离仓库定位与会话身份环境变量（req:engineering#runtime-directory-retired
@@ -23,9 +23,9 @@ import (
 func TestMain(m *testing.M) {
 	for _, name := range []string{
 		"SPECRUNE_REPO",
-		specrune.EnvDeveloper,
-		specrune.EnvContextID,
-		specrune.EnvPlatform,
+		disk.EnvDeveloper,
+		disk.EnvContextID,
+		disk.EnvPlatform,
 		envAllowHomedir,
 		envAllowDirtyUninstall,
 	} {

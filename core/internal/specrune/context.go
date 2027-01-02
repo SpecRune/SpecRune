@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // Budget 跟踪已经写入子代理上下文的累计字节数。
@@ -253,9 +256,9 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	start := time.Now()
 	repoRoot := p.RepoRoot
 	if repoRoot == "" {
-		repoRoot = FindRepoRoot("")
+		repoRoot = disk.FindRepoRoot("")
 	}
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -272,8 +275,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 
 	// 规范目录不存在时要明说「尚未初始化」，而不是返回空块——空块会让子代理以为这个项目
 	// 没有规范。
-	if info, statErr := os.Stat(WorkflowDir(repoRoot)); statErr != nil || !info.IsDir() {
-		return nil, fmt.Errorf("这不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init 初始化。", WorkflowDir(repoRoot))
+	if info, statErr := os.Stat(disk.WorkflowDir(repoRoot)); statErr != nil || !info.IsDir() {
+		return nil, fmt.Errorf("这不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init 初始化。", disk.WorkflowDir(repoRoot))
 	}
 
 	maxFile, maxArtifact, maxTotal := cfg.ContextInjectionLimits()
@@ -294,7 +297,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 
 	res := &CompileResult{
 		Agent:    agent,
-		TaskRef:  NormalizeTaskRef(taskRef),
+		TaskRef:  disk.NormalizeTaskRef(taskRef),
 		Budget:   maxTotal,
 		Sentinel: InjectionSentinel,
 	}
@@ -303,7 +306,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// 拒绝逃出仓库的引用——`..` 段曾在会话指针里存活过。
 	var taskDir string
 	if res.TaskRef != "" {
-		abs, rerr := ResolveTaskRef(res.TaskRef, repoRoot)
+		abs, rerr := disk.ResolveTaskRef(res.TaskRef, repoRoot)
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -373,7 +376,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		//
 		// 只对已关联 issue 的任务说：未关联的老任务正文仍在本机 md 里、也照旧注入，
 		// 这时候说「没有注入」是谎话。
-		if IsOnlineTracker(repoRoot) {
+		if config.IsOnlineTracker(repoRoot) {
 			rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
 			if !fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
 				if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
@@ -704,13 +707,13 @@ func normalizeCandidatePath(repoRoot, ref string) string {
 		}
 		return filepath.ToSlash(ref)
 	}
-	if strings.HasPrefix(ref, DirWorkflow+"/") {
+	if strings.HasPrefix(ref, disk.DirWorkflow+"/") {
 		return ref
 	}
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(ref))); err == nil {
 		return ref
 	}
-	alt := DirWorkflow + "/" + ref
+	alt := disk.DirWorkflow + "/" + ref
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(alt))); err == nil {
 		return alt
 	}
@@ -727,9 +730,9 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 		label  string
 		reason string
 	}{
-		{FilePRD, relDir + "/" + FilePRD + " (Requirements)", "需求文档"},
-		{FileDesign, relDir + "/" + FileDesign + " (Technical Design)", "技术设计文档"},
-		{FileImplement, relDir + "/" + FileImplement + " (Execution Plan)", "执行计划文档"},
+		{disk.FilePRD, relDir + "/" + disk.FilePRD + " (Requirements)", "需求文档"},
+		{disk.FileDesign, relDir + "/" + disk.FileDesign + " (Technical Design)", "技术设计文档"},
+		{disk.FileImplement, relDir + "/" + disk.FileImplement + " (Execution Plan)", "执行计划文档"},
 	}
 	var out []candidate
 	for _, s := range specs {
@@ -751,7 +754,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	// 模式必须参与判定：只按「三份 md 都不存在」回退会让本地模式（例如回滚
 	// mode 后残留的 .runtime 缓存）被缓存污染；反过来在线任务若残留 prd.md，
 	// 也不能让残留 md 压过权威缓存。
-	if IsOnlineTracker(repoRoot) {
+	if config.IsOnlineTracker(repoRoot) {
 		if rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
 			return []candidate{{
 				Rel:         rel,
@@ -775,7 +778,7 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 // specPackageNames 返回 spec 树下的包目录名集合（req:injection-chain#research-package-priority 优先信号的校验源）。
 func specPackageNames(repoRoot string) map[string]bool {
 	out := map[string]bool{}
-	entries, err := os.ReadDir(SpecDir(repoRoot, ""))
+	entries, err := os.ReadDir(disk.SpecDir(repoRoot, ""))
 	if err != nil {
 		return out
 	}
@@ -1043,8 +1046,8 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 // isResearchDoc 判定一条候选是否 research 报告（req:sessions-memory#worktree-path-behavior）：路径在
 // .specrune/tasks/<task>/research/ 下。不问来源——只认路径。
 func isResearchDoc(rel string) bool {
-	return strings.HasPrefix(rel, DirWorkflow+"/"+DirTasks+"/") &&
-		strings.Contains(rel, "/"+DirResearch+"/")
+	return strings.HasPrefix(rel, disk.DirWorkflow+"/"+disk.DirTasks+"/") &&
+		strings.Contains(rel, "/"+disk.DirResearch+"/")
 }
 
 // researchStaleNotice 按 req:sessions-memory#worktree-path-behavior 判定一份已物化的 research 报告是否过期，
@@ -1112,11 +1115,11 @@ func resolveContained(repoRoot, full string) (string, error) {
 	if err != nil {
 		rootReal = repoRoot
 	}
-	workflowReal, err := filepath.EvalSymlinks(WorkflowDir(repoRoot))
+	workflowReal, err := filepath.EvalSymlinks(disk.WorkflowDir(repoRoot))
 	if err != nil {
-		workflowReal = WorkflowDir(repoRoot)
+		workflowReal = disk.WorkflowDir(repoRoot)
 	}
-	if !within(resolved, rootReal) && !within(resolved, workflowReal) {
+	if !disk.Within(resolved, rootReal) && !disk.Within(resolved, workflowReal) {
 		return "", fmt.Errorf("拒绝读取仓库外的文件: %s", full)
 	}
 	return resolved, nil

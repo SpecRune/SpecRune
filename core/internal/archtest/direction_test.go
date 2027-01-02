@@ -1,4 +1,4 @@
-package specrune
+package archtest
 
 import (
 	"go/parser"
@@ -15,16 +15,29 @@ import (
 
 // internalAllowedImports 是 core/internal 下包的允许边（自 → 它可依赖的包）。
 // ui 不反向依赖 cli：终端判定只有一份（ui.IsTerminal），cli 经 ui 调它，方向 cli→ui 在表里。
+//
+// 待拆出的上下文包在这里一次性预登记目标方向；测试只遍历磁盘上已存在的目录，
+// 所以未创建的包不报错，创建后立即受表约束。
 var internalAllowedImports = map[string][]string{
-	"cli":       {"decisions", "fslock", "ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
-	"decisions": {"specrune"},
+	"archtest":  nil,
+	"cli":       {"config", "decisions", "disk", "fslock", "ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
+	"config":    {"disk", "tracker"},
+	"decisions": {"disk", "specrune"},
+	"disk":      {"fslock", "jscompat"},
+	"doctor":    {"config", "disk"},
 	"fslock":    nil,
+	"install":   {"config", "disk"},
 	"ipc":       {"specrune"},
+	"jscompat":  nil,
 	"mem":       {"jscompat", "specrune"},
-	"specrune":  {"fslock", "jscompat", "tracker"},
+	"project":   {"config", "disk"},
+	"session":   {"config", "disk"},
+	"spec":      {"config", "disk"},
+	"specrune":  {"config", "disk", "fslock", "jscompat", "tracker"},
+	"task":      {"config", "disk"},
 	"tracker":   nil,
 	"ui":        nil,
-	"jscompat":  nil,
+	"workflow":  {"config", "disk"},
 }
 
 func TestInternalImportDirection(t *testing.T) {
@@ -66,34 +79,6 @@ func TestInternalImportDirection(t *testing.T) {
 				continue
 			}
 			t.Errorf("core/internal/%s import 了 core/internal/%s：方向不允许（%s）", pkg, dep, imp)
-		}
-	}
-}
-
-// TestOnlyOneGoModule 接管「module 只在 core/」的散文：唯一 go.mod、module 名、
-// 顶层目录不得放 Go 文件。
-func TestOnlyOneGoModule(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..")
-	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err == nil {
-		t.Fatal("仓库根不应有 go.mod")
-	}
-	raw, err := os.ReadFile(filepath.Join(repoRoot, "core", "go.mod"))
-	if err != nil {
-		t.Fatalf("core/go.mod 必须存在: %v", err)
-	}
-	if !strings.HasPrefix(string(raw), "module specrune\n") {
-		t.Fatalf("core/go.mod 的 module 名必须是 specrune")
-	}
-	entries, err := os.ReadDir(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if strings.HasSuffix(e.Name(), ".go") {
-			t.Errorf("仓库根不得放 Go 文件（%s）：顶层目录不属于本 module", e.Name())
 		}
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // WorkflowSyncComment 标记 sync 追加的段落。幂等判定只认块名；这行注释是
@@ -31,7 +33,7 @@ func (p *WorkflowSyncPlan) HasMissing() bool { return p != nil && len(p.Missing)
 // 顺序列出缺失的 `[workflow-state:*]` 块。只读；workflow.md 不存在时返回
 // os.ErrNotExist。
 func PlanWorkflowSync(repoRoot string) (*WorkflowSyncPlan, error) {
-	path := filepath.Join(WorkflowDir(repoRoot), FileWorkflowMD)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileWorkflowMD)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -144,7 +146,7 @@ func ApplyWorkflowSync(repoRoot string) (*WorkflowSyncPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := WriteFileAtomic(plan.Path, []byte(string(raw)+plan.Append), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(plan.Path, []byte(string(raw)+plan.Append), 0o644); err != nil {
 		return nil, err
 	}
 	return plan, nil

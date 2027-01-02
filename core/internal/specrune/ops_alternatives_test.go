@@ -12,14 +12,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func newAlternativesRepo(t *testing.T, name string) (root, taskDir string) {
 	t.Helper()
 	root = t.TempDir()
-	writeFile(t, filepath.Join(root, DirWorkflow, FileWorkflowMD), DefaultWorkflowMD())
-	taskDir = filepath.Join(TasksDir(root), name)
-	writeFile(t, filepath.Join(taskDir, FileTaskJSON),
+	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), DefaultWorkflowMD())
+	taskDir = filepath.Join(disk.TasksDir(root), name)
+	writeFile(t, filepath.Join(taskDir, disk.FileTaskJSON),
 		`{"title":"留痕","description":"d","status":"planning"}`)
 	return root, taskDir
 }
@@ -46,7 +48,7 @@ func alternativesProblems(problems []string) []string {
 // TestValidateProject_FlagsDesignWithoutAlternatives：核心命中。
 func TestValidateProject_FlagsDesignWithoutAlternatives(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "10-05-noalt")
-	writeFile(t, filepath.Join(taskDir, FileDesign),
+	writeFile(t, filepath.Join(taskDir, disk.FileDesign),
 		"# design\n\n## 1. 边界\n\n做了 A，也做了 B。\n\n## 2. 实现\n\n细节。\n")
 
 	got := ValidateProject(root, "10-05-noalt", "")
@@ -76,7 +78,7 @@ func TestValidateProject_AcceptsAlternativesAliases(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root, taskDir := newAlternativesRepo(t, "10-05-ok")
 			if c.design != "" {
-				writeFile(t, filepath.Join(taskDir, FileDesign), c.design)
+				writeFile(t, filepath.Join(taskDir, disk.FileDesign), c.design)
 			}
 			if got := alternativesProblems(ValidateProject(root, "10-05-ok", "")); len(got) != 0 {
 				t.Errorf("不该报备选章节问题，实际: %v", got)
@@ -106,7 +108,7 @@ func TestValidateProject_RejectsNonExactHeading(t *testing.T) {
 	} {
 		t.Run(heading, func(t *testing.T) {
 			root, taskDir := newAlternativesRepo(t, "10-05-fuzzy")
-			writeFile(t, filepath.Join(taskDir, FileDesign),
+			writeFile(t, filepath.Join(taskDir, disk.FileDesign),
 				"# design\n\n"+heading+"\n\n正文。\n")
 			if got := alternativesProblems(ValidateProject(root, "10-05-fuzzy", "")); len(got) != 1 {
 				t.Errorf("%q 应判红（非相等 / 非二级标题），实际 %d 条: %v", heading, len(got), got)
@@ -122,7 +124,7 @@ func TestValidateProject_RejectsNonExactHeading(t *testing.T) {
 // 同样什么都没留下，必须判红。
 func TestValidateProject_FlagsDesignWithoutAnyHeading(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "10-05-flat")
-	writeFile(t, filepath.Join(taskDir, FileDesign), "# design\n\n正文，无任何二级标题。\n")
+	writeFile(t, filepath.Join(taskDir, disk.FileDesign), "# design\n\n正文，无任何二级标题。\n")
 	if got := alternativesProblems(ValidateProject(root, "10-05-flat", "")); len(got) != 1 {
 		t.Errorf("有 design.md 却无备选章节时应有 1 条问题，实际 %d 条: %v", len(got), got)
 	}
@@ -134,13 +136,13 @@ func TestValidateProject_FlagsDesignWithoutAnyHeading(t *testing.T) {
 // 内建，**零新增代码**——所以用例本身就是「豁免没被后来的人收窄」的护栏。
 func TestValidateProject_ExemptsArchivedTasks(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, DirWorkflow, FileWorkflowMD), DefaultWorkflowMD())
-	archived := filepath.Join(ArchiveDir(root), "2026-10", "10-05-old")
-	writeFile(t, filepath.Join(archived, FileTaskJSON),
+	writeFile(t, filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD), DefaultWorkflowMD())
+	archived := filepath.Join(disk.ArchiveDir(root), "2026-10", "10-05-old")
+	writeFile(t, filepath.Join(archived, disk.FileTaskJSON),
 		`{"title":"旧任务","description":"d","status":"completed"}`)
-	writeFile(t, filepath.Join(archived, FileDesign), "# design\n\n## 1. 权衡\n\n当年的取舍。\n")
+	writeFile(t, filepath.Join(archived, disk.FileDesign), "# design\n\n## 1. 权衡\n\n当年的取舍。\n")
 
-	ref := DirWorkflow + "/" + DirTasks + "/" + DirArchive + "/2026-10/10-05-old"
+	ref := disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.DirArchive + "/2026-10/10-05-old"
 	if got := alternativesProblems(ValidateProject(root, ref, "")); len(got) != 0 {
 		t.Errorf("archive/ 下的 design.md 应豁免，实际: %v", got)
 	}
@@ -152,7 +154,7 @@ func TestValidateProject_ExemptsArchivedTasks(t *testing.T) {
 // 两边判定分叉就会让用户按指引去验证一个「通过」的任务。
 func TestValidateProject_StartTaskRejectSameAsValidate(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "10-05-both")
-	writeFile(t, filepath.Join(taskDir, FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n")
+	writeFile(t, filepath.Join(taskDir, disk.FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n")
 
 	if _, err := StartTask(root, "10-05-both", "ctx-1", "test", false); err == nil {
 		t.Fatalf("task start 应被备选章节闸门拒绝")
@@ -165,7 +167,7 @@ func TestValidateProject_StartTaskRejectSameAsValidate(t *testing.T) {
 
 	// 补上章节后两侧都要放行——只验拒绝那一侧的话，一份「永远拒绝」
 	// 的实现也能让上面全绿。
-	writeFile(t, filepath.Join(taskDir, FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n\n## 备选方案\n\n否决了 B。\n")
+	writeFile(t, filepath.Join(taskDir, disk.FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n\n## 备选方案\n\n否决了 B。\n")
 	if got := alternativesProblems(ValidateProject(root, "10-05-both", "")); len(got) != 0 {
 		t.Errorf("补上章节后 validate 应通过，实际: %v", got)
 	}
@@ -192,13 +194,13 @@ func TestValidateProject_StartTaskAllowsMissingDesign(t *testing.T) {
 // SetActiveTask 之后，这三项会各自变样，而退出码仍然是 1，看起来一切正常。
 func TestStartTask_GateHasNoSideEffect(t *testing.T) {
 	root, taskDir := newAlternativesRepo(t, "10-05-zero")
-	writeFile(t, filepath.Join(taskDir, FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n")
+	writeFile(t, filepath.Join(taskDir, disk.FileDesign), "# design\n\n## 1. 边界\n\n做了 A。\n")
 
 	if _, err := StartTask(root, "10-05-zero", "ctx-1", "test", false); err == nil {
 		t.Fatalf("task start 应被备选章节闸门拒绝")
 	}
 
-	data, err := ReadJSONMap(filepath.Join(taskDir, FileTaskJSON))
+	data, err := disk.ReadJSONMap(filepath.Join(taskDir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}
@@ -208,7 +210,7 @@ func TestStartTask_GateHasNoSideEffect(t *testing.T) {
 	if v, ok := data["branch"]; ok && v != nil && str(v) != "" {
 		t.Errorf("被拒后 branch = %v, want null（闸门必须早于 recordStartState）", v)
 	}
-	if entries, serr := os.ReadDir(SessionsDir(root)); serr == nil && len(entries) > 0 {
+	if entries, serr := os.ReadDir(disk.SessionsDir(root)); serr == nil && len(entries) > 0 {
 		var names []string
 		for _, e := range entries {
 			names = append(names, e.Name())

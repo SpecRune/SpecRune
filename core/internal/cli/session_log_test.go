@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // sessionLogFixture 建一个带开发者身份与若干逐会话记录的临时仓库。
@@ -20,7 +20,7 @@ import (
 // 它就会让用例读到别人的身份。
 func sessionLogFixture(t *testing.T, dev string, recordCount int) string {
 	t.Helper()
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestSessionLogJSON(t *testing.T) {
 
 // TestSessionLogWithoutRecords 无记录时给提示且退出码为 0。
 func TestSessionLogWithoutRecords(t *testing.T) {
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestSessionLogTimelineJSON(t *testing.T) {
 		t.Errorf("结构化条目应含 title: %s", got.Stdout)
 	}
 
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -402,7 +402,7 @@ func TestSessionLogTimelineExitCodes(t *testing.T) {
 		}
 	}
 
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)

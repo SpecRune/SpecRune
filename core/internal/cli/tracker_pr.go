@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -240,7 +241,7 @@ func (a *App) trackerPush(args []string) error {
 // 在线模式的正文权威在 issue 上，新号必须自带 prd 分节，否则补建出来的 issue 在
 // 注入与拆分闸门里都是「空需求」（与 `task create` 建号同一形态）。
 func remoteIssueBody(title, description string) string {
-	return specrune.DocSectionMarker(specrune.DocPRD) + "\n" + specrune.DefaultPRDContent(title, description)
+	return specrune.DocSectionMarker(specrune.DocPRD) + "\n" + disk.DefaultPRDContent(title, description)
 }
 
 // taskBody 生成本地模式镜像用的 issue body（任务描述 + PRD 仓库相对路径）。

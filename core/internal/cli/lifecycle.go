@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -202,7 +203,7 @@ func (a *App) cmdUpdate(args []string) error {
 	allowDowngrade := flags.boolFlag("allow-downgrade")
 
 	root := a.repoRoot(flags)
-	workflowDir := specrune.WorkflowDir(root)
+	workflowDir := disk.WorkflowDir(root)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init。", workflowDir)
 	}
@@ -567,7 +568,7 @@ func (a *App) cmdUpdate(args []string) error {
 				if file.RelativePath == workflowHashKey {
 					workflowSyncSuppressed = true
 				}
-				if err := specrune.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
+				if err := disk.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
 					return err
 				}
 				// 列表行保持两空格缩进（与上下行的 ○ 跳过同级）；
@@ -759,7 +760,7 @@ func writeTemplateFile(file specrune.FileChange) error {
 	if strings.HasSuffix(file.RelativePath, ".sh") || strings.HasSuffix(file.RelativePath, ".py") {
 		perm = 0o755
 	}
-	return specrune.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
+	return disk.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
 }
 
 func workflowFileWillBeOverwritten(files []specrune.FileChange) bool {
@@ -841,11 +842,11 @@ func pruneNotes(pruned []string, workflowConsequence string) []string {
 	notes := []string{"（清单不再认领这些路径——本工具现在不写入，也不生成它们。"}
 	if outside > 0 {
 		notes = append(notes, fmt.Sprintf("  %s/ 之外的 %d 条：磁盘上的副本原地保留，剪掉的只是清单里那条删除授权。",
-			specrune.DirWorkflow, outside))
+			disk.DirWorkflow, outside))
 	}
 	if underWorkflow > 0 {
 		notes = append(notes,
-			fmt.Sprintf("  ⚠ %s/ 里的 %d 条不是本工具当前分发的资产（可能是你自己的文件，", specrune.DirWorkflow, underWorkflow),
+			fmt.Sprintf("  ⚠ %s/ 里的 %d 条不是本工具当前分发的资产（可能是你自己的文件，", disk.DirWorkflow, underWorkflow),
 			"    也可能是本工具早已停分发的东西），剪掉的只是「这是本工具生成的」这句声明。"+workflowConsequence)
 	}
 	// 右括号挂在最后一句上：注记按行打印，uninstall / ablate 拿到的是本函数的返回值，
@@ -950,7 +951,7 @@ func (a *App) cmdUninstall(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("uninstall"))
 	}
 
-	workflowDir := specrune.WorkflowDir(root)
+	workflowDir := disk.WorkflowDir(root)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune（未找到 .specrune/ 目录）。")
 		return nil
@@ -985,7 +986,7 @@ func (a *App) cmdUninstall(args []string) error {
 		}
 		a.printPrunedManifestKeys(prune.Pruned, header,
 			pruneNotes(prune.Pruned,
-				"但它们仍会随整个 "+specrune.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
+				"但它们仍会随整个 "+disk.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
 	}
 	hashes = prune.Hashes
 
@@ -1048,20 +1049,20 @@ func (a *App) cmdUninstall(args []string) error {
 // 非 git 仓库或 git 不可用时返回空——那时我们无从判断，宁可少警告一次，
 // 也不要给出一个看起来权威的空列表。
 func collectUncommittedData(root string) []string {
-	if !specrune.IsGitWorktree(root) {
+	if !disk.IsGitWorktree(root) {
 		return nil
 	}
 	targets := []string{
-		specrune.DirWorkflow + "/" + specrune.DirSpec,
-		specrune.DirWorkflow + "/" + specrune.DirTasks,
-		specrune.DirWorkflow + "/" + specrune.DirWorkspace,
+		disk.DirWorkflow + "/" + disk.DirSpec,
+		disk.DirWorkflow + "/" + disk.DirTasks,
+		disk.DirWorkflow + "/" + disk.DirWorkspace,
 		// 会话记录（req:sessions-memory#session-record-authoritative）是用户数据，
 		// 与 spec/tasks/workspace 同等——漏掉它等于给「有未提交记忆」的仓库
 		// 开了后门：uninstall 会无备份地删掉它。
-		specrune.DirWorkflow + "/" + specrune.DirSessions,
+		disk.DirWorkflow + "/" + disk.DirSessions,
 	}
 	// status 可能很慢（大仓库 / 网络文件系统），所以要放宽超时而不是沿用 2 秒。
-	code, out, _, _ := specrune.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, specrune.ProbeTimeout)
+	code, out, _, _ := disk.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, disk.ProbeTimeout)
 	if code != 0 {
 		return nil
 	}
@@ -1102,7 +1103,7 @@ func (a *App) printUninstallPlan(root string, plan *specrune.ManagedRemovalPlan)
 	// 整目录那一行必须把「不是本工具生成的也在内」写出来。用户读 dry-run 正是为了
 	// 判断风险，而只说「含你的规范、任务 PRD、journal 与记忆」会让人以为除那几类
 	// 之外的就都是本工具的——于是自己丢进去的笔记被删掉时毫无预警。
-	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录：本工具生成的受管文件在上面逐条列出，\n", specrune.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录：本工具生成的受管文件在上面逐条列出，\n", disk.DirWorkflow)
 	fmt.Fprintf(a.Stdout, "       但目录里任何文件都会被删——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "       以及任何你自己放进去、本工具从没生成过的东西。）\n")
 
@@ -1148,7 +1149,7 @@ func (a *App) cmdAblate(args []string) error {
 		return fmt.Errorf("该项目已经处于消融状态，或上一次消融被中断。先运行 `specrune restore`。")
 	}
 
-	workflowDir := filepath.Join(projectRoot, specrune.DirWorkflow)
+	workflowDir := filepath.Join(projectRoot, disk.DirWorkflow)
 	if info, err := specrune.LstatIfPresent(workflowDir); err != nil {
 		return err
 	} else if info == nil {
@@ -1178,7 +1179,7 @@ func (a *App) cmdAblate(args []string) error {
 		// 所以放在调用点而不是 pruneNotes 里。
 		notes := append(
 			pruneNotes(prune.Pruned,
-				"但它们仍会随整棵 "+specrune.DirWorkflow+"/ 被搬进恢复事务，restore 能搬回来。"),
+				"但它们仍会随整棵 "+disk.DirWorkflow+"/ 被搬进恢复事务，restore 能搬回来。"),
 			"  清单文件本身也不改——剪枝只在内存里发生。")
 		a.printPrunedManifestKeys(prune.Pruned,
 			fmt.Sprintf("  已在内存里剪掉 %d 条不可追溯清单条目：", len(prune.Pruned)), notes...)
@@ -1269,7 +1270,7 @@ func (a *App) printAblatePlan(plan *specrune.ManagedRemovalPlan, prunable []stri
 	// 与 uninstall 侧同一处诚实性要求，但措辞必须区分**搬**与**删**：ablate 的
 	// 整棵 .specrune/ 进恢复事务、restore 能搬回来，所以把「不是本工具生成的也在
 	// 内」说清楚之后还要告诉用户它们是可恢复的——否则一个可逆的操作会被读成不可逆。
-	fmt.Fprintf(a.Stdout, "  - %s/\n", specrune.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "  - %s/\n", disk.DirWorkflow)
 	fmt.Fprintf(a.Stdout, "       （整棵目录都被搬进恢复事务：本工具生成的受管文件在上面逐条列出，\n")
 	fmt.Fprintf(a.Stdout, "         但目录里任何文件都会一起走——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "         以及任何你自己放进去、本工具从没生成过的东西。它们会被搬走而不是删掉。）\n")
@@ -1281,7 +1282,7 @@ func (a *App) printAblatePlan(plan *specrune.ManagedRemovalPlan, prunable []stri
 }
 
 func isWorkflowPath(relativePath string) bool {
-	return relativePath == specrune.DirWorkflow || strings.HasPrefix(relativePath, specrune.DirWorkflow+"/")
+	return relativePath == disk.DirWorkflow || strings.HasPrefix(relativePath, disk.DirWorkflow+"/")
 }
 
 func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemovalPlan) []string {
@@ -1368,7 +1369,7 @@ func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemova
 // 排除 `.specrune` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
 	for _, managed := range specrune.AllManagedDirs() {
-		if managed == specrune.DirWorkflow {
+		if managed == disk.DirWorkflow {
 			continue
 		}
 		if relativeDir == managed ||
@@ -1496,12 +1497,12 @@ func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan,
 		add(dir, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	}
 
-	workflowAbs := filepath.Join(projectRoot, specrune.DirWorkflow)
+	workflowAbs := filepath.Join(projectRoot, disk.DirWorkflow)
 	pre, err := specrune.FingerprintPath(workflowAbs)
 	if err != nil {
 		return nil, err
 	}
-	add(specrune.DirWorkflow, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
+	add(disk.DirWorkflow, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	return entries, nil
 }
 
@@ -1522,7 +1523,7 @@ func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, pr
 		}
 	}
 
-	workflowAbs := filepath.Join(projectRoot, specrune.DirWorkflow)
+	workflowAbs := filepath.Join(projectRoot, disk.DirWorkflow)
 	info, err := specrune.LstatIfPresent(workflowAbs)
 	if err != nil {
 		return err

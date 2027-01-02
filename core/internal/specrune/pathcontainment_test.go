@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // R1 归并的等价性证据。
@@ -20,7 +22,7 @@ func TestWithinAndWithinPathDifferOnDotDotPrefixedSegment(t *testing.T) {
 	root := filepath.Join(string(filepath.Separator), "repo")
 	dotDotNamed := filepath.Join(root, "..foo")
 
-	if !within(dotDotNamed, root) {
+	if !disk.Within(dotDotNamed, root) {
 		t.Error("within 是纯前缀判定，..foo 应判在 root 之内")
 	}
 	if withinPath(dotDotNamed, root) {
@@ -29,7 +31,7 @@ func TestWithinAndWithinPathDifferOnDotDotPrefixedSegment(t *testing.T) {
 
 	// 真正的越界路径两边都必须拒绝——分歧不能蔓延到真越界上。
 	escape := filepath.Join(root, "..", "elsewhere")
-	if within(escape, root) {
+	if disk.Within(escape, root) {
 		t.Error("within 必须拒绝真实越界")
 	}
 	if withinPath(escape, root) {
@@ -94,7 +96,7 @@ func TestResolvedContainmentMatchesLexicalWithoutSymlinks(t *testing.T) {
 		if got := pathWithin(tc.path, root); got != tc.want {
 			t.Errorf("%s：pathWithin(%q) = %v，期望 %v", tc.name, tc.path, got, tc.want)
 		}
-		if got := within(tc.path, root); got != tc.want {
+		if got := disk.Within(tc.path, root); got != tc.want {
 			t.Errorf("%s：within(%q) = %v，期望 %v", tc.name, tc.path, got, tc.want)
 		}
 	}
@@ -142,7 +144,7 @@ func TestPathWithinResolvesBeforeComparing(t *testing.T) {
 	const relInside = "root/sub"
 
 	// 对照：纯词法判定看得见相对形态，判不出包含关系。
-	if within(relInside, root) {
+	if disk.Within(relInside, root) {
 		t.Fatalf("前提不成立：未解析的 %q 不应与绝对 root %q 构成包含关系", relInside, root)
 	}
 	// 解析之后必须判在内——这就是「先解析再判定」的可观测后果。
@@ -168,7 +170,7 @@ func TestResolveForContainmentFallsBackToAbsolute(t *testing.T) {
 	t.Chdir(base)
 
 	missing := filepath.Join("root", "not-created-yet")
-	if got := resolveForContainment(missing); !filepath.IsAbs(got) {
+	if got := disk.ResolveForContainment(missing); !filepath.IsAbs(got) {
 		t.Errorf("解析失败时的退路必须仍是绝对路径，得到 %q", got)
 	}
 	// 存在的路径走 Eval 分支，结果同样必须绝对。
@@ -176,7 +178,7 @@ func TestResolveForContainmentFallsBackToAbsolute(t *testing.T) {
 	if err := os.MkdirAll(real, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveForContainment(real); !filepath.IsAbs(got) {
+	if got := disk.ResolveForContainment(real); !filepath.IsAbs(got) {
 		t.Errorf("解析成功时的结果必须仍是绝对路径，得到 %q", got)
 	}
 }
@@ -189,9 +191,9 @@ func TestResolveForContainmentFallsBackToAbsolute(t *testing.T) {
 // macOS 的 t.TempDir 即原病环境：/var → /private/var。
 func TestResolveForContainmentFallbackStaysPhysical(t *testing.T) {
 	root := t.TempDir()
-	absent := filepath.Join(TasksDir(root), "09-25-new")
-	got := resolveForContainment(absent)
-	want := filepath.Join(resolveForContainment(root), ".specrune", "tasks", "09-25-new")
+	absent := filepath.Join(disk.TasksDir(root), "09-25-new")
+	got := disk.ResolveForContainment(absent)
+	want := filepath.Join(disk.ResolveForContainment(root), ".specrune", "tasks", "09-25-new")
 	if got != want {
 		t.Errorf("退路 = %q, want 物理化前缀 + 尾段 %q", got, want)
 	}

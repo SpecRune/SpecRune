@@ -11,14 +11,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
-func dispatchConfig(entries map[string]any) *Config {
-	return &Config{Raw: map[string]any{"dispatch": entries}}
+func dispatchConfig(entries map[string]any) *config.Config {
+	return &config.Config{Raw: map[string]any{"dispatch": entries}}
 }
 
-func legacyCodexInlineConfig() *Config {
-	return &Config{Raw: map[string]any{
+func legacyCodexInlineConfig() *config.Config {
+	return &config.Config{Raw: map[string]any{
 		"codex": map[string]any{"dispatch_mode": "inline"},
 	}}
 }
@@ -26,11 +29,11 @@ func legacyCodexInlineConfig() *Config {
 func TestDispatchModeReadsOnlyDispatchKey(t *testing.T) {
 	cases := []struct {
 		name string
-		cfg  *Config
+		cfg  *config.Config
 		want string
 	}{
 		{"nil config defaults to auto", nil, "auto"},
-		{"missing key defaults to auto", &Config{}, "auto"},
+		{"missing key defaults to auto", &config.Config{}, "auto"},
 		{"explicit auto", dispatchConfig(map[string]any{"mode": "auto"}), "auto"},
 		{"explicit inline", dispatchConfig(map[string]any{"mode": "inline"}), "inline"},
 		{"case and whitespace insensitive", dispatchConfig(map[string]any{"mode": "  InLine  "}), "inline"},
@@ -49,7 +52,7 @@ func TestDispatchModeReadsOnlyDispatchKey(t *testing.T) {
 func TestDispatchPhaseOverridesAndFallbacks(t *testing.T) {
 	cases := []struct {
 		name  string
-		cfg   *Config
+		cfg   *config.Config
 		phase string
 		want  string
 	}{
@@ -75,11 +78,11 @@ func TestDispatchPhaseOverridesAndFallbacks(t *testing.T) {
 func TestUnknownDispatchPhases(t *testing.T) {
 	cases := []struct {
 		name string
-		cfg  *Config
+		cfg  *config.Config
 		want []string
 	}{
 		{"nil config", nil, nil},
-		{"missing dispatch", &Config{}, nil},
+		{"missing dispatch", &config.Config{}, nil},
 		{"allowed keys only", dispatchConfig(map[string]any{
 			"mode": "auto", "research": "auto", "implement": "inline", "check": "subagent",
 		}), nil},
@@ -87,7 +90,7 @@ func TestUnknownDispatchPhases(t *testing.T) {
 		{"unknown keys sorted", dispatchConfig(map[string]any{
 			"finish": "inline", "plan": "auto", "mode": "auto",
 		}), []string{"finish", "plan"}},
-		{"non-map dispatch", &Config{Raw: map[string]any{"dispatch": "inline"}}, nil},
+		{"non-map dispatch", &config.Config{Raw: map[string]any{"dispatch": "inline"}}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -102,7 +105,7 @@ func TestResolveBreadcrumbKeyDispatchMatrix(t *testing.T) {
 	cases := []struct {
 		name   string
 		status string
-		cfg    *Config
+		cfg    *config.Config
 		want   string
 	}{
 		{"planning default", StatusPlanning, nil, StatusPlanning},
@@ -137,7 +140,7 @@ func TestBreadcrumbDispatchRoutesEveryBlock(t *testing.T) {
 	cases := []struct {
 		name   string
 		status string
-		cfg    *Config
+		cfg    *config.Config
 		want   string
 		absent string
 	}{
@@ -208,7 +211,7 @@ func TestResolveEffectivePlatformDispatchMatrix(t *testing.T) {
 		name     string
 		platform string
 		status   string
-		cfg      *Config
+		cfg      *config.Config
 		want     string
 	}{
 		{"codex subagent", "codex", StatusInProgress, auto, "codex-sub-agent"},
@@ -293,7 +296,7 @@ func TestInitWritesDispatchConfigWithoutLegacyKey(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "tester"}); err != nil {
 		t.Fatalf("InitProject: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, DirWorkflow, FileConfig))
+	raw, err := os.ReadFile(filepath.Join(root, disk.DirWorkflow, disk.FileConfig))
 	if err != nil {
 		t.Fatalf("读 config.yaml: %v", err)
 	}
@@ -326,7 +329,7 @@ func TestHasSubagentPlatformIgnoresDispatchMode(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".codex"), 0o700); err != nil {
 		t.Fatalf("建 .codex: %v", err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 	if err := os.WriteFile(cfgPath, []byte("dispatch:\n  mode: inline\n"), 0o644); err != nil {
 		t.Fatalf("写 config: %v", err)
 	}
@@ -346,7 +349,7 @@ func TestHasSubagentPlatformIgnoresDispatchMode(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	taskDir := filepath.Join(root, filepath.FromSlash(res.TaskRef))
-	for _, name := range []string{FileImplementJL, FileCheckJL} {
+	for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 		if _, err := os.Stat(filepath.Join(taskDir, name)); err != nil {
 			t.Errorf("dispatch.mode=inline 下仍应生成 %s: %v", name, err)
 		}

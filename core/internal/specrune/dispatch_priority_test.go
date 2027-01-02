@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // dispatch_priority_test.go 锁住 req:injection-chain#research-package-priority 在派发底单上的落账：
@@ -42,7 +44,7 @@ func TestDispatchSlugAutoPriority(t *testing.T) {
 	if len(rec.Path) == 0 {
 		t.Fatal("返回记录应带底单路径 Path")
 	}
-	onDisk := readDispatchRecord(t, filepath.Join(TasksDir(realRootOf(t, root)), taskDir, DirDispatch, "desktop-remote-terminal.json"))
+	onDisk := readDispatchRecord(t, filepath.Join(disk.TasksDir(realRootOf(t, root)), taskDir, disk.DirDispatch, "desktop-remote-terminal.json"))
 	if len(onDisk.PriorityPkgs) != 1 || onDisk.PriorityPkgs[0] != "desktop" {
 		t.Fatalf("底单应落盘 priorityPkgs=[desktop]，实际 %v", onDisk.PriorityPkgs)
 	}
@@ -141,7 +143,7 @@ func TestCompileSkipsCorruptLatestDispatchRecord(t *testing.T) {
 	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
 		t.Fatal(err)
 	}
-	corrupt := filepath.Join(TasksDir(realRootOf(t, root)), taskDir, DirDispatch, "zz-corrupt.json")
+	corrupt := filepath.Join(disk.TasksDir(realRootOf(t, root)), taskDir, disk.DirDispatch, "zz-corrupt.json")
 	if err := os.WriteFile(corrupt, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}

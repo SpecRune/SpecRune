@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -33,7 +35,7 @@ func workflowProject(cwd string) string {
 		if err != nil || !info.IsDir() || dir != start && os.SameFile(info, homeInfo) {
 			break
 		}
-		if file, err := os.Lstat(filepath.Join(dir, specrune.DirWorkflow, specrune.FileWorkflowMD)); err == nil && file.Mode().IsRegular() {
+		if file, err := os.Lstat(filepath.Join(dir, disk.DirWorkflow, disk.FileWorkflowMD)); err == nil && file.Mode().IsRegular() {
 			return dir
 		}
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
@@ -52,7 +54,7 @@ func (a *App) hookWorkflow(method string, params json.RawMessage, resp *hookResp
 			return err
 		}
 		// 比较实际目录，兼容 macOS /var 别名和 Windows 大小写。
-		if root == "" || !filepath.IsAbs(*supplied) || specrune.IsFilesystemRoot(root) || specrune.ProjectDisabled(root) {
+		if root == "" || !filepath.IsAbs(*supplied) || disk.IsFilesystemRoot(root) || config.ProjectDisabled(root) {
 			return errors.New("工作流项目不可用")
 		}
 		here, err := os.Stat(root)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 )
 
@@ -159,7 +160,7 @@ func NewSnapshotID() string {
 }
 
 func snapshotsDir(repoRoot string) string {
-	return filepath.Join(SpecruneDir(repoRoot), DirSnapshots)
+	return filepath.Join(disk.SpecruneDir(repoRoot), disk.DirSnapshots)
 }
 
 func snapshotPath(repoRoot, id string) string {
@@ -205,9 +206,9 @@ func withSnapshotIndexLock(repoRoot string, fn func() error) error {
 	lockFile := snapshotIndexLockPath(repoRoot)
 	deadline := time.Now().Add(snapshotIndexLockWait)
 	for {
-		lock, err := tryAcquireKernelLock(lockFile)
+		lock, err := disk.TryAcquireKernelLock(lockFile)
 		if err == nil {
-			defer lock.release()
+			defer lock.Release()
 			return fn()
 		}
 		if !errors.Is(err, fslock.ErrBusy) {
@@ -242,14 +243,14 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 	snapshotMu.Lock()
 	defer snapshotMu.Unlock()
 
-	if err := EnsureSpecruneDirs(repoRoot); err != nil {
+	if err := disk.EnsureSpecruneDirs(repoRoot); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := WriteFileAtomic(snapshotPath(repoRoot, rec.Meta.ID), append(data, '\n'), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(snapshotPath(repoRoot, rec.Meta.ID), append(data, '\n'), 0o644); err != nil {
 		return err
 	}
 
@@ -300,7 +301,7 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 		if err != nil {
 			return err
 		}
-		return WriteFileAtomic(snapshotIndexPath(repoRoot), append(enc, '\n'), 0o644)
+		return disk.WriteFileAtomic(snapshotIndexPath(repoRoot), append(enc, '\n'), 0o644)
 	}); err != nil {
 		return err
 	}

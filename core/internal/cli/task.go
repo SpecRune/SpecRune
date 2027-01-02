@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
@@ -239,7 +241,7 @@ func (a *App) taskCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := specrune.DetectPlatform(), ""
+	platform, contextKey := disk.DetectPlatform(), ""
 	if !flags.boolFlag("no-start") {
 		platform, contextKey, err = a.session(flags)
 		if err != nil {
@@ -540,7 +542,7 @@ func (a *App) taskCurrent(args []string) error {
 			ContextKey: active.ContextKey, Stale: active.Stale,
 		}
 		if active.TaskRef != "" && !active.Stale {
-			if abs, rerr := specrune.ResolveTaskRef(active.TaskRef, root); rerr == nil {
+			if abs, rerr := disk.ResolveTaskRef(active.TaskRef, root); rerr == nil {
 				if t, lerr := specrune.LoadTask(abs); lerr == nil && t != nil {
 					res.TaskPath, res.TaskName, res.Title, res.Status = active.TaskRef, t.Name(), t.Title, t.Status
 				}
@@ -865,7 +867,7 @@ func (a *App) taskList(args []string) error {
 		return err
 	}
 
-	dev := specrune.Developer(root)
+	dev := disk.Developer(root)
 	statusFilter := flags.flag("status")
 	mine := flags.boolFlag("mine")
 
@@ -1020,7 +1022,7 @@ func (a *App) taskListArchive(args []string) error {
 		return usagef("月份格式应为 YYYY-MM，得到 %q", month)
 	}
 
-	archiveDir := filepath.Join(specrune.TasksDir(root), "archive")
+	archiveDir := filepath.Join(disk.TasksDir(root), "archive")
 	fmt.Fprintln(a.Stdout, "已归档任务:")
 	fmt.Fprintln(a.Stdout)
 
@@ -1086,7 +1088,7 @@ func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
 	if active.TaskRef != "" && !active.Stale {
 		activeRef = filepath.Base(active.TaskRef)
 	}
-	tasks, err := specrune.IterActiveTasks(specrune.TasksDir(root))
+	tasks, err := specrune.IterActiveTasks(disk.TasksDir(root))
 	if err != nil {
 		return err
 	}
@@ -1162,7 +1164,7 @@ func summaryFrom(t *specrune.TaskInfo, statuses map[string]string, activeRef str
 	if v, ok := meta["tracker_remote_state"].(string); ok {
 		s.TrackerRemoteState = v
 	}
-	if root := specrune.FindRepoRoot(t.Directory); root != "" && specrune.IsOnlineTracker(root) {
+	if root := disk.FindRepoRoot(t.Directory); root != "" && config.IsOnlineTracker(root) {
 		s.Online = true
 		if cached, ok := specrune.TaskCachedBody(root, t); ok {
 			s.DocCache = specrune.TaskDocCacheRel(root, t.DirName)
@@ -1196,7 +1198,7 @@ func (a *App) taskShow(args []string) error {
 	var res ipc.TaskSummary
 	var t *specrune.TaskInfo
 	// mode 写坏就报错：静默按 local 显示会让用户以为正文在本地。
-	if _, merr := specrune.TrackerModeChecked(root); merr != nil {
+	if _, merr := config.TrackerModeChecked(root); merr != nil {
 		return merr
 	}
 	{
@@ -1205,7 +1207,7 @@ func (a *App) taskShow(args []string) error {
 			return lerr
 		}
 		t = found
-		tasks, _ := specrune.IterActiveTasks(specrune.TasksDir(root))
+		tasks, _ := specrune.IterActiveTasks(disk.TasksDir(root))
 		active := specrune.ResolveActiveTask(root, contextKey)
 		activeRef := ""
 		if active.TaskRef != "" {
@@ -1588,9 +1590,9 @@ func localAddContext(root, ref, action, file, reason string, out *addContextResu
 	var name string
 	switch strings.ToLower(action) {
 	case "implement":
-		name = specrune.FileImplementJL
+		name = disk.FileImplementJL
 	case "check":
-		name = specrune.FileCheckJL
+		name = disk.FileCheckJL
 	default:
 		return usagef("action 必须是 implement 或 check，收到 %q", action)
 	}
@@ -1629,7 +1631,7 @@ func (a *App) taskListContext(args []string) error {
 	}
 
 	out := map[string]any{}
-	for _, name := range []string{specrune.FileImplementJL, specrune.FileCheckJL} {
+	for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 		rows, rerr := specrune.ReadContextFile(filepath.Join(taskDir, name))
 		if rerr != nil {
 			out[name] = map[string]any{"error": rerr.Error()}
@@ -1651,7 +1653,7 @@ func (a *App) taskListContext(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}
-	for _, name := range []string{specrune.FileImplementJL, specrune.FileCheckJL} {
+	for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 		m, _ := out[name].(map[string]any)
 		if m == nil {
 			continue

@@ -5,17 +5,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // sessionAddFixture 建一个最小仓库：只有 `.specrune/`，没有 `.developer`、没有
 // workspace。AddSession 不再要求身份（req:sessions-memory#record-identity-metadata），developer 只是记录内标签。
 func sessionAddFixture(t *testing.T) string {
 	t.Helper()
-	t.Setenv(EnvDeveloper, "")
-	t.Setenv(EnvContextID, "")
+	t.Setenv(disk.EnvDeveloper, "")
+	t.Setenv(disk.EnvContextID, "")
 	t.Setenv("SPECRUNE_REPO", "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -247,8 +250,8 @@ func TestAddSessionConvergesOnlyToPendingRecord(t *testing.T) {
 // 的 `opencode_` 前缀被丢掉、落盘成空串（实测 66/66 条记录 platform 全空）。
 func TestAddSessionUsesResolvedPlatform(t *testing.T) {
 	// 先让 DetectPlatform() 必然返回空串——否则「兜底恰好命中」会把回归藏起来。
-	t.Setenv(EnvPlatform, "")
-	for _, entry := range platformProjectEnv {
+	t.Setenv(disk.EnvPlatform, "")
+	for _, entry := range disk.PlatformProjectEnv {
 		t.Setenv(entry.Env, "")
 	}
 
@@ -283,7 +286,7 @@ func TestAddSessionUsesResolvedPlatform(t *testing.T) {
 		// Pi 扩展注入的是环境变量而不是 --context-key：opts.ContextKey 为空，
 		// 身份由 sessionRecordIdentity 从环境取。只看 opts.ContextKey 的回落
 		// 会让这条路仍然写空 platform。
-		t.Setenv(EnvContextID, "pi_ses_xyz")
+		t.Setenv(disk.EnvContextID, "pi_ses_xyz")
 		if _, err := AddSession(root, SessionRecordOptions{
 			Title: "环境身份", NoCommit: true,
 		}); err != nil {
@@ -311,12 +314,12 @@ func TestAddSessionUsesResolvedPlatform(t *testing.T) {
 // TestAddSessionDoesNotTouchWorkspace 覆盖 R2：旧 journal/index 只读，不再被写。
 func TestAddSessionDoesNotTouchWorkspace(t *testing.T) {
 	root := sessionAddFixture(t)
-	ws := filepath.Join(root, DirWorkflow, DirWorkspace, "alice")
+	ws := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	journal := filepath.Join(ws, "journal-1.md")
-	index := filepath.Join(ws, FileRepoIndex)
+	index := filepath.Join(ws, disk.FileRepoIndex)
 	if err := os.WriteFile(journal, []byte("# Journal - alice (Part 1)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -347,13 +350,13 @@ func TestAddSessionDoesNotTouchWorkspace(t *testing.T) {
 
 // TestAddSessionRecordAppearsInInjection 覆盖 step 6：记录经注入段可见（volatile）。
 func TestAddSessionRecordAppearsInInjection(t *testing.T) {
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 注入要求身份（DEVELOPER 段）——给一个最小 .developer。
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper),
 		[]byte("name=alice\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -367,13 +370,13 @@ func TestAddSessionRecordAppearsInInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(volatile, "## RECENT SESSIONS") || !strings.Contains(volatile, "注入可见") {
 		t.Errorf("volatile 段应含新记录:\n%s", volatile)
 	}
 	// 记录只进 volatile：stable 是 system prompt 的一部分，放进去会让前缀缓存随
 	// 一次 record 全废（issue #199）。
-	if stable := RenderSessionStable(ctx, &Config{}); strings.Contains(stable, "注入可见") {
+	if stable := RenderSessionStable(ctx, &config.Config{}); strings.Contains(stable, "注入可见") {
 		t.Errorf("stable 段不该含会话记录:\n%s", stable)
 	}
 }

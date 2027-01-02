@@ -11,6 +11,8 @@ package specrune
 
 import (
 	"testing"
+
+	"specrune/internal/config"
 )
 
 const (
@@ -31,7 +33,7 @@ func budgetBytes(tokens int) int {
 func renderedBreadcrumb(t *testing.T, status, taskID string) string {
 	t.Helper()
 	w := &Workflow{Text: DefaultWorkflowMD()}
-	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{TaskID: taskID, Status: status}, &Config{})
+	crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{TaskID: taskID, Status: status}, &config.Config{})
 	if !ok {
 		t.Fatalf("BuildBreadcrumb(%s) 未产出", status)
 	}
@@ -43,7 +45,7 @@ func TestNoTaskInjectionStaysUnderBudget(t *testing.T) {
 	ctx := minimalSessionContext(t)
 	ctx.Git = GitInfo{IsRepo: true, Branch: "master", IsClean: true}
 
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	crumb := renderedBreadcrumb(t, StatusNoTask, "")
 	total := len(volatile) + len(crumb)
 	limit := budgetBytes(noTaskInjectionTokens)
@@ -75,7 +77,7 @@ func TestActiveTaskInjectionStaysUnderBudget(t *testing.T) {
 		Status: StatusInProgress, Assignee: ctx.Developer,
 	}}
 
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	crumb := renderedBreadcrumb(t, StatusInProgress, "per-turn-injection-slim")
 	total := len(volatile) + len(crumb)
 	limit := budgetBytes(activeTaskInjectionTokens)

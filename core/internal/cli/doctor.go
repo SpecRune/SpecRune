@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -34,7 +36,7 @@ func (a *App) cmdDoctor(args []string) error {
 	}
 	specrune.DoctorSharedCLI(root, &res)
 	// doctor 是显式命令，可以在非项目目录运行；项目版本只在 .version 存在时比较。
-	projectVersion := specrune.ReadProjectVersion(root)
+	projectVersion := config.ReadProjectVersion(root)
 	if projectVersion != "" && a.Version != "" &&
 		!specrune.IsPlaceholderVersion(a.Version) && !specrune.IsPlaceholderVersion(projectVersion) &&
 		projectVersion != a.Version {
@@ -49,7 +51,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "sharedCli": res.SharedCLI, "sharedCliVersion": res.SharedCLIVersion, "promptSurface": res.PromptSurface, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": disk.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "sharedCli": res.SharedCLI, "sharedCliVersion": res.SharedCLIVersion, "promptSurface": res.PromptSurface, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {

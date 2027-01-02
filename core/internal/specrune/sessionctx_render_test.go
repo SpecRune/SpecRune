@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // goldenDefaultSessionText 是重构前 RenderSessionText 在最小 fixture 下的逐字节输出。
@@ -55,7 +58,7 @@ func minimalSessionContext(t *testing.T) *SessionContext {
 // TestRenderSessionTextDefaultByteStable 钉住 default 模式逐字节不变（req:injection-chain#injection-pipeline-hard-constraints 前缀缓存
 // 的前提是「注入内容稳定」；default 是 CLI/OpenCode 的既有输出，拆分重构不得改动它）。
 func TestRenderSessionTextDefaultByteStable(t *testing.T) {
-	got := RenderSessionText(minimalSessionContext(t), &Config{})
+	got := RenderSessionText(minimalSessionContext(t), &config.Config{})
 	if got != goldenDefaultSessionText {
 		t.Errorf("default 输出发生字节偏移\n--- got ---\n%s\n--- want ---\n%s", got, goldenDefaultSessionText)
 	}
@@ -66,7 +69,7 @@ func TestRenderSessionTextDefaultByteStable(t *testing.T) {
 func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 	ctx := minimalSessionContext(t)
 	ctx.Timeline = []TimelineEntry{{Num: 12, Title: "上一次", Status: "Completed"}}
-	stable := RenderSessionStable(ctx, &Config{})
+	stable := RenderSessionStable(ctx, &config.Config{})
 	for _, want := range []string{"## DEVELOPER", "Name: tester", "## PATHS", "Archive: "} {
 		if !strings.Contains(stable, want) {
 			t.Errorf("stable 缺稳定段 %q\n%s", want, stable)
@@ -82,7 +85,7 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 func TestRenderSessionVolatileExcludesStable(t *testing.T) {
 	ctx := minimalSessionContext(t)
 	ctx.Timeline = []TimelineEntry{{Num: 12, Title: "上一次", Status: "Completed"}}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "## TASKS", "## RECENT SESSIONS"} {
 		if !strings.Contains(volatile, want) {
 			t.Errorf("volatile 缺易变段 %q\n%s", want, volatile)
@@ -104,9 +107,9 @@ func TestRenderSessionHasNoJournalFileSection(t *testing.T) {
 		mode string
 		text string
 	}{
-		{"default", RenderSessionText(ctx, &Config{})},
-		{"stable", RenderSessionStable(ctx, &Config{})},
-		{"volatile", RenderSessionVolatile(ctx, &Config{})},
+		{"default", RenderSessionText(ctx, &config.Config{})},
+		{"stable", RenderSessionStable(ctx, &config.Config{})},
+		{"volatile", RenderSessionVolatile(ctx, &config.Config{})},
 	} {
 		if strings.Contains(tc.text, "JOURNAL FILE") {
 			t.Errorf("%s 模式不应再含 JOURNAL FILE 段\n%s", tc.mode, tc.text)
@@ -130,7 +133,7 @@ func TestRenderSessionVolatileIncludesRecentSessions(t *testing.T) {
 			},
 		},
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	for _, want := range []string{
 		"## RECENT SESSIONS",
@@ -148,14 +151,14 @@ func TestRenderSessionVolatileIncludesRecentSessions(t *testing.T) {
 	if strings.Contains(volatile, "摘要正文") {
 		t.Errorf("### Summary 正文不该进注入（实测最长的能占一整屏）\n%s", volatile)
 	}
-	if strings.Contains(RenderSessionStable(ctx, &Config{}), "RECENT SESSIONS") {
+	if strings.Contains(RenderSessionStable(ctx, &config.Config{}), "RECENT SESSIONS") {
 		t.Error("时间线不该同时出现在 stable 段")
 	}
 }
 
 // TestRenderSessionVolatileOmitsEmptyTimeline 无条目时整段省略，不输出空标题。
 func TestRenderSessionVolatileOmitsEmptyTimeline(t *testing.T) {
-	if volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
+	if volatile := RenderSessionVolatile(minimalSessionContext(t), &config.Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
 		t.Errorf("无条目时不该输出空标题\n%s", volatile)
 	}
 }
@@ -171,7 +174,7 @@ func TestRenderSessionTextDefaultExcludesTimeline(t *testing.T) {
 		RepoRoot:  t.TempDir(),
 		Timeline:  []TimelineEntry{{Num: 12, Title: "补齐写侧", Task: "t", Status: "Completed"}},
 	}
-	if got := RenderSessionText(ctx, &Config{}); strings.Contains(got, "RECENT SESSIONS") {
+	if got := RenderSessionText(ctx, &config.Config{}); strings.Contains(got, "RECENT SESSIONS") {
 		t.Errorf("default 模式不该出现时间线段\n%s", got)
 	}
 }
@@ -193,13 +196,13 @@ func TestRenderCurrentTaskWorktreeOnlyWhenSet(t *testing.T) {
 		}
 	}
 
-	if got := RenderSessionVolatile(newCtx(), &Config{}); strings.Contains(got, "Worktree:") {
+	if got := RenderSessionVolatile(newCtx(), &config.Config{}); strings.Contains(got, "Worktree:") {
 		t.Errorf("无值时不出现 Worktree 行\n%s", got)
 	}
 
 	ctx := newCtx()
 	ctx.CurrentTask.WorktreePath = "/tmp/wt-root"
-	got := RenderSessionVolatile(ctx, &Config{})
+	got := RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(got, "Worktree: /tmp/wt-root") {
 		t.Errorf("有值时应出现 Worktree 行\n%s", got)
 	}
@@ -211,9 +214,9 @@ func TestRenderSessionVolatileOmitsRecentCommits(t *testing.T) {
 	ctx := minimalSessionContext(t)
 	ctx.Git = GitInfo{
 		IsRepo: true, Branch: "master", IsClean: true,
-		RecentCommits: []Commit{{Hash: "abc1234", Message: "不该进逐轮注入"}},
+		RecentCommits: []disk.Commit{{Hash: "abc1234", Message: "不该进逐轮注入"}},
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	for _, forbidden := range []string{"RECENT COMMITS", "abc1234", "不该进逐轮注入"} {
 		if strings.Contains(volatile, forbidden) {
 			t.Errorf("volatile 不该含 %q：\n%s", forbidden, volatile)
@@ -236,7 +239,7 @@ func TestRenderSessionVolatileGitStatusCapsChanges(t *testing.T) {
 	ctx.Git = GitInfo{
 		IsRepo: true, Branch: "master", UncommittedChanges: total, StatusShort: status,
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	if !strings.Contains(volatile, "12 change(s)") {
 		t.Errorf("volatile 缺变更计数：\n%s", volatile)
@@ -261,7 +264,7 @@ func TestRenderSessionVolatileGitStatusCapsChanges(t *testing.T) {
 func TestRenderSessionVolatileCleanStatusIsOneLine(t *testing.T) {
 	ctx := minimalSessionContext(t)
 	ctx.Git = GitInfo{IsRepo: true, Branch: "master", IsClean: true}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	if !strings.Contains(volatile, "## GIT STATUS\nBranch: master · clean\n") {
 		t.Errorf("干净工作区应压成一行 `Branch: <b> · clean`：\n%s", volatile)
@@ -280,7 +283,7 @@ func TestRenderSessionVolatileMergesTaskSections(t *testing.T) {
 			{Dir: "10-02-mine", Name: "mine", Status: StatusInProgress, Assignee: "tester"},
 		}},
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	if n := strings.Count(volatile, "## TASKS"); n != 1 {
 		t.Errorf("合并后应恰好一段 `## TASKS`，实际 %d 段：\n%s", n, volatile)
@@ -304,7 +307,7 @@ func TestRenderSessionVolatileMergesTaskSections(t *testing.T) {
 // TestRenderSessionVolatileEmptyTasksIsOneLine 钉住 R2 的空状态：一行说完，
 // 不再输出两段标题 + Total 行。
 func TestRenderSessionVolatileEmptyTasksIsOneLine(t *testing.T) {
-	volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{})
+	volatile := RenderSessionVolatile(minimalSessionContext(t), &config.Config{})
 	if !strings.Contains(volatile, "## TASKS\n(no active tasks)\n") {
 		t.Errorf("空任务段应是一行 `(no active tasks)`：\n%s", volatile)
 	}
@@ -325,7 +328,7 @@ func TestRenderSessionVolatileCapsTaskList(t *testing.T) {
 	}
 	ctx := minimalSessionContext(t)
 	ctx.Tasks.Active = tasks
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	printed := 0
 	for line := range strings.SplitSeq(volatile, "\n") {
@@ -350,7 +353,7 @@ func TestRenderSessionVolatileTruncatesDescription(t *testing.T) {
 		Path: "10-28-slim", Name: "slim", Status: StatusInProgress,
 		Source: "session:ck", Description: desc, HasPRD: true,
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 
 	line := ""
 	for l := range strings.SplitSeq(volatile, "\n") {
@@ -387,10 +390,10 @@ func TestRenderSessionTextKeepsFullDescription(t *testing.T) {
 		Source: "session:ck", Description: desc, HasPRD: true,
 	}
 
-	if got := RenderSessionText(ctx, &Config{}); !strings.Contains(got, desc) {
+	if got := RenderSessionText(ctx, &config.Config{}); !strings.Contains(got, desc) {
 		t.Errorf("default 模式不该截断 Description（截断只属于 volatile）：\n%s", got)
 	}
-	if got := RenderSessionVolatile(ctx, &Config{}); strings.Contains(got, desc) {
+	if got := RenderSessionVolatile(ctx, &config.Config{}); strings.Contains(got, desc) {
 		t.Errorf("volatile 未截断 Description：\n%s", got)
 	}
 }
@@ -406,7 +409,7 @@ func TestRenderSessionVolatileKeepsOneRecentSession(t *testing.T) {
 			{Num: 11, Title: "更早一条", Status: "Completed"},
 		},
 	}
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(volatile, "最新一条") {
 		t.Errorf("volatile 缺最近一条会话：\n%s", volatile)
 	}

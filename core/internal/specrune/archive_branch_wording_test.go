@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 归档分支校验的文案契约：branch == base_branch 是两个 SpecRune 自己填的字段
@@ -18,10 +20,10 @@ import (
 func wordingRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o700); err != nil {
 		t.Fatalf("建 .specrune 失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, "workflow.md"),
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, "workflow.md"),
 		[]byte(breadcrumbWorkflowMD), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}
@@ -31,7 +33,7 @@ func wordingRepo(t *testing.T) string {
 		{"config", "user.name", "test"},
 		{"config", "commit.gpgsign", "false"},
 	} {
-		if code, out, err := RunGit(args, root); err != nil || code != 0 {
+		if code, out, err := disk.RunGit(args, root); err != nil || code != 0 {
 			t.Fatalf("git %v 失败: code=%d err=%v out=%s", args, code, err, out)
 		}
 	}
@@ -40,7 +42,7 @@ func wordingRepo(t *testing.T) string {
 
 func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 	t.Helper()
-	base := CurrentBranchName(root)
+	base := disk.CurrentBranchName(root)
 	if base == "" {
 		t.Fatal("git init 后应有检出的分支")
 	}
@@ -60,7 +62,7 @@ func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 		t.Fatalf("前置：base_branch = %q, want %q", got, base)
 	}
 	data["branch"] = str(data["base_branch"])
-	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
 	return res.TaskRef, dir

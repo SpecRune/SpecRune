@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/config"
 	"specrune/internal/tracker"
 )
 
@@ -96,7 +96,7 @@ func TestInitTrackerDetectsRemoteWithoutAsk(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestInitTrackerFlagsBeatRemote(t *testing.T) {
 		"--tracker-owner", "MINE", "--tracker-token-env", "TRACKER_TEST_TOKEN"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestInitTrackerNonInteractiveDetectsFromRemote(t *testing.T) {
 	if code := app.Run([]string{"init", "--json", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestInitTrackerWithoutRemoteFallsBackToUsageError(t *testing.T) {
 	if code := app.Run([]string{"init", "--json", "--tracker", "online"}); code != 2 {
 		t.Fatalf("没有 remote 且非交互应退出 2，实际 %d", code)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestInitTrackerJSONReportsTrackerSource(t *testing.T) {
 func TestInitTrackerSwitchToOnlineFillsGaps(t *testing.T) {
 	app, root := newInitApp(t)
 	addGitRemote(t, root, "git@github.com:o/r.git")
-	if err := specrune.SetExternalTracker(root, tracker.Config{
+	if err := config.SetExternalTracker(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP_ME",
 	}); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestInitTrackerSwitchToOnlineFillsGaps(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestInitTrackerSwitchToOnlineFillsFromRemote(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestInitTrackerProbeFillsBaseURLForSelfHosted(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestInitTrackerSkipsGitWhenFlagsComplete(t *testing.T) {
 // 比什么都不说更贵。
 func TestInitTrackerNoopWhenNothingToFill(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := specrune.SetExternalTracker(root, tracker.Config{
+	if err := config.SetExternalTracker(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP",
 	}); err != nil {
 		t.Fatal(err)
@@ -344,7 +344,7 @@ func TestInitTrackerNoopWhenNothingToFill(t *testing.T) {
 // 报错信息与真实原因无关。
 func TestInitTrackerFillsBaseURLFromFlag(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := specrune.SetExternalTracker(root, tracker.Config{
+	if err := config.SetExternalTracker(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP",
 	}); err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestInitTrackerFillsBaseURLFromFlag(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker-base-url", "https://ghe.corp/api/v3"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestInitTrackerFillsTokenEnvFromFlag(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker-token-env", "GHE_TOKEN"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func TestInitTrackerIgnoresInsteadOfRewrite(t *testing.T) {
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}

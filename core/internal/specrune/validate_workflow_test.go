@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // req:task-workflow#validate-workflow-invariant 的守护：ValidateWorkflow 自己。
@@ -154,7 +156,7 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				t.Fatalf("建 .specrune 失败: %v", err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, FileWorkflowMD), []byte(c.workflow), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, disk.FileWorkflowMD), []byte(c.workflow), 0o600); err != nil {
 				t.Fatalf("写 workflow.md 失败: %v", err)
 			}
 

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 const (
@@ -21,7 +23,7 @@ const (
 
 func wfFixture(t *testing.T, root string) string {
 	t.Helper()
-	writeFile(t, filepath.Join(WorkflowDir(root), FileWorkflowMD), "#### 2.2 Review\n### custom\n#### 4.7 Custom review\n")
+	writeFile(t, filepath.Join(disk.WorkflowDir(root), disk.FileWorkflowMD), "#### 2.2 Review\n### custom\n#### 4.7 Custom review\n")
 	return writeTaskForDecompose(t, root, wfTask, "one", nil)
 }
 
@@ -101,7 +103,7 @@ func TestWorkflowReceiptReview(t *testing.T) {
 	if err != nil || delta.Reset || !slices.Equal(append(initial.Events, delta.Events...), all.Events) {
 		t.Fatalf("snapshot != replay: %+v %v", delta, err)
 	}
-	raw := readFile(t, filepath.Join(WorkflowDir(root), DirRuntime, "workflow-v1.json"))
+	raw := readFile(t, filepath.Join(disk.WorkflowDir(root), disk.DirRuntime, "workflow-v1.json"))
 	for _, secret := range []string{root, wfPi, "specrune-check", "Candidate:", "### custom"} {
 		if strings.Contains(raw, secret) {
 			t.Fatalf("raw data %q on disk", secret)
@@ -178,7 +180,7 @@ func TestWorkflowReceiptWorktreeGeneration(t *testing.T) {
 func TestWorkflowReceiptStorage(t *testing.T) {
 	root := t.TempDir()
 	wfFixture(t, root)
-	path := filepath.Join(WorkflowDir(root), DirRuntime, "workflow-v1.json")
+	path := filepath.Join(disk.WorkflowDir(root), disk.DirRuntime, "workflow-v1.json")
 	if w := wfRead(t, root); len(w.Events) > 0 || !w.Reset || w.First != 1 {
 		t.Fatalf("bad empty read: %+v", w)
 	}
@@ -328,7 +330,7 @@ func TestWorkflowReceiptSymlink(t *testing.T) {
 	root := t.TempDir()
 	wfFixture(t, root)
 	out := t.TempDir()
-	mustSymlink(t, out, filepath.Join(WorkflowDir(root), DirRuntime))
+	mustSymlink(t, out, filepath.Join(disk.WorkflowDir(root), disk.DirRuntime))
 	if err := RecordWorkflowEvent(root, wfPi, WorkflowInput{Kind: "active"}); err == nil {
 		t.Fatal("wrote to symlink")
 	}
@@ -353,12 +355,12 @@ func TestWorkflowReceiptBounds(t *testing.T) {
 			t.Fatal("expired operation acquired a result")
 		}
 		before := readFile(t, workflowPath(root))
-		lock, err := tryAcquireKernelLock(workflowPath(root) + ".lock")
+		lock, err := disk.TryAcquireKernelLock(workflowPath(root) + ".lock")
 		if err != nil {
 			t.Fatal(err)
 		}
 		result, err := FinishTask(root, wfPi, false)
-		lock.release()
+		lock.Release()
 		if err != nil || !result.Completed || readFile(t, workflowPath(root)) != before {
 			t.Fatalf("receipt lock changed task finish: %v, %v", result, err)
 		}
@@ -404,14 +406,14 @@ func TestWorkflowReceiptConflictingBinding(t *testing.T) {
 	wfRecord(t, root, wfPi, WorkflowInput{Kind: "begin", Operation: wfOp})
 	end := WorkflowInput{Kind: "end", Operation: wfOp, Outcome: "succeeded"}
 	for _, field := range []string{"platform", "context_key_hash", "workflow_task_hash", "workflow_binding_id", "current_task"} {
-		data, err := ReadJSONMap(pointer)
+		data, err := disk.ReadJSONMap(pointer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if data[field] == nil {
 			t.Fatalf("missing %s in session", field)
 		}
-		data[field] = HashValue("other")
+		data[field] = disk.HashValue("other")
 		if !writeSessionRaw(pointer, data) {
 			t.Fatal("fixture pointer write failed")
 		}
@@ -435,8 +437,8 @@ func markPendingWorkflowSession(t *testing.T, root string) (string, string, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	version := HashValue(workflowFileID(pointer, info) + "/" + info.ModTime().UTC().Format(time.RFC3339Nano) + "/" + raw)
-	pending := SessionsDir(root) + ".pending.json"
+	version := disk.HashValue(workflowFileID(pointer, info) + "/" + info.ModTime().UTC().Format(time.RFC3339Nano) + "/" + raw)
+	pending := disk.SessionsDir(root) + ".pending.json"
 	body := `{"schema":1,"versions":{"` + version + `":true}}`
 	writeFile(t, pending, body)
 	return pointer, raw, pending, body
@@ -458,7 +460,7 @@ func TestWorkflowReceiptPendingSession(t *testing.T) {
 	if readFile(t, pointer) != raw || readFile(t, pending) != body {
 		t.Fatal("read mutated pending sessions")
 	}
-	if err := WriteFileAtomic(pointer, []byte(raw), 0o600); err != nil {
+	if err := disk.WriteFileAtomic(pointer, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if ResolveActiveTask(root, wfPi).TaskRef == "" {
@@ -523,7 +525,7 @@ func TestWorkflowReceiptPendingCleanup(t *testing.T) {
 func TestWorkflowReceiptBrokenPending(t *testing.T) {
 	root := t.TempDir()
 	wfFixture(t, root)
-	writeFile(t, SessionsDir(root)+".pending.json", "{")
+	writeFile(t, disk.SessionsDir(root)+".pending.json", "{")
 	wfBind(t, root, wfPi, wfTask)
 	if got, err := FinishTask(root, wfPi, false); err != nil || !got.Completed {
 		t.Errorf("manual finish lost binding: %+v, %v", got, err)
@@ -640,9 +642,9 @@ func TestWorkflowReceiptForcedRestart(t *testing.T) {
 				if err != nil || replaced.id != original.id || replaced.instance == original.instance {
 					t.Errorf("replacement identity: %+v, %v", replaced, err)
 				}
-				data, err := ReadJSONMap(filepath.Join(task.TaskDir, FileTaskJSON))
+				data, err := disk.ReadJSONMap(filepath.Join(task.TaskDir, disk.FileTaskJSON))
 				meta, _ := data["meta"].(map[string]any)
-				if err != nil || !receiptID.MatchString(stringValue(data["instance_id"])) || meta["instance_id"] != "custom" {
+				if err != nil || !receiptID.MatchString(disk.StringValue(data["instance_id"])) || meta["instance_id"] != "custom" {
 					t.Fatalf("invalid instance or custom metadata: %v, %v", data, err)
 				}
 				fresh := strings.Repeat("e", 32)
@@ -669,13 +671,13 @@ func wfSuspendReporting(t *testing.T, root, mode string) func() {
 	t.Helper()
 	switch mode {
 	case "busy":
-		lock, err := tryAcquireKernelLock(workflowPath(root) + ".lock")
+		lock, err := disk.TryAcquireKernelLock(workflowPath(root) + ".lock")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return lock.release
+		return lock.Release
 	case "disabled":
-		marker := filepath.Join(root, FileProjectDisabled)
+		marker := filepath.Join(root, disk.FileProjectDisabled)
 		writeFile(t, marker, "")
 		return func() {
 			if err := os.Remove(marker); err != nil {
@@ -712,9 +714,9 @@ func TestWorkflowReceiptPlanningEdit(t *testing.T) {
 
 func TestWorkflowReceiptBrokenInstance(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(wfFixture(t, root), FileTaskJSON)
+	path := filepath.Join(wfFixture(t, root), disk.FileTaskJSON)
 	wfBind(t, root, wfPi, wfTask)
-	data, err := ReadJSONMap(path)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		t.Fatal(err)
 	}

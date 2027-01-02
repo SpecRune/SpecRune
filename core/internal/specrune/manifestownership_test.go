@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -265,7 +266,7 @@ func TestLegacySkillFilterKeepsForeignPaths(t *testing.T) {
 // 而不是失败：core/ 有可能被单独取用，那不是本仓库，而一个恒红的测试会训练
 // 所有人忽略它。本仓库里该路径恒定存在。
 func TestRepoManifestHasNoUntraceableEntries(t *testing.T) {
-	manifest := filepath.Join("..", "..", "..", DirWorkflow, FileHashes)
+	manifest := filepath.Join("..", "..", "..", disk.DirWorkflow, FileHashes)
 	if _, err := os.Stat(manifest); err != nil {
 		t.Skipf("不在 SpecRune 仓库检出里（找不到 %s），跳过真实清单的归属守护", manifest)
 	}
@@ -291,5 +292,5 @@ func TestRepoManifestHasNoUntraceableEntries(t *testing.T) {
 		"    · 本工具确实在写、只是漏进了模板登记表 → 把它加进 UpdateTemplateSet，\n"+
 		"      否则下一次 update 不会更新它、剪枝会把它当孤儿。\n"+
 		"  任何一条只要在这三档里说不清，就是判据本身漏了一处来源。",
-		len(got), got, DirWorkflow)
+		len(got), got, disk.DirWorkflow)
 }

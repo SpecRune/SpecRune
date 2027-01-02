@@ -4,10 +4,12 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 func TestDecisionsSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled": true,
 			"thresholds": map[string]any{
@@ -23,15 +25,15 @@ func TestDecisionsSettingsReviewFindingAndAcceptanceThresholds(t *testing.T) {
 	if got.ReviewFindingThreshold != 0.65 || got.AcceptanceVerifiabilityThreshold != 0.72 {
 		t.Fatalf("new thresholds = %+v", got)
 	}
-	if got.RequestRouteThreshold != DefaultDecisionsRequestRouteThreshold ||
-		got.ReviewRiskThreshold != DefaultDecisionsReviewRiskThreshold ||
-		got.SpecConflictThreshold != DefaultDecisionsSpecConflictThreshold {
+	if got.RequestRouteThreshold != config.DefaultDecisionsRequestRouteThreshold ||
+		got.ReviewRiskThreshold != config.DefaultDecisionsReviewRiskThreshold ||
+		got.SpecConflictThreshold != config.DefaultDecisionsSpecConflictThreshold {
 		t.Fatalf("existing thresholds changed: %+v", got)
 	}
 }
 
 func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDefaultIndependently(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled":    true,
 			"thresholds": map[string]any{"request_route": 0.5},
@@ -41,8 +43,8 @@ func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDefaultIndependent
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ReviewFindingThreshold != DefaultDecisionsReviewFindingThreshold ||
-		got.AcceptanceVerifiabilityThreshold != DefaultDecisionsAcceptanceVerifiabilityThreshold {
+	if got.ReviewFindingThreshold != config.DefaultDecisionsReviewFindingThreshold ||
+		got.AcceptanceVerifiabilityThreshold != config.DefaultDecisionsAcceptanceVerifiabilityThreshold {
 		t.Fatalf("new thresholds should default independently: %+v", got)
 	}
 }
@@ -66,7 +68,7 @@ func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing
 	}
 	for _, tc := range tests {
 		t.Run(tc.key+"="+tc.leak, func(t *testing.T) {
-			cfg := &UserConfig{Raw: map[string]any{
+			cfg := &config.UserConfig{Raw: map[string]any{
 				"decisions": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{tc.key: tc.raw},
@@ -88,7 +90,7 @@ func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsInvalid(t *testing
 }
 
 func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testing.T) {
-	cfg := &UserConfig{Raw: map[string]any{
+	cfg := &config.UserConfig{Raw: map[string]any{
 		"decisions": map[string]any{
 			"enabled":    false,
 			"thresholds": map[string]any{"review_finding": "bad", "acceptance_verifiability": -1},
@@ -106,7 +108,7 @@ func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsDisabled(t *testin
 func TestDecisionsSettingsReviewFindingAndAcceptanceThresholdsBoundaries(t *testing.T) {
 	for _, key := range []string{"review_finding", "acceptance_verifiability"} {
 		for _, raw := range []any{0, 1, float64(0), float64(1), "0", "1"} {
-			cfg := &UserConfig{Raw: map[string]any{
+			cfg := &config.UserConfig{Raw: map[string]any{
 				"decisions": map[string]any{
 					"enabled":    true,
 					"thresholds": map[string]any{key: raw},

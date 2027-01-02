@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // ScaffoldVersion 是本实现写入 `.specrune/.version` 的版本号。
@@ -205,7 +208,7 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 not per project. In a linked git worktree the file is read from the main
 checkout, so ` + "`git worktree add`" + ` does not lose it.
 
-Override with the ` + "`" + EnvDeveloper + "`" + ` environment variable. Tasks record both a
+Override with the ` + "`" + disk.EnvDeveloper + "`" + ` environment variable. Tasks record both a
 ` + "`creator`" + ` and an ` + "`assignee`" + `; assignee defaults to you.
 
 ### Spec System
@@ -776,9 +779,9 @@ func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 	changedGitignore := ensureDefaultGitignoreRules(repoRoot, legacyWorkspaceIndexRules)
 
 	// 先 `git ls-files` 判在跟踪中，避免对未跟踪路径报错。
-	code, out, _, err := RunGitFull(
-		[]string{"ls-files", "--", DirWorkflow + "/" + DirWorkspace},
-		repoRoot, ProbeTimeout)
+	code, out, _, err := disk.RunGitFull(
+		[]string{"ls-files", "--", disk.DirWorkflow + "/" + disk.DirWorkspace},
+		repoRoot, disk.ProbeTimeout)
 	if err != nil || code != 0 {
 		if changedGitignore {
 			return "已把旧 index 规则补进 `.specrune/.gitignore`（未检测到 git，跳过解除跟踪）。", nil
@@ -787,9 +790,9 @@ func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 	}
 
 	var tracked []string
-	for _, line := range nonEmptyLines(out) {
+	for _, line := range disk.NonEmptyLines(out) {
 		rel := strings.TrimSpace(line)
-		if strings.HasSuffix(rel, "/"+FileRepoIndex) || rel == DirWorkflow+"/"+DirWorkspace+"/"+FileRepoIndex {
+		if strings.HasSuffix(rel, "/"+disk.FileRepoIndex) || rel == disk.DirWorkflow+"/"+disk.DirWorkspace+"/"+disk.FileRepoIndex {
 			tracked = append(tracked, rel)
 		}
 	}
@@ -801,7 +804,7 @@ func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 	}
 
 	args := append([]string{"rm", "--cached", "--"}, tracked...)
-	if rcode, _, rmErr, rerr := RunGitFull(args, repoRoot, ProbeTimeout); rerr != nil || rcode != 0 {
+	if rcode, _, rmErr, rerr := disk.RunGitFull(args, repoRoot, disk.ProbeTimeout); rerr != nil || rcode != 0 {
 		msg := strings.TrimSpace(rmErr)
 		if msg == "" {
 			msg = "未知错误"
@@ -816,7 +819,7 @@ func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 // 与 write 的「存在即跳过」不同：这是纯增量合并，已有文件也要补规则——旧仓库的
 // .gitignore 是上一版工具写的。返回是否改动。
 func ensureDefaultGitignoreRules(repoRoot string, rules []string) bool {
-	target := filepath.Join(WorkflowDir(repoRoot), ".gitignore")
+	target := filepath.Join(disk.WorkflowDir(repoRoot), ".gitignore")
 	existing, err := os.ReadFile(target)
 	if err != nil && !os.IsNotExist(err) {
 		return false
@@ -840,7 +843,7 @@ func ensureDefaultGitignoreRules(repoRoot string, rules []string) bool {
 		content += "\n"
 	}
 	content += strings.Join(missing, "\n") + "\n"
-	if werr := WriteFileAtomic(target, []byte(content), 0o644); werr != nil {
+	if werr := disk.WriteFileAtomic(target, []byte(content), 0o644); werr != nil {
 		return false
 	}
 	return true
@@ -873,7 +876,7 @@ func RemoveJournalMergeRule(repoRoot string) (string, error) {
 		}
 		return ".gitattributes", nil
 	}
-	if werr := WriteFileAtomic(target, []byte(cleaned), 0o644); werr != nil {
+	if werr := disk.WriteFileAtomic(target, []byte(cleaned), 0o644); werr != nil {
 		return "", werr
 	}
 	return ".gitattributes", nil
@@ -952,7 +955,7 @@ func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bo
 	recorder *WriteRecorder, res *InitResult) error {
 	abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 	if !fileExists(abs) {
-		if err := WriteFileAtomic(abs, []byte(template), perm); err != nil {
+		if err := disk.WriteFileAtomic(abs, []byte(template), perm); err != nil {
 			return fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
 		recorder.Record(rel)
@@ -968,7 +971,7 @@ func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bo
 		res.Skipped = append(res.Skipped, rel)
 		return nil
 	}
-	disk, err := os.ReadFile(abs)
+	current, err := os.ReadFile(abs)
 	if err != nil {
 		return fmt.Errorf("读取 %s 失败: %w", rel, err)
 	}
@@ -976,7 +979,7 @@ func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bo
 	if err != nil {
 		return err
 	}
-	if merged == string(disk) {
+	if merged == string(current) {
 		// 无变化：不重写（不碰 mtime、不制造无谓 diff），但必须认领——否则清单
 		// 保留旧哈希，后续 update 会把用户改过的 config.yaml 判成「模板升级」覆盖。
 		//
@@ -987,7 +990,7 @@ func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bo
 			rel+"：模板键已齐，--force 未改动它（config.yaml 只补缺键，不覆盖用户内容）。")
 		return nil
 	}
-	if err := WriteFileAtomic(abs, []byte(merged), perm); err != nil {
+	if err := disk.WriteFileAtomic(abs, []byte(merged), perm); err != nil {
 		return fmt.Errorf("写入 %s 失败: %w", rel, err)
 	}
 	recorder.Record(rel)
@@ -1009,27 +1012,27 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	dev := strings.TrimSpace(p.Developer)
 	if dev == "" {
-		dev = Developer(repoRoot)
+		dev = disk.Developer(repoRoot)
 	}
 	if dev == "" {
-		return nil, fmt.Errorf("缺少开发者身份。\n  传 --developer <名字>，或设置环境变量 " + EnvDeveloper + "。")
+		return nil, fmt.Errorf("缺少开发者身份。\n  传 --developer <名字>，或设置环境变量 " + disk.EnvDeveloper + "。")
 	}
 
 	// 这两个判断必须取 init 开始前的磁盘状态：本次 init 会自己写出 `.specrune/` 与
 	// `.developer`，等写完再判就永远是「已经初始化过」，新同事的加入任务会被漏掉。
-	workflowRoot := filepath.Join(repoRoot, DirWorkflow)
+	workflowRoot := filepath.Join(repoRoot, disk.DirWorkflow)
 	_, statErr := os.Stat(workflowRoot)
 	isFirstInit := os.IsNotExist(statErr)
-	hadDeveloperFile := fileExists(filepath.Join(workflowRoot, FileDeveloper))
+	hadDeveloperFile := fileExists(filepath.Join(workflowRoot, disk.FileDeveloper))
 
 	// spec 目录的判据同样取 init 开始前的磁盘状态：铺设发生在本次 init 内部，写完再判就
 	// 永远是「已存在」。用 IsDir 排除同名普通文件的意外占位——那种坏状态让 mkdir 报错，
 	// 比静默跳过更早暴露。
-	specInfo, specStatErr := os.Stat(filepath.Join(workflowRoot, DirSpec))
+	specInfo, specStatErr := os.Stat(filepath.Join(workflowRoot, disk.DirSpec))
 	specDirExisted := specStatErr == nil && specInfo.IsDir()
 
 	// 闸门：拒绝把脚手架铺进文件系统根。写入不可逆（会在盘根创建 `.specrune/`），宁可报错。
-	if IsFilesystemRoot(repoRoot) {
+	if disk.IsFilesystemRoot(repoRoot) {
 		return nil, fmt.Errorf(
 			"拒绝在文件系统根 %s 上初始化。\n"+
 				"  请在具体的项目目录下执行，或用 --dir <项目路径> 指定。",
@@ -1055,7 +1058,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}
-		if err := WriteFileAtomic(abs, []byte(content), perm); err != nil {
+		if err := disk.WriteFileAtomic(abs, []byte(content), perm); err != nil {
 			return fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
 		recorder.Record(rel)
@@ -1075,7 +1078,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}
-		if err := WriteTextHostNewline(abs, content, perm); err != nil {
+		if err := disk.WriteTextHostNewline(abs, content, perm); err != nil {
 			return fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
 		recorder.Record(rel)
@@ -1102,38 +1105,38 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// 迁移，req:sessions-memory#journal-to-session-conversion），也不预建 `.specrune/sessions/`
 	// ——首次写入时 MkdirAll（req:sessions-memory#record-init-migration）。
 	for _, d := range []string{
-		DirWorkflow,
-		DirWorkflow + "/" + DirTasks,
-		DirWorkflow + "/" + DirTasks + "/" + DirArchive,
-		DirWorkflow + "/" + DirState + "/" + DirSnapshots,
+		disk.DirWorkflow,
+		disk.DirWorkflow + "/" + disk.DirTasks,
+		disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.DirArchive,
+		disk.DirWorkflow + "/" + disk.DirState + "/" + disk.DirSnapshots,
 	} {
 		if err := mkdir(d); err != nil {
 			return nil, err
 		}
 	}
 
-	if err := writeConfig(DirWorkflow+"/"+FileConfig, DefaultConfigYAML(), 0o644); err != nil {
+	if err := writeConfig(disk.DirWorkflow+"/"+disk.FileConfig, DefaultConfigYAML(), 0o644); err != nil {
 		return nil, err
 	}
 	// tasks/.gitkeep：空目录进不了 git，缺了它一次 clone 之后 tasks/ 就没了。
-	if err := write(DirWorkflow+"/"+DirTasks+"/"+FileTasksKeep, "", 0o644); err != nil {
+	if err := write(disk.DirWorkflow+"/"+disk.DirTasks+"/"+FileTasksKeep, "", 0o644); err != nil {
 		return nil, err
 	}
-	if err := write(DirWorkflow+"/"+FileWorkflowMD, DefaultWorkflowMD(), 0o644); err != nil {
+	if err := write(disk.DirWorkflow+"/"+disk.FileWorkflowMD, DefaultWorkflowMD(), 0o644); err != nil {
 		return nil, err
 	}
 	// .version 与上游同样不带结尾换行（上游写的是裸字符串）：多一个换行不改变语义，但会让
 	// 两边交替写入时每次都产生一个字节的 diff。
-	if err := write(DirWorkflow+"/"+FileVersion, ScaffoldVersion, 0o644); err != nil {
+	if err := write(disk.DirWorkflow+"/"+disk.FileVersion, ScaffoldVersion, 0o644); err != nil {
 		return nil, err
 	}
 	// .developer 走宿主换行那一组，内容是 name= 与 initialized_at= 两行。第二行是文件格式的
 	// 一部分——少写它就看不出身份是什么时候建立的。
 	devContent := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
-	if err := writeHostNLForce(DirWorkflow+"/"+FileDeveloper, devContent, 0o644, p.OverwriteDeveloper); err != nil {
+	if err := writeHostNLForce(disk.DirWorkflow+"/"+disk.FileDeveloper, devContent, 0o644, p.OverwriteDeveloper); err != nil {
 		return nil, err
 	}
-	if err := write(DirWorkflow+"/.gitignore", DefaultGitignore(), 0o644); err != nil {
+	if err := write(disk.DirWorkflow+"/.gitignore", DefaultGitignore(), 0o644); err != nil {
 		return nil, err
 	}
 	// 层文档按包自己的类型落——单仓库落 `spec/<layer>/`，monorepo 落
@@ -1156,7 +1159,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		// config.yaml 已声明包时以声明为准：monorepo 项目裸跑重 init 不能往仓库根铺一套单仓
 		// 规范目录，那会打破幂等。config 来源不回写 EnsureMonorepoConfig——写回同样的数据只会
 		// 产生格式抖动。
-		if cfg, cfgErr := LoadConfig(repoRoot); cfgErr == nil && cfg != nil {
+		if cfg, cfgErr := config.LoadConfig(repoRoot); cfgErr == nil && cfg != nil {
 			if declared := cfg.Packages(); declared != nil {
 				packages = make(map[string]string, len(declared))
 				for name, pc := range declared {
@@ -1253,7 +1256,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		Merge:        !isFirstInit,
 	})
 	if herr != nil {
-		return nil, fmt.Errorf("写入 %s 失败: %w", DirWorkflow+"/"+FileHashes, herr)
+		return nil, fmt.Errorf("写入 %s 失败: %w", disk.DirWorkflow+"/"+FileHashes, herr)
 	}
 	res.HashedFiles = hashed
 

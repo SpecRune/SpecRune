@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/config"
 	"specrune/internal/decisions"
-	"specrune/internal/specrune"
 )
 
 const (
@@ -185,7 +185,7 @@ func TestDecideIgnoresProjectDecisionsSettings(t *testing.T) {
 			if got.Outcome != decisions.OutcomeFallback || got.Reason != decisions.ReasonDisabled {
 				t.Fatalf("got %q/%q, want fallback/disabled", got.Outcome, got.Reason)
 			}
-			if got.Model != specrune.DefaultDecisionsModel || got.Threshold != specrune.DefaultDecisionsRequestRouteThreshold {
+			if got.Model != config.DefaultDecisionsModel || got.Threshold != config.DefaultDecisionsRequestRouteThreshold {
 				t.Fatalf("project settings leaked into output: %+v", got)
 			}
 			if calls.Load() != 0 || len(decideAuditFiles(t, root)) != 0 {

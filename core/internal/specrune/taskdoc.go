@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // 正文文档的三段固定名字。在线模式下它们不是本地文件，而是远端 issue body 的分节；
@@ -36,7 +39,7 @@ func DocSectionMarker(name string) string { return "<!-- specrune:" + name + " -
 
 // TaskDocLocalPath 返回任务目录下的同名 md 文件（本地模式的权威）。
 func TaskDocLocalPath(repoRoot, slug, name string) string {
-	return filepath.Join(TasksDir(repoRoot), slug, name+".md")
+	return filepath.Join(disk.TasksDir(repoRoot), slug, name+".md")
 }
 
 // TaskDocCacheRel 返回正文缓存的仓库相对路径（在线模式，gitignored）。
@@ -53,7 +56,7 @@ func TaskDocCacheRel(repoRoot, slug string) string {
 
 // TaskDocCachePath 返回正文缓存的绝对路径。
 func TaskDocCachePath(repoRoot, slug string) string {
-	return filepath.Join(repoRoot, DirWorkflow, DirRuntime, DirTasks, slug, "body.md")
+	return filepath.Join(repoRoot, disk.DirWorkflow, disk.DirRuntime, disk.DirTasks, slug, "body.md")
 }
 
 // CachedBody 是远端 issue body 的本地缓存。缓存是只读快照：任何命令都不得
@@ -119,7 +122,7 @@ func taskHasPRD(repoRoot string, t *TaskInfo) bool {
 	}
 	// 在线模式只封杀「已关联具体 issue」的任务：仓库切到 online 但还没关联 issue
 	// 的老任务，本地 md 仍是它的正文，照旧算有 PRD（与注入、拆分同一判据）。
-	if repoRoot != "" && IsOnlineTracker(repoRoot) && taskHasTrackerIssue(t) {
+	if repoRoot != "" && config.IsOnlineTracker(repoRoot) && taskHasTrackerIssue(t) {
 		cached, ok := TaskCachedBody(repoRoot, t)
 		if !ok {
 			return false
@@ -158,7 +161,7 @@ func WriteCachedBody(repoRoot, slug, body, source string) error {
 	if !strings.HasSuffix(body, "\n") {
 		b.WriteString("\n")
 	}
-	return WriteFileAtomic(TaskDocCachePath(repoRoot, slug), []byte(b.String()), 0o644)
+	return disk.WriteFileAtomic(TaskDocCachePath(repoRoot, slug), []byte(b.String()), 0o644)
 }
 
 // RemoveCachedBody 删除正文缓存；不存在不算错误。

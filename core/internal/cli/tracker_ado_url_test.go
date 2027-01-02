@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -167,7 +168,7 @@ func TestAskTrackerBaseURL(t *testing.T) {
 // TestTrackerLinkAzureServerWorkItemURL：整条 link 路径（config 判据 + 落库）。
 func TestTrackerLinkAzureServerWorkItemURL(t *testing.T) {
 	root, app := initProject(t)
-	cfgPath := filepath.Join(specrune.WorkflowDir(root), "config.yaml")
+	cfgPath := filepath.Join(disk.WorkflowDir(root), "config.yaml")
 	body := "# SpecRune Configuration\n\nexternal_tracker:\n" +
 		"  mode: online\n  type: azure-devops\n  owner: DefaultCollection\n  project: proj\n" +
 		"  token_env: TRACKER_TEST_TOKEN\n  base_url: https://tfs.corp/tfs\n"

@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // timelineFixture 建一个带开发者身份的临时仓库，返回仓库根。
@@ -13,14 +16,14 @@ func timelineFixture(t *testing.T, dev string) string {
 	t.Helper()
 	// Developer() 的第一顺位是环境变量，测试机若恰好设了它就会盖掉 .developer
 	// 文件，让用例读到别人的身份。显式清空把优先级压回文件路径。
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
-	dir := filepath.Join(root, DirWorkflow, DirWorkspace, dev)
+	dir := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, dev)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body := "name=" + dev + "\ninitialized_at=2026-09-24T00:00:00\n"
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -61,7 +64,7 @@ func timelineEntry(num int, title, date, task, branch, status string, commits []
 
 func writeJournalFile(t *testing.T, root, dev, name, body string) {
 	t.Helper()
-	dir := filepath.Join(root, DirWorkflow, DirWorkspace, dev)
+	dir := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, dev)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +317,7 @@ func TestTimelineIgnoresUnconvertedJournal(t *testing.T) {
 	if len(got) != 1 || got[0].Title != "未迁移会话" {
 		t.Fatalf("转换后应出现 1 条，实际 %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice", "journal-1.md")); !os.IsNotExist(err) {
 		t.Fatal("转换成功后源 journal 应移除")
 	}
 }
@@ -383,11 +386,11 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 	}
 
 	// 再走一步渲染：注入面确实能看到它，而 default 面看不到。
-	volatile := RenderSessionVolatile(ctx, &Config{})
+	volatile := RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(volatile, "## RECENT SESSIONS") || !strings.Contains(volatile, "#1 ") {
 		t.Errorf("volatile 段应含磁盘上的最近会话:\n%s", volatile)
 	}
-	if strings.Contains(RenderSessionText(ctx, &Config{}), "RECENT SESSIONS") {
+	if strings.Contains(RenderSessionText(ctx, &config.Config{}), "RECENT SESSIONS") {
 		t.Error("default 段不该出现时间线（逐字节对齐上游）")
 	}
 }
@@ -405,7 +408,7 @@ func TestBuildSessionContextEmptyTimeline(t *testing.T) {
 	if len(ctx.Timeline) != 0 {
 		t.Errorf("无记录时 ctx.Timeline 应为空，实际 %+v", ctx.Timeline)
 	}
-	if volatile := RenderSessionVolatile(ctx, &Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
+	if volatile := RenderSessionVolatile(ctx, &config.Config{}); strings.Contains(volatile, "RECENT SESSIONS") {
 		t.Errorf("无条目时不该输出空标题:\n%s", volatile)
 	}
 }

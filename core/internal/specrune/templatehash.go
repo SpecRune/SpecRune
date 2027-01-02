@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // 本文件实现 `.specrune/.template-hashes.json`——「哪些文件是本工具写的」的唯一
@@ -51,7 +53,7 @@ func ComputeHash(content string) string {
 
 // HashesPath 返回清单文件的绝对路径。
 func HashesPath(cwd string) string {
-	return filepath.Join(cwd, DirWorkflow, FileHashes)
+	return filepath.Join(cwd, disk.DirWorkflow, FileHashes)
 }
 
 // ManifestState 是清单的读取状态。
@@ -130,7 +132,7 @@ func SaveHashes(cwd string, hashes TemplateHashes) error {
 		return err
 	}
 	data = append(data, '\n')
-	return WriteFileAtomic(HashesPath(cwd), data, 0o644)
+	return disk.WriteFileAtomic(HashesPath(cwd), data, 0o644)
 }
 
 func normalizeHashKeys(hashes TemplateHashes) TemplateHashes {
@@ -304,7 +306,7 @@ func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) 
 	if options.TrackedPaths != nil {
 		for rel := range options.TrackedPaths {
 			// `.specrune/` 由下面的递归扫描负责，不要重复计入。
-			if rel == DirWorkflow || strings.HasPrefix(rel, DirWorkflow+"/") {
+			if rel == disk.DirWorkflow || strings.HasPrefix(rel, disk.DirWorkflow+"/") {
 				continue
 			}
 			if ShouldExcludeFromHash(rel) {
@@ -320,7 +322,7 @@ func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) 
 		}
 	}
 
-	for _, rel := range collectHashableFiles(cwd, DirWorkflow) {
+	for _, rel := range collectHashableFiles(cwd, disk.DirWorkflow) {
 		// Merge（重跑 init）时只刷新本次真正认领的条目：集合外的路径要么
 		// 被用户改过（write 的认领门禁已拒收），要么根本不是我们的模板。
 		// 重读磁盘写哈希会把前者的改动刷成基线——update 随即判成「模板升级」

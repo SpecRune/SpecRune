@@ -9,6 +9,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // 本文件承载「复杂任务拆分机制」的判据与查询（req:task-decomposition#task-decomposition-keys）：
@@ -101,7 +104,7 @@ func TaskComplexityFor(t *TaskInfo) Complexity {
 	// 在线模式没有 prd.md：正文缓存的 prd 分节是唯一可数的地方。缓存缺失就计 0
 	// （与解析失败同纪律：闸门不因为读不到就误拦）。模式参与判定：本地模式
 	// 不读缓存（残留缓存不得污染计数），在线模式优先缓存（残留 md 不得压过权威）。
-	if root := FindRepoRoot(t.Directory); root != "" && IsOnlineTracker(root) {
+	if root := disk.FindRepoRoot(t.Directory); root != "" && config.IsOnlineTracker(root) {
 		if taskHasTrackerIssue(t) {
 			// 已关联 issue 的任务：残留 md 不得参与计数，缓存缺失就是 0。
 			c = Complexity{}

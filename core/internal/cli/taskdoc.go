@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
@@ -84,7 +86,7 @@ func (a *App) taskDoc(args []string) error {
 	if task == nil {
 		return fmt.Errorf("找不到任务 %s", ref)
 	}
-	online, modeErr := specrune.TrackerModeChecked(root)
+	online, modeErr := config.TrackerModeChecked(root)
 	if modeErr != nil {
 		return modeErr
 	}
@@ -257,7 +259,7 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	}
 	if !online {
 		path := specrune.TaskDocLocalPath(root, task.DirName, name)
-		if err := specrune.WriteTextHostNewline(path, content, 0o644); err != nil {
+		if err := disk.WriteTextHostNewline(path, content, 0o644); err != nil {
 			return err
 		}
 		if jsonOut {

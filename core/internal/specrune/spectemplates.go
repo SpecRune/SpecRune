@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
+
+	"specrune/internal/disk"
 )
 
 // 项目类型
@@ -313,7 +315,7 @@ func resolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
 
 // pkgDir 为空表示单仓库（`spec/` 根），非空表示 monorepo 的 `spec/<pkg>/`。
 func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir specMkdir) error {
-	base := DirWorkflow + "/" + DirSpec
+	base := disk.DirWorkflow + "/" + disk.DirSpec
 	if pkgDir != "" {
 		base += "/" + pkgDir
 	}
@@ -476,5 +478,5 @@ func layerTitle(layer string) string {
 // 断言与 `req:` 都按这个根写：落在 `spec/<pkg>/` 下的模板若照抄单仓库写法，
 // 会被解析成一个不存在的文件。
 func specFileRef(pkg, layer string) string {
-	return DirWorkflow + "/" + DirSpec + "/" + pkg + layer + "/index.md"
+	return disk.DirWorkflow + "/" + disk.DirSpec + "/" + pkg + layer + "/index.md"
 }

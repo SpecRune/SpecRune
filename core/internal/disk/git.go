@@ -1,4 +1,4 @@
-package specrune
+package disk
 
 import (
 	"context"
@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// gitTimeout 与上游一致：git 探测设 2 秒硬上限。
+// GitTimeout 与上游一致：git 探测设 2 秒硬上限。
 //
 // 为什么要设：网络文件系统或巨大仓库上 `git status` 可能挂住，
 // 而上下文生成在每次会话启动的关键路径上，不能无限等待。
-const gitTimeout = 2 * time.Second
+const GitTimeout = 2 * time.Second
 
 // ProbeTimeout 是「跨引用探测」这类可能慢得多的 git 调用的超时。
 //
@@ -24,19 +24,19 @@ const gitTimeout = 2 * time.Second
 // 「功能随机失灵」，且只在别人的机器上复现。
 const ProbeTimeout = 15 * time.Second
 
-// gitWaitDelay 是 ctx 到期（或进程退出）后等待 I/O 关闭的上限。
+// GitWaitDelay 是 ctx 到期（或进程退出）后等待 I/O 关闭的上限。
 //
 // ctx 取消时 os/exec 只杀直接子进程；孙进程（凭据助手等）握着继承来的
 // 管道时，Wait 会一直挂在读管道上——超时因此形同虚设。WaitDelay 到期后
 // stdlib 关闭管道、Wait 以 ErrWaitDelay 收尾，把「挂死」变成「有界失败」。
-const gitWaitDelay = 2 * time.Second
+const GitWaitDelay = 2 * time.Second
 
 // RunGit 执行 git 命令，返回 (退出码, 标准输出, 错误)。
 //
 // 丢弃 stderr：绝大多数调用点只关心「成不成」。需要读 stderr 做判定的
 // （例如把 `ignored by .gitignore` 与其它 git add 失败区分开）用 RunGitFull。
 func RunGit(args []string, dir string) (int, string, error) {
-	code, out, _, err := RunGitFull(args, dir, gitTimeout)
+	code, out, _, err := RunGitFull(args, dir, GitTimeout)
 	return code, out, err
 }
 
@@ -48,7 +48,7 @@ func RunGit(args []string, dir string) (int, string, error) {
 // 分不出来。
 func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, string, error) {
 	if timeout <= 0 {
-		timeout = gitTimeout
+		timeout = GitTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -59,8 +59,8 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Dir = dir
-	cmd.WaitDelay = gitWaitDelay
-	hideChildWindow(cmd) // 无控制台宿主派生 git 不闪黑框，见 childproc_windows.go
+	cmd.WaitDelay = GitWaitDelay
+	HideChildWindow(cmd) // 无控制台宿主派生 git 不闪黑框，见 childproc_windows.go
 	var out, errBuf strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
@@ -104,20 +104,20 @@ func GitStatusPorcelain(dir string) []string {
 	if code != 0 {
 		return nil
 	}
-	return nonEmptyLines(out)
+	return NonEmptyLines(out)
 }
 
 // GitStatusShort 返回 `status --short` 的行。
 func GitStatusShort(dir string) []string {
 	_, out, _ := RunGit([]string{"status", "--short"}, dir)
-	return nonEmptyLines(out)
+	return NonEmptyLines(out)
 }
 
 // GitLogOneline 返回最近 n 条提交。
 func GitLogOneline(dir string, n int) []Commit {
 	_, out, _ := RunGit([]string{"log", "--oneline", "-" + itoa(n)}, dir)
 	var commits []Commit
-	for _, line := range nonEmptyLines(out) {
+	for _, line := range NonEmptyLines(out) {
 		hash, msg, found := strings.Cut(line, " ")
 		if !found {
 			commits = append(commits, Commit{Hash: hash})
@@ -164,7 +164,7 @@ func GitRemoteURL(dir, name string) (string, error) {
 	// 一个 remote 可以配多条 URL（第一条 fetch、第二条 push）：`git config --get`
 	// 返回**最后**一条，也就是 push 地址。坐标要的是 fetch 那条，与
 	// `git remote get-url` 同一条，所以自己取第一条。
-	urls := nonEmptyLines(out)
+	urls := NonEmptyLines(out)
 	if len(urls) == 0 {
 		return "", fmt.Errorf("remote %q 没有 URL", name)
 	}
@@ -207,7 +207,7 @@ func DefaultRemoteName(dir string) (string, error) {
 	if code != 0 {
 		return "", fmt.Errorf("git remote 退出码 %d", code)
 	}
-	names := nonEmptyLines(out)
+	names := NonEmptyLines(out)
 	if slices.Contains(names, "origin") {
 		return "origin", nil
 	}
@@ -257,7 +257,7 @@ func DefaultBranch(dir string) string {
 	if err != nil || code != 0 {
 		return ""
 	}
-	for _, line := range nonEmptyLines(out) {
+	for _, line := range NonEmptyLines(out) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "HEAD branch:") {
 			continue
@@ -281,7 +281,7 @@ func BranchRefExists(branch, dir string) bool {
 		return false
 	}
 	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
-		code, _, _, err := RunGitFull([]string{"show-ref", "--verify", "--quiet", ref}, dir, gitTimeout)
+		code, _, _, err := RunGitFull([]string{"show-ref", "--verify", "--quiet", ref}, dir, GitTimeout)
 		if err == nil && code == 0 {
 			return true
 		}
@@ -289,7 +289,7 @@ func BranchRefExists(branch, dir string) bool {
 	return false
 }
 
-func nonEmptyLines(s string) []string {
+func NonEmptyLines(s string) []string {
 	var out []string
 	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.TrimRight(line, "\r")

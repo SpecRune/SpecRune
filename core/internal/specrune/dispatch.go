@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // dispatch.go 实现 `specrune dispatch`（req:injection-chain#research-package-priority）：research 派发底单
@@ -73,7 +75,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 	if !dispatchSlugRe.MatchString(slug) {
 		return DispatchRecord{}, fmt.Errorf("slug %q 含非法字符（合法集：字母/数字/./_/-）", slug)
 	}
-	taskDir, err := ResolveTaskRef(taskRef, repoRoot)
+	taskDir, err := disk.ResolveTaskRef(taskRef, repoRoot)
 	if err != nil {
 		return DispatchRecord{}, err
 	}
@@ -127,7 +129,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 		})
 	}
 
-	dir := filepath.Join(taskDir, DirDispatch)
+	dir := filepath.Join(taskDir, disk.DirDispatch)
 	if mkErr := os.MkdirAll(dir, 0o755); mkErr != nil {
 		return DispatchRecord{}, mkErr
 	}
@@ -147,7 +149,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 		return DispatchRecord{}, jerr
 	}
 	path := filepath.Join(dir, slug+".json")
-	if wErr := WriteFileAtomic(path, append(raw, '\n'), 0o644); wErr != nil {
+	if wErr := disk.WriteFileAtomic(path, append(raw, '\n'), 0o644); wErr != nil {
 		return DispatchRecord{}, wErr
 	}
 	rec.Path = path
@@ -164,7 +166,7 @@ func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
 	if taskDir == "" {
 		return nil, ""
 	}
-	dir := filepath.Join(taskDir, DirDispatch)
+	dir := filepath.Join(taskDir, disk.DirDispatch)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, ""

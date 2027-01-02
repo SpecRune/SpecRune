@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -14,7 +16,7 @@ import (
 func clearRoutingEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		specrune.EnvContextID, "DSH_SESSION_ID", "CODEX_THREAD_ID",
+		disk.EnvContextID, "DSH_SESSION_ID", "CODEX_THREAD_ID",
 		"GEMINI_SESSION_ID", "QODER_SESSION_ID", "KIRO_SESSION_ID", "COPILOT_SESSION_ID", "COPILOT_SESSIONID", "SNOW_SESSION_ID",
 		"CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID", "CURSOR_TRANSCRIPT_PATH", "GEMINI_TRANSCRIPT_PATH", "FACTORY_TRANSCRIPT_PATH",
 		"DROID_TRANSCRIPT_PATH", "QODER_TRANSCRIPT_PATH", "CODEBUDDY_TRANSCRIPT_PATH",
@@ -102,7 +104,7 @@ func TestCLISessionExplicitRecovery(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv("DSH_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "inner")
-	t.Setenv(specrune.EnvContextID, "unrelated")
+	t.Setenv(disk.EnvContextID, "unrelated")
 	root, app := initProject(t)
 	taskName := createTestTask(t, root)
 	for _, args := range [][]string{
@@ -142,10 +144,10 @@ func TestCLITaskReferenceWithoutSession(t *testing.T) {
 func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	clearRoutingEnvironment(t)
 	root, app := initProject(t)
-	config := "packages:\n  alpha:\n    path: alpha\n  beta:\n    path: beta\ndefault_package: alpha\n"
+	cfgYAML := "packages:\n  alpha:\n    path: alpha\n  beta:\n    path: beta\ndefault_package: alpha\n"
 	writeScope := func(scope string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(config+scope), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(cfgYAML+scope), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,7 +182,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	if err != nil || ctx.ContextKey != "codex_inner" {
 		t.Fatalf("build lost identity: ctx=%+v err=%v", ctx, err)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +214,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 
 func TestCLIGenericSessionOverride(t *testing.T) {
 	clearRoutingEnvironment(t)
-	t.Setenv(specrune.EnvContextID, "pi_inner")
+	t.Setenv(disk.EnvContextID, "pi_inner")
 	t.Setenv("CODEX_THREAD_ID", "outer")
 	root, app := initProject(t)
 	taskName := createTestTask(t, root)
@@ -277,7 +279,7 @@ func TestCLISessionRecordCarriesResolvedPlatform(t *testing.T) {
 	clearRoutingEnvironment(t)
 	// 让 AddSession 侧的 DetectPlatform() 必然返回空串：值只可能来自 CLI 解析结果。
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv(specrune.EnvPlatform, "")
+	t.Setenv(disk.EnvPlatform, "")
 	root, app := initProject(t)
 
 	if code, out, diag := runRoutingCLI(app, "session", "record", "--title", "平台接线",
@@ -355,7 +357,7 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 func TestCLISessionRecordReadsShellTicket(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv(specrune.EnvPlatform, "")
+	t.Setenv(disk.EnvPlatform, "")
 	root, app := initProject(t)
 	writeShellTicketFixture(t, root, "opencode_ses_ticket", `{"name":"record"}`)
 

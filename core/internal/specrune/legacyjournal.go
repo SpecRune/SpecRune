@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // 旧 journal 的解析原语（req:sessions-memory#read-side-single-generation）。
@@ -202,7 +204,7 @@ func CountLegacyJournals(root, workspaceDir string) (int, []LegacyBadBlock) {
 // 任一记录写失败即返回错误且不执行移除（源文件保持现场）。
 func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 	report := &LegacyJournalReport{}
-	workspaceDir := filepath.Join(root, DirWorkflow, DirWorkspace)
+	workspaceDir := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace)
 	cands, bad := scanLegacyJournals(root, workspaceDir)
 	report.BadBlocks = bad
 
@@ -246,7 +248,7 @@ func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 			LegacySource: legacySourceKey(c.developer, c.fileNum, c.seq),
 			RawBody:      c.body,
 		}
-		if err := WriteTextHostNewline(filepath.Join(sessionsDir, id+".md"), renderSessionRecord(rec), 0o644); err != nil {
+		if err := disk.WriteTextHostNewline(filepath.Join(sessionsDir, id+".md"), renderSessionRecord(rec), 0o644); err != nil {
 			return report, fmt.Errorf("写记录失败 %s: %w", id, err)
 		}
 		report.Converted++

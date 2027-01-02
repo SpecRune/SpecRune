@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -130,7 +132,7 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 }
 
 func localSessionContextObserved(root, mode, step, contextKey string, wantJSON bool, res *ipc.SessionContextResult, observe func(hookStageDurations)) error {
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return err
 	}
@@ -196,7 +198,7 @@ const sessionModeDefault = "default"
 
 // 签名覆盖全部分支需要的输入：
 // 只有 phase 用得到 step，多数分支用不到 root。
-type sessionModeRender func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, step string) error
+type sessionModeRender func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, step string) error
 
 // sessionModes 是 `--mode` 取值的**唯一来源**：合法值清单（validateSessionMode
 // 的报错）与渲染分发（renderSessionMode）读同一张表，所以不存在「加了 case 却没
@@ -208,43 +210,43 @@ var sessionModes = []struct {
 	name   string
 	render sessionModeRender
 }{
-	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
+	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
 		res.Text = specrune.RenderSessionText(ctx, cfg)
 		return nil
 	}},
-	{"current", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *specrune.Config, _, _ string) error {
+	{"current", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *config.Config, _, _ string) error {
 		// 「我在哪」的最小答案：当前任务 + 状态。不渲染 git、包与任务树，
 		// 也不构建逐轮注入面——给只要一句定位的 agent 用（PRD R4）。
 		res.Text = specrune.RenderSessionCurrent(ctx)
 		return nil
 	}},
-	{"stable", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
+	{"stable", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
 		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（req:injection-chain#injection-pipeline-hard-constraints）。
 		res.Text = specrune.RenderSessionStable(ctx, cfg)
 		return nil
 	}},
-	{"volatile", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
+	{"volatile", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
 		// 逐轮可能变化的 git / 任务 / 会话时间线，供逐轮增量注入。
 		res.Text = specrune.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"split", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
+	{"split", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, _, _ string) error {
 		// 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection）：调用方要的是「两段分开」，
 		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
 		res.Stable = specrune.RenderSessionStable(ctx, cfg)
 		res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"record", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *specrune.Config, root, _ string) error {
-		tasks, _ := specrune.IterActiveTasks(specrune.TasksDir(root))
+	{"record", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *config.Config, root, _ string) error {
+		tasks, _ := specrune.IterActiveTasks(disk.TasksDir(root))
 		res.Text = specrune.RenderRecordModeText(ctx, specrune.StatusMap(tasks))
 		return nil
 	}},
-	{"packages", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, _ string) error {
+	{"packages", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, _ string) error {
 		res.Text = specrune.GetPackagesText(root, cfg, ctx.ContextKey)
 		return nil
 	}},
-	{"phase", func(res *ipc.SessionContextResult, _ *specrune.SessionContext, _ *specrune.Config, root, step string) error {
+	{"phase", func(res *ipc.SessionContextResult, _ *specrune.SessionContext, _ *config.Config, root, step string) error {
 		w, werr := specrune.LoadWorkflow(root)
 		if werr != nil {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
@@ -285,7 +287,7 @@ func validateSessionMode(mode string) error {
 // 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection），调用方要
 // 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
 // hook-serve 桥共用它，渲染语义只有一份。
-func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, mode, step string) error {
+func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *config.Config, root, mode, step string) error {
 	for _, m := range sessionModes {
 		if m.name == mode {
 			return m.render(res, ctx, cfg, root, step)
@@ -600,7 +602,7 @@ func (a *App) specsVerify(root string, flags *argSet) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return err
 	}
@@ -689,11 +691,11 @@ func (a *App) cmdInject(args []string) error {
 	root := a.repoRoot(flags)
 	// 静默模式：不是在项目里就什么都不输出。钩子被全局注册时会在任意目录触发，
 	// 此时打一行错误到 stderr 只会污染用户的终端。
-	if info, err := statDir(specrune.WorkflowDir(root)); err != nil || !info {
+	if info, err := statDir(disk.WorkflowDir(root)); err != nil || !info {
 		if flags.boolFlag("quiet") {
 			return nil
 		}
-		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在", specrune.WorkflowDir(root))
+		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在", disk.WorkflowDir(root))
 	}
 
 	platform, contextKey, err := a.session(flags)
@@ -728,7 +730,7 @@ func (a *App) cmdInject(args []string) error {
 // 传 specrune.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
 // specrune.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
 func localWorkflowState(root, contextKey, platform, prompt, role string, res *ipc.WorkflowStateResult) error {
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return err
 	}
@@ -803,7 +805,7 @@ func (a *App) cmdPackages(args []string) error {
 	var out struct {
 		Text string `json:"text"`
 	}
-	cfg, cerr := specrune.LoadConfig(root)
+	cfg, cerr := config.LoadConfig(root)
 	if cerr != nil {
 		return cerr
 	}
@@ -872,7 +874,7 @@ func (a *App) cmdSpecs(args []string) error {
 	pkg := flags.flag("package")
 
 	var res ipc.SpecListResult
-	cfg, cerr := specrune.LoadConfig(root)
+	cfg, cerr := config.LoadConfig(root)
 	if cerr != nil {
 		return cerr
 	}
@@ -896,7 +898,7 @@ func (a *App) cmdSpecs(args []string) error {
 	return a.boundedTextOutput(root, "specs", summary, verbose, func() error {
 		if len(res.Entries) == 0 {
 			fmt.Fprintln(a.Stdout, "没有找到规范文件。")
-			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", specrune.SpecDir(root, ""))
+			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", disk.SpecDir(root, ""))
 			return nil
 		}
 		fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
@@ -1007,7 +1009,7 @@ spec_check.auto_commit: false 关闭（CI 只报告）。
 // fencedLines。技能与文档只写命令名——正则一旦分发到下游，规则一改就是每份副本各错各的，
 // 而且没有信号（本仓库 12-02-term-blocks 的 F2 就是这么错的）。
 func (a *App) specsTerms(root string, flags *argSet) error {
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return err
 	}

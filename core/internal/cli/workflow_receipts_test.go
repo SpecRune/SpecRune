@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -59,7 +60,7 @@ func TestWorkflowReceiptBridge(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(other, ".specrune", ".runtime", "workflow-v1.json")); !os.IsNotExist(err) {
 		t.Fatalf("桥不能写入其他工作树，stat: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, specrune.FileProjectDisabled), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.FileProjectDisabled), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := serveHook(t, root, []map[string]any{active(root, key)})[0]; got["error"] == nil {
@@ -242,7 +243,7 @@ func TestWorkflowReceiptSchema(t *testing.T) {
 	if w := read(map[string]any{"schema": 2}); w["schema"] != float64(2) || w["workflowRevision"] != def.Revision || len(w["events"].([]any)) != 0 {
 		t.Fatalf("empty project: %v", w)
 	}
-	if _, err := os.Stat(filepath.Join(specrune.WorkflowDir(root), specrune.DirRuntime)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(disk.WorkflowDir(root), disk.DirRuntime)); !os.IsNotExist(err) {
 		t.Fatal("read created runtime")
 	}
 	const op = "abcdef0123456789abcdef0123456789"

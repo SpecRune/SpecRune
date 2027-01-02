@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // 新字段仅存在于显式请求的响应，主文件仍由原 v1 类型严格解码。
@@ -94,11 +96,11 @@ func (p workflowEvidence) checksum(window []byte) string {
 	if err != nil {
 		return ""
 	}
-	return HashValue(string(window) + string(body))
+	return disk.HashValue(string(window) + string(body))
 }
 
 func (s *workflowStore) loadEvidence(root string, window []byte, now time.Time) {
-	raw, err := workflowBytes(filepath.Join(WorkflowDir(root), DirRuntime, workflowProgressFile))
+	raw, err := workflowBytes(filepath.Join(disk.WorkflowDir(root), disk.DirRuntime, workflowProgressFile))
 	var p workflowEvidence
 	if err != nil || jsonv2.Unmarshal(raw, &p, jsonv2.RejectUnknownMembers(true)) != nil ||
 		p.Checksum == "" || p.Checksum != p.checksum(window) || len(p.Pending)+len(p.Reserved) > eventLimit || len(p.Revisions) > 2*eventLimit {
@@ -140,7 +142,7 @@ func (s *workflowStore) saveEvidence(root string, window []byte) {
 	p.Checksum = p.checksum(window)
 	raw, err := json.Marshal(p)
 	if err == nil && len(raw) <= receiptLimit {
-		_ = WriteFileAtomic(filepath.Join(WorkflowDir(root), DirRuntime, workflowProgressFile), raw, 0o600)
+		_ = disk.WriteFileAtomic(filepath.Join(disk.WorkflowDir(root), disk.DirRuntime, workflowProgressFile), raw, 0o600)
 	}
 }
 

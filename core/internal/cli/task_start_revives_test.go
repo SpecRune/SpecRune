@@ -14,12 +14,13 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
 // reviveNoteLine 是捡回时自动追加的那一行（req:task-workflow#task-start-revives-canceled R2）。
 func reviveNoteLine() string {
-	return "- [" + specrune.Today() + "] 从 canceled 捡回"
+	return "- [" + disk.Today() + "] 从 canceled 捡回"
 }
 
 // 手写内容**末行不带换行**：appendNote 靠补分隔换行来追加，预置成带换行会让

@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // SpecImpact is one path reference in a living spec that points at a changed file.
@@ -34,7 +37,7 @@ func ChangedFilesSince(repoRoot, since string) ([]string, error) {
 	if strings.TrimSpace(since) == "" {
 		since = "HEAD"
 	}
-	code, out, stderr, err := RunGitFull([]string{"diff", "--name-only", since, "--"}, repoRoot, ProbeTimeout)
+	code, out, stderr, err := disk.RunGitFull([]string{"diff", "--name-only", since, "--"}, repoRoot, disk.ProbeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +45,7 @@ func ChangedFilesSince(repoRoot, since string) ([]string, error) {
 		return nil, fmt.Errorf("git diff --name-only %s 失败: %s", since, strings.TrimSpace(stderr))
 	}
 	files := splitChangedPaths(out)
-	code, untracked, stderr, err := RunGitFull([]string{"ls-files", "--others", "--exclude-standard"}, repoRoot, ProbeTimeout)
+	code, untracked, stderr, err := disk.RunGitFull([]string{"ls-files", "--others", "--exclude-standard"}, repoRoot, disk.ProbeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -84,13 +87,13 @@ func normalizeChangedFiles(files []string) []string {
 // AnalyzeSpecImpact matches changed files against path references in living specs.
 // It never modifies files; callers decide whether to report, warn, or gate.
 func AnalyzeSpecImpact(repoRoot string, changedFiles []string) (SpecImpactReport, error) {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return SpecImpactReport{}, err
 	}
 	changed := make([]string, 0, len(changedFiles))
 	for _, f := range normalizeChangedFiles(changedFiles) {
-		if strings.HasPrefix(f, DirWorkflow+"/"+DirSpec+"/") || strings.HasPrefix(f, DirWorkflow+"/"+DirTasks+"/") {
+		if strings.HasPrefix(f, disk.DirWorkflow+"/"+disk.DirSpec+"/") || strings.HasPrefix(f, disk.DirWorkflow+"/"+disk.DirTasks+"/") {
 			continue
 		}
 		changed = append(changed, f)

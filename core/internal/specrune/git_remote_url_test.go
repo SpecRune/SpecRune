@@ -3,6 +3,8 @@ package specrune
 import (
 	"os/exec"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // GitRemoteURL 必须返回 .git/config 里的原值。
@@ -25,7 +27,7 @@ func TestGitRemoteURLIgnoresInsteadOfRewrite(t *testing.T) {
 		}
 	}
 
-	got, err := GitRemoteURL(dir, "origin")
+	got, err := disk.GitRemoteURL(dir, "origin")
 	if err != nil {
 		t.Fatalf("GitRemoteURL: %v", err)
 	}
@@ -34,7 +36,7 @@ func TestGitRemoteURLIgnoresInsteadOfRewrite(t *testing.T) {
 	}
 
 	// 改写后的值仍要拿得到：它是诊断素材（谁把地址换了），不是坐标。
-	rewritten, err := RewrittenGitRemoteURL(dir, "origin")
+	rewritten, err := disk.RewrittenGitRemoteURL(dir, "origin")
 	if err != nil {
 		t.Fatalf("RewrittenGitRemoteURL: %v", err)
 	}
@@ -60,7 +62,7 @@ func TestGitRemoteURLPrefersFetchURLOverPushURL(t *testing.T) {
 			t.Fatalf("git %v: %v (%s)", args, err, out)
 		}
 	}
-	got, err := GitRemoteURL(dir, "origin")
+	got, err := disk.GitRemoteURL(dir, "origin")
 	if err != nil {
 		t.Fatalf("GitRemoteURL: %v", err)
 	}
@@ -83,11 +85,11 @@ func TestGitRemoteURLMatchesRewrittenWithoutInsteadOf(t *testing.T) {
 			t.Fatalf("git %v: %v (%s)", args, err, out)
 		}
 	}
-	got, err := GitRemoteURL(dir, "origin")
+	got, err := disk.GitRemoteURL(dir, "origin")
 	if err != nil {
 		t.Fatalf("GitRemoteURL: %v", err)
 	}
-	rewritten, err := RewrittenGitRemoteURL(dir, "origin")
+	rewritten, err := disk.RewrittenGitRemoteURL(dir, "origin")
 	if err != nil {
 		t.Fatalf("RewrittenGitRemoteURL: %v", err)
 	}
@@ -98,7 +100,7 @@ func TestGitRemoteURLMatchesRewrittenWithoutInsteadOf(t *testing.T) {
 
 // 非 git 目录 / 不存在的 remote 仍然只能退化成错误，不能凭空造出 URL。
 func TestGitRemoteURLDegradesToError(t *testing.T) {
-	if _, err := GitRemoteURL(t.TempDir(), "origin"); err == nil {
+	if _, err := disk.GitRemoteURL(t.TempDir(), "origin"); err == nil {
 		t.Error("非 git 目录应报错")
 	}
 	dir := t.TempDir()
@@ -107,7 +109,7 @@ func TestGitRemoteURLDegradesToError(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v (%s)", err, out)
 	}
-	if _, err := GitRemoteURL(dir, "origin"); err == nil {
+	if _, err := disk.GitRemoteURL(dir, "origin"); err == nil {
 		t.Error("没有 remote 时应报错")
 	}
 }

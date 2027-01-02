@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // doctor_cli.go 检查四个宿主是否都指向同一份共享 CLI。
@@ -29,7 +31,7 @@ type PluginCLIRecord struct {
 // 缺 cliPath 是旧版安装（那时二进制在宿主目录里），由记录比对单独提示。
 func ReadPluginCLIRecords(repoRoot string) []PluginCLIRecord {
 	// SpecruneDir 已经是 `<root>/.specrune/.state`，这里只拼 plugins。
-	dir := filepath.Join(SpecruneDir(repoRoot), "plugins")
+	dir := filepath.Join(disk.SpecruneDir(repoRoot), "plugins")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil

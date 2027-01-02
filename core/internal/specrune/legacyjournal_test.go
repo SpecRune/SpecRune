@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 旧 journal → 逐会话记录的转换测试（req:sessions-memory#journal-to-session-conversion / Phase 3）。
@@ -96,7 +98,7 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 		}
 	}
 
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice", "journal-1.md")); !os.IsNotExist(err) {
 		t.Fatal("源 journal-1.md 应已移除")
 	}
 }
@@ -341,11 +343,11 @@ func TestLegacyJournalConversionRetainsBadBlockFiles(t *testing.T) {
 	if len(rep.BadBlocks) != 1 {
 		t.Fatalf("应报告 1 个坏块，实际 %d: %+v", len(rep.BadBlocks), rep.BadBlocks)
 	}
-	badPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")
+	badPath := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice", "journal-1.md")
 	if _, serr := os.Stat(badPath); serr != nil {
 		t.Fatalf("含坏块的源 journal 必须保留，实际 stat err=%v", serr)
 	}
-	cleanPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-2.md")
+	cleanPath := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice", "journal-2.md")
 	if _, serr := os.Stat(cleanPath); !os.IsNotExist(serr) {
 		t.Fatalf("无坏块的源 journal 应已删除，实际 stat err=%v", serr)
 	}
@@ -376,7 +378,7 @@ func TestLegacyJournalConversionRetainsFileWithNoBlocks(t *testing.T) {
 	if len(rep.Removed) != 1 || !strings.HasSuffix(rep.Removed[0], "journal-1.md") {
 		t.Fatalf("干净文件应删除，实际 %v", rep.Removed)
 	}
-	readmePath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-readme.md")
+	readmePath := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "alice", "journal-readme.md")
 	if _, serr := os.Stat(readmePath); serr != nil {
 		t.Fatalf("无块的手写文件必须保留，实际 stat err=%v", serr)
 	}

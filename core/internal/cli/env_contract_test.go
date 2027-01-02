@@ -189,7 +189,7 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 func TestDynamicEnvReadsStayContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	mustContain := map[string][]string{
-		"core/internal/specrune/paths.go": {
+		"core/internal/disk/paths.go": {
 			// 常量 EnvDeveloper / EnvContextID / EnvPlatform 的字面量定义（权威名）
 			`EnvDeveloper = "SPECRUNE_DEVELOPER"`,
 			`EnvContextID = "SPECRUNE_CONTEXT_ID"`,

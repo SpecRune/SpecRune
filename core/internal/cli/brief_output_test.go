@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // piFixtureDir 按 Pi 的项目目录规则（去首分隔符，/ \ : 换 -，外层 --…--）算落点。
@@ -210,7 +210,7 @@ func TestClipRunesReservesEllipsis(t *testing.T) {
 }
 
 func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 
 	const total = taskListRowLimit + 3
@@ -313,7 +313,7 @@ func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 // TestTaskListAllBypassesBudget 锁住 --all 的「看全」语义：清单超过 4KB 时
 // 也必须直接展开，不能换成摘要 + 报告路径（那会让帮助里的「展开完整清单」说谎）。
 func TestTaskListAllBypassesBudget(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	longTitle := strings.Repeat("长标题", 80) // 240 runes，单行就超过一行 80 列
 	for i := range 15 {
@@ -430,7 +430,7 @@ func TestSpecsVerboseBypassesBudget(t *testing.T) {
 }
 
 func TestContextModeCurrent(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 	ref := jsonTask(t, app, "ctx-current")
 	startForSession(t, app, ref, "ctx-ck")
@@ -481,7 +481,7 @@ func TestContextModeCurrent(t *testing.T) {
 }
 
 func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	big := strings.Repeat("x", outputBudgetBytes+512)
 
@@ -522,7 +522,7 @@ func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应只落一份报告，实际 %d", len(reports))
 	}
-	raw, rerr := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
+	raw, rerr := os.ReadFile(filepath.Join(disk.ReportsDir(root), reports[0]))
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
@@ -604,7 +604,7 @@ func TestSpecsDefaultSpillsOverBudget(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应落一份报告，实际 %d", len(reports))
 	}
-	raw, err := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
+	raw, err := os.ReadFile(filepath.Join(disk.ReportsDir(root), reports[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +633,7 @@ func TestTaskListBudgetPreservesStyle(t *testing.T) {
 	t.Setenv("CLICOLOR_FORCE", "1")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "样式任务", "--slug", "style-budget", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
@@ -673,7 +673,7 @@ func TestSpecsCheckSpillsWithoutChangingExitCode(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应落一份报告，实际 %d", len(reports))
 	}
-	raw, err := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
+	raw, err := os.ReadFile(filepath.Join(disk.ReportsDir(root), reports[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -699,7 +699,7 @@ func TestBudgetedRawCommandsDoNotProbeStyle(t *testing.T) {
 
 func reportFiles(t *testing.T, root string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(specrune.ReportsDir(root))
+	entries, err := os.ReadDir(disk.ReportsDir(root))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -737,9 +737,9 @@ func TestOutputBudgetConstantsMatchSpec(t *testing.T) {
 // stdout、告警进 stderr、命令自己的 error 原样上抛。用一个同名普通文件占住 reports
 // 目录让 MkdirAll 失败——Windows 与 Linux 上行为一致。
 func TestBoundedTextOutputWriteFailureStreamsFullText(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
-	reports := specrune.ReportsDir(root)
+	reports := disk.ReportsDir(root)
 	if err := os.RemoveAll(reports); err != nil {
 		t.Fatal(err)
 	}
@@ -770,7 +770,7 @@ func TestBoundedTextOutputWriteFailureStreamsFullText(t *testing.T) {
 
 // TestBoundedTextOutputReportFileName：报告名 = <命令名折叠>-<UTC 时间戳>.txt。
 func TestBoundedTextOutputReportFileName(t *testing.T) {
-	t.Setenv(specrune.EnvContextID, "")
+	t.Setenv(disk.EnvContextID, "")
 	app, root, _ := newGapTestApp(t)
 	big := strings.Repeat("x", outputBudgetBytes+512)
 	if err := app.boundedTextOutput(root, "probe cmd", "摘要", false, func() error {

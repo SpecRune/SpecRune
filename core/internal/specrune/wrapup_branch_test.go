@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 收尾提交（会话记录 / 归档）属于任务那条 PR：在合并后的 base 分支上补写等于
@@ -19,11 +21,11 @@ func wrapupRepo(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"add", "."}, {"commit", "-m", "init"}} {
-		if code, out, err := RunGit(args, root); err != nil || code != 0 {
+		if code, out, err := disk.RunGit(args, root); err != nil || code != 0 {
 			t.Fatalf("git %v 失败: code=%d err=%v out=%s", args, code, err, out)
 		}
 	}
-	base := CurrentBranchName(root)
+	base := disk.CurrentBranchName(root)
 	if base == "" {
 		t.Fatal("git init 后应有检出的分支")
 	}
@@ -45,7 +47,7 @@ func wrapupTaskOnFeature(t *testing.T, root, base, slug string) (ref, dir, conte
 		t.Fatalf("CreateTask: %v", err)
 	}
 	work := "feature/" + slug
-	if code, out, err := RunGit([]string{"switch", "-c", work}, root); err != nil || code != 0 {
+	if code, out, err := disk.RunGit([]string{"switch", "-c", work}, root); err != nil || code != 0 {
 		t.Fatalf("建工作分支失败: code=%d err=%v out=%s", code, err, out)
 	}
 	contextKey = "ws-wrapup-" + slug
@@ -60,7 +62,7 @@ func wrapupTaskOnFeature(t *testing.T, root, base, slug string) (ref, dir, conte
 	if got := str(data["base_branch"]); got != base {
 		t.Fatalf("前置：base_branch = %q，想要 %q", got, base)
 	}
-	if code, out, err := RunGit([]string{"switch", base}, root); err != nil || code != 0 {
+	if code, out, err := disk.RunGit([]string{"switch", base}, root); err != nil || code != 0 {
 		t.Fatalf("切回 base 失败: code=%d err=%v out=%s", code, err, out)
 	}
 	return res.TaskRef, dir, contextKey
@@ -102,7 +104,7 @@ func TestWrapupBranchConflict(t *testing.T) {
 		t.Fatalf("在 base 上应报冲突，得到 (%q, %q)", gotBase, gotWork)
 	}
 
-	if code, out, err := RunGit([]string{"switch", "feature/wrapup-conflict"}, root); err != nil || code != 0 {
+	if code, out, err := disk.RunGit([]string{"switch", "feature/wrapup-conflict"}, root); err != nil || code != 0 {
 		t.Fatalf("切到工作分支失败: code=%d err=%v out=%s", code, err, out)
 	}
 	if gotBase, gotWork := wrapupBranchConflict(root, name); gotBase != "" || gotWork != "" {
@@ -113,10 +115,10 @@ func TestWrapupBranchConflict(t *testing.T) {
 	dir := filepath.Join(root, filepath.FromSlash(ref))
 	data := readTaskJSONOrFail(t, dir)
 	data["branch"] = base
-	if err := WriteTaskJSON(filepath.Join(dir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(dir, disk.FileTaskJSON), data); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, err := RunGit([]string{"switch", base}, root); err != nil || code != 0 {
+	if code, out, err := disk.RunGit([]string{"switch", base}, root); err != nil || code != 0 {
 		t.Fatalf("切回 base 失败: code=%d err=%v out=%s", code, err, out)
 	}
 	if gotBase, _ := wrapupBranchConflict(root, name); gotBase != "" {
@@ -144,11 +146,11 @@ func TestSessionRecordSkipsAutoCommitOnBaseBranch(t *testing.T) {
 	if after := commitCount(t, root); after != before {
 		t.Errorf("base 分支上不该产生提交：%d → %d", before, after)
 	}
-	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow, DirSessions))
+	entries, err := os.ReadDir(filepath.Join(root, disk.DirWorkflow, disk.DirSessions))
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("记录文件应已落盘: err=%v entries=%d", err, len(entries))
 	}
-	body, rerr := os.ReadFile(filepath.Join(root, DirWorkflow, DirSessions, entries[0].Name()))
+	body, rerr := os.ReadFile(filepath.Join(root, disk.DirWorkflow, disk.DirSessions, entries[0].Name()))
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
@@ -160,7 +162,7 @@ func TestSessionRecordSkipsAutoCommitOnBaseBranch(t *testing.T) {
 // commitCount 数 HEAD 上的提交数。
 func commitCount(t *testing.T, root string) int {
 	t.Helper()
-	code, out, err := RunGit([]string{"rev-list", "--count", "HEAD"}, root)
+	code, out, err := disk.RunGit([]string{"rev-list", "--count", "HEAD"}, root)
 	if err != nil || code != 0 {
 		t.Fatalf("rev-list 失败: code=%d err=%v", code, err)
 	}

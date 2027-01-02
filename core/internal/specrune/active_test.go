@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 本文件锁定活跃任务绑定的身份守卫（配套 req:architecture#data-contract「会话身份三通道」）。
@@ -17,11 +19,11 @@ import (
 func newBindingFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	taskDir := filepath.Join(TasksDir(root), "09-25-bind")
+	taskDir := filepath.Join(disk.TasksDir(root), "09-25-bind")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON),
 		[]byte(`{"id":"bind","name":"bind","title":"绑定回归"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +68,11 @@ func TestSetActiveTaskStillRequiresExplicitIdentityWithoutKey(t *testing.T) {
 // assemble 侧带 session- 前缀的两种形态必须归一到同一键，否则 task start
 // 与注入/派发编译互指不上（新宿主实录）。plugin.js 侧同款剥前缀。
 func TestSanitizeKeyPrefixNormalization(t *testing.T) {
-	if SanitizeKey("session-abc123") != SanitizeKey("abc123") {
-		t.Fatalf("session- 前缀未归一: %q vs %q", SanitizeKey("session-abc123"), SanitizeKey("abc123"))
+	if disk.SanitizeKey("session-abc123") != disk.SanitizeKey("abc123") {
+		t.Fatalf("session- 前缀未归一: %q vs %q", disk.SanitizeKey("session-abc123"), disk.SanitizeKey("abc123"))
 	}
 	// 剥后都空是自然行为（记录）：空键在调用侧早被空串检查拦截。
-	if SanitizeKey("session-") != SanitizeKey("") {
+	if disk.SanitizeKey("session-") != disk.SanitizeKey("") {
 		t.Fatal("剥前缀后空形态应与空键等同")
 	}
 }
@@ -80,7 +82,7 @@ func TestSanitizeKeyPrefixNormalization(t *testing.T) {
 // 写一律新键——旧文件不被迁移也不被改写）。
 func TestSessionCompatLegacyKeyFallback(t *testing.T) {
 	repoRoot := t.TempDir()
-	if err := os.MkdirAll(SessionsDir(repoRoot), 0o755); err != nil {
+	if err := os.MkdirAll(disk.SessionsDir(repoRoot), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	legacy := SessionPath(repoRoot, "dsh_session-abc123")

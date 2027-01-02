@@ -1,30 +1,4 @@
-// Package specrune 实现与上游完全兼容的数据层。
-//
-// 兼容性是硬要求：本包读取 `.specrune/` 下的全部文件格式，且**不修改**
-// 上游字段。所有自有扩展数据写入独立命名空间 `.specrune/.state/`。
-//
-// 对齐的格式（逐项来自上游源码）：
-//
-//	.specrune/config.yaml                     配置（session_commit_message / packages / ...）
-//	.specrune/.version                        项目版本号
-//	.specrune/.developer                      gitignore 的开发者身份（name=<x>）
-//	.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
-//	.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-//	.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
-//	.specrune/tasks/<MM-DD-slug>/prd.md       需求
-//	.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
-//	.specrune/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
-//	.specrune/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
-//	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
-//	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
-//	.specrune/tasks/archive/<YYYY-MM>/...         归档
-//	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
-//	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
-//
-// `.specrune/workspace/`（旧 index + journal）与 `.specrune/scripts/`（上游 Python
-// 运行时）是上游遗留：journal 由 import 一次性转换为记录后，两者整树清理，不再
-// 存在于正常仓库中（req:sessions-memory#journal-to-session-conversion）。
-package specrune
+package disk
 
 import (
 	"fmt"
@@ -340,7 +314,7 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 		}
 	}
 
-	if within(resolved, realRoot) {
+	if Within(resolved, realRoot) {
 		return resolved, nil
 	}
 	// `.specrune` 本身可能是指向外部的符号链接（上游 #567）：此时 workflow
@@ -349,20 +323,20 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	if w, err := filepath.EvalSymlinks(WorkflowDir(root)); err == nil {
 		realWorkflow = w
 	}
-	if within(resolved, realWorkflow) {
+	if Within(resolved, realWorkflow) {
 		return resolved, nil
 	}
 	return "", fmt.Errorf("任务引用逃出了仓库范围: %s", ref)
 }
 
-// resolveForContainment 把路径落地成真实位置供包含判定：先 Abs，再 EvalSymlinks，
+// ResolveForContainment 把路径落地成真实位置供包含判定：先 Abs，再 EvalSymlinks，
 // 最后才做词法比较。
 //
 // Abs 必须先于 Eval：EvalSymlinks 对相对路径返回相对结果，先解析会把相对形态递给
-// within，导致仓库内的路径被判成越界。锁住这条的是 TestPathWithinResolvesBeforeComparing。
+// Within，导致仓库内的路径被判成越界。锁住这条的是 TestPathWithinResolvesBeforeComparing。
 //
 // 解析失败（目标尚未创建）时递归解析最深的存在祖先，剩余尾段原样拼回。
-func resolveForContainment(p string) string {
+func ResolveForContainment(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
 		// `Abs` 仅在取不到 CWD 时失败（绝对路径不会失败）。此时没有可靠
@@ -373,19 +347,25 @@ func resolveForContainment(p string) string {
 		return r
 	}
 	// 递归到根必有出口：`EvalSymlinks("/")` 恒成功。
-	return filepath.Join(resolveForContainment(filepath.Dir(a)), filepath.Base(a))
+	return filepath.Join(ResolveForContainment(filepath.Dir(a)), filepath.Base(a))
 }
 
-// within 判定 path 是否词法上位于 root 之内，不解析符号链接。
+// Within 判定 path 是否词法上位于 root 之内，不解析符号链接。
 //
 // 不要与 withinPath 合并：本函数允许「以 .. 开头」的段名（`/repo/..foo` 算在内），
 // withinPath 判它越界。managedremoval.go 的删除授权闸门依赖后者更严的语义。
-// 需要「解析链接后」的语义请先过 resolveForContainment。
-func within(path, root string) bool {
-	normPath := normForCompare(path)
-	normRoot := normForCompare(root)
+// 需要「解析链接后」的语义请先过 ResolveForContainment。
+func Within(path, root string) bool {
+	normPath := NormForCompare(path)
+	normRoot := NormForCompare(root)
 	if normPath == normRoot {
 		return true
 	}
 	return strings.HasPrefix(normPath, normRoot+string(filepath.Separator))
+}
+
+// HasWorkflow 报告 root 是否已是 `.specrune` 项目（存在 `.specrune/workflow.md`）。
+func HasWorkflow(root string) bool {
+	info, err := os.Stat(filepath.Join(root, DirWorkflow, FileWorkflowMD))
+	return err == nil && info.Mode().IsRegular()
 }

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
@@ -585,24 +586,24 @@ func (a *App) repoRootFrom(explicit string) string {
 	if v := strings.TrimSpace(explicit); v != "" {
 		abs, err := filepath.Abs(v)
 		if err == nil {
-			return specrune.NormalizeRepoRoot(abs)
+			return disk.NormalizeRepoRoot(abs)
 		}
-		return specrune.NormalizeRepoRoot(v)
+		return disk.NormalizeRepoRoot(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("SPECRUNE_REPO")); v != "" {
 		if abs, err := filepath.Abs(v); err == nil {
-			return specrune.NormalizeRepoRoot(abs)
+			return disk.NormalizeRepoRoot(abs)
 		}
-		return specrune.NormalizeRepoRoot(v)
+		return disk.NormalizeRepoRoot(v)
 	}
-	return specrune.NormalizeRepoRoot(specrune.FindRepoRoot(a.Cwd))
+	return disk.NormalizeRepoRoot(disk.FindRepoRoot(a.Cwd))
 }
 
 func (a *App) requireRepo(flags *argSet) (string, error) {
 	root := a.repoRoot(flags)
-	if info, err := os.Stat(specrune.WorkflowDir(root)); err != nil || !info.IsDir() {
+	if info, err := os.Stat(disk.WorkflowDir(root)); err != nil || !info.IsDir() {
 		return root, fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  在仓库根目录运行 specrune init 初始化。",
-			specrune.WorkflowDir(root))
+			disk.WorkflowDir(root))
 	}
 	return root, nil
 }

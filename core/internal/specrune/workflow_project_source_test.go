@@ -5,16 +5,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func writeProjectWorkflow(t *testing.T, text string) string {
 	t.Helper()
 	root := t.TempDir()
-	workflowDir := filepath.Join(root, DirWorkflow)
+	workflowDir := filepath.Join(root, disk.DirWorkflow)
 	if err := os.MkdirAll(workflowDir, 0o700); err != nil {
 		t.Fatalf("创建 workflow 目录失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(workflowDir, FileWorkflowMD), []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(workflowDir, disk.FileWorkflowMD), []byte(text), 0o600); err != nil {
 		t.Fatalf("写入 workflow.md 失败: %v", err)
 	}
 	return root

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // dispatch_test.go 锁住 req:injection-chain#research-package-priority：research 派发底单。清单来自一次真实
@@ -23,7 +25,7 @@ func TestDispatchHappyPath(t *testing.T) {
 	path := got.Path
 	// root 经 EvalSymlinks 对齐：ResolveTaskRef 会把 /var 解析成 /private/var。
 	realRoot, _ := filepath.EvalSymlinks(root)
-	if want := filepath.Join(TasksDir(realRoot), taskDir, DirDispatch, "auth-flow.json"); path != want {
+	if want := filepath.Join(disk.TasksDir(realRoot), taskDir, disk.DirDispatch, "auth-flow.json"); path != want {
 		t.Fatalf("底单路径 %q，want %q", path, want)
 	}
 	raw, err := os.ReadFile(path)
@@ -78,7 +80,7 @@ func TestDispatchOverwriteSameSlug(t *testing.T) {
 	if got := len(rec.Context.Entries); got != 2 {
 		t.Fatalf("覆盖单应是第二轮清单（两份 spec），实际 %d 条", got)
 	}
-	entries, _ := os.ReadDir(filepath.Join(TasksDir(root), taskDir, DirDispatch))
+	entries, _ := os.ReadDir(filepath.Join(disk.TasksDir(root), taskDir, disk.DirDispatch))
 	if len(entries) != 1 {
 		t.Fatalf("同 slug 应覆盖，.dispatch/ 下应恰一份，实际 %d 份", len(entries))
 	}
