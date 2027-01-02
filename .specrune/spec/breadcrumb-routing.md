@@ -265,7 +265,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 
 
-`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD()` 与
+`core/internal/project/scaffold.go` 的 `DefaultWorkflowMD()` 与
 
 `.specrune/workflow.md` 安装副本**必须逐字一致**——新装走模板、存量走文件，
 
