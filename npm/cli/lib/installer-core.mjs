@@ -15,6 +15,7 @@
 //   validateOptions(opts)               校验宿主的额外旗标，不合法时抛 UsageError
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
 //                                        initProject=false 可跳过沿用 global 时的项目初始化
+//   validateInstallTarget(targets, opts, ctx)  互斥检查后、自动 init 前只读校验安装目标，失败抛错
 //   beforeInstall/beforeUninstall(targets, binary, opts, ctx)
 //                                        在修改模板和技能前处理宿主登记，需遵守 opts.dryRun
 //   probeInstall(opts, ctx)             → { root, statePath, installed }，只探测范围，失败中止
@@ -2167,6 +2168,8 @@ export function createInstaller(adapter, overrides = {}) {
       );
       return 1;
     }
+
+    adapter.validateInstallTarget?.(targets, opts, ctx);
 
     // project 安装先补齐 .specrune/；global 自动识别分支也在当前项目补 core，
     // 但不写 project 宿主文件、不重复装技能。

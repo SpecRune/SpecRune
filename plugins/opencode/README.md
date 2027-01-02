@@ -85,6 +85,10 @@ npx specrune-opencode install --developer "你的名字"
 | `agents/specrune-*.md` | `~/.config/opencode/agents/` | implement / check / research 子代理 |
 | `skills/specrune-goal/SKILL.md` | `~/.config/opencode/skills/specrune-goal/` | OpenCode 专用目标技能，重跑同范围的安装命令即可补装 |
 
+安装时若提示另一范围已有同名技能，用相同的范围参数运行 `status --json`，查看 `otherScope.root` 和 `otherScope.found`。
+OpenCode 会在 `skill/` 和 `skills/` 下加载顶层的 `specrune-goal.md`，也会在这两处及其分组中加载 `specrune-goal/SKILL.md`。
+安装器只管理表中列出的文件。若目标技能路径含链接，安装会在自动初始化项目前停止，`--force` 也不会绕过检查。
+
 SpecRune 不再安装工作流命令；共享技能是唯一入口，由 OpenCode 的原生技能能力或自然语言触发。
 旧版状态里登记且未改动的命令会随升级由共享安装核心按哈希删除；改过的保留并告警，`--force`
 才删除，没有状态登记或同目录下用户自己的文件保持原样。

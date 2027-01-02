@@ -1,8 +1,8 @@
 // 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 OpenCode 的落点、模板与互斥探针。
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
@@ -179,16 +179,65 @@ export function resolveTargets(opts) {
   };
 }
 
-// 另一范围仅有专用技能也会造成同名冲突。
+function skillEntryType(dir, entry) {
+  if (!entry.isSymbolicLink()) return entry;
+  try {
+    return statSync(join(dir, entry.name));
+  } catch {
+    return null; // 坏链接不影响同级其他技能。
+  }
+}
+
+// 按层展开分组，保证遇到链接环或多个别名时先走最短路径。
+function goalSkillPaths(root) {
+  const found = [];
+  const ignored = new Set(["node_modules", "venv", "__pycache__"]);
+  const visited = new Set();
+  // 两个根指向同一目录时，去重后保留安装清单使用的 skills 路径。
+  const queue = ["skills", "skill"].map((rel) => ({ rel, depth: 0 }));
+  for (const { rel, depth } of queue) {
+    const dir = join(root, rel);
+    let physical, entries;
+    try {
+      physical = realpathSync(dir);
+      if (visited.has(physical)) continue;
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      if (["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(err.code)) continue;
+      throw err;
+    }
+    // 宿主认实际文件名。即使是技能根，有 SKILL.md 也不再展开。
+    const skill = entries.find((e) => e.name === "SKILL.md");
+    if (skill && skillEntryType(dir, skill)?.isFile()) {
+      if (basename(dir) === "specrune-goal") found.push(`${rel}/SKILL.md`);
+      continue;
+    }
+    // OpenCode 2.6.7 最多识别五层分组及其下的技能目录。
+    if (depth === 6) continue;
+    visited.add(physical);
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || ignored.has(entry.name)) continue;
+      const type = skillEntryType(dir, entry);
+      if (depth === 0 && entry.name === "specrune-goal.md" && type?.isFile()) {
+        found.push(`${rel}/${entry.name}`);
+      }
+      if (type?.isDirectory()) queue.push({ rel: `${rel}/${entry.name}`, depth: depth + 1 });
+    }
+  }
+  return found.sort();
+}
+
 function installedAt(scope, root, files) {
   const found = [];
   for (const file of files) {
+    if (file.rel === GOAL_SKILL_REL) continue;
     try {
       if (existsSync(resolveWithin(root, file.rel))) found.push(file.rel);
     } catch {
       /* 越界或坏根目录，跳过 */
     }
   }
+  found.push(...goalSkillPaths(root));
   return { scope, root, found, installed: found.length > 0 };
 }
 
@@ -217,11 +266,16 @@ function detectOtherScope(targets, ctx = {}) {
 // 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 // 经 npx 运行时用户没有 specrune-opencode 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
 function otherScopeError(other, _opts, ctx) {
+  const alternatePaths = other.found.filter((rel) => /^skills?\//.test(rel) && rel !== GOAL_SKILL_REL);
+  if (alternatePaths.length) {
+    return `specrune-opencode: 在 ${other.scope} scope 的 ${other.root} 发现同名技能（${alternatePaths.join("、")}）。` +
+      "请核实文件归属和路径指向的实际文件，再处理冲突。确认要并存时加 --force。\n";
+  }
   const uninstall = `${ctx.selfCommand()} uninstall --scope ${other.scope}`;
   // 命中目录可能和项目根不同，--dir . 防止卸载时再次向上查找。
   const hint = other.scope === "project"
     ? `请核实文件归属。若为受管安装，请先卸载（进入 ${dirname(other.root)} 后运行 ${uninstall} --dir .）`
-    : `请先卸载: ${uninstall}`;
+    : `请核实文件归属。若为受管安装，请先卸载（${uninstall}）`;
   return (
     `specrune-opencode: 检测到 ${other.scope} scope 已有 OpenCode 安装` +
     `（${other.found.length} 个文件，位于 ${other.root}），继续安装可能重复加载 hook 或造成同名技能冲突。` +
@@ -271,6 +325,7 @@ const adapter = {
   defaultScope: "project",
   resolveTargets,
   templateFiles,
+  validateInstallTarget: checkGoalSkillPath,
   beforeInstall: checkGoalSkillPath,
   beforeUninstall: checkGoalSkillPath,
   // project 插件不写绝对路径；运行时从状态文件读 cliPath。global 也一并记录，
