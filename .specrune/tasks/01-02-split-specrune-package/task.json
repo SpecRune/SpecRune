@@ -1,0 +1,33 @@
+{
+  "id": "split-specrune-package",
+  "name": "split-specrune-package",
+  "title": "拆分 internal/specrune 单包为按上下文分层的小包",
+  "description": "把 85 文件 29245 行的 core/internal/specrune 单包按限界上下文拆成 internal/{disk,config,spec,task,workflow,session,install,project,doctor} 兄弟包，用现有导入方向门禁守护依赖 DAG，行为零变更。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2027-01-02",
+  "completedAt": "2027-01-03",
+  "branch": "refactor/retire-specrune-package",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "01-02-extract-base-packages",
+    "01-02-extract-spec-context",
+    "01-02-extract-task-context",
+    "01-02-extract-workflow-session",
+    "01-02-extract-install-project-doctor",
+    "01-02-retire-specrune-package"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
