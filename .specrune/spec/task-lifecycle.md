@@ -83,7 +83,7 @@
 
 两个谓词的区别只能靠断言钉住（错并进前者数字失真，错漏出后者继续注入，两边都不报错）；`set-status canceled` 一次写全（状态 / 完成日期空 / 备注 / 解绑）、归档保持原状态、回归护栏让归档 planning / in_progress 仍写完成日期；断言 MY TASKS 排除而 `task list` 仍列出；`set-meta` 的六种误用各一条用例且用法错误早于仓库定位（只测缺值会让另一条路径漏网）；状态词表在测试里写死不复用生产清单；归档落点断言走 `ArchiveDestinationFor` 不手拼路径。
 
-验证：go test ./internal/specrune/status_predicate_test.go 与 go test ./internal/cli/task_canceled_test.go（`TestTaskSetStatusCanceledUnbindsWithoutCompleting` 等）。
+验证：go test ./internal/task/status_predicate_test.go 与 go test ./internal/cli/task_canceled_test.go（`TestTaskSetStatusCanceledUnbindsWithoutCompleting` 等）。
 
 ## 终态语义重构：`done` 并入 `completed` 与解绑解耦 {#terminal-state-done-merge}
 
@@ -128,7 +128,7 @@
 
 ### 守护机制 {#terminal-guard}
 
-三个谓词的反差靠断言钉住（两边都不报错）；**端到端注入断言是最关键一条**：`task finish` 后必须断言状态派发返回 completed **且**面包屑产出 completed 块正文——只测函数返回值等于重犯缺陷（函数返回正确但注入仍是 no_task），落在 `core/internal/specrune/terminal_reachable_test.go`；完成日期不可变回归（finish 两次、finish 后 archive、已带日期直接 archive 三者保持首次值）；`set-status done` 退出码 2 且错误文本列四值不含 done；老仓库 `status: "done"` 读成 completed、父任务进度计数不倒退；写盘失败分支（`core/internal/specrune/store.go`）已实现但**没有自动化测试**（跨平台造不出写失败，chmod 在 Windows 不阻止写入，假绿比没测更坏），此缺口显式记下，要补得先给写入层加接缝。
+三个谓词的反差靠断言钉住（两边都不报错）；**端到端注入断言是最关键一条**：`task finish` 后必须断言状态派发返回 completed **且**面包屑产出 completed 块正文——只测函数返回值等于重犯缺陷（函数返回正确但注入仍是 no_task），落在 `core/internal/specrune/terminal_reachable_test.go`；完成日期不可变回归（finish 两次、finish 后 archive、已带日期直接 archive 三者保持首次值）；`set-status done` 退出码 2 且错误文本列四值不含 done；老仓库 `status: "done"` 读成 completed、父任务进度计数不倒退；写盘失败分支（`core/internal/task/finish.go`、`core/internal/task/archive.go`、`core/internal/task/ops.go`）已实现但**没有自动化测试**（跨平台造不出写失败，chmod 在 Windows 不阻止写入，假绿比没测更坏），此缺口显式记下，要补得先给写入层加接缝。
 
 验证：go test ./internal/specrune ./internal/cli（`terminal_reachable_test.go`、`status_predicate_test.go`）。
 

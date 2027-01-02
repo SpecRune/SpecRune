@@ -16,7 +16,7 @@ CLI 与注入桥共用 `core/cmd/specrune/` 一个入口；新增子命令放在
 
 ## internal 包职责 {#internal-packages}
 
-包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `specrune`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
+包按职责分层：`cli` 只做命令入口/参数/输出，业务下沉到 `specrune`、`task`、`decisions`、`mem`、`tracker` 等领域包；`ipc` 是分帧与共享 DTO 底座；`jscompat` 是 JS 语义原语唯一出处；`ui` 是唯一样式出口；`fslock` 负责文件锁。导入方向由 `core/internal/archtest/direction_test.go` 的允许表守护：底座不得反向依赖上层，`ui` 不反向依赖 `cli`，新增内部包要登记允许关系。零网络服务面：不恢复 daemon/console 进程模型，注入桥是每次调用现开的 stdio 子进程。
 
 验证：go test ./internal/specrune（导入方向允许表断言）。
 

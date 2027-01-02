@@ -71,7 +71,7 @@
 
 ## `task.json` 键集 {#task-json-keys}
 
-`CreateTask`（`core/internal/specrune/store.go`）写入的键集与缺省值由 `TestCreateTaskInitialKeys`（`core/internal/specrune/diskformat_test.go`）逐键钉住；下表只讲各键的含义与写入口：
+`CreateTask`（`core/internal/task/create.go`）写入的键集与缺省值由 `TestCreateTaskInitialKeys`（`core/internal/specrune/diskformat_test.go`）逐键钉住；下表只讲各键的含义与写入口：
 
 | 键 | 说明 |
 |---|---|
@@ -80,7 +80,7 @@
 | `title` / `description` | `description` 必填，纯空白视为空，缺失拒绝创建 |
 | `status` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract） |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | 上游字段占位 |
-| `worktree_path` | 任务开工时所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走警告。判定与写入在 `recordStartState`（`core/internal/specrune/store.go`），与分支同一次读写 |
+| `worktree_path` | 任务开工时所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走警告。判定与写入在 `RecordStartState`（`core/internal/task/start.go`），与分支同一次读写 |
 | `package` | 包名；未指定时为 `null` |
 | `priority` / `creator` / `assignee` | 优先级与开发者身份 |
 | `createdAt` / `completedAt` | `YYYY-MM-DD` |
@@ -94,7 +94,7 @@
 
 **父子链接：一个子任务同一时刻只有一个父**：挂到其它父任务时拒绝并指路先移除旧父（静默改挂会留下双写不一致）；`parent` 写父目录名；同父重复挂载幂等。
 
-**改状态词表时问三个问题，不是问一个**：算完成吗（`IsTerminalStatus`，决定写完成日期与子任务进度计入）；该解绑吗（`IsUnboundStatus`，决定清会话指针）；是在手工作吗（`IsActiveTask`，进 MY TASKS 注入清单）。**禁止把 `canceled` 加进 `IsTerminalStatus`**（取消的子任务会算作已完成，进度数字失真）；**任何新增的解绑判据一律加进 `IsUnboundStatus`**；**MY TASKS 不能用「非未绑定状态」表达**（会让 completed 混回清单），必须用 `IsActiveTask`。展示映射刻意不收敛到这三个谓词里。谓词认哪些状态由 `core/internal/specrune/status_predicate_test.go` 与 `core/internal/cli/task_set_status_test.go` 钉住。
+**改状态词表时问三个问题，不是问一个**：算完成吗（`IsTerminalStatus`，决定写完成日期与子任务进度计入）；该解绑吗（`IsUnboundStatus`，决定清会话指针）；是在手工作吗（`IsActiveTask`，进 MY TASKS 注入清单）。**禁止把 `canceled` 加进 `IsTerminalStatus`**（取消的子任务会算作已完成，进度数字失真）；**任何新增的解绑判据一律加进 `IsUnboundStatus`**；**MY TASKS 不能用「非未绑定状态」表达**（会让 completed 混回清单），必须用 `IsActiveTask`。展示映射刻意不收敛到这三个谓词里。谓词认哪些状态由 `core/internal/task/status_predicate_test.go` 与 `core/internal/cli/task_set_status_test.go` 钉住。
 
 **读取纪律**：**键集不封死**，读侧把整个文件读进 raw map，取值走键查找 + 容忍缺失——未知键必须原样保留并在写回时保住。新增字段按本表**追加**，不改既有键。
 
