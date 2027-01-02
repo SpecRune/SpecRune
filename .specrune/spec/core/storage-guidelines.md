@@ -16,7 +16,7 @@
 
 ## 快照索引的跨进程互斥 {#snapshot-index-lock}
 
-快照索引是 read-modify-write，必须整段纳入跨进程内核文件锁：Unix 用文件锁、Windows 用系统锁，持锁进程退出即释放。锁文件与索引同目录且不删除；文件内容是排障信息，不参与锁所有权判定。索引写属热路径，被持有时可按 bounded wait 轮询并 fail-soft 返回错误，非 busy 的加锁错误立即返回；锁只覆盖索引读写，不覆盖快照正文写入。见 `core/internal/specrune/snapshot.go` 与相关并发测试。
+快照索引是 read-modify-write，必须整段纳入跨进程内核文件锁：Unix 用文件锁、Windows 用系统锁，持锁进程退出即释放。锁文件与索引同目录且不删除；文件内容是排障信息，不参与锁所有权判定。索引写属热路径，被持有时可按 bounded wait 轮询并 fail-soft 返回错误，非 busy 的加锁错误立即返回；锁只覆盖索引读写，不覆盖快照正文写入。见 `core/internal/session/snapshot.go` 与相关并发测试。
 
 验证：go test ./internal/specrune ./internal/fslock（快照索引并发与锁断言）。
 

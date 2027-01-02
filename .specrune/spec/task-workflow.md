@@ -193,7 +193,7 @@ DSH `goal-host-contract.test.mjs` 的 H 与 `specrune-review` 的策略检查点
 - workflow §1.1（native 与 tdd 模板及安装副本）必须列出同一章节集，措辞可因模板不同、语义一致。
 - 骨架同时是宿主换行契约，见 `core/internal/specrune/io.go` 头注。
 
-判据与锚点：骨架 `DefaultPRDContent`（`core/internal/specrune/io.go`）；workflow 指引 `core/internal/specrune/scaffold.go` 与 `core/internal/specrune/workflowtemplates.go`、安装副本 `.specrune/workflow.md` §1.1；唯一权威 `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules；磁盘语义 req:core/disk-format#artifacts-and-manifest。
+判据与锚点：骨架 `DefaultPRDContent`（`core/internal/specrune/io.go`）；workflow 指引 `core/internal/workflow/workflowtemplates.go`（`DefaultWorkflowMD` / `TDDWorkflowMD`）、安装副本 `.specrune/workflow.md` §1.1；唯一权威 `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules；磁盘语义 req:core/disk-format#artifacts-and-manifest。
 
 守护：`TestWorkflowTemplatesListSkeletonSections` 断言骨架二级标题集合与顺序、两份模板 §1.1 均点名六章节、skill 的 Artifact rules 含同一章节集（大小写不敏感）——三处任一改动其余未跟即红。三处曾各说各话导致每份新 prd 都被重排，来历见任务记录 `10-10-prd-skeleton-align-skill`。
 
