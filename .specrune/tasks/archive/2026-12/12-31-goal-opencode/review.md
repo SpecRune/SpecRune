@@ -128,3 +128,54 @@ Verified: F4，F1–F3、F5 未复发
 
 - F4 verified: `plugins/opencode/src/install.mjs:183–224` 从实际目标或调用目录向上核对，跳过本次全局配置根并指明最近的冲突目录。独立复核测试断言、根目录技能、中间层代理和调用目录技能的优先级。可查到文件链接，安装和卸载均拒绝通过链接操作。保留 F2 对项目与配置目录的区分。
 - F1、F3、F5 核对原会话、原实例、归档副本和剩余交付权限的要求仍在。15 项定向测试、4 个 JavaScript 文件语法及暂存差异检查通过。复核前后 9 个文件与冻结树一致。
+
+### PR #255 的安装反馈 · 60c382ec
+
+### F6 · major · plugins/opencode/src/install.mjs:183–208
+
+Evidence: 安装模板只能反映受管文件。OpenCode 2.6.7 在项目和全局还可加载 `skill/specrune-goal/SKILL.md`、`skill/specrune-goal.md`、`skills/specrune-goal.md` 及可见分组中的 `specrune-goal/SKILL.md`。只有这些文件时，旧的跨范围检查漏报。
+- PR open: 在最近的冲突目录中报告实际相对路径，预览与实际安装一致。其他拼法只读，不加入安装或卸载清单，不把嵌套平铺文件、不同名技能或隐藏分组误报为同名。
+
+### F7 · major · plugins/opencode/src/install.mjs:274
+
+Evidence: 共享安装核心在 `beforeInstall` 之前可能先初始化项目。若 `.opencode/skills` 已指向其他目录，安装虽失败，原本没有工作流的项目却留下了 `.specrune/`。
+- PR open: 最终安装目标确定后，在自动初始化前完成只读路径检查。保留写入前复查与卸载检查，`--force` 不绕过路径校验。状态查询不执行安装操作。
+
+- Fix6 fixed: `plugins/opencode/src/install.mjs:182–240,268–280` 按 OpenCode 2.6.7 的发现规则只读检查另一范围的 `skill`、`skills`，报告同名平铺文件和五层可见分组以内的技能目录。遇到 `SKILL.md` 停止展开，坏链接不影响同级文件。自建路径不进入模板清单，冲突提示不建议卸载自建文件。
+  Proof: 以 `60c382ec` 运行新增测试，`plugins/opencode/test/install.test.mjs:1004` 的 project 和 global “安装识别另一范围的平铺、目录和分组技能，不接管用户文件”均漏报全部六项，第 1039 行“另一范围的同名目录、嵌套平铺和不可见分组不算技能冲突”误报目录。初稿在第 1039、1052 行误报 `venv`、`__pycache__` 和技能根内的文件。修复后四项通过，预览与实际安装均拒绝冲突，强制安装和卸载保留自建文件。
+
+- Fix7 fixed: `npm/cli/lib/installer-core.mjs:2172` 在确定目标并处理跨范围冲突后、自动初始化前调用可选的只读校验。`plugins/opencode/src/install.mjs:327–329` 复用技能路径检查，保留写入前复查和卸载检查。
+  Proof: 以 `60c382ec` 运行 `plugins/opencode/test/install.test.mjs:826` 的“技能路径有链接时在自动 init 前停止，status 仍可用”，显式 project 和沿用 global 在 `--force` 下均留下 `.specrune/`。修复后两项和第 834 行“自动 init 期间技能目录变为链接，写宿主文件前再次拒绝”均通过。`node --test plugins/opencode/test/*.test.mjs npm/cli/test/installer-core.test.mjs` 135 项通过，无跳过。
+
+### Round 8 — 2027-01-03
+
+Diff: 60c382ec → bda3991c（安装反馈，5 个文件）
+Reviewer: specrune-check
+Candidate: red
+Verdict: red
+New: F8
+Verified: F6、F7，F1–F5 未复发
+
+- F6 verified: 核对 `plugins/opencode/test/install.test.mjs:1004,1039,1052` 的先红证据。双向均识别平铺文件、技能目录和可见分组，跳过隐藏分组、嵌套平铺和其他技能下的文件。另验 12 组单文件安装。
+- F7 verified: 核对 `plugins/opencode/test/install.test.mjs:826,834–843` 的先红证据和写前复查。两种自动初始化前均调用可选校验，保留写前及卸载检查。另验 23 组链接和类型错误。其他宿主未注册新回调。
+- 135 项定向测试和语法检查通过。复核前后暂存树一致。
+
+### F8 · major · plugins/opencode/src/install.mjs:196–203,216,268–272
+
+Evidence: 正常安装后建立 `skill -> skills` 目录链接。另一范围只报告单数路径，提示文件不由插件管理，但正常卸载时两条路径下的同一文件都会消失。两个方向均复现。按物理目录去重时，先扫描的别名遮住了正式路径。
+- R8 open: 同一目录优先保留正式路径。不要仅凭别名断言文件归属。复测双向状态、冲突提示和卸载，独立自建文件仍只读。
+
+- Fix8 fixed: `plugins/opencode/src/install.mjs:196–197,269–272` 先扫描 `skills`，两个根指向同一目录时保留安装清单使用的正式路径及受管安装的条件卸载提示。其他路径只提示核对实际文件和归属。
+  Proof: 在 `bda3991c` 上，`plugins/opencode/test/install.test.mjs:1032` 的“安装遇到另一范围的 skill 指向 skills 时保留正式路径和卸载提示”双向均只报告单数技能路径，第 1008 行“安装识别另一范围的平铺、目录和分组技能，不接管用户文件”双向均出现未经核实的归属判断。修复后四项通过，预览和实际安装均拒绝冲突，正常卸载后两条路径均不再读到受管技能，独立自建文件保留。`node --test plugins/opencode/test/*.test.mjs npm/cli/test/installer-core.test.mjs` 137 项通过，无跳过。
+
+### Round 9 — 2027-01-03
+
+Diff: bda3991c → a69e4e81（2 个文件，另对照 60c382ec 复核 F6、F7）
+Reviewer: specrune-check
+Candidate: green
+Verdict: green
+New: 无
+Verified: F8，F6、F7 未复发
+
+- F8 verified: 核对 `plugins/opencode/test/install.test.mjs:1008,1032–1041` 的先红证据。两个范围的 `skill -> skills` 均保留正式路径，预览和安装均拒绝冲突，提示先核实归属。另测受管技能与两个自建文件共存，卸载预览未改清单，正常卸载后两条路径均读不到受管技能，自建文件和目录链接保留。
+- F6、F7 复核通过。两种自动初始化前均先校验目标，保留写前复查和卸载检查。隔离环境下 15 项定向测试、3 个文件语法检查和差异检查通过。复核前后暂存树一致。
