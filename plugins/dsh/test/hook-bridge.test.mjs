@@ -94,6 +94,7 @@ test("DSH 同号会话切换目录或子角色时丢弃旧提示和易变段", a
     if (method === delayedMethod && params.repoRoot === a && delayed) await delayed;
     if (method === "workflow.state") {
       prompts.push(params.prompt);
+      if (params.prompt === "SKIP") return { ok: true, value: { skipped: true } };
       return { ok: true, value: { block: (params.repoRoot === a ? "A-" : "B-") + (params.role || "main") } };
     }
     if (method === "workflow.record") records.push(params.repoRoot);
@@ -196,6 +197,28 @@ test("DSH 同号会话切换目录或子角色时丢弃旧提示和易变段", a
   }
 
   session.header.cwd = a;
+  await t.test("同会话新消息跳过面包屑后，上轮回执晚返回不能恢复旧内容", async () => {
+    delayedMethod = "workflow.record";
+    delayed = new Promise(resolve => { resume = resolve; });
+    claim("FIRST");
+    const pending = assemble();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(bridge.mock.calls.at(-1).arguments[0], "workflow.record");
+    delayed = undefined;
+    claim("SKIP");
+    await assemble();
+    assert.equal(refresh(), "");
+    resume();
+    await pending;
+    assert.equal(refresh(), "");
+
+    claim("NEXT");
+    await assemble();
+    assert.match(refresh(), /A-main/);
+    claim("SKIP");
+    assert.equal(refresh(), "");
+  });
+
   for (const [stage, method, expectedCalls] of [
     ["next", undefined, 0],
     ["bridge", "session.context", 2],
