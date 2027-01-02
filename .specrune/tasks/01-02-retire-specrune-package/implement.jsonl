@@ -1,0 +1,3 @@
+{"file":".specrune/spec/architecture.md","reason":"组件分段与包职责边界"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"导入方向与目录约定"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"质量门禁与 task pr 验证"}
