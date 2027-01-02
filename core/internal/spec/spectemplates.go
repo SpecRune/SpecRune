@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"encoding/json"
@@ -180,7 +180,7 @@ func anyFileExists(root string, candidates []string) bool {
 			}
 			continue
 		}
-		if fileExists(filepath.Join(root, filepath.FromSlash(c))) {
+		if disk.FileExists(filepath.Join(root, filepath.FromSlash(c))) {
 			return true
 		}
 	}
@@ -285,27 +285,22 @@ func SpecDocsForLayer(t SpecProjectType, layer, pkgDir string) []SpecDoc {
 	return specDocsForLayer(layer, specRootRel(pkgDir))
 }
 
-// specWriter / specMkdir 由 InitProject 注入：它们负责「已存在就不覆盖」与
-// 结果记账，规范模板层不重复实现那套规则。
-type specWriter func(rel, content string, perm os.FileMode) error
-type specMkdir func(rel string) error
-
-// resolveSpecProjectType 决定单仓库用哪套规范模板。
+// ResolveSpecProjectType 决定单仓库用哪套规范模板。
 //
 // 显式值优先；没有显式值时探测。探测不出结果按 fullstack：多铺几个待填文件
 // 的代价是噪音，少铺一套的代价是子代理以为规范已经完整了。
-func resolveSpecProjectType(root string, explicit SpecProjectType) SpecProjectType {
+func ResolveSpecProjectType(root string, explicit SpecProjectType) SpecProjectType {
 	if explicit != "" {
 		return NormalizedSpecType(explicit)
 	}
 	return NormalizedSpecType(DetectSpecProjectType(root))
 }
 
-// resolvePkgSpecProjectType 决定 monorepo 里某个包用哪套规范模板。
+// ResolvePkgSpecProjectType 决定 monorepo 里某个包用哪套规范模板。
 //
 // 探测的是**包目录**而不是仓库根：一个仓库里前端包与后端包并存是常态，
 // 用根的类型给所有包铺同一套文件，等于给一半的包铺错。
-func resolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
+func ResolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
 	dir := root
 	if strings.TrimSpace(pkgPath) != "" {
 		dir = filepath.Join(root, filepath.FromSlash(strings.TrimSpace(pkgPath)))
@@ -314,7 +309,9 @@ func resolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
 }
 
 // pkgDir 为空表示单仓库（`spec/` 根），非空表示 monorepo 的 `spec/<pkg>/`。
-func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir specMkdir) error {
+// write / mkdir 由 InitProject 注入：它们负责「已存在就不覆盖」与结果记账，
+// 规范模板层不重复实现那套规则。
+func WriteSpecDocs(t SpecProjectType, pkgDir string, write func(rel, content string, perm os.FileMode) error, mkdir func(rel string) error) error {
 	base := disk.DirWorkflow + "/" + disk.DirSpec
 	if pkgDir != "" {
 		base += "/" + pkgDir

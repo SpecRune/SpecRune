@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
@@ -103,13 +104,13 @@ func developerNeedsOverwrite(root, want string) bool {
 }
 
 func deriveInitProjectType(root string, flags *argSet) (string, string) {
-	if t, ok := specrune.ParseSpecProjectType(flags.flag("type")); ok && t != "" {
-		return string(specrune.NormalizedSpecType(t)), "旗标"
+	if t, ok := spec.ParseSpecProjectType(flags.flag("type")); ok && t != "" {
+		return string(spec.NormalizedSpecType(t)), "旗标"
 	}
-	if detected := specrune.DetectSpecProjectType(root); detected != specrune.SpecTypeUnknown {
-		return string(specrune.NormalizedSpecType(detected)), "磁盘线索"
+	if detected := spec.DetectSpecProjectType(root); detected != spec.SpecTypeUnknown {
+		return string(spec.NormalizedSpecType(detected)), "磁盘线索"
 	}
-	return string(specrune.SpecTypeFullstack), "缺省"
+	return string(spec.SpecTypeFullstack), "缺省"
 }
 
 // deriveInitPackages 推导 monorepo 包声明：config.yaml 已声明优先，否则探测。
@@ -406,9 +407,9 @@ func (a *App) editInitFact(facts *initFacts, key string) error {
 		facts.Developer, facts.DeveloperSrc = v, "输入"
 	case "type":
 		choice := a.chooseOption("规范类型？", []ui.Option{
-			{Label: "backend —— 服务端 / CLI", Value: string(specrune.SpecTypeBackend)},
-			{Label: "frontend —— 浏览器 / 移动端", Value: string(specrune.SpecTypeFrontend)},
-			{Label: "fullstack —— 两者都有（缺省）", Value: string(specrune.SpecTypeFullstack)},
+			{Label: "backend —— 服务端 / CLI", Value: string(spec.SpecTypeBackend)},
+			{Label: "frontend —— 浏览器 / 移动端", Value: string(spec.SpecTypeFrontend)},
+			{Label: "fullstack —— 两者都有（缺省）", Value: string(spec.SpecTypeFullstack)},
 		}, specTypeIndex(facts.ProjectType))
 		if choice == "" {
 			return nil
@@ -507,10 +508,10 @@ func (a *App) completeTrackerCoords(facts *initFacts) error {
 
 // specTypeIndex 把规范类型映射到选项表下标（选错只影响默认高亮）。
 func specTypeIndex(current string) int {
-	switch specrune.SpecProjectType(current) {
-	case specrune.SpecTypeBackend:
+	switch spec.SpecProjectType(current) {
+	case spec.SpecTypeBackend:
 		return 0
-	case specrune.SpecTypeFrontend:
+	case spec.SpecTypeFrontend:
 		return 1
 	}
 	return 2

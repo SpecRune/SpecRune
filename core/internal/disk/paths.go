@@ -369,3 +369,22 @@ func HasWorkflow(root string) bool {
 	info, err := os.Stat(filepath.Join(root, DirWorkflow, FileWorkflowMD))
 	return err == nil && info.Mode().IsRegular()
 }
+
+// RepoRelative 返回 path 相对仓库根的 POSIX 路径；不在仓库内时返回 ""。
+func RepoRelative(repoRoot, path string) string {
+	rel, err := filepath.Rel(repoRoot, path)
+	if err != nil {
+		return ""
+	}
+	rel = filepath.ToSlash(rel)
+	if strings.HasPrefix(rel, "../") || rel == ".." {
+		return ""
+	}
+	return rel
+}
+
+// FileExists 报告 p 是否存在且不是目录。
+func FileExists(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && !info.IsDir()
+}

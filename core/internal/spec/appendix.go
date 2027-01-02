@@ -1,10 +1,20 @@
-package specrune
+package spec
 
 import (
 	"fmt"
 	"regexp"
 	"strings"
 )
+
+// SnapshotAppendix 是被切出的附录段的段级事实。行号是全文 1-based、含 frontmatter 的绝对行号，
+// 不是相对段落的 0-based 偏移——子代理要拿它直接 `read <path>:start-end`。
+type SnapshotAppendix struct {
+	StartLine int `json:"startLine"`
+	EndLine   int `json:"endLine"`
+	Bytes     int `json:"bytes"`
+	// Reason 取 appendix-deferred（切出未注入）。未切分的情形只发告警，不挂事实。
+	Reason string `json:"reason"`
+}
 
 // atxHeading 认 CommonMark ATX 标题行：最多 3 个空格缩进 + 1-6 个 `#` + 空格/制表符（或行尾）+ 标题文本。
 //
@@ -20,7 +30,7 @@ var atxHeading = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*))?$`)
 // 但分隔符必须显式存在，`## 附录怎么用` 这类正文标题不会被误判。
 var appendixName = regexp.MustCompile(`(?i)^(附录|appendix)(\s*[:：].*)?$`)
 
-// splitAppendix 把「末段附录」从文件里切出来，返回正文前缀、段级事实与告警。
+// SplitAppendix 把「末段附录」从文件里切出来，返回正文前缀、段级事实与告警。
 //
 // 只认最末一个附录标题，且其后不得再出现一级或二级标题：中段附录意味着后面还有
 // 正文，切了就把正文当附录丢掉——切错的代价是契约静默消失，多注入的代价只是体积，
@@ -28,7 +38,7 @@ var appendixName = regexp.MustCompile(`(?i)^(附录|appendix)(\s*[:：].*)?$`)
 //
 // 纯函数：不读时钟、不看仓库状态，正文与原文前缀逐字节相等（直接切 byte 前缀，
 // 不重排换行）。
-func splitAppendix(data []byte) (body []byte, ref *SnapshotAppendix, warning string) {
+func SplitAppendix(data []byte) (body []byte, ref *SnapshotAppendix, warning string) {
 	starts := lineStarts(data)
 	outside := unfencedLines(data)
 	heading := -1
@@ -56,13 +66,13 @@ func splitAppendix(data []byte) (body []byte, ref *SnapshotAppendix, warning str
 		StartLine: heading + 1,
 		EndLine:   len(starts),
 		Bytes:     len(data) - cut,
-		Reason:    appendixDeferred,
+		Reason:    AppendixDeferred,
 	}, ""
 }
 
-// appendixDeferred 是「附录故意未注入」的账本原因，与 Dropped（读取失败）和
+// AppendixDeferred 是「附录故意未注入」的账本原因，与 Dropped（读取失败）和
 // Truncated（预算裁剪）区分开。
-const appendixDeferred = "appendix-deferred"
+const AppendixDeferred = "appendix-deferred"
 
 // unfencedLines 标出哪些行在围栏代码块之外，下标是 1-based 行号。
 //
@@ -125,8 +135,8 @@ func stripHeadingAnchors(t string) string {
 	return t
 }
 
-// appendixNotice 是块内那行指针，风格与 truncateNotice 一致。
-func appendixNotice(rel string, a *SnapshotAppendix) string {
+// AppendixNotice 是块内那行指针，风格与 truncateNotice 一致。
+func AppendixNotice(rel string, a *SnapshotAppendix) string {
 	return fmt.Sprintf(
 		"[SpecRune: appendix omitted (lines %d-%d, %d bytes) — read %s:%d-%d when needed]",
 		a.StartLine, a.EndLine, a.Bytes, rel, a.StartLine, a.EndLine)

@@ -162,11 +162,11 @@ func TestCreateTaskOnlineSkipsMarkdown(t *testing.T) {
 		t.Error("CreateResult.Online 应为 true")
 	}
 	for _, name := range []string{"prd.md", "design.md", "implement.md"} {
-		if fileExists(filepath.Join(res.TaskDir, name)) {
+		if disk.FileExists(filepath.Join(res.TaskDir, name)) {
 			t.Errorf("在线模式不该生成 %s", name)
 		}
 	}
-	if !fileExists(filepath.Join(res.TaskDir, "task.json")) {
+	if !disk.FileExists(filepath.Join(res.TaskDir, "task.json")) {
 		t.Error("task.json 必须存在（身份文件）")
 	}
 }
@@ -183,7 +183,7 @@ func TestCreateTaskLocalModeKeepsMarkdown(t *testing.T) {
 	if res.Online {
 		t.Error("缺省应为本地模式")
 	}
-	if !fileExists(filepath.Join(res.TaskDir, "prd.md")) {
+	if !disk.FileExists(filepath.Join(res.TaskDir, "prd.md")) {
 		t.Error("本地模式必须生成 prd.md")
 	}
 	// 逐文件锁死产物集：验收标准是「本地模式产物与引入模式前逐文件相同」，

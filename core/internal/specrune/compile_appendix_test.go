@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
 // 附录正文不进块，块尾换成一行指针；账本随快照落盘。
@@ -49,7 +50,7 @@ func TestAppendixNotInjectedBodyGetsPointer(t *testing.T) {
 		t.Fatalf("附录事实必须进账本，实际 %+v", entry)
 	}
 	if entry.Appendix.StartLine != 5 || entry.Appendix.EndLine != 7 ||
-		entry.Appendix.Reason != appendixDeferred || entry.Appendix.Bytes == 0 {
+		entry.Appendix.Reason != spec.AppendixDeferred || entry.Appendix.Bytes == 0 {
 		t.Fatalf("附录段级字段不符：%+v", entry.Appendix)
 	}
 	if entry.Truncated {
@@ -81,7 +82,7 @@ func TestAppendixNotInjectedBodyGetsPointer(t *testing.T) {
 			continue
 		}
 		found = true
-		if e.Appendix == nil || e.Appendix.StartLine != 5 || e.Appendix.Reason != appendixDeferred {
+		if e.Appendix == nil || e.Appendix.StartLine != 5 || e.Appendix.Reason != spec.AppendixDeferred {
 			t.Fatalf("磁盘快照里的 appendix 键不符：%+v", e.Appendix)
 		}
 	}

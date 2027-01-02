@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 // 本文件锁住附录切分的形状契约（design「切分规则」「输出形状」）。
 //
@@ -85,7 +85,7 @@ func TestSplitAppendixShapes(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			body, ref, warning := splitAppendix([]byte(tc.in))
+			body, ref, warning := SplitAppendix([]byte(tc.in))
 			if string(body) != tc.wantBody {
 				t.Fatalf("正文不符\n得到 %q\n期望 %q", string(body), tc.wantBody)
 			}
@@ -111,8 +111,8 @@ func TestSplitAppendixShapes(t *testing.T) {
 			if ref.Bytes != len(tc.in)-len(body) {
 				t.Fatalf("字节数应等于被切走的长度：得到 %d，期望 %d", ref.Bytes, len(tc.in)-len(body))
 			}
-			if ref.Reason != appendixDeferred {
-				t.Fatalf("账本原因应为 %q，得到 %q", appendixDeferred, ref.Reason)
+			if ref.Reason != AppendixDeferred {
+				t.Fatalf("账本原因应为 %q，得到 %q", AppendixDeferred, ref.Reason)
 			}
 		})
 	}
@@ -121,7 +121,7 @@ func TestSplitAppendixShapes(t *testing.T) {
 // 最末一个附录标题才算数：前面提到过附录（例如引用写法示例）不能把后面整段正文切走。
 func TestSplitAppendixUsesLastHeading(t *testing.T) {
 	in := "# 规范\n\n## 附录\n\n这只是举例\n\n## 正文 {#body}\n\n内容\n\n## Appendix\n\n真附录\n"
-	body, ref, warning := splitAppendix([]byte(in))
+	body, ref, warning := SplitAppendix([]byte(in))
 	if warning != "" {
 		t.Fatalf("末段是真附录，不该告警：%q", warning)
 	}
@@ -136,7 +136,7 @@ func TestSplitAppendixUsesLastHeading(t *testing.T) {
 // 围栏里的 `## 附录` 是示例，不是真附录。规范要教「附录长什么样」时就会写这种块。
 func TestSplitAppendixIgnoresFencedHeading(t *testing.T) {
 	in := "# 规范\n\n正文\n\n```markdown\n## 附录\n示例\n```\n"
-	body, ref, warning := splitAppendix([]byte(in))
+	body, ref, warning := SplitAppendix([]byte(in))
 	if warning != "" || ref != nil {
 		t.Fatalf("围栏内的标题不该被当真：ref=%+v warning=%q", ref, warning)
 	}
@@ -148,7 +148,7 @@ func TestSplitAppendixIgnoresFencedHeading(t *testing.T) {
 // 附录里贴一段含 `## ` 的示例，不能把真附录误判成「不在末尾」。
 func TestSplitAppendixIgnoresFencedHeadingInAppendix(t *testing.T) {
 	in := "# 规范\n\n正文\n\n## 附录\n\n```text\n## 不是标题\n```\n\n尾注\n"
-	body, ref, warning := splitAppendix([]byte(in))
+	body, ref, warning := SplitAppendix([]byte(in))
 	if warning != "" {
 		t.Fatalf("不该告警：%q", warning)
 	}
@@ -164,7 +164,7 @@ func TestSplitAppendixIgnoresFencedHeadingInAppendix(t *testing.T) {
 func TestSplitAppendixAcceptsSubtitle(t *testing.T) {
 	for _, head := range []string{"## 附录：命令清单", "## 附录: 字段表 {#appendix-fields}", "## Appendix: commands"} {
 		in := "# 规范\n\n正文\n\n" + head + "\n\n内容\n"
-		body, ref, warning := splitAppendix([]byte(in))
+		body, ref, warning := SplitAppendix([]byte(in))
 		if warning != "" || ref == nil {
 			t.Fatalf("%q 应被认为是附录：ref=%+v warning=%q", head, ref, warning)
 		}
@@ -174,7 +174,7 @@ func TestSplitAppendixAcceptsSubtitle(t *testing.T) {
 	}
 	// 没有分隔符的正文标题不算附录。
 	in := "# 规范\n\n## 附录怎么用\n\n正文\n"
-	if _, ref, warning := splitAppendix([]byte(in)); ref != nil || warning != "" {
+	if _, ref, warning := SplitAppendix([]byte(in)); ref != nil || warning != "" {
 		t.Fatalf("「附录怎么用」不是附录：ref=%+v warning=%q", ref, warning)
 	}
 }
@@ -237,7 +237,7 @@ func TestSplitAppendixTerminatorSharesHeadingRule(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			body, ref, warning := splitAppendix([]byte(c.in))
+			body, ref, warning := SplitAppendix([]byte(c.in))
 			if warning != c.want {
 				t.Fatalf("告警不符：得到 %q 期望 %q（ref=%+v）", warning, c.want, ref)
 			}
@@ -263,13 +263,13 @@ func TestSplitAppendixTerminatorSharesHeadingRule(t *testing.T) {
 // 重复的锚点后缀也要剥干净，不能因为多写了一个 `{#b}` 就整段回到注入块。
 func TestSplitAppendixStripsRepeatedAnchors(t *testing.T) {
 	in := "# 规范\n\n正文\n\n## 附录 {#a} {#b}\n\nx\n"
-	if _, ref, warning := splitAppendix([]byte(in)); ref == nil || warning != "" {
+	if _, ref, warning := SplitAppendix([]byte(in)); ref == nil || warning != "" {
 		t.Fatalf("多个 anchor 后缀应照常识别为附录：ref=%+v warning=%q", ref, warning)
 	}
 }
 
 func TestAppendixNoticeShape(t *testing.T) {
-	got := appendixNotice(".specrune/spec/backend/index.md", &SnapshotAppendix{StartLine: 120, EndLine: 260, Bytes: 8123})
+	got := AppendixNotice(".specrune/spec/backend/index.md", &SnapshotAppendix{StartLine: 120, EndLine: 260, Bytes: 8123})
 	want := "[SpecRune: appendix omitted (lines 120-260, 8123 bytes) — read .specrune/spec/backend/index.md:120-260 when needed]"
 	if got != want {
 		t.Fatalf("指针行不符\n得到 %q\n期望 %q", got, want)

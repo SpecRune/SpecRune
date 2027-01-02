@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 	"specrune/internal/specrune/assets"
 )
 
@@ -91,10 +92,10 @@ func TestReviewVerifiedNeedsProofEverywhere(t *testing.T) {
 
 	// 规范是权威。token 取各面独有的短语：泛词（R7、逐字节、Proof:）在同一文件里本就另有出现，
 	// 删掉规则本体也不会红。
-	contract := read(RequirementsDirRel + "/phase2-review.md")
+	contract := read(spec.RequirementsDirRel + "/phase2-review.md")
 	has(".specrune/spec/phase2-review.md", contract, "R7 变异证据", "变异前逐字节一致", "file:line", "Proof:", "不重做变异")
 	forbid(".specrune/spec/phase2-review.md", contract, "(prose)")
-	subagents := read(RequirementsDirRel + "/subagents.md")
+	subagents := read(spec.RequirementsDirRel + "/subagents.md")
 	has(".specrune/spec/subagents.md", subagents, "不重做变异", "Proof:")
 	forbid(".specrune/spec/subagents.md", subagents, "(prose)")
 

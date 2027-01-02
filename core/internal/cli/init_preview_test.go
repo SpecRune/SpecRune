@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -79,7 +80,7 @@ func TestDeriveInitFactsFromGitHubRemote(t *testing.T) {
 	if facts.TrackerSrc != "git-remote:origin" {
 		t.Errorf("追踪来源 = %q，应为 git-remote:origin", facts.TrackerSrc)
 	}
-	if facts.ProjectType != string(specrune.SpecTypeFullstack) || facts.TypeSource != "缺省" {
+	if facts.ProjectType != string(spec.SpecTypeFullstack) || facts.TypeSource != "缺省" {
 		t.Errorf("规范类型 = %q（来源 %q），应为 fullstack / 缺省",
 			facts.ProjectType, facts.TypeSource)
 	}
@@ -137,7 +138,7 @@ func TestDeriveInitFactsHonorsFlags(t *testing.T) {
 	if facts.Developer != "bob" || facts.DeveloperSrc != "旗标" {
 		t.Errorf("开发者 = %q（来源 %q），应为 bob / 旗标", facts.Developer, facts.DeveloperSrc)
 	}
-	if facts.ProjectType != string(specrune.SpecTypeBackend) || facts.TypeSource != "旗标" {
+	if facts.ProjectType != string(spec.SpecTypeBackend) || facts.TypeSource != "旗标" {
 		t.Errorf("规范类型 = %q（来源 %q），应为 backend / 旗标",
 			facts.ProjectType, facts.TypeSource)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 )
 
 // ScaffoldVersion 是本实现写入 `.specrune/.version` 的版本号。
@@ -912,7 +913,7 @@ type InitParams struct {
 	Packages map[string]string
 	// ProjectType 决定规范目录里落哪套模板。空值表示按磁盘线索探测；探测不出结果时按
 	// fullstack 处理。
-	ProjectType SpecProjectType
+	ProjectType spec.SpecProjectType
 	Force       bool
 	// OverwriteDeveloper 只豁免 `.developer` 一个文件的「已存在即跳过」，服务「重设本机
 	// 开发者身份」。其余文件不受影响；默认 false 维持幂等。
@@ -954,7 +955,7 @@ type InitResult struct {
 func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bool,
 	recorder *WriteRecorder, res *InitResult) error {
 	abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
-	if !fileExists(abs) {
+	if !disk.FileExists(abs) {
 		if err := disk.WriteFileAtomic(abs, []byte(template), perm); err != nil {
 			return fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
@@ -1023,7 +1024,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	workflowRoot := filepath.Join(repoRoot, disk.DirWorkflow)
 	_, statErr := os.Stat(workflowRoot)
 	isFirstInit := os.IsNotExist(statErr)
-	hadDeveloperFile := fileExists(filepath.Join(workflowRoot, disk.FileDeveloper))
+	hadDeveloperFile := disk.FileExists(filepath.Join(workflowRoot, disk.FileDeveloper))
 
 	// spec 目录的判据同样取 init 开始前的磁盘状态：铺设发生在本次 init 内部，写完再判就
 	// 永远是「已存在」。用 IsDir 排除同名普通文件的意外占位——那种坏状态让 mkdir 报错，
@@ -1048,7 +1049,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// write 按字面写字节，行终止符恒为 LF（对齐 TS 侧 fs.writeFileSync 的产出）。
 	write := func(rel string, content string, perm os.FileMode) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
-		if fileExists(abs) && !p.Force {
+		if disk.FileExists(abs) && !p.Force {
 			// 内容与本次模板逐字节一致时才认领：内容不同说明用户改过它，认领会把改动刷成
 			// 哈希基线，后续 update 判成「模板升级」静默覆盖。历史条目由 InitializeHashes
 			// 的 Merge 保留，不因不认领而丢失；用户自建文件也不该被认领。
@@ -1072,7 +1073,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	writeHostNLForce := func(rel string, content string, perm os.FileMode, force bool) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
-		existed := fileExists(abs)
+		existed := disk.FileExists(abs)
 		if existed && !force && !p.Force {
 			recorder.Record(rel)
 			res.Skipped = append(res.Skipped, rel)
@@ -1142,7 +1143,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// 层文档按包自己的类型落——单仓库落 `spec/<layer>/`，monorepo 落
 	// `spec/<pkg>/<layer>/`。包的类型必须从该包目录自身探测：monorepo 里前端包与
 	// 后端包并存是常态，用根的类型会给一半的包铺错。
-	projectType := resolveSpecProjectType(repoRoot, p.ProjectType)
+	projectType := spec.ResolveSpecProjectType(repoRoot, p.ProjectType)
 	res.ProjectType = string(projectType)
 
 	// spec 目录是用户领地：init 开始前它已存在就在本次零操作——不补铺缺文件、不覆盖、不认领
@@ -1172,7 +1173,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 
 	if len(packages) == 0 {
 		if !specDirExisted {
-			if err := writeSpecDocs(projectType, "", write, mkdir); err != nil {
+			if err := spec.WriteSpecDocs(projectType, "", write, mkdir); err != nil {
 				return nil, err
 			}
 		}
@@ -1190,15 +1191,15 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 		sortStrings(names)
 		for _, name := range names {
-			dir := SanitizePkgName(name)
+			dir := spec.SanitizePkgName(name)
 			if dir == "" {
 				return nil, fmt.Errorf("包名 %q 去掉 scope 后为空，无法作为目录名", name)
 			}
-			pkgType := resolvePkgSpecProjectType(repoRoot, packages[name])
+			pkgType := spec.ResolvePkgSpecProjectType(repoRoot, packages[name])
 			// 包名校验照跑：空名在任何路径下都该报错。只有铺设本身受
 			// specDirExisted 控制，与单仓分支同一判据。
 			if !specDirExisted {
-				if err := writeSpecDocs(pkgType, dir, write, mkdir); err != nil {
+				if err := spec.WriteSpecDocs(pkgType, dir, write, mkdir); err != nil {
 					return nil, err
 				}
 			}

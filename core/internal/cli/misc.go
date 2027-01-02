@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
+	"specrune/internal/spec"
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
@@ -114,7 +115,7 @@ func (a *App) cmdInit(args []string) error {
 
 	// --type 决定规范目录里铺哪套模板。留空表示按磁盘线索探测——一个 go.mod
 	// 已经把答案写在磁盘上了，让人再回答一遍只会多一个可能答错的地方。
-	projectType, ok := specrune.ParseSpecProjectType(flags.flag("type"))
+	projectType, ok := spec.ParseSpecProjectType(flags.flag("type"))
 	if !ok {
 		return usagef("--type 取值无效 %q（可选 backend / frontend / fullstack / auto）",
 			flags.flag("type"))
@@ -150,7 +151,7 @@ func (a *App) cmdInit(args []string) error {
 		return a.runInit(root, specrune.InitParams{
 			Developer:   facts.Developer,
 			Packages:    facts.Packages,
-			ProjectType: specrune.SpecProjectType(facts.ProjectType),
+			ProjectType: spec.SpecProjectType(facts.ProjectType),
 			Force:       forceFlag,
 			// 屏上的身份可能与 `.developer` 里记的不同：屏上写谁就落谁。
 			OverwriteDeveloper: developerNeedsOverwrite(root, facts.Developer),

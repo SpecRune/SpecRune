@@ -1,4 +1,4 @@
-package specrune
+package spec
 
 import (
 	"fmt"
@@ -44,12 +44,12 @@ type assertion struct {
 }
 
 // collectAssertions 走既有扫描面解析并逐条求值全部断言，返回问题清单与断言总数。
-// 复用 CheckSpecRefs 已有的 specs 列表与 isGateExcluded 排除，不另起遍历口径。
+// 复用 CheckSpecRefs 已有的 specs 列表与 IsGateExcluded 排除，不另起遍历口径。
 func collectAssertions(repoRoot string, specs []SpecFile) ([]RefProblem, int) {
 	problems := []RefProblem{}
 	total := 0
 	for _, sf := range specs {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		asserts, bad := parseAssertFences(sf)
@@ -69,7 +69,7 @@ func collectAssertions(repoRoot string, specs []SpecFile) ([]RefProblem, int) {
 func countAssertions(specs []SpecFile) int {
 	total := 0
 	for _, sf := range specs {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		asserts, _ := parseAssertFences(sf)
@@ -87,7 +87,7 @@ func CountSpecTree(repoRoot string) TreeStats {
 	}
 	var st TreeStats
 	for _, sf := range ListSpecs(repoRoot, cfg, "") {
-		if isGateExcluded(sf.Path) {
+		if IsGateExcluded(sf.Path) {
 			continue
 		}
 		st.Files++
