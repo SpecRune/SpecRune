@@ -13,7 +13,6 @@ import (
 	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/session"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 	"specrune/internal/tracker"
 	"specrune/internal/ui"
@@ -299,7 +298,7 @@ func (a *App) taskCreate(args []string) error {
 		TokenSource string   `json:"token_source,omitempty"`
 		Warnings    []string `json:"warnings"`
 	}
-	res, err := specrune.CreateTask(root, params)
+	res, err := CreateTask(root, params)
 	if err != nil {
 		return err
 	}
@@ -420,7 +419,7 @@ func (a *App) taskStart(args []string) error {
 		Warnings   []string `json:"warnings"`
 	}
 	allowEmpty := flags.boolFlag("allow-empty-context")
-	res, err := specrune.StartTask(root, ref, contextKey, platform, allowEmpty)
+	res, err := StartTask(root, ref, contextKey, platform, allowEmpty)
 	if err != nil {
 		return err
 	}
@@ -622,7 +621,7 @@ func (a *App) taskFinish(args []string) error {
 		Bypassed    []string `json:"bypassed"`
 		Warnings    []string `json:"warnings"`
 	}
-	fres, err := specrune.FinishTask(root, contextKey, flags.boolFlag("force"))
+	fres, err := FinishTask(root, contextKey, flags.boolFlag("force"))
 	if err != nil {
 		return err
 	}
@@ -1335,7 +1334,7 @@ func (a *App) taskArchive(args []string) error {
 		Committed   bool     `json:"committed"`
 		Warnings    []string `json:"warnings"`
 	}
-	ares, err := specrune.ArchiveTask(root, task.ArchiveParams{
+	ares, err := ArchiveTask(root, task.ArchiveParams{
 		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
 	})
 	if err != nil {
@@ -1397,7 +1396,7 @@ func (a *App) taskRename(args []string) error {
 	}
 	dry := flags.boolFlag("dry-run")
 
-	res, rerr := specrune.RenameTask(root, task.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
+	res, rerr := RenameTask(root, task.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
 	if rerr != nil {
 		return rerr
 	}
@@ -1690,7 +1689,7 @@ func (a *App) taskValidate(args []string) error {
 		return err
 	}
 	// 显式任务引用不读取当前会话。
-	problems := specrune.ValidateProject(root, ref, "")
+	problems := ValidateProject(root, ref, "")
 
 	// 退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
@@ -1877,7 +1876,7 @@ func (a *App) taskSetStatus(args []string) error {
 		return err
 	}
 
-	res, err := specrune.SetTaskStatus(root, taskDir, status, note)
+	res, err := SetTaskStatus(root, taskDir, status, note)
 	if err != nil {
 		return err
 	}

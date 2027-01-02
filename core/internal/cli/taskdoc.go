@@ -306,7 +306,7 @@ func (a *App) currentIssueBody(rel *tracker.Reference, p tracker.Platform) (stri
 	return remote.Body, nil
 }
 
-// cachedBodyForTask 返回属于当前关联 issue 的缓存（判定在 specrune.TaskCachedBody，
+// cachedBodyForTask 返回属于当前关联 issue 的缓存（判定在 task.TaskCachedBody，
 // 注入路径与 `task show` 用的是同一份规则）。
 func (a *App) cachedBodyForTask(root string, ti *task.TaskInfo) (*task.CachedBody, bool) {
 	return task.TaskCachedBody(root, ti)

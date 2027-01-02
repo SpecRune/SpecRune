@@ -26,7 +26,7 @@ The parent hands you a task ref, not its conversation. Compile your own context 
 
 ## What to read first
 
-The reading list lives in the `specrune-review` skill; loading it is enforced by `TestSubagentTemplatesLoadRoleSkill` (`core/internal/specrune/agents_consistency_test.go`).
+The reading list lives in the `specrune-review` skill; loading it is enforced by `TestSubagentTemplatesLoadRoleSkill` (`core/internal/cli/agents_consistency_test.go`).
 
 ## What to look for, in order
 

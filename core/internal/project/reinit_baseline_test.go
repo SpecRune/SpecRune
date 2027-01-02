@@ -4,12 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"specrune/internal/install/assets"
-)
-
-import (
 	"specrune/internal/disk"
 	"specrune/internal/install"
+	"specrune/internal/install/assets"
 	"specrune/internal/workflow"
 )
 

@@ -14,7 +14,6 @@ import (
 
 	"specrune/internal/config"
 	"specrune/internal/disk"
-	"specrune/internal/specrune"
 	"specrune/internal/task"
 )
 
@@ -103,7 +102,7 @@ func initTrackerTestProject(t *testing.T) (string, *App) {
 // writeTaskJSON 创建一个任务（slug 为主体，日期前缀由 create 用今天的日期补），
 func writeTaskJSON(t *testing.T, root, slug, status string) (taskDir, ref string) {
 	t.Helper()
-	res, err := specrune.CreateTask(root, task.CreateParams{
+	res, err := CreateTask(root, task.CreateParams{
 		Title:       "测试任务",
 		Description: "测试任务描述",
 		Slug:        slug,
@@ -113,7 +112,7 @@ func writeTaskJSON(t *testing.T, root, slug, status string) (taskDir, ref string
 	}
 	taskDir = res.TaskDir
 	if status != "" {
-		if _, err := specrune.SetTaskStatus(root, taskDir, status, ""); err != nil {
+		if _, err := SetTaskStatus(root, taskDir, status, ""); err != nil {
 			t.Fatalf("SetTaskStatus failed: %v", err)
 		}
 	}
