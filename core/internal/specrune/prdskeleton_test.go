@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // req:task-workflow#prd-skeleton-alignment：任务 prd.md 的章节骨架以 brainstorm skill 的 Artifact rules 为
@@ -34,7 +36,7 @@ func prdH2Headings(text string) []string {
 // TestDefaultPRDContentMatchesSkeleton 钉住骨架：章节集合与顺序；description 落进
 // Goal；且不再夹带旧的写作说明。
 func TestDefaultPRDContentMatchesSkeleton(t *testing.T) {
-	content := DefaultPRDContent("My task", "What changes for the user.")
+	content := disk.DefaultPRDContent("My task", "What changes for the user.")
 	if got := prdH2Headings(content); !slices.Equal(got, prdSkeletonSections) {
 		t.Errorf("prd.md 骨架章节 = %v, want %v", got, prdSkeletonSections)
 	}

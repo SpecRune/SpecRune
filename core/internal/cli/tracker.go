@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/config"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -85,7 +86,7 @@ base_url 一旦偏离默认，自动兜底的凭据只在它与 git remote 同 h
 }
 
 func (a *App) trackerLoadConfig(root string) (*tracker.Config, error) {
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +257,7 @@ func (a *App) trackerInit(args []string) error {
 		if err := cfg.Validate(); err != nil {
 			return err
 		}
-		if err := specrune.SetExternalTracker(root, *cfg); err != nil {
+		if err := config.SetExternalTracker(root, *cfg); err != nil {
 			return err
 		}
 		if !jsonMode {

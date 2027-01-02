@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -14,10 +15,10 @@ func strictDispatchFixture(t *testing.T) (string, *App, string, string) {
 	t.Helper()
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv(specrune.EnvPlatform, "")
+	t.Setenv(disk.EnvPlatform, "")
 	root, app := initProject(t)
-	a := filepath.Join(specrune.TasksDir(root), "10-18-alpha")
-	b := filepath.Join(specrune.TasksDir(root), "10-18-beta")
+	a := filepath.Join(disk.TasksDir(root), "10-18-alpha")
+	b := filepath.Join(disk.TasksDir(root), "10-18-beta")
 	for _, p := range []string{a, b} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
@@ -45,7 +46,7 @@ func TestCodexDispatchRejectsOtherTaskWithoutWrites(t *testing.T) {
 				case "context-key":
 					args = append(args, "--context-key", "codex_parent")
 				case "override":
-					t.Setenv(specrune.EnvContextID, "codex_parent")
+					t.Setenv(disk.EnvContextID, "codex_parent")
 				}
 				if flag != "" {
 					args = append(args, flag)
@@ -87,7 +88,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "symlink":
-				target = filepath.Join(specrune.TasksDir(root), "alias")
+				target = filepath.Join(disk.TasksDir(root), "alias")
 				if err := os.Symlink(a, target); err != nil {
 					t.Skipf("symlink unavailable: %v", err)
 				}
@@ -166,18 +167,18 @@ func TestCodexDispatchInvalidBindingAndIdentity(t *testing.T) {
 			case "other platform":
 				args = append(args, "--codex", "--context-key", "pi_other")
 			case "ambiguous suffix":
-				if err := os.MkdirAll(filepath.Join(specrune.TasksDir(root), "10-19-alpha"), 0o755); err != nil {
+				if err := os.MkdirAll(filepath.Join(disk.TasksDir(root), "10-19-alpha"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				args[3] = "alpha"
 			case "tasks root":
-				args[3] = specrune.TasksDir(root)
+				args[3] = disk.TasksDir(root)
 			case "missing target":
-				args[3] = filepath.Join(specrune.TasksDir(root), "missing")
+				args[3] = filepath.Join(disk.TasksDir(root), "missing")
 			case "outside":
 				args[3] = root
 			case "symlink escape":
-				args[3] = filepath.Join(specrune.TasksDir(root), "escape")
+				args[3] = filepath.Join(disk.TasksDir(root), "escape")
 				if err := os.Symlink(t.TempDir(), args[3]); err != nil {
 					t.Skipf("symlink unavailable: %v", err)
 				}
@@ -202,24 +203,24 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 			want := 0
 			switch kind {
 			case "pi":
-				t.Setenv(specrune.EnvContextID, "pi_parent")
+				t.Setenv(disk.EnvContextID, "pi_parent")
 			case "noncodex conflict":
 				t.Setenv("GEMINI_SESSION_ID", "one")
 				t.Setenv("DSH_SESSION_ID", "two")
 			case "explicit override":
 				t.Setenv("CODEX_THREAD_ID", "parent")
-				t.Setenv(specrune.EnvContextID, "codex_parent")
+				t.Setenv(disk.EnvContextID, "codex_parent")
 				args = append(args, "--context-key", "pi_parent")
 			case "environment override":
 				t.Setenv("CODEX_THREAD_ID", "parent")
-				t.Setenv(specrune.EnvContextID, "pi_parent")
+				t.Setenv(disk.EnvContextID, "pi_parent")
 			case "codex explicit wins":
-				t.Setenv(specrune.EnvContextID, "pi_parent")
+				t.Setenv(disk.EnvContextID, "pi_parent")
 				args = append(args, "--context-key", "codex_parent")
 				want = 1
 			case "codex env wins":
 				t.Setenv("GEMINI_SESSION_ID", "other")
-				t.Setenv(specrune.EnvContextID, "codex_parent")
+				t.Setenv(disk.EnvContextID, "codex_parent")
 				want = 1
 			}
 			before := dispatchFingerprint(t, root)
@@ -231,7 +232,7 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 				t.Fatal("rejected override wrote files")
 			}
 			active := specrune.ResolveActiveTask(root, "codex_parent")
-			resolved, err := specrune.ResolveTaskRef(active.TaskRef, root)
+			resolved, err := disk.ResolveTaskRef(active.TaskRef, root)
 			realA, _ := filepath.EvalSymlinks(a)
 			if err != nil || resolved != realA {
 				t.Fatalf("parent binding changed: %+v %v", active, err)

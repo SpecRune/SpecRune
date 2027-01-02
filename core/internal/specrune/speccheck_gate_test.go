@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -64,7 +66,7 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 	// 单层规格树：`spec/` 既是规格树根，也是行为权威（散文文件就住在它下面）。
 	// req: 检查的对齐目标因此就是 specRoot 本身——这两次 Stat 现在是同一个目录，
 	// 但两次断言各说各的契约（「树在」与「权威落点在」），合并会丢掉后者的语义。
-	specRoot := SpecDir(root, "")
+	specRoot := disk.SpecDir(root, "")
 	if info, err := os.Stat(specRoot); err != nil {
 		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。本测试以包目录相对路径 %s 定位仓库根，"+
 			"这是 CI 闸门的锚点契约：标记缺失说明仓库布局变了，闸门必须失败而非跳过，"+
@@ -212,7 +214,7 @@ func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
 //     含附录超限但正文在限内→绿的子用例
 func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	specRoot := SpecDir(root, "")
+	specRoot := disk.SpecDir(root, "")
 	if info, err := os.Stat(specRoot); err != nil {
 		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。闸门必须失败而非跳过。",
 			specRoot, err)
@@ -220,7 +222,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 		t.Fatalf("仓库根锚点损坏: %s 不是目录。", specRoot)
 	}
 
-	cap := DefaultContextInjectionMaxFileBytes
+	cap := config.DefaultContextInjectionMaxFileBytes
 	offenders, err := specOversizeOffenders(t, specRoot, root, cap)
 	if err != nil {
 		t.Fatalf("规格树遍历失败: %v", err)
@@ -272,18 +274,18 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 	}{
 		{
 			name:    "正文超限",
-			body:    make([]byte, DefaultContextInjectionMaxFileBytes+1),
+			body:    make([]byte, config.DefaultContextInjectionMaxFileBytes+1),
 			wantRed: true,
 		},
 		{
 			name:     "只有附录超限",
 			body:     []byte("# 规格 {#spec}\n\n正文\n"),
-			appendix: make([]byte, DefaultContextInjectionMaxFileBytes+1),
+			appendix: make([]byte, config.DefaultContextInjectionMaxFileBytes+1),
 			wantRed:  false,
 		},
 		{
 			name:    "正文恰好卡线",
-			body:    make([]byte, DefaultContextInjectionMaxFileBytes),
+			body:    make([]byte, config.DefaultContextInjectionMaxFileBytes),
 			wantRed: false,
 		},
 	}
@@ -303,7 +305,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			offenders, err := specOversizeOffenders(t, filepath.Join(root, ".specrune", "spec"), root, DefaultContextInjectionMaxFileBytes)
+			offenders, err := specOversizeOffenders(t, filepath.Join(root, ".specrune", "spec"), root, config.DefaultContextInjectionMaxFileBytes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -331,7 +333,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 //     缺失或损坏 task.json 的任务仍被检查
 func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	offenders, err := activeManifestOversizeOffenders(t, root, DefaultContextInjectionMaxFileBytes)
+	offenders, err := activeManifestOversizeOffenders(t, root, config.DefaultContextInjectionMaxFileBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +360,7 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 // 注入，字节预算对它们没有意义（issue #100）。task.json 缺失/读不出时按活跃
 // 处理——坏元数据不是放行超限清单的理由。
 func activeManifestOversizeOffenders(t *testing.T, root string, cap int) ([]string, error) {
-	tasksDir := filepath.Join(root, DirWorkflow, "tasks")
+	tasksDir := filepath.Join(root, disk.DirWorkflow, "tasks")
 	tasksEntries, err := os.ReadDir(tasksDir)
 	if err != nil {
 		return nil, fmt.Errorf("读 %s 失败: %w", tasksDir, err)
@@ -366,7 +368,7 @@ func activeManifestOversizeOffenders(t *testing.T, root string, cap int) ([]stri
 
 	var offenders []string
 	for _, entry := range tasksEntries {
-		if !entry.IsDir() || entry.Name() == DirArchive {
+		if !entry.IsDir() || entry.Name() == disk.DirArchive {
 			continue
 		}
 		taskDir := filepath.Join(tasksDir, entry.Name())
@@ -420,7 +422,7 @@ func activeManifestOversizeOffenders(t *testing.T, root string, cap int) ([]stri
 // 给定状态写 task.json。
 func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName string, cap int) string {
 	t.Helper()
-	target := filepath.Join(root, DirWorkflow, DirSpec, targetName)
+	target := filepath.Join(root, disk.DirWorkflow, disk.DirSpec, targetName)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +430,7 @@ func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName 
 		t.Fatal(err)
 	}
 
-	taskDir := filepath.Join(root, DirWorkflow, "tasks", taskName)
+	taskDir := filepath.Join(root, disk.DirWorkflow, "tasks", taskName)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -436,12 +438,12 @@ func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName 
 	case "":
 		// 不写 task.json：模拟半创建/坏元数据，闸门按活跃处理
 	case "malformed":
-		if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON), []byte("{"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON), []byte("{"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	default:
 		body := fmt.Sprintf("{\"name\":%q,\"status\":%q}\n", taskName, status)
-		if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -461,7 +463,7 @@ func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName 
 // TestSpecCheckGateActiveManifestsFitBudget_Fixture 验证闸门在清单指向超限文件时确实为红。
 func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 	root := t.TempDir()
-	cap := DefaultContextInjectionMaxFileBytes
+	cap := config.DefaultContextInjectionMaxFileBytes
 	rel := writeOversizedTaskFixture(t, root, "fixture-task", StatusPlanning, "oversized.md", cap)
 
 	offenders, err := activeManifestOversizeOffenders(t, root, cap)
@@ -478,7 +480,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 // task.json 的任务仍按活跃检查，不能借坏元数据静默放行超限条目。
 func TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks(t *testing.T) {
 	root := t.TempDir()
-	cap := DefaultContextInjectionMaxFileBytes
+	cap := config.DefaultContextInjectionMaxFileBytes
 	active := writeOversizedTaskFixture(t, root, "active", StatusInProgress, "active.md", cap)
 	completed := writeOversizedTaskFixture(t, root, "completed", StatusCompleted, "completed.md", cap)
 	canceled := writeOversizedTaskFixture(t, root, "canceled", StatusCanceled, "canceled.md", cap)

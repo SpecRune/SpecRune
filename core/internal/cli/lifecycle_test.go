@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -36,8 +37,8 @@ func createTestTask(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatalf("创建夹具任务失败: %v", err)
 	}
-	path := filepath.Join(res.TaskDir, specrune.FileTaskJSON)
-	data, err := specrune.ReadJSONMap(path)
+	path := filepath.Join(res.TaskDir, disk.FileTaskJSON)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		t.Fatalf("读取夹具 task.json 失败: %v", err)
 	}

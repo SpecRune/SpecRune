@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // 本文件承载「单个任务上的原子操作」
 
 // AppendContextEntry 向某个上下文的 jsonl 清单追加一条条目。去重由调用方负责。
 func AppendContextEntry(taskDir, jsonlName, file, reason string) error {
-	if jsonlName != FileImplementJL && jsonlName != FileCheckJL {
+	if jsonlName != disk.FileImplementJL && jsonlName != disk.FileCheckJL {
 		return fmt.Errorf("未知的上下文清单: %s", jsonlName)
 	}
 	path := filepath.Join(taskDir, jsonlName)
@@ -76,8 +78,8 @@ func LinkSubtask(repoRoot, parentRef, childRef string, link bool) (parent string
 	}
 	parentName, childName := filepath.Base(parentDir), filepath.Base(childDir)
 
-	childJSON := filepath.Join(childDir, FileTaskJSON)
-	childData, err := ReadJSONMap(childJSON)
+	childJSON := filepath.Join(childDir, disk.FileTaskJSON)
+	childData, err := disk.ReadJSONMap(childJSON)
 	if err != nil {
 		return "", "", err
 	}
@@ -98,8 +100,8 @@ func LinkSubtask(repoRoot, parentRef, childRef string, link bool) (parent string
 		return "", "", err
 	}
 
-	parentJSON := filepath.Join(parentDir, FileTaskJSON)
-	parentData, err := ReadJSONMap(parentJSON)
+	parentJSON := filepath.Join(parentDir, disk.FileTaskJSON)
+	parentData, err := disk.ReadJSONMap(parentJSON)
 	if err != nil {
 		return "", "", err
 	}
@@ -134,8 +136,8 @@ func SetTaskField(taskDir, field, value string) error {
 	default:
 		return fmt.Errorf("不允许通过该命令设置字段 %q", field)
 	}
-	path := filepath.Join(taskDir, FileTaskJSON)
-	data, err := ReadJSONMap(path)
+	path := filepath.Join(taskDir, disk.FileTaskJSON)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		return err
 	}
@@ -153,8 +155,8 @@ func SetTaskDecomposeReason(taskDir, reason string) error {
 	if reason == "" {
 		return errors.New("decompose_reason 不能为空：空值等于没有做过拆分判定")
 	}
-	path := filepath.Join(taskDir, FileTaskJSON)
-	data, err := ReadJSONMap(path)
+	path := filepath.Join(taskDir, disk.FileTaskJSON)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		return err
 	}
@@ -167,8 +169,8 @@ func SetTaskMeta(taskDir, key, value string) error {
 	if strings.TrimSpace(key) == "" {
 		return fmt.Errorf("meta 需要一个键")
 	}
-	path := filepath.Join(taskDir, FileTaskJSON)
-	data, err := ReadJSONMap(path)
+	path := filepath.Join(taskDir, disk.FileTaskJSON)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		return err
 	}
@@ -198,8 +200,8 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 		return nil, fmt.Errorf("不允许的状态值 %q（可用：%s）",
 			status, strings.Join(TaskStatusValues(), " / "))
 	}
-	path := filepath.Join(taskDir, FileTaskJSON)
-	data, err := ReadJSONMap(path)
+	path := filepath.Join(taskDir, disk.FileTaskJSON)
+	data, err := disk.ReadJSONMap(path)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +211,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	if IsTerminalStatus(status) {
 		// 首次完成日期不可变（req:task-lifecycle#terminal-state-done-merge）。
 		if completionDateMissing(data) {
-			res.CompletedAt = Today()
+			res.CompletedAt = disk.Today()
 			data["completedAt"] = res.CompletedAt
 		} else {
 			res.CompletedAt = str(data["completedAt"])
@@ -251,7 +253,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 
 // noteLine 生成一条备注行（req:task-set-status-pathway#set-status-contract 的 `- [YYYY-MM-DD] <text>` 形态）。
 func noteLine(note string) string {
-	return fmt.Sprintf("- [%s] %s", Today(), strings.TrimSpace(note))
+	return fmt.Sprintf("- [%s] %s", disk.Today(), strings.TrimSpace(note))
 }
 
 // appendNote 把新行接到已有 notes 之后。已有内容逐字节保留，只在缺结尾换行时补分隔换行。
@@ -377,7 +379,7 @@ func designMissingAlternatives(taskDir, repoRoot string) (bool, error) {
 	if !IsWithinTasksDir(taskDir, repoRoot) {
 		return false, nil
 	}
-	path := filepath.Join(taskDir, FileDesign)
+	path := filepath.Join(taskDir, disk.FileDesign)
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return false, nil
@@ -403,7 +405,7 @@ func designAlternativesGuidance(ref string) string {
 	return "\n" +
 		"  有 design.md 说明这个任务有真实技术决策；只写结论，下一个会读的人\n" +
 		"  只能看到做了什么，看不到为什么不是别的做法。\n" +
-		"  修复:  在 " + ref + "/" + FileDesign + " 加一节，标题逐字写 ## 备选方案\n" +
+		"  修复:  在 " + ref + "/" + disk.FileDesign + " 加一节，标题逐字写 ## 备选方案\n" +
 		"        这一节的正文写清否决了什么、为什么否决；标题不加括号注记\n" +
 		"  校验:  specrune task validate " + ref
 }
@@ -431,7 +433,7 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		return problems
 	}
 
-	taskDir, err := ResolveTaskRef(ref, repoRoot)
+	taskDir, err := disk.ResolveTaskRef(ref, repoRoot)
 	if err != nil {
 		problems = append(problems, fmt.Sprintf("任务引用无法解析: %v", err))
 		return problems
@@ -447,11 +449,11 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 	// 既有契约，改它会波及所有按裸名读 task.json 的调用点。
 	if info, serr := os.Stat(taskDir); serr != nil || !info.IsDir() {
 		problems = append(problems, fmt.Sprintf("找不到任务: %s\n"+
-			"  提示：用任务名（如 'my-task'）或完整路径（如 '%s/%s/01-31-my-task'）", ref, DirWorkflow, DirTasks))
+			"  提示：用任务名（如 'my-task'）或完整路径（如 '%s/%s/01-31-my-task'）", ref, disk.DirWorkflow, disk.DirTasks))
 		return problems
 	}
 
-	for _, name := range []string{FileImplementJL, FileCheckJL} {
+	for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 		path := filepath.Join(taskDir, name)
 		info, serr := os.Stat(path)
 		if serr != nil || info.IsDir() {
@@ -506,7 +508,7 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		}
 		if t.Status == StatusInProgress {
 			empty := true
-			for _, name := range []string{FileImplementJL, FileCheckJL} {
+			for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 				if n, exists := CuratedEntryCount(filepath.Join(taskDir, name)); !exists || n > 0 {
 					empty = false
 					break
@@ -534,7 +536,7 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 	if len(t.DependsOn) == 0 {
 		return nil
 	}
-	active, _ := IterActiveTasks(TasksDir(repoRoot))
+	active, _ := IterActiveTasks(disk.TasksDir(repoRoot))
 	byName := make(map[string]*TaskInfo, len(active))
 	for _, a := range active {
 		byName[a.DirName] = a

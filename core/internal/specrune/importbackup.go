@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // import 备份/恢复（10-02 旧根接管）：接管前全量快照与文件级回拷。
@@ -69,7 +71,7 @@ func CreateFullBackup(cwd string) (string, error) {
 	dirs := append([]string{}, AllManagedDirs()...)
 	dirs = append(dirs, knownHostConfigDirs...)
 	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
-	return createFullBackup(cwd, DirWorkflow, dirs, []string{".gitattributes"})
+	return createFullBackup(cwd, disk.DirWorkflow, dirs, []string{".gitattributes"})
 }
 
 // CreateLegacyFullBackup 为旧根项目建立接管前全量快照。
@@ -82,10 +84,10 @@ func CreateFullBackup(cwd string) (string, error) {
 //   - 采集旧根整树，另加既有 `.specrune`（合并场景）与根 `.gitattributes`
 //     / `.gitignore`（随迁改写过的规则文件需能回滚）。
 func CreateLegacyFullBackup(cwd string) (string, error) {
-	dirs := append([]string{LegacyDirWorkflow}, AllManagedDirs()...)
+	dirs := append([]string{disk.LegacyDirWorkflow}, AllManagedDirs()...)
 	dirs = append(dirs, knownHostConfigDirs...)
 	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
-	return createFullBackup(cwd, LegacyDirWorkflow, dirs, []string{".gitattributes", ".gitignore"})
+	return createFullBackup(cwd, disk.LegacyDirWorkflow, dirs, []string{".gitattributes", ".gitignore"})
 }
 
 // createFullBackup 是两套全量备份的参数化内核：备份目录落在 parentDir
@@ -163,7 +165,7 @@ const backupTimestampLayout = "2006-01-02T15-04-05"
 // ListBackups 列出 .specrune/ 下的 .backup-* 备份目录，新→旧排序；
 // 时间戳解析失败的排在最后（组内目录名字典序，保证稳定）。
 func ListBackups(root string) []BackupEntry {
-	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow))
+	entries, err := os.ReadDir(filepath.Join(root, disk.DirWorkflow))
 	if err != nil {
 		return nil
 	}
@@ -172,7 +174,7 @@ func ListBackups(root string) []BackupEntry {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".backup-") {
 			continue
 		}
-		entry := BackupEntry{Name: e.Name(), Path: filepath.Join(root, DirWorkflow, e.Name())}
+		entry := BackupEntry{Name: e.Name(), Path: filepath.Join(root, disk.DirWorkflow, e.Name())}
 		// 时间戳剥离要兼容两种目录名：import 的 .backup-import-<ts> 与
 		// updater 的 .backup-<ts>（历史上 import 也用过后者的形态）。
 		ts := strings.TrimPrefix(strings.TrimPrefix(e.Name(), ".backup-"), "import-")
@@ -214,8 +216,8 @@ type RestoreResult struct {
 // 空间（storage 契约：整目录可删并自动重建），删它安全且必要——它
 // 是 detect 判「已是自家项目」的依据。
 var restoreScaffoldUndo = []string{
-	DirWorkflow + "/" + DirState,
-	DirWorkflow + "/" + FileDeveloper,
+	disk.DirWorkflow + "/" + disk.DirState,
+	disk.DirWorkflow + "/" + disk.FileDeveloper,
 	".gitattributes",
 }
 
@@ -228,7 +230,7 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 	if backupName != filepath.Base(backupName) || !strings.HasPrefix(backupName, ".backup-") {
 		return nil, errors.New("非法备份目录名: " + backupName)
 	}
-	backupDir := filepath.Join(root, DirWorkflow, backupName)
+	backupDir := filepath.Join(root, disk.DirWorkflow, backupName)
 	if info, err := os.Stat(backupDir); err != nil || !info.IsDir() {
 		return nil, errors.New("备份目录不存在: " + backupName)
 	}
@@ -304,7 +306,7 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 // 旧根目录树。旧根的备份会随搬迁落到 `.specrune/.backup-import-<ts>`，
 // 但内容路径仍是旧根下的相对路径。
 func isLegacyBackup(backupDir string) bool {
-	info, err := os.Stat(filepath.Join(backupDir, LegacyDirWorkflow))
+	info, err := os.Stat(filepath.Join(backupDir, disk.LegacyDirWorkflow))
 	return err == nil && info.IsDir()
 }
 
@@ -312,7 +314,7 @@ func isLegacyBackup(backupDir string) bool {
 // 顶层条目（除 `.backup-*`）。调用方循环里「备份里有 → 不删」的判据会把
 // 迁移前就存在、已被回拷的条目保住。
 func legacyMigratedUndo(root string) []string {
-	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow))
+	entries, err := os.ReadDir(filepath.Join(root, disk.DirWorkflow))
 	if err != nil {
 		return nil
 	}
@@ -322,7 +324,7 @@ func legacyMigratedUndo(root string) []string {
 		if strings.HasPrefix(name, ".backup-") {
 			continue // 备份目录本体：恢复的锚点，绝不删
 		}
-		out = append(out, DirWorkflow+"/"+name)
+		out = append(out, disk.DirWorkflow+"/"+name)
 	}
 	return out
 }

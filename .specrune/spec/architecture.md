@@ -9,7 +9,7 @@
 - `bin/`：构建产物（gitignore 掉）。
 - 运行时数据只有一层：`.specrune/.state/`（自有命名空间，与上游数据隔离，req:architecture#data-contract）；不存在用户级全局状态，故没有运行时目录定位问题（req:architecture#injection-bridge-process-shape）。
 
-验证：go test ./internal/specrune（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
+验证：go test ./internal/archtest ./internal/specrune（`TestOnlyOneGoModule`、`TestDispatchCoversEveryRootCommand`）。
 
 ### 已退役：守护进程形态、通信协议与生命周期（2026-09-27） {#daemon-process-retired} {#daemon-rpc-retired} {#daemon-lifecycle-retired}
 

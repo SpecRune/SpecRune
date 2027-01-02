@@ -64,7 +64,7 @@
 
 ## YAML：自写子集解析器 {#yaml-parser}
 
-配置与 frontmatter 只支持注释、键值标量、缩进嵌套、块/内联序列、引号字符串和布尔整数；不支持的形态必须明确报错而不是静默出错（`update.skip` 标量别名按现有实现记录为已知边界）。不引入第三方 YAML 库。实现见 `core/internal/specrune/yaml.go`。
+配置与 frontmatter 只支持注释、键值标量、缩进嵌套、块/内联序列、引号字符串和布尔整数；不支持的形态必须明确报错而不是静默出错（`update.skip` 标量别名按现有实现记录为已知边界）。不引入第三方 YAML 库。实现见 `core/internal/config/yaml.go`。
 
 验证：go test ./internal/specrune（YAML 子集边界与报错断言）。
 

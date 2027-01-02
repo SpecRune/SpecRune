@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/tracker"
 )
 
 func writeTrackerConfig(t *testing.T, root, section string) string {
 	t.Helper()
-	path := filepath.Join(WorkflowDir(root), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func TestFillExternalTrackerFieldsOnlyFillsGaps(t *testing.T) {
 		"\n"+
 		"max_journal_lines: 2000\n")
 
-	changed, err := FillExternalTrackerFields(root, tracker.Config{
+	changed, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "NEW_TOKEN_ENV",
 	})
 	if err != nil {
@@ -62,7 +64,7 @@ func TestFillExternalTrackerFieldsOnlyFillsGaps(t *testing.T) {
 		t.Errorf("段外内容被改动：\n%s", got)
 	}
 	// 补完必须能通过 tracker.Config 的校验：这是切 online 的唯一目的。
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestExternalTrackerWorkItemTypeRoundTrip(t *testing.T) {
 		"  project: p\n"+
 		"  token_env: T\n"+
 		"  work_item_type:\n")
-	changed, err := FillExternalTrackerFields(root, tracker.Config{
+	changed, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "online", Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", WorkItemType: "User Story",
 	})
 	if err != nil || !changed {
@@ -102,7 +104,7 @@ func TestExternalTrackerWorkItemTypeRoundTrip(t *testing.T) {
 	if !strings.Contains(string(raw), "  work_item_type: 'User Story'\n") {
 		t.Errorf("work_item_type 未写入或未加引号:\n%s", raw)
 	}
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,12 +127,12 @@ func TestFillExternalTrackerFieldsKeepsSectionIndent(t *testing.T) {
 		"    project: r\n"+
 		"    token_env: KEEP\n")
 
-	if _, err := FillExternalTrackerFields(root, tracker.Config{
+	if _, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetTrackerMode(root, "online"); err != nil {
+	if err := config.SetTrackerMode(root, "online"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -142,7 +144,7 @@ func TestFillExternalTrackerFieldsKeepsSectionIndent(t *testing.T) {
 			t.Errorf("缺少 %q：\n%s", want, raw)
 		}
 	}
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatalf("缩进被写坏，config.yaml 读不出来: %v", err)
 	}
@@ -168,7 +170,7 @@ func TestFillExternalTrackerFieldsTreatsQuotedEmptyAsGap(t *testing.T) {
 		"  token_env: KEEP "+"# 保留注释\n"+
 		"  base_url: null\n")
 
-	changed, err := FillExternalTrackerFields(root, tracker.Config{
+	changed, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP",
 		BaseURL: "https://ghe.corp/api/v3",
 	})
@@ -208,7 +210,7 @@ func TestFillExternalTrackerFieldsIgnoresNestedKeys(t *testing.T) {
 		"  extra:\n"+
 		"    token_env: NESTED\n")
 
-	changed, err := FillExternalTrackerFields(root, tracker.Config{
+	changed, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "GITHUB_TOKEN",
 	})
 	if err != nil {
@@ -243,12 +245,12 @@ func TestFillExternalTrackerFieldsKeepsTrailingComment(t *testing.T) {
 		"  project: r\n"+
 		"  token_env: KEEP\n")
 
-	if _, err := FillExternalTrackerFields(root, tracker.Config{
+	if _, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "github", Owner: "o", Project: "r", TokenEnv: "KEEP",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +287,7 @@ func TestFillExternalTrackerFieldsNoopWhenComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := FillExternalTrackerFields(root, tracker.Config{
+	changed, err := config.FillExternalTrackerFields(root, tracker.Config{
 		Mode: "local", Type: "gitlab", Owner: "OTHER", Project: "OTHER", TokenEnv: "OTHER",
 	})
 	if err != nil {

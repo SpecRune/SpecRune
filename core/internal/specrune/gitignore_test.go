@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // gitignore 匹配器是对着**真实 git 行为**写的，每一条断言都对照过
@@ -45,7 +47,7 @@ func TestGitIgnoreMatchFollowsGitSemantics(t *testing.T) {
 		}, "\n"),
 		"sub/deep/.gitignore": "leaf.md\n",
 	})
-	c := newGitIgnoreChecker(root)
+	c := disk.NewGitIgnoreChecker(root)
 
 	cases := []struct {
 		rel       string
@@ -92,10 +94,10 @@ func TestGitIgnoreMatchFollowsGitSemantics(t *testing.T) {
 		{"sub/only-here.md", false, false, "core/ 的规则不该管到 sub/"},
 	}
 	for _, tc := range cases {
-		got := c.match(tc.rel, tc.dirShaped)
-		if got.ignored != tc.want {
+		got := c.Match(tc.rel, tc.dirShaped)
+		if got.Ignored != tc.want {
 			t.Errorf("%s：%q 应 ignored=%v，实际 %v（viaDir=%v，命中 %s:%d %s）",
-				tc.why, tc.rel, tc.want, got.ignored, got.viaDir, got.source, got.line, got.rule)
+				tc.why, tc.rel, tc.want, got.Ignored, got.ViaDir, got.Source, got.Line, got.Rule)
 		}
 	}
 }
@@ -106,8 +108,8 @@ func TestGitIgnoreParentExclusionBeatsNegation(t *testing.T) {
 	root := writeIgnoreFixture(t, map[string]string{
 		".gitignore": "build/\n!build/keep.json\n",
 	})
-	if v := newGitIgnoreChecker(root).match("build/keep.json", false); !v.ignored {
-		t.Errorf("父目录被排除时子文件仍应被忽略，实际 ignored=%v", v.ignored)
+	if v := disk.NewGitIgnoreChecker(root).Match("build/keep.json", false); !v.Ignored {
+		t.Errorf("父目录被排除时子文件仍应被忽略，实际 ignored=%v", v.Ignored)
 	}
 }
 
@@ -117,21 +119,21 @@ func TestGitIgnoreViaDirTracksRuleForm(t *testing.T) {
 	root := writeIgnoreFixture(t, map[string]string{
 		".gitignore": "ns/\nplain\n",
 	})
-	c := newGitIgnoreChecker(root)
-	if v := c.match("ns/x.md", false); !v.ignored || !v.viaDir {
-		t.Errorf("目录型规则圈出的路径：ignored=%v viaDir=%v，应为 true true", v.ignored, v.viaDir)
+	c := disk.NewGitIgnoreChecker(root)
+	if v := c.Match("ns/x.md", false); !v.Ignored || !v.ViaDir {
+		t.Errorf("目录型规则圈出的路径：ignored=%v viaDir=%v，应为 true true", v.Ignored, v.ViaDir)
 	}
-	if v := c.match("plain", false); !v.ignored || v.viaDir {
-		t.Errorf("文件型规则圈出的路径：ignored=%v viaDir=%v，应为 true false", v.ignored, v.viaDir)
+	if v := c.Match("plain", false); !v.Ignored || v.ViaDir {
+		t.Errorf("文件型规则圈出的路径：ignored=%v viaDir=%v，应为 true false", v.Ignored, v.ViaDir)
 	}
 	// 祖先由**文件型**规则命中时不冒充目录型：判据宁可漏豁免，也不得放过
 	// 源文件引用。git 在这种情况下确实也判为忽略，但「被 gitignore 忽略的
 	// 某个具体文件」与「一整片运行时命名空间」是两回事，豁免只给后者。
-	if v := c.match("plain/x.md", false); !v.ignored || v.viaDir {
-		t.Errorf("祖先由文件型规则命中：ignored=%v viaDir=%v，应为 true false", v.ignored, v.viaDir)
+	if v := c.Match("plain/x.md", false); !v.Ignored || v.ViaDir {
+		t.Errorf("祖先由文件型规则命中：ignored=%v viaDir=%v，应为 true false", v.Ignored, v.ViaDir)
 	}
-	if v := c.match("ns/x.md", false); v.source != ".gitignore" || v.line != 1 {
-		t.Errorf("message 的出处应为 .gitignore:1，实际 %s:%d", v.source, v.line)
+	if v := c.Match("ns/x.md", false); v.Source != ".gitignore" || v.Line != 1 {
+		t.Errorf("message 的出处应为 .gitignore:1，实际 %s:%d", v.Source, v.Line)
 	}
 }
 
@@ -139,42 +141,42 @@ func TestGitIgnoreViaDirTracksRuleForm(t *testing.T) {
 // 目录链。不缓存就是同一批文件被反复读。
 func TestGitIgnoreReadsEachFileOnce(t *testing.T) {
 	root := writeIgnoreFixture(t, map[string]string{".gitignore": "ns/\n"})
-	c := newGitIgnoreChecker(root)
+	c := disk.NewGitIgnoreChecker(root)
 	for range 3 {
-		c.match("a/b/ns/x.md", false)
+		c.Match("a/b/ns/x.md", false)
 	}
 	// 走过的目录链是 `a/b/ns` 与 `a/b/ns/x.md` 两圈的并集。某目录自己的
 	// .gitignore 不适用于它自己，所以 `a/b/ns` 那层不会被查——它在祖先循环里
 	// 就已返回。
 	for _, dir := range []string{"", "a", "a/b"} {
-		if !c.loaded[dir] {
+		if !c.Loaded[dir] {
 			t.Errorf("目录 %q 走过却没标记为已加载", dir)
 		}
 	}
 	// 缺失的 .gitignore 同样要记为已尝试，否则每次判定都重新 stat 一遍
-	c.match("no/such/dir/x.md", false)
-	if !c.loaded["no/such/dir"] {
+	c.Match("no/such/dir/x.md", false)
+	if !c.Loaded["no/such/dir"] {
 		t.Error("缺失的 .gitignore 也应记为已尝试")
 	}
-	if len(c.rulesIn("")) != 1 {
-		t.Errorf("根 .gitignore 应只解析出 1 条规则，实际 %d", len(c.rulesIn("")))
+	if len(c.RulesIn("")) != 1 {
+		t.Errorf("根 .gitignore 应只解析出 1 条规则，实际 %d", len(c.RulesIn("")))
 	}
 }
 
 // 仓库根缺失时判定器必须安静退化，而不是崩或乱豁免。
 func TestGitIgnoreMissingRootDegrades(t *testing.T) {
-	c := newGitIgnoreChecker(filepath.Join(t.TempDir(), "nosuchrepo"))
-	if v := c.match("ns/x.md", false); v.ignored {
+	c := disk.NewGitIgnoreChecker(filepath.Join(t.TempDir(), "nosuchrepo"))
+	if v := c.Match("ns/x.md", false); v.Ignored {
 		t.Error("仓库不存在时不该判为已忽略")
 	}
-	if v := c.match("", true); v.ignored {
+	if v := c.Match("", true); v.Ignored {
 		t.Error("空路径不该判为已忽略")
 	}
-	var nilChecker *gitIgnoreChecker
-	if v := nilChecker.match("ns/x.md", false); v.ignored {
+	var nilChecker *disk.GitIgnoreChecker
+	if v := nilChecker.Match("ns/x.md", false); v.Ignored {
 		t.Error("nil 判定器不该判为已忽略")
 	}
-	if r := nilChecker.rulesIn(""); r != nil {
+	if r := nilChecker.RulesIn(""); r != nil {
 		t.Error("nil 判定器不该返回规则")
 	}
 }
@@ -187,7 +189,7 @@ func TestIgnoreLineTrimming(t *testing.T) {
 		{"foo\\ ", "foo\\ "},
 		{"  foo", "  foo"},
 	} {
-		if got := trimIgnoreLine(tc.in); got != tc.want {
+		if got := disk.TrimIgnoreLine(tc.in); got != tc.want {
 			t.Errorf("trimIgnoreLine(%q) = %q，应为 %q", tc.in, got, tc.want)
 		}
 	}
@@ -198,16 +200,16 @@ func TestParseIgnoreRuleRejectsUnbuildable(t *testing.T) {
 	// 注意「`/`」与「`!`」单独成行属于无主体，不进规则表；而孤立的 `\`
 	// 是合法模式（匹配名为 `\` 的文件），不该被当成解析失败。
 	for _, line := range []string{"", "# 注释", "/", "!"} {
-		if _, ok := parseIgnoreRule(line, "", ".gitignore", 1); ok {
+		if _, ok := disk.ParseIgnoreRule(line, "", ".gitignore", 1); ok {
 			t.Errorf("%q 应被拒绝", line)
 		}
 	}
-	r, ok := parseIgnoreRule("!ns/", "", ".gitignore", 7)
-	if !ok || !r.negate || !r.dirOnly {
+	r, ok := disk.ParseIgnoreRule("!ns/", "", ".gitignore", 7)
+	if !ok || !r.Negate || !r.DirOnly {
 		t.Errorf("`!ns/` 应解析为反选目录型规则，实际 %+v", r)
 	}
-	if r.line != 7 {
-		t.Errorf("行号应为 7，实际 %d", r.line)
+	if r.Line != 7 {
+		t.Errorf("行号应为 7，实际 %d", r.Line)
 	}
 }
 
@@ -223,12 +225,12 @@ func TestParseIgnoreRuleAnchoring(t *testing.T) {
 		{"foo/", false},
 		{"**/foo", true},
 	} {
-		r, ok := parseIgnoreRule(tc.line, "", ".gitignore", 1)
+		r, ok := disk.ParseIgnoreRule(tc.line, "", ".gitignore", 1)
 		if !ok {
 			t.Fatalf("%q 解析失败", tc.line)
 		}
-		if r.anchored != tc.want {
-			t.Errorf("%q 的 anchored 应为 %v，实际 %v", tc.line, tc.want, r.anchored)
+		if r.Anchored != tc.want {
+			t.Errorf("%q 的 anchored 应为 %v，实际 %v", tc.line, tc.want, r.Anchored)
 		}
 	}
 }
@@ -238,11 +240,11 @@ func TestGitIgnoreDoesNotEscapeItsDirectory(t *testing.T) {
 	root := writeIgnoreFixture(t, map[string]string{
 		".specrune/.gitignore": "*.tmp\n",
 	})
-	c := newGitIgnoreChecker(root)
-	if v := c.match(".specrune/x.tmp", false); !v.ignored {
+	c := disk.NewGitIgnoreChecker(root)
+	if v := c.Match(".specrune/x.tmp", false); !v.Ignored {
 		t.Error(".specrune/x.tmp 应被 .specrune/.gitignore 忽略")
 	}
-	if v := c.match("docs/x.tmp", false); v.ignored {
+	if v := c.Match("docs/x.tmp", false); v.Ignored {
 		t.Error(".specrune/.gitignore 的规则不该作用到 docs/")
 	}
 }
@@ -253,7 +255,7 @@ func TestGitIgnoreIgnoresDiskState(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "ns"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if v := newGitIgnoreChecker(root).match("ns/x.md", false); !v.ignored {
+	if v := disk.NewGitIgnoreChecker(root).Match("ns/x.md", false); !v.Ignored {
 		t.Error("规则命中与否不应取决于磁盘上有无该目录")
 	}
 }

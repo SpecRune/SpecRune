@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // startWorktreeFixture 在 linked worktree 内建一个带 task.json 的活跃任务。
@@ -20,11 +22,11 @@ import (
 func startWorktreeFixture(t *testing.T, name string) (mainRoot, wtRoot, taskJSON string) {
 	t.Helper()
 	mainRoot, wtRoot = fixtureWorktree(t)
-	taskDir := filepath.Join(TasksDir(wtRoot), name)
+	taskDir := filepath.Join(disk.TasksDir(wtRoot), name)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	taskJSON = filepath.Join(taskDir, FileTaskJSON)
+	taskJSON = filepath.Join(taskDir, disk.FileTaskJSON)
 	writeFile(t, taskJSON, `{"title":"wt","description":"d","status":"planning","branch":null,"worktree_path":null}`)
 	return mainRoot, wtRoot, taskJSON
 }
@@ -42,7 +44,7 @@ func TestStartTaskRecordsWorktreePath(t *testing.T) {
 	if res.Worktree != want {
 		t.Errorf("StartResult.Worktree = %q, want %q", res.Worktree, want)
 	}
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}
@@ -56,7 +58,7 @@ func TestStartTaskRecordsWorktreePath(t *testing.T) {
 func TestStartTaskKeepsExistingWorktreePath(t *testing.T) {
 	_, wtRoot, taskJSON := startWorktreeFixture(t, "10-09-keep")
 	const existing = "C:/already/recorded"
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func TestStartTaskKeepsExistingWorktreePath(t *testing.T) {
 	if res.Worktree != "" {
 		t.Errorf("已有值不应被回报为本次写入，Worktree = %q", res.Worktree)
 	}
-	got, err := ReadJSONMap(taskJSON)
+	got, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +90,11 @@ func TestStartTaskLeavesWorktreePathUnsetInMainCheckout(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	taskDir := filepath.Join(TasksDir(root), "10-09-main")
+	taskDir := filepath.Join(disk.TasksDir(root), "10-09-main")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 	writeFile(t, taskJSON, `{"title":"m","description":"d","status":"planning","worktree_path":null}`)
 
 	res, err := StartTask(root, "10-09-main", "ck-main", "", true)
@@ -102,7 +104,7 @@ func TestStartTaskLeavesWorktreePathUnsetInMainCheckout(t *testing.T) {
 	if res.Worktree != "" {
 		t.Errorf("主检出不应记录 worktree，Worktree = %q", res.Worktree)
 	}
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +168,7 @@ func TestStartTaskWriteFailureKeepsWorktreePathAndWarns(t *testing.T) {
 	if err := os.Chmod(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		t.Fatal(err)
 	}

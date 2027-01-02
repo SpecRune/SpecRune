@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // TestProjectDisabledMarkerDoesNotBlockExplicitCommands 锁住项目级禁用的边界：
@@ -14,11 +15,11 @@ import (
 // 用户主动调用的显式命令，不能被这个标记拦住。
 func TestProjectDisabledMarkerDoesNotBlockExplicitCommands(t *testing.T) {
 	root, app := initProject(t)
-	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	marker := filepath.Join(root, disk.FileProjectDisabled)
 	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !specrune.ProjectDisabled(root) {
+	if !config.ProjectDisabled(root) {
 		t.Fatal("前置：标记存在时判据必须为禁用")
 	}
 

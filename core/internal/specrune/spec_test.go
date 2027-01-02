@@ -3,6 +3,8 @@ package specrune
 import (
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 // spec_test.go 锁住 LoadSpecFile 的路径推导（req:core/disk-format#spec-frontmatter）。
@@ -67,7 +69,7 @@ func TestLoadSpecFileLayerReachableThroughListSpecs(t *testing.T) {
 	writeFileT(t, root, ".specrune/spec/backend/a.md", "# A\n")
 	writeFileT(t, root, ".specrune/spec/backend/index.md", "# Backend\n")
 
-	specs := ListSpecs(root, &Config{}, "")
+	specs := ListSpecs(root, &config.Config{}, "")
 	var found bool
 	for _, sf := range specs {
 		if filepath.ToSlash(sf.Path) == ".specrune/spec/backend/a.md" {

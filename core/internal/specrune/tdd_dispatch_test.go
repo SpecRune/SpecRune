@@ -9,6 +9,8 @@ package specrune
 import (
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 func TestTDDDispatchRoutingMatrix(t *testing.T) {
@@ -18,7 +20,7 @@ func TestTDDDispatchRoutingMatrix(t *testing.T) {
 	cases := []struct {
 		name    string
 		status  string
-		cfg     *Config
+		cfg     *config.Config
 		wantKey string
 		want    string
 		absent  string

@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // specFileSnap 记录一个 spec 文件的对照样本：mtime 与内容是「零写入」的
@@ -69,7 +72,7 @@ func assertSpecUntouched(t *testing.T, before, after map[string]specFileSnap) {
 // 跳过时不得往 `.template-hashes.json` 的所有权边界里塞条目。
 func assertNoSpecTracked(t *testing.T, res *InitResult) {
 	t.Helper()
-	specPrefix := DirWorkflow + "/" + DirSpec
+	specPrefix := disk.DirWorkflow + "/" + disk.DirSpec
 	for path := range res.Recorder.Tracked() {
 		if strings.HasPrefix(path, specPrefix) {
 			t.Errorf("Recorder 认领了 spec 路径: %s", path)
@@ -87,7 +90,7 @@ func TestInitSkipsExistingSpecDir(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
+	specRoot := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	before := snapshotSpecFiles(t, specRoot)
 	beforeManifest := LoadHashes(root)
 
@@ -131,7 +134,7 @@ func TestInitSkipsExistingSpecDirMonorepo(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice", Packages: pkgs}); err != nil {
 		t.Fatal(err)
 	}
-	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
+	specRoot := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	before := snapshotSpecFiles(t, specRoot)
 
 	res, err := InitProject(root, InitParams{Developer: "alice", Packages: pkgs})
@@ -149,7 +152,7 @@ func TestInitRecreatesMissingSpecDir(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
+	specRoot := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	if err := os.RemoveAll(specRoot); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +190,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	devFile := filepath.Join(root, DirWorkflow, FileDeveloper)
+	devFile := filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)
 	raw, err := os.ReadFile(devFile)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +203,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	}
 	found := false
 	for _, s := range res.Skipped {
-		if strings.HasSuffix(s, FileDeveloper) {
+		if strings.HasSuffix(s, disk.FileDeveloper) {
 			found = true
 		}
 	}
@@ -222,7 +225,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	}
 	found = false
 	for _, u := range res.Updated {
-		if strings.HasSuffix(u, FileDeveloper) {
+		if strings.HasSuffix(u, disk.FileDeveloper) {
 			found = true
 		}
 	}
@@ -232,7 +235,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 
 	// req:sessions-memory#record-init-migration：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
 	// 记录目录在首次写入时 MkdirAll，workspace 仅作旧仓库历史、由 import 迁移（req:sessions-memory#journal-to-session-conversion）。
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace)); !os.IsNotExist(err) {
 		t.Errorf("fresh init 不该建 workspace 目录（err=%v）", err)
 	}
 	if _, err := os.Stat(SessionRecordsDir(root)); !os.IsNotExist(err) {
@@ -254,10 +257,10 @@ func TestInitFallsBackToConfigPackages(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirSpec, "api", "backend", "index.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirSpec, "api", "backend", "index.md")); err != nil {
 		t.Errorf("config 声明的包规范目录应被保留: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirSpec, "backend")); err == nil {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.DirSpec, "backend")); err == nil {
 		t.Error("重 init 不该在仓库根铺出 spec/backend（单仓目录）")
 	}
 }
@@ -270,17 +273,17 @@ func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	disk := strings.Replace(string(raw), "max_journal_lines: 2000\n", "", 1)
-	disk += "\nexternal_tracker:\n  mode: online\n  type: github\n  owner: acme\n  project: widget\n  token_env: GH_TOKEN\n\nsession_auto_commit: false\n"
-	writeFile(t, cfgPath, disk)
+	onDisk := strings.Replace(string(raw), "max_journal_lines: 2000\n", "", 1)
+	onDisk += "\nexternal_tracker:\n  mode: online\n  type: github\n  owner: acme\n  project: widget\n  token_env: GH_TOKEN\n\nsession_auto_commit: false\n"
+	writeFile(t, cfgPath, onDisk)
 
 	// 同一批 --force 里模板产物仍然整份覆盖：只有 config.yaml 特殊。
-	wfPath := filepath.Join(root, DirWorkflow, FileWorkflowMD)
+	wfPath := filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)
 	writeFile(t, wfPath, "user edited workflow\n")
 
 	res, err := InitProject(root, InitParams{Developer: "alice", Force: true})
@@ -292,7 +295,7 @@ func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(after), disk) {
+	if !strings.HasPrefix(string(after), onDisk) {
 		t.Errorf("config.yaml 的磁盘内容必须逐字保留:\n%s", after)
 	}
 	for _, want := range []string{"external_tracker:", "session_auto_commit: false", "max_journal_lines: 2000"} {
@@ -301,7 +304,7 @@ func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
 		}
 	}
 
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,17 +316,17 @@ func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
 		t.Error("session_auto_commit: false 必须被保留")
 	}
 
-	if _, ok := res.Recorder.Tracked()[DirWorkflow+"/"+FileConfig]; !ok {
+	if _, ok := res.Recorder.Tracked()[disk.DirWorkflow+"/"+disk.FileConfig]; !ok {
 		t.Errorf("合并后必须认领 config.yaml，实际 %v", res.Recorder.Tracked())
 	}
 	// 基线必须是落盘后的内容，不能留着模板的哈希：留着的话紧接着一次
 	// `update` 就会把用户改过的值当成「模板升级」的候选。
-	if got := LoadHashes(root)[DirWorkflow+"/"+FileConfig]; got != ComputeHash(string(after)) {
+	if got := LoadHashes(root)[disk.DirWorkflow+"/"+disk.FileConfig]; got != ComputeHash(string(after)) {
 		t.Errorf("哈希基线应等于落盘内容，got %q want %q", got, ComputeHash(string(after)))
 	}
 	updated := false
 	for _, u := range res.Updated {
-		if u == DirWorkflow+"/"+FileConfig {
+		if u == disk.DirWorkflow+"/"+disk.FileConfig {
 			updated = true
 		}
 	}
@@ -348,7 +351,7 @@ func TestInitForceLeavesCompleteConfigAlone(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 	before, err := os.Stat(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -379,7 +382,7 @@ func TestInitForceLeavesCompleteConfigAlone(t *testing.T) {
 	}
 	noted := false
 	for _, n := range res.Notes {
-		if strings.Contains(n, FileConfig) {
+		if strings.Contains(n, disk.FileConfig) {
 			noted = true
 		}
 	}
@@ -387,11 +390,11 @@ func TestInitForceLeavesCompleteConfigAlone(t *testing.T) {
 		t.Errorf("无变化也要在 Notes 里说明（--force 会让人以为文件被覆写了），实际 %v", res.Notes)
 	}
 	for _, u := range res.Updated {
-		if u == DirWorkflow+"/"+FileConfig {
+		if u == disk.DirWorkflow+"/"+disk.FileConfig {
 			t.Errorf("未改动的文件不应出现在 Updated，实际 %v", res.Updated)
 		}
 	}
-	if _, ok := res.Recorder.Tracked()[DirWorkflow+"/"+FileConfig]; !ok {
+	if _, ok := res.Recorder.Tracked()[disk.DirWorkflow+"/"+disk.FileConfig]; !ok {
 		t.Errorf("必须认领 config.yaml 的哈希基线，实际 %v", res.Recorder.Tracked())
 	}
 }
@@ -403,7 +406,7 @@ func TestInitForceKeepsInvalidConfigUntouched(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 	bad := "session_commit_message: \"x\"\ngarbage line without colon\n"
 	writeFile(t, cfgPath, bad)
 
@@ -411,7 +414,7 @@ func TestInitForceKeepsInvalidConfigUntouched(t *testing.T) {
 	if err == nil {
 		t.Fatal("坏 config.yaml 上 init --force 必须报错")
 	}
-	if !strings.Contains(err.Error(), FileConfig) {
+	if !strings.Contains(err.Error(), disk.FileConfig) {
 		t.Fatalf("错误应指向 config.yaml，实际: %v", err)
 	}
 	after, rerr := os.ReadFile(cfgPath)

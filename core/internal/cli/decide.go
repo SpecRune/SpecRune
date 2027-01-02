@@ -12,8 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"specrune/internal/config"
 	"specrune/internal/decisions"
-	"specrune/internal/specrune"
 )
 
 const (
@@ -273,8 +273,8 @@ func (a *App) cmdDecideAcceptanceVerifiability(args []string) error {
 func newDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultDecisionsModel,
-		Threshold:     specrune.DefaultDecisionsRequestRouteThreshold,
+		Model:         config.DefaultDecisionsModel,
+		Threshold:     config.DefaultDecisionsRequestRouteThreshold,
 		Pack:          decisions.RequestRoutePack,
 	}
 }
@@ -282,8 +282,8 @@ func newDecideOutput() decideOutput {
 func newSpecConflictDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultDecisionsModel,
-		Threshold:     specrune.DefaultDecisionsSpecConflictThreshold,
+		Model:         config.DefaultDecisionsModel,
+		Threshold:     config.DefaultDecisionsSpecConflictThreshold,
 		Pack:          decisions.SpecConflictPack,
 	}
 }
@@ -291,8 +291,8 @@ func newSpecConflictDecideOutput() decideOutput {
 func newDecideReviewRiskOutput() decideReviewRiskOutput {
 	return decideReviewRiskOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultDecisionsModel,
-		Threshold:     specrune.DefaultDecisionsReviewRiskThreshold,
+		Model:         config.DefaultDecisionsModel,
+		Threshold:     config.DefaultDecisionsReviewRiskThreshold,
 		Pack:          decisions.ReviewRiskPack,
 	}
 }
@@ -300,8 +300,8 @@ func newDecideReviewRiskOutput() decideReviewRiskOutput {
 func newReviewFindingDecideOutput() decideReviewRiskOutput {
 	return decideReviewRiskOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultDecisionsModel,
-		Threshold:     specrune.DefaultDecisionsReviewFindingThreshold,
+		Model:         config.DefaultDecisionsModel,
+		Threshold:     config.DefaultDecisionsReviewFindingThreshold,
 		Pack:          decisions.ReviewFindingPack,
 	}
 }
@@ -309,8 +309,8 @@ func newReviewFindingDecideOutput() decideReviewRiskOutput {
 func newAcceptanceVerifiabilityDecideOutput() decideOutput {
 	return decideOutput{
 		SchemaVersion: 1,
-		Model:         specrune.DefaultDecisionsModel,
-		Threshold:     specrune.DefaultDecisionsAcceptanceVerifiabilityThreshold,
+		Model:         config.DefaultDecisionsModel,
+		Threshold:     config.DefaultDecisionsAcceptanceVerifiabilityThreshold,
 		Pack:          decisions.AcceptanceVerifiabilityPack,
 	}
 }
@@ -358,15 +358,15 @@ func (a *App) decideNow() time.Time {
 // decideSettings 读取用户级语义判断配置。读不出来时向 stderr 写恰好一行诊断——只有
 // 键路径或行号加问题，不含任何配置值——并返回 false，调用方按 fallback/invalid_config
 // 失效关闭：stdout 契约与退出码不变，--json 的机器输出里不混入诊断。
-func (a *App) decideSettings() (specrune.DecisionsSettings, bool) {
-	cfg, err := specrune.LoadUserConfig()
-	var settings specrune.DecisionsSettings
+func (a *App) decideSettings() (config.DecisionsSettings, bool) {
+	cfg, err := config.LoadUserConfig()
+	var settings config.DecisionsSettings
 	if err == nil {
 		settings, err = cfg.DecisionsSettings()
 	}
 	if err != nil {
-		a.uiErr().Warn("! 语义判断配置无效，本次按 fallback/invalid_config 处理：%s", specrune.DecisionsConfigDiagnosis(err))
-		return specrune.DecisionsSettings{}, false
+		a.uiErr().Warn("! 语义判断配置无效，本次按 fallback/invalid_config 处理：%s", config.DecisionsConfigDiagnosis(err))
+		return config.DecisionsSettings{}, false
 	}
 	return settings, true
 }

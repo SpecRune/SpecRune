@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -162,7 +163,7 @@ func TestUninstallPlanDoesNotClaimUserFileAsOurs(t *testing.T) {
 		t.Errorf("卸载计划必须说清 .specrune/ 里不是本工具生成的文件也会被删:\n%s", got)
 	}
 	// `.specrune/` 侧剪枝条目的后果必须被单独限定，否则「原地保留」那句对它是假的。
-	if !strings.Contains(got, "但它们仍会随整个 "+specrune.DirWorkflow+"/ 被整树删除") {
+	if !strings.Contains(got, "但它们仍会随整个 "+disk.DirWorkflow+"/ 被整树删除") {
 		t.Errorf("剪掉 .specrune/ 条目必须说清文件照样会被整树删除:\n%s", got)
 	}
 }
@@ -181,7 +182,7 @@ func TestAblatePlanSaysMovedNotDeleted(t *testing.T) {
 	}
 	got := out.String()
 
-	if !strings.Contains(got, "但它们仍会随整棵 "+specrune.DirWorkflow+"/ 被搬进恢复事务") {
+	if !strings.Contains(got, "但它们仍会随整棵 "+disk.DirWorkflow+"/ 被搬进恢复事务") {
 		t.Errorf("ablate 侧剪掉的 .specrune/ 条目必须说清是「搬进恢复事务」而非删除:\n%s", got)
 	}
 	if !strings.Contains(got, "它们会被搬走而不是删掉") {

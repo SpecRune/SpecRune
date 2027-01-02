@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -41,7 +42,7 @@ func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (
 			res.Skipped = append(res.Skipped, rel)
 			continue
 		}
-		if err := WriteFileAtomic(abs, []byte(s.Content), 0o644); err != nil {
+		if err := disk.WriteFileAtomic(abs, []byte(s.Content), 0o644); err != nil {
 			return nil, fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
 		recorder.Record(rel)

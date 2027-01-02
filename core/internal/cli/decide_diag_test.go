@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
 	"specrune/internal/decisions"
-	"specrune/internal/specrune"
 )
 
 // decideEntries 是五个入口各自的合法输入；spec-conflict 的两侧都走文件（stdin 只能给一侧）。
@@ -96,7 +96,7 @@ latency_ms: `+decideLatencyToken+"\naudit_id: \n"+`audited: false
 
 // TestDecideFallbackGoldenMatchesDefaults：golden 里写死的模型、阈值与 pack 就是配置默认值。
 func TestDecideFallbackGoldenMatchesDefaults(t *testing.T) {
-	threshold := formatDecideNumber(specrune.DefaultDecisionsRequestRouteThreshold)
+	threshold := formatDecideNumber(config.DefaultDecisionsRequestRouteThreshold)
 	for _, entry := range decideEntries {
 		for _, mode := range []string{"json", "text"} {
 			golden := decideFallbackGolden(entry.name, mode)
@@ -104,7 +104,7 @@ func TestDecideFallbackGoldenMatchesDefaults(t *testing.T) {
 			if mode == "json" {
 				wantThreshold = `"threshold": ` + threshold + ","
 			}
-			for _, want := range []string{specrune.DefaultDecisionsModel, entry.name + "@1", wantThreshold} {
+			for _, want := range []string{config.DefaultDecisionsModel, entry.name + "@1", wantThreshold} {
 				if !strings.Contains(golden, want) {
 					t.Fatalf("golden for %s/%s lost %q:\n%s", entry.name, mode, want, golden)
 				}

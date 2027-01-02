@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
 )
@@ -59,7 +60,7 @@ func (a *App) cmdHookServe(args []string) error {
 			// （req:upgrade-contract#auto-update-contract）。
 			maybeTriggerAutoUpdate(hookSessionRepoRoot(req.Params), a.Version)
 		}
-		resp := hookResponse{ID: req.ID, Protocol: specrune.ProtocolVersion}
+		resp := hookResponse{ID: req.ID, Protocol: disk.ProtocolVersion}
 		var stages hookStageDurations
 		derr := a.serveHookRequest(&req, &resp, func(method string, params json.RawMessage, out *hookResponse) error {
 			// 只有回执必须拒绝重复或大小写冲突的外层字段。旧方法保留宽松解码。

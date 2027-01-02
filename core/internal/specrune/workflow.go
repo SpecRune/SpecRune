@@ -11,6 +11,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // 本文件解析 `.specrune/workflow.md` 并把实时任务状态映射成逐轮面包屑。
@@ -97,7 +100,7 @@ type Workflow struct {
 
 // LoadWorkflow 读取 workflow.md。
 func LoadWorkflow(repoRoot string) (*Workflow, error) {
-	path := filepath.Join(WorkflowDir(repoRoot), FileWorkflowMD)
+	path := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileWorkflowMD)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -321,7 +324,7 @@ var platformMarkerLabels = map[string]string{
 // 形态按当前 status 对应的阶段判定：planning 看 research，in_progress 只有
 // implement 与 check 都内联才算 inline。混合阶段保留基础标签，因为块正文
 // 本身已经说明了哪一步内联。
-func ResolveEffectivePlatform(platform, status string, cfg *Config) string {
+func ResolveEffectivePlatform(platform, status string, cfg *config.Config) string {
 	key := strings.ToLower(strings.TrimSpace(platform))
 	if key == "" {
 		return ""
@@ -343,7 +346,7 @@ func ResolveEffectivePlatform(platform, status string, cfg *Config) string {
 }
 
 // phaseInlineForStatus 报告该状态对应的阶段是否整体内联。
-func phaseInlineForStatus(status string, cfg *Config) bool {
+func phaseInlineForStatus(status string, cfg *config.Config) bool {
 	switch status {
 	case StatusPlanning:
 		return cfg.DispatchPhase("research") == "inline"
@@ -430,7 +433,7 @@ func DeriveWorkflowStatusForRole(active ActiveTask, role string) string {
 // `<status>-implement-inline` / `<status>-check-inline`。completed / canceled
 // 不涉及派发，保持原块。分叉后的块缺失时调用方会退回 `<status>`，所以旧
 // workflow.md 不会拿到空面包屑。
-func ResolveBreadcrumbKey(status string, cfg *Config) string {
+func ResolveBreadcrumbKey(status string, cfg *config.Config) string {
 	switch status {
 	case StatusPlanning:
 		if cfg.DispatchPhase("research") == "inline" {
@@ -492,7 +495,7 @@ type BreadcrumbInput struct {
 //
 // 刻意不加哨兵注释：`<!-- specrune-hook-injected -->` 是子代理上下文注入的约定
 // （req:subagent-dispatch#subagent-dispatch），面包屑另加一份会让两处的存在性判定互相干扰。
-func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) {
+func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *config.Config) (string, bool) {
 	if w == nil {
 		return "", false
 	}

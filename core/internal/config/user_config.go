@@ -1,10 +1,12 @@
-package specrune
+package config
 
 import (
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"specrune/internal/disk"
 )
 
 // UserConfig 是用户级配置（os.UserConfigDir()/specrune/config.yaml）的解析结果，
@@ -34,7 +36,7 @@ func UserConfigPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("定位用户配置目录失败: %w", err)
 	}
-	return filepath.Join(dir, "specrune", FileConfig), nil
+	return filepath.Join(dir, "specrune", disk.FileConfig), nil
 }
 
 // legacyUserConfigPath 是旧版放在家目录里的配置路径，只用于兼容读取。
@@ -43,7 +45,7 @@ func legacyUserConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".specrune", FileConfig), nil
+	return filepath.Join(home, ".specrune", disk.FileConfig), nil
 }
 
 // LoadUserConfig 读取并解析用户级配置；新位置不存在时回退到旧版

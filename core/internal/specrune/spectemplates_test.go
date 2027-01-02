@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 这些测试锁定的是「init 铺出来的规范目录」与其**文件集合**契约。
@@ -51,7 +53,7 @@ func dedupeSorted(in []string) []string {
 // 相对 spec 根。
 func listSpecFiles(t *testing.T, root string) []string {
 	t.Helper()
-	base := filepath.Join(root, DirWorkflow, DirSpec)
+	base := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	var out []string
 	err := filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -185,12 +187,12 @@ func TestSpecIndexLinksResolve(t *testing.T) {
 	linkRe := regexp.MustCompile(`\]\(\./([^)]+)\)`)
 	for _, layer := range SpecLayersForType(SpecTypeFullstack) {
 		rel := layer + "/index.md"
-		p := filepath.Join(root, DirWorkflow, DirSpec, filepath.FromSlash(rel))
+		p := filepath.Join(root, disk.DirWorkflow, disk.DirSpec, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatalf("读取 %s 失败: %v", rel, err)
 		}
-		if anchor, cands := indexAppendAnchor(filepath.ToSlash(filepath.Join(DirWorkflow, DirSpec, rel)), string(raw)); anchor == 0 || len(cands) != 1 {
+		if anchor, cands := indexAppendAnchor(filepath.ToSlash(filepath.Join(disk.DirWorkflow, disk.DirSpec, rel)), string(raw)); anchor == 0 || len(cands) != 1 {
 			t.Errorf("%s 没有唯一的文件表落点（anchor=%d, 候选=%d）：specs --fix 无法自动收录", rel, anchor, len(cands))
 		}
 		links := linkRe.FindAllStringSubmatch(string(raw), -1)
@@ -212,7 +214,7 @@ func TestSpecDocsAreLF(t *testing.T) {
 		"go.mod":       "module demo\n",
 		"package.json": `{"dependencies":{"react":"^19.0.0"}}`,
 	}, InitParams{})
-	base := filepath.Join(root, DirWorkflow, DirSpec)
+	base := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	err := filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return err
@@ -264,7 +266,7 @@ func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(root, DirWorkflow, DirSpec, "backend", "index.md")
+	target := filepath.Join(root, disk.DirWorkflow, disk.DirSpec, "backend", "index.md")
 	mine := "# my own index\n\nhand written\n"
 	if err := os.WriteFile(target, []byte(mine), 0o644); err != nil {
 		t.Fatal(err)
@@ -284,7 +286,7 @@ func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 	if len(res.Updated) != 0 {
 		t.Errorf("非 Force 运行时不该有覆写: %v", res.Updated)
 	}
-	specPrefix := DirWorkflow + "/" + DirSpec
+	specPrefix := disk.DirWorkflow + "/" + disk.DirSpec
 	for _, entry := range append(append([]string{}, res.Skipped...), res.Created...) {
 		if strings.HasPrefix(filepath.ToSlash(entry), specPrefix) {
 			t.Errorf("spec 目录已存在时不应出现 spec 条目: %q", entry)
@@ -332,7 +334,7 @@ func TestMonorepoPerPackageSpecType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
+	specRoot := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 	has := func(rel string) bool {
 		_, err := os.Stat(filepath.Join(specRoot, filepath.FromSlash(rel)))
 		return err == nil
@@ -416,7 +418,7 @@ func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 
 	// 用户自己的取值必须活下来。
 	before, err := os.ReadFile(cfgPath)
@@ -493,7 +495,7 @@ func TestSpecTemplatesCarryGuards(t *testing.T) {
 		t.Run(string(typ), func(t *testing.T) {
 			_, root := initInto(t, nil, InitParams{ProjectType: typ})
 			anchors, asserts, reqs := 0, 0, 0
-			base := filepath.Join(root, DirWorkflow, DirSpec)
+			base := filepath.Join(root, disk.DirWorkflow, disk.DirSpec)
 			err := filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
 				if err != nil || info.IsDir() {
 					return err

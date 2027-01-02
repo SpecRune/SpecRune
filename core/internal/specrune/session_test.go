@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 本文件锁定会话写侧的既有契约：行切分语义、提交 OID 解析、自动提交的
@@ -74,28 +76,28 @@ func TestParseCommitTokens(t *testing.T) {
 func TestSafePathsScope(t *testing.T) {
 	root := t.TempDir()
 	for _, d := range []string{
-		DirWorkflow + "/workspace/alice",
-		DirWorkflow + "/sessions",
-		DirWorkflow + "/tasks/01-01-mine",
-		DirWorkflow + "/tasks/02-02-other",
-		DirWorkflow + "/tasks/archive/2026-09/shipped",
+		disk.DirWorkflow + "/workspace/alice",
+		disk.DirWorkflow + "/sessions",
+		disk.DirWorkflow + "/tasks/01-01-mine",
+		disk.DirWorkflow + "/tasks/02-02-other",
+		disk.DirWorkflow + "/tasks/archive/2026-09/shipped",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, f := range []string{
-		DirWorkflow + "/.developer",
-		DirWorkflow + "/workspace/alice/index.md",
-		DirWorkflow + "/workspace/alice/journal-1.md",
-		DirWorkflow + "/sessions/20261008T073045-a1b2.md",
+		disk.DirWorkflow + "/.developer",
+		disk.DirWorkflow + "/workspace/alice/index.md",
+		disk.DirWorkflow + "/workspace/alice/journal-1.md",
+		disk.DirWorkflow + "/sessions/20261008T073045-a1b2.md",
 	} {
 		full := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		body := "x"
-		if strings.HasSuffix(f, FileDeveloper) {
+		if strings.HasSuffix(f, disk.FileDeveloper) {
 			body = "name=alice\ninitialized_at=2026-09-24T00:00:00\n"
 		}
 		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
@@ -103,7 +105,7 @@ func TestSafePathsScope(t *testing.T) {
 		}
 	}
 
-	record := DirWorkflow + "/sessions/20261008T073045-a1b2.md"
+	record := disk.DirWorkflow + "/sessions/20261008T073045-a1b2.md"
 	narrow := SafePathsToAdd(root, "01-01-mine", record)
 	joined := strings.Join(narrow, " ")
 	if !strings.Contains(joined, record) {

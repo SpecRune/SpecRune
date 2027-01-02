@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 	"specrune/internal/tracker"
 )
 
@@ -180,13 +180,13 @@ func remoteTrackerConfig(typ, owner, project, baseURL string) (tracker.Config, b
 // 用户只能靠这行知道坐标是哪儿来的。任何一步失败都只是「没探测到」——非 git
 // 目录、没有 remote、认不出的 host 走同一条退化路径，不新增错误。
 func probeTrackerRemote(root string) (cfg tracker.Config, source string, ok bool) {
-	name, err := specrune.DefaultRemoteName(root)
+	name, err := disk.DefaultRemoteName(root)
 	if err != nil {
 		return tracker.Config{}, "", false
 	}
 	// 读 .git/config 里的原值，不读 `git remote get-url`：后者会应用
 	// `url.<base>.insteadOf`，公司镜像/网关会把坐标改成本机地址。
-	raw, err := specrune.GitRemoteURL(root, name)
+	raw, err := disk.GitRemoteURL(root, name)
 	if err != nil {
 		return tracker.Config{}, "", false
 	}
@@ -203,15 +203,15 @@ func probeTrackerRemote(root string) (cfg tracker.Config, source string, ok bool
 // 「本机凭据该发给谁」都搅混了。探测与宿主闸现在都读原值，这句提示是给用户的
 // 解释：报错里的主机名可能是哪个、为什么不再报错。无改写时返回 ""。
 func trackerRemoteRewriteNote(root string) string {
-	name, err := specrune.DefaultRemoteName(root)
+	name, err := disk.DefaultRemoteName(root)
 	if err != nil {
 		return ""
 	}
-	canonical, err := specrune.GitRemoteURL(root, name)
+	canonical, err := disk.GitRemoteURL(root, name)
 	if err != nil {
 		return ""
 	}
-	rewritten, err := specrune.RewrittenGitRemoteURL(root, name)
+	rewritten, err := disk.RewrittenGitRemoteURL(root, name)
 	if err != nil || rewritten == "" || rewritten == canonical {
 		return ""
 	}

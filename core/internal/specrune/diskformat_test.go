@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // TestCreateTaskInitialKeys 钉 task.json 的初始键集与缺省值（req:core/disk-format#task-json-keys）：
@@ -22,7 +24,7 @@ func TestCreateTaskInitialKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	data, err := ReadJSONMap(filepath.Join(res.TaskDir, FileTaskJSON))
+	data, err := disk.ReadJSONMap(filepath.Join(res.TaskDir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +35,7 @@ func TestCreateTaskInitialKeys(t *testing.T) {
 		t.Fatalf("初始键集变了：\n得到 %v\n期望 %v（depends_on / decompose_reason 应缺键）", got, want)
 	}
 	for k, want := range map[string]any{"id": "keys", "name": "keys", "title": "t", "description": "d",
-		"status": StatusPlanning, "priority": "P2", "notes": "", "createdAt": Today(), "completedAt": nil,
+		"status": StatusPlanning, "priority": "P2", "notes": "", "createdAt": disk.Today(), "completedAt": nil,
 		"creator": "tester", "assignee": "tester", "dev_type": nil, "scope": nil, "branch": nil, "commit": nil,
 		"pr_url": nil, "parent": nil, "worktree_path": nil, "package": nil} {
 		if data[k] != want {
@@ -70,7 +72,7 @@ func TestArchiveMonthIsNotPersisted(t *testing.T) {
 	if got := tasks[0].Raw["__archiveMonth"]; got != arch.Month {
 		t.Fatalf("读侧注入的 __archiveMonth = %v，期望 %q", got, arch.Month)
 	}
-	raw, err := os.ReadFile(filepath.Join(ArchiveDir(root), arch.Month, filepath.Base(res.TaskDir), FileTaskJSON))
+	raw, err := os.ReadFile(filepath.Join(disk.ArchiveDir(root), arch.Month, filepath.Base(res.TaskDir), disk.FileTaskJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +93,11 @@ func TestSnapshotDiskKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
-	rec, err := ReadJSONMap(filepath.Join(snapshotsDir(root), "s1.json"))
+	rec, err := disk.ReadJSONMap(filepath.Join(snapshotsDir(root), "s1.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	idx, err := ReadJSONMap(filepath.Join(snapshotsDir(root), "index.json"))
+	idx, err := disk.ReadJSONMap(filepath.Join(snapshotsDir(root), "index.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,10 +161,10 @@ func TestReadContextFileAcceptsPathDescriptionAlias(t *testing.T) {
 // （req:core/disk-format#artifacts-and-manifest）：别名是容错，不是第二种规范形态。
 func TestAppendContextEntryWritesCanonicalKeys(t *testing.T) {
 	dir := t.TempDir()
-	if err := AppendContextEntry(dir, FileImplementJL, "a.md", "why"); err != nil {
+	if err := AppendContextEntry(dir, disk.FileImplementJL, "a.md", "why"); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, FileImplementJL))
+	raw, err := os.ReadFile(filepath.Join(dir, disk.FileImplementJL))
 	if err != nil {
 		t.Fatal(err)
 	}

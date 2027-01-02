@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -24,7 +25,7 @@ func TestBuildPromptSurfaceCounts(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 
 	// 重复块名只算第一次出现；字节数按去首尾空白后的正文计。
@@ -119,7 +120,7 @@ func TestBuildPromptSurfaceDegradesToZero(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("DSH_HOME", filepath.Join(home, ".dsh"))
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 
 	got := BuildPromptSurface(t.TempDir())
 	if *got != (PromptSurface{}) {

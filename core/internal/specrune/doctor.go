@@ -8,6 +8,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // doctor.go 实现 `specrune doctor`（req:codex-host#codex-scope-assets）：把 req:cli-commands#option-registration-cleanup 的提示词层
@@ -56,7 +59,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	// 禁用项目没有任何自动激活面可查：先报告状态与原因，不再制造任务/技能
 	// 安装物的噪音。缺 .specrune/ 也走这条路径——doctor 本身是显式命令，
 	// 用户可以借此确认「这个目录为什么没被激活」。
-	if reason := ProjectDisabledReason(repoRoot); reason != "" {
+	if reason := config.ProjectDisabledReason(repoRoot); reason != "" {
 		res.Disabled = true
 		res.DisabledReason = reason
 		return res, nil
@@ -64,7 +67,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	res.PromptSurface = BuildPromptSurface(repoRoot)
 	// dispatch 配置只认 mode / research / implement / check。Phase 3 没有派发行为，
 	// 未知键（如 finish）是无效开关：不拦退出码，但必须让用户看到。
-	cfg, cerr := LoadConfig(repoRoot)
+	cfg, cerr := config.LoadConfig(repoRoot)
 	if cerr != nil {
 		res.Errors = append(res.Errors, cerr.Error())
 	} else if unknown := cfg.UnknownDispatchPhases(); len(unknown) > 0 {
@@ -73,7 +76,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 				"dispatch.%s: 未知派发阶段（允许 mode / research / implement / check）；Phase 3 没有派发行为，该键被忽略", phase))
 		}
 	}
-	entries, err := os.ReadDir(TasksDir(repoRoot))
+	entries, err := os.ReadDir(disk.TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return res, nil
@@ -82,7 +85,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != DirArchive {
+		if e.IsDir() && e.Name() != disk.DirArchive {
 			names = append(names, e.Name())
 		}
 	}
@@ -95,26 +98,26 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 }
 
 func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
-	taskDir := filepath.Join(TasksDir(repoRoot), name)
+	taskDir := filepath.Join(disk.TasksDir(repoRoot), name)
 
 	// manifest 引用悬空（req:codex-host#codex-session-injection）：jsonl 里的 file 指向不存在的文件。
 	// context compile 会把缺失文件记进 Warnings / Dropped，但那只在子代理一侧的输出里——
 	// 子代理拿到的上下文比清单薄，派发前没人知道少了什么，这正是 doctor 要堵的静默。
 	//
 	// 坏行同级：读取时就被跳过，清单看起来比子代理实际拿到的多一条。
-	for _, jf := range []string{FileImplementJL, FileCheckJL} {
+	for _, jf := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 		rows, err := ReadContextFile(filepath.Join(taskDir, jf))
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s: 读取失败: %v", DirWorkflow, DirTasks, name, err))
+			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s: 读取失败: %v", disk.DirWorkflow, disk.DirTasks, name, err))
 			continue
 		}
 		for _, row := range SkippedEntries(rows) {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: 第 %d 行格式坏了，没有生效：%s",
-				DirWorkflow, DirTasks, name, jf, row.Line, row.Skipped))
+				disk.DirWorkflow, disk.DirTasks, name, jf, row.Line, row.Skipped))
 		}
 		for _, row := range RealEntries(rows) {
 			if !repoFileExists(repoRoot, row.File) {
-				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: manifest 引用悬空: %s", DirWorkflow, DirTasks, name, jf, row.File))
+				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: manifest 引用悬空: %s", disk.DirWorkflow, disk.DirTasks, name, jf, row.File))
 			}
 		}
 	}
@@ -131,20 +134,20 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 			if m == nil {
 				continue
 			}
-			rel := fmt.Sprintf("%s/%s/%s/%s", DirWorkflow, DirTasks, name, f.Name())
+			rel := fmt.Sprintf("%s/%s/%s/%s", disk.DirWorkflow, disk.DirTasks, name, f.Name())
 			res.Warnings = append(res.Warnings, fmt.Sprintf(
 				"%s: 历史旧命名（任务根 research-<slug>.md，面板兼容读取）；请移到 %s/%s.md",
-				rel, DirResearch, m[1]))
+				rel, disk.DirResearch, m[1]))
 		}
 	}
 
-	researchDir := filepath.Join(taskDir, DirResearch)
+	researchDir := filepath.Join(taskDir, disk.DirResearch)
 	rdEntries, err := os.ReadDir(researchDir)
 	if err != nil {
 		return // 无 research/ 目录：任务可以没有调查产物
 	}
 	for _, f := range rdEntries {
-		rel := fmt.Sprintf("%s/%s/%s/%s/%s", DirWorkflow, DirTasks, name, DirResearch, f.Name())
+		rel := fmt.Sprintf("%s/%s/%s/%s/%s", disk.DirWorkflow, disk.DirTasks, name, disk.DirResearch, f.Name())
 		// research/ 是报告车道：只准平铺的 .md，子目录与非 .md 条目都是越界产物
 		// （req:codex-host#codex-scope-assets）。与坏卡同级记 errors，机器不删内容
 		// （--fix 不改此判定）。
@@ -303,14 +306,14 @@ func prependEvidenceCard(path, repoRoot string) error {
 		return err
 	}
 	card := fmt.Sprintf("---\nstatus: INCONCLUSIVE\nsources: []\nrevision: %s\nauto: true\n---\n", doctorRevision(repoRoot))
-	return WriteFileAtomic(path, append([]byte(card), raw...), 0o644)
+	return disk.WriteFileAtomic(path, append([]byte(card), raw...), 0o644)
 }
 
 // headRevision 取当前 HEAD 的完整 rev；非 git 目录或 rev-parse 失败返回空串。
 // 空串是「检测无从谈起」的信号：doctor 补卡降级记时间戳，编译期过期标注
 // （req:sessions-memory#worktree-path-behavior）直接跳过——两个消费方都 fail-soft，绝不把环境问题当成过期。
 func headRevision(repoRoot string) string {
-	if code, out, _ := RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
+	if code, out, _ := disk.RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
 		return strings.TrimSpace(out)
 	}
 	return ""

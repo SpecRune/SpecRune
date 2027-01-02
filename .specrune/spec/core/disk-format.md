@@ -14,7 +14,7 @@
 
 ## 目录布局 {#directory-layout}
 
-权威出处 `core/internal/specrune/paths.go` 包注释。`.specrune/` 下：`config.yaml`（配置）、`.version`（项目版本号）、`.developer`（gitignored 开发者身份）、`workflow.md`（工作流定义 + `[workflow-state:*]` 面包屑块）、`spec/<layer>/index.md`（规范索引，纯 markdown，monorepo 多一层包目录）、`tasks/<MM-DD-slug>/`（task.json + prd.md / design.md / implement.md / implement.jsonl / check.jsonl / research/*.md）、`tasks/archive/<YYYY-MM>/`（归档）、`sessions/<id>.md`（逐会话权威记录）、`.runtime/sessions/<key>.json`（会话级活跃任务指针）、`.runtime/reports/<cmd>-<ts>.txt`（超预算输出全文，可删自动重建）、`.state/`（自有命名空间，快照等）。
+权威出处 `core/internal/disk/paths.go` 包注释。`.specrune/` 下：`config.yaml`（配置）、`.version`（项目版本号）、`.developer`（gitignored 开发者身份）、`workflow.md`（工作流定义 + `[workflow-state:*]` 面包屑块）、`spec/<layer>/index.md`（规范索引，纯 markdown，monorepo 多一层包目录）、`tasks/<MM-DD-slug>/`（task.json + prd.md / design.md / implement.md / implement.jsonl / check.jsonl / research/*.md）、`tasks/archive/<YYYY-MM>/`（归档）、`sessions/<id>.md`（逐会话权威记录）、`.runtime/sessions/<key>.json`（会话级活跃任务指针）、`.runtime/reports/<cmd>-<ts>.txt`（超预算输出全文，可删自动重建）、`.state/`（自有命名空间，快照等）。
 
 ### 调研文件可显示性 {#research-file-visibility}
 

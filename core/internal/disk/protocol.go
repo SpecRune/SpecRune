@@ -1,4 +1,4 @@
-package specrune
+package disk
 
 // ProtocolVersion 是 agent 插件与后端之间的契约版本。
 //

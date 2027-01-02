@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // 任务状态取值。
@@ -176,9 +178,9 @@ func (t *TaskInfo) Meta() map[string]any {
 }
 
 // PRDPath / DesignPath / ImplementPath 返回任务产物路径。
-func (t *TaskInfo) PRDPath() string       { return filepath.Join(t.Directory, FilePRD) }
-func (t *TaskInfo) DesignPath() string    { return filepath.Join(t.Directory, FileDesign) }
-func (t *TaskInfo) ImplementPath() string { return filepath.Join(t.Directory, FileImplement) }
+func (t *TaskInfo) PRDPath() string       { return filepath.Join(t.Directory, disk.FilePRD) }
+func (t *TaskInfo) DesignPath() string    { return filepath.Join(t.Directory, disk.FileDesign) }
+func (t *TaskInfo) ImplementPath() string { return filepath.Join(t.Directory, disk.FileImplement) }
 
 // LoadTask 从任务目录加载 task.json。
 //
@@ -186,14 +188,14 @@ func (t *TaskInfo) ImplementPath() string { return filepath.Join(t.Directory, Fi
 // 不是一个任务」，静默跳过即可。但 task.json 存在却读不出来是另一回事：
 // 那个任务会从列表和所有上下文里消失，所以这里返回错误让调用方能告警。
 func LoadTask(taskDir string) (*TaskInfo, error) {
-	path := filepath.Join(taskDir, FileTaskJSON)
+	path := filepath.Join(taskDir, disk.FileTaskJSON)
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	raw, err := ReadJSONMap(path)
+	raw, err := disk.ReadJSONMap(path)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +226,7 @@ func IterActiveTasks(tasksDir string) ([]*TaskInfo, error) {
 	var out []*TaskInfo
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == DirArchive {
+		if !e.IsDir() || e.Name() == disk.DirArchive {
 			continue
 		}
 		names = append(names, e.Name())
@@ -245,7 +247,7 @@ func IterActiveTasks(tasksDir string) ([]*TaskInfo, error) {
 
 // IterArchivedTasks 遍历归档任务，按月目录分组。
 func IterArchivedTasks(repoRoot string) ([]*TaskInfo, error) {
-	return IterArchivedTasksAt(ArchiveDir(repoRoot))
+	return IterArchivedTasksAt(disk.ArchiveDir(repoRoot))
 }
 
 // IterArchivedTasksAt 遍历指定 archive 根下的归档任务（旧根迁移检测用）。
@@ -321,7 +323,7 @@ func ChildrenProgress(children []string, statuses map[string]string) string {
 
 // FindTask 按引用在活跃任务与归档任务里查找。
 func FindTask(repoRoot, ref string) (*TaskInfo, error) {
-	abs, err := ResolveTaskRef(ref, repoRoot)
+	abs, err := disk.ResolveTaskRef(ref, repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -329,8 +331,8 @@ func FindTask(repoRoot, ref string) (*TaskInfo, error) {
 		return t, nil
 	}
 	// 允许只给目录名或 slug
-	name := filepath.Base(NormalizeTaskRef(ref))
-	for _, base := range []string{TasksDir(repoRoot), ArchiveDir(repoRoot)} {
+	name := filepath.Base(disk.NormalizeTaskRef(ref))
+	for _, base := range []string{disk.TasksDir(repoRoot), disk.ArchiveDir(repoRoot)} {
 		if t, err := LoadTask(filepath.Join(base, name)); err == nil && t != nil {
 			return t, nil
 		}
@@ -351,10 +353,10 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 	// manifest 一趟读双用：contextCnt（生效行数：坏行没有生效不计，种子行
 	// 照旧计入以保持看板口径）与 specRefs（指向规范层的条目，看板「共享规范」
 	// 关联组的数据锚）。
-	implRows, _ := ReadContextFile(filepath.Join(dir, FileImplementJL))
-	checkRows, _ := ReadContextFile(filepath.Join(dir, FileCheckJL))
+	implRows, _ := ReadContextFile(filepath.Join(dir, disk.FileImplementJL))
+	checkRows, _ := ReadContextFile(filepath.Join(dir, disk.FileCheckJL))
 	implMD := ""
-	if b, err := os.ReadFile(filepath.Join(dir, FileImplement)); err == nil {
+	if b, err := os.ReadFile(filepath.Join(dir, disk.FileImplement)); err == nil {
 		implMD = string(b)
 	}
 	implDone, implTotal := CountChecklist(implMD)
@@ -373,9 +375,9 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		// 这两个键是无子任务任务的进度来源（total==0 即「无进度数据」）。
 		"implDone":   implDone,
 		"implTotal":  implTotal,
-		"hasPrd":     fileExists(filepath.Join(dir, FilePRD)),
-		"hasDesign":  fileExists(filepath.Join(dir, FileDesign)),
-		"hasImpl":    fileExists(filepath.Join(dir, FileImplement)),
+		"hasPrd":     fileExists(filepath.Join(dir, disk.FilePRD)),
+		"hasDesign":  fileExists(filepath.Join(dir, disk.FileDesign)),
+		"hasImpl":    fileExists(filepath.Join(dir, disk.FileImplement)),
 		"path":       dir,
 		"active":     t.DirName == activeRef,
 		"contextCnt": countEffectiveRows(implRows) + countEffectiveRows(checkRows),

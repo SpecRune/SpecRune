@@ -1,6 +1,10 @@
 package specrune
 
-import "strings"
+import (
+	"strings"
+
+	"specrune/internal/disk"
+)
 
 // bq 给一段文本套上 markdown 行内代码的反引号。
 //
@@ -25,10 +29,10 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("---\n\n")
 	b.WriteString("## Topics to cover (adapt order to their questions)\n\n")
 	b.WriteString("### 1. The workflow\n\n")
-	b.WriteString("- **Three phases**: Plan (brainstorm → " + bq(FilePRD) + ") → Execute (code + check) → ")
-	b.WriteString("Finish (capture + wrap). Full reference: " + bq(DirWorkflow+"/"+FileWorkflowMD) + ".\n")
+	b.WriteString("- **Three phases**: Plan (brainstorm → " + bq(disk.FilePRD) + ") → Execute (code + check) → ")
+	b.WriteString("Finish (capture + wrap). Full reference: " + bq(disk.DirWorkflow+"/"+disk.FileWorkflowMD) + ".\n")
 	b.WriteString("- **Task lifecycle**: planning → in_progress → done → archive, under ")
-	b.WriteString(bq(DirWorkflow+"/"+DirTasks+"/") + ".\n")
+	b.WriteString(bq(disk.DirWorkflow+"/"+disk.DirTasks+"/") + ".\n")
 	b.WriteString("- **Session identity**: a session binds to a task; " + bq("specrune task current") + " shows ")
 	b.WriteString("the binding, " + bq("specrune session record") + " writes the session record at the end.\n\n")
 	b.WriteString("### 2. Runtime mechanics (explain when they ask \"how does it know what to do\")\n\n")
@@ -36,27 +40,27 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("tasks, and the current workflow phase into the conversation.\n")
 	b.WriteString("- **The workflow-state tag** is attached to every user message, carrying the current task ")
 	b.WriteString("and a phase hint.\n")
-	b.WriteString("- **Task context manifests** (" + bq(FileImplementJL) + " / " + bq(FileCheckJL) + ") list the ")
+	b.WriteString("- **Task context manifests** (" + bq(disk.FileImplementJL) + " / " + bq(disk.FileCheckJL) + ") list the ")
 	b.WriteString("spec files a sub-agent should load; the platform hook injects them automatically.\n\n")
 	b.WriteString("File layout (mention when they ask \"where does what live\"):\n\n")
 	for _, row := range [][2]string{
-		{DirWorkflow + "/.runtime/sessions/<session>.json", "session active-task state (gitignored)"},
-		{DirWorkflow + "/" + DirTasks + "/<task>/{implement,check}.jsonl", "per-task context manifests"},
-		{DirWorkflow + "/" + DirSpec + "/", "project-wide conventions (source of truth)"},
-		{DirWorkflow + "/" + DirSessions + "/<id>.md", "session records, one authoritative file per session"},
+		{disk.DirWorkflow + "/.runtime/sessions/<session>.json", "session active-task state (gitignored)"},
+		{disk.DirWorkflow + "/" + disk.DirTasks + "/<task>/{implement,check}.jsonl", "per-task context manifests"},
+		{disk.DirWorkflow + "/" + disk.DirSpec + "/", "project-wide conventions (source of truth)"},
+		{disk.DirWorkflow + "/" + disk.DirSessions + "/<id>.md", "session records, one authoritative file per session"},
 	} {
 		b.WriteString("- " + bq(row[0]) + " — " + row[1] + "\n")
 	}
 	b.WriteString("\n### 3. This project's actual conventions\n\n")
-	b.WriteString("- Summarize " + bq(DirWorkflow+"/"+DirSpec+"/") + " for them: what coding conventions this ")
+	b.WriteString("- Summarize " + bq(disk.DirWorkflow+"/"+disk.DirSpec+"/") + " for them: what coding conventions this ")
 	b.WriteString("team actually enforces.\n")
-	b.WriteString("- Point at the last few entries in " + bq(DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/") + " as a ")
+	b.WriteString("- Point at the last few entries in " + bq(disk.DirWorkflow+"/"+disk.DirTasks+"/"+disk.DirArchive+"/") + " as a ")
 	b.WriteString("rhythm example of how people work here. **If archive is empty** (the project is new), skip ")
 	b.WriteString("this — don't invent examples.\n")
 	b.WriteString("- Teaching them the business code is not your job in this onboarding; the README and their ")
 	b.WriteString("teammates handle that.\n\n")
 	b.WriteString("### 4. Their assigned work\n\n")
-	b.WriteString("- Check whether " + bq(DirWorkflow+"/"+DirSessions+"/") + " already exists — if it ")
+	b.WriteString("- Check whether " + bq(disk.DirWorkflow+"/"+disk.DirSessions+"/") + " already exists — if it ")
 	b.WriteString("does, that's their session history from another machine, which is worth mentioning.\n")
 	b.WriteString("- Run " + bq("specrune task list --assignee "+developer) + " to show tasks assigned to them.\n")
 	b.WriteString("- Remind them that the \"My Tasks\" section appears in the session-start context on every ")

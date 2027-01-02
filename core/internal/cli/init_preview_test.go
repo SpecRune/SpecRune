@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 	"specrune/internal/tracker"
 )
@@ -55,7 +57,7 @@ func newPreviewApp(t *testing.T) *App {
 
 func TestDeriveInitFactsFromGitHubRemote(t *testing.T) {
 	isolateGit(t)
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 	runGitIn(t, root, "init", "-q")
 	runGitIn(t, root, "config", "user.name", "Tester")
@@ -85,7 +87,7 @@ func TestDeriveInitFactsFromGitHubRemote(t *testing.T) {
 
 func TestDeriveInitFactsWithoutRemote(t *testing.T) {
 	isolateGit(t)
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir()
 	runGitIn(t, root, "init", "-q")
 	runGitIn(t, root, "config", "user.name", "Tester")
@@ -105,7 +107,7 @@ func TestDeriveInitFactsWithoutRemote(t *testing.T) {
 
 func TestDeriveInitFactsOutsideGit(t *testing.T) {
 	isolateGit(t)
-	t.Setenv(specrune.EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 	root := t.TempDir() // 不是 git 仓库，也没有 .developer
 
 	facts := deriveInitFacts(root, previewFlags(t))
@@ -126,7 +128,7 @@ func TestDeriveInitFactsOutsideGit(t *testing.T) {
 
 func TestDeriveInitFactsHonorsFlags(t *testing.T) {
 	isolateGit(t)
-	t.Setenv(specrune.EnvDeveloper, "alice")
+	t.Setenv(disk.EnvDeveloper, "alice")
 	root := t.TempDir()
 
 	flags := previewFlags(t, "--developer=bob", "--type=backend")
@@ -265,12 +267,12 @@ func TestFrozenTrackerFields(t *testing.T) {
 		t.Fatalf("没有段却报冻结字段：%v", got)
 	}
 
-	dir := specrune.WorkflowDir(root)
+	dir := disk.WorkflowDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cfg := "external_tracker:\n  mode: online\n  type: github\n  owner: ''\n  project: r\n"
-	if err := os.WriteFile(filepath.Join(dir, specrune.FileConfig), []byte(cfg), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, disk.FileConfig), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -351,11 +353,11 @@ func TestDeriveInitRewrites(t *testing.T) {
 		t.Fatalf("什么都没改却报了改写项：%v", got)
 	}
 
-	dir := specrune.WorkflowDir(root)
+	dir := disk.WorkflowDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, specrune.FileDeveloper), []byte("name=Ada\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, disk.FileDeveloper), []byte("name=Ada\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := deriveInitRewrites(root, facts); len(got) != 0 {
@@ -380,12 +382,12 @@ func TestDeriveInitRewrites(t *testing.T) {
 func TestDeriveInitRewritesOnlineToLocal(t *testing.T) {
 	app := newPreviewApp(t)
 	root := app.Cwd
-	dir := specrune.WorkflowDir(root)
+	dir := disk.WorkflowDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cfg := "external_tracker:\n  mode: online\n  type: github\n  owner: o\n  project: r\n"
-	if err := os.WriteFile(filepath.Join(dir, specrune.FileConfig), []byte(cfg), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, disk.FileConfig), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -395,7 +397,7 @@ func TestDeriveInitRewritesOnlineToLocal(t *testing.T) {
 	}
 
 	// 段本来就是 local：再选 local 不是改写。
-	if err := os.WriteFile(filepath.Join(dir, specrune.FileConfig),
+	if err := os.WriteFile(filepath.Join(dir, disk.FileConfig),
 		[]byte("external_tracker:\n  mode: local\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +501,7 @@ func seedTrackerSection(t *testing.T, root string, cfg tracker.Config) {
 	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := specrune.SetExternalTracker(root, cfg); err != nil {
+	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatalf("造夹具失败: %v", err)
 	}
 }
@@ -610,11 +612,11 @@ func TestDeveloperNeedsOverwrite(t *testing.T) {
 	if developerNeedsOverwrite(root, "Ada") {
 		t.Error("没有 .developer 时不该要求覆写")
 	}
-	dir := specrune.WorkflowDir(root)
+	dir := disk.WorkflowDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, specrune.FileDeveloper)
+	path := filepath.Join(dir, disk.FileDeveloper)
 	if err := os.WriteFile(path, []byte("name=Ada\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package specrune
+package config
 
 import (
 	"fmt"

@@ -4,15 +4,17 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 func writeWorkflowProject(t *testing.T, root string) {
 	t.Helper()
-	dir := filepath.Join(root, DirWorkflow)
+	dir := filepath.Join(root, disk.DirWorkflow)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, FileWorkflowMD), []byte("# workflow\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, disk.FileWorkflowMD), []byte("# workflow\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -31,7 +33,7 @@ func TestFindRepoRootFindsInitializedAncestor(t *testing.T) {
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := FindRepoRoot(nested); got != root {
+	if got := disk.FindRepoRoot(nested); got != root {
 		t.Fatalf("FindRepoRoot() = %q, want %q", got, root)
 	}
 }
@@ -39,17 +41,17 @@ func TestFindRepoRootFindsInitializedAncestor(t *testing.T) {
 func TestFindRepoRootIgnoresSpecruneDirWithoutWorkflow(t *testing.T) {
 	root := t.TempDir()
 	isolateHome(t, t.TempDir())
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileConfig), []byte("decisions: {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.DirWorkflow, disk.FileConfig), []byte("decisions: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(root, "work")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := FindRepoRoot(nested); got != nested {
+	if got := disk.FindRepoRoot(nested); got != nested {
 		t.Fatalf("FindRepoRoot() = %q, want %q", got, nested)
 	}
 }
@@ -62,10 +64,10 @@ func TestFindRepoRootSkipsHomeAsAncestor(t *testing.T) {
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := FindRepoRoot(nested); got != nested {
+	if got := disk.FindRepoRoot(nested); got != nested {
 		t.Fatalf("FindRepoRoot() = %q, want %q", got, nested)
 	}
-	if got := FindRepoRoot(home); got != home {
+	if got := disk.FindRepoRoot(home); got != home {
 		t.Fatalf("FindRepoRoot(home) = %q, want %q", got, home)
 	}
 }

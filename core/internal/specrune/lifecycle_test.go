@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -30,7 +31,7 @@ func writeFile(t *testing.T, path, content string) {
 // 而失败信息（"系统找不到指定的路径"）完全指不到真正的原因。
 func mkWorkflowDir(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatalf("建 .specrune/ 失败: %v", err)
 	}
 }
@@ -163,7 +164,7 @@ func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 	// 用户自己的技能，躺在同一个受管根里但**没有**被我们写出。
 	writeFile(t, filepath.Join(dir, ".agents/skills/mine/SKILL.md"), "user skill")
 	// .specrune/ 走递归扫描。
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
 
 	n, err := InitializeHashes(dir, InitializeHashesOptions{
 		TrackedPaths: map[string]bool{".agents/skills/x/SKILL.md": true},
@@ -289,7 +290,7 @@ func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
-	rel := DirWorkflow + "/" + FileWorkflowMD
+	rel := disk.DirWorkflow + "/" + disk.FileWorkflowMD
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	baseline := LoadHashes(root)[rel]
 	if baseline == "" {
@@ -342,7 +343,7 @@ func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
-	rel := DirWorkflow + "/" + FileWorkflowMD
+	rel := disk.DirWorkflow + "/" + disk.FileWorkflowMD
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 
 	writeFile(t, abs, tddWorkflowMD())
@@ -433,7 +434,7 @@ func TestAssertSafeManagedPathRejectsSymlinkEscape(t *testing.T) {
 func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, ".agents/skills/a/SKILL.md"), "x")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
 	hashes := TemplateHashes{".agents/skills/a/SKILL.md": ComputeHash("x")}
 
 	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
@@ -444,7 +445,7 @@ func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 	if summary.DeletedFiles != 1 {
 		t.Fatalf("应删除 1 个文件，实际 %d", summary.DeletedFiles)
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, disk.DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 必须被整体移除")
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".agents/skills")); !os.IsNotExist(err) {
@@ -649,7 +650,7 @@ update:
 
 other: value
 `
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), cfg)
 	got := LoadUpdateSkipPaths(dir)
 	if len(got) != 3 {
 		t.Fatalf("应读到 3 条，实际 %#v", got)
@@ -662,7 +663,7 @@ other: value
 func TestLoadUpdateSkipPathsIgnoresCommentedExamples(t *testing.T) {
 	dir := t.TempDir()
 	// 模板里大量键是注释掉的示例；把它们读进来会让整个平台被跳过。
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), "# packages:\n#   - .pi/\nsession_commit_message: \"x\"\n")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), "# packages:\n#   - .pi/\nsession_commit_message: \"x\"\n")
 	if got := LoadUpdateSkipPaths(dir); len(got) != 0 {
 		t.Fatalf("注释里的示例不应被当成 skip 规则: %#v", got)
 	}
@@ -688,13 +689,13 @@ func TestLoadUpdateSkipPathsIgnoresCommentedSection(t *testing.T) {
 
 session_commit_message: "x"
 `
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), cfg)
 	if got := LoadUpdateSkipPaths(dir); len(got) != 0 {
 		t.Fatalf("注释掉的 update.skip 段不算启用配置，实际读到 %#v", got)
 	}
 
 	cfg += "update:\n  skip:\n    - .pi/agents\n"
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), cfg)
 	if got := LoadUpdateSkipPaths(dir); len(got) != 1 || got[0] != ".pi/agents" {
 		t.Fatalf("生效的 update.skip 必须读得到，实际 %#v", got)
 	}
@@ -739,8 +740,8 @@ func TestShouldExcludeFromBackup(t *testing.T) {
 func TestCreateBackupSkipsUserData(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, ".agents/skills/a/SKILL.md"), "managed")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workspace/alice/journal-1.md"), "private")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "workspace/alice/journal-1.md"), "private")
 
 	backup, err := CreateBackup(dir)
 	if err != nil {
@@ -752,7 +753,7 @@ func TestCreateBackupSkipsUserData(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(backup, ".agents/skills/a/SKILL.md")); err != nil {
 		t.Fatal("受管文件应进备份")
 	}
-	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, "workspace/alice/journal-1.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(backup, disk.DirWorkflow, "workspace/alice/journal-1.md")); !os.IsNotExist(err) {
 		t.Fatal("用户数据不应进备份")
 	}
 }
@@ -760,8 +761,8 @@ func TestCreateBackupSkipsUserData(t *testing.T) {
 func TestPreserveExistingConfigSections(t *testing.T) {
 	dir := t.TempDir()
 	template := "session_commit_message: \"x\"\n# packages:\n#   api:\n"
-	disk := template + "\n# Auto-detected monorepo packages\npackages:\n  api:\n    path: services/api\ndefault_package: api\n"
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+	onDisk := template + "\n# Auto-detected monorepo packages\npackages:\n  api:\n    path: services/api\ndefault_package: api\n"
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), onDisk)
 
 	got := PreserveExistingConfigSections(dir, template)
 	if !strings.Contains(got, "path: services/api") {
@@ -777,8 +778,8 @@ func TestPreserveExistingConfigSections(t *testing.T) {
 
 func TestExtractUserConfigBlocksKeepsUpdateSkip(t *testing.T) {
 	template := "session_commit_message: \"x\"\n"
-	disk := template + "\nupdate:\n  skip:\n    - .pi/commands\n"
-	got := ExtractUserConfigBlocks(disk, template)
+	onDisk := template + "\nupdate:\n  skip:\n    - .pi/commands\n"
+	got := ExtractUserConfigBlocks(onDisk, template)
 	if !strings.Contains(got, "- .pi/commands") {
 		t.Fatalf("update.skip 必须保留:\n%s", got)
 	}
@@ -786,7 +787,7 @@ func TestExtractUserConfigBlocksKeepsUpdateSkip(t *testing.T) {
 
 func TestMergeConfigForForceKeepsUserSections(t *testing.T) {
 	dir := t.TempDir()
-	disk := DefaultConfigYAML() + `
+	onDisk := DefaultConfigYAML() + `
 external_tracker:
   mode: online
   type: github
@@ -796,20 +797,20 @@ external_tracker:
 
 session_auto_commit: false
 `
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), onDisk)
 
 	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != disk {
+	if got != onDisk {
 		t.Fatalf("用户段必须逐字保留（模板键齐全时应原样返回）:\n%s", got)
 	}
 }
 
 func TestMergeConfigForForceAddsMissingTemplateKeys(t *testing.T) {
 	dir := t.TempDir()
-	disk := `# SpecRune Configuration
+	onDisk := `# SpecRune Configuration
 session_commit_message: "chore: record session"
 
 external_tracker:
@@ -821,13 +822,13 @@ external_tracker:
 
 session_auto_commit: false
 `
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), onDisk)
 
 	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(got, disk) {
+	if !strings.HasPrefix(got, onDisk) {
 		t.Fatalf("磁盘内容必须逐字保留在前，只在末尾追加缺键:\n%s", got)
 	}
 	if !strings.Contains(got, "max_journal_lines: 2000") {
@@ -848,7 +849,7 @@ session_auto_commit: false
 
 func TestMergeConfigForForceRejectsInvalidYAML(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, DirWorkflow, FileConfig)
+	path := filepath.Join(dir, disk.DirWorkflow, disk.FileConfig)
 	bad := "session_commit_message: \"x\"\ngarbage line without colon\n"
 	writeFile(t, path, bad)
 
@@ -856,7 +857,7 @@ func TestMergeConfigForForceRejectsInvalidYAML(t *testing.T) {
 	if err == nil {
 		t.Fatalf("损坏的 YAML 必须报错，实际返回:\n%s", got)
 	}
-	if !strings.Contains(err.Error(), FileConfig) {
+	if !strings.Contains(err.Error(), disk.FileConfig) {
 		t.Fatalf("错误应指向 config.yaml 路径，实际: %v", err)
 	}
 	raw, rerr := os.ReadFile(path)
@@ -870,14 +871,14 @@ func TestMergeConfigForForceRejectsInvalidYAML(t *testing.T) {
 
 func TestMergeConfigForForceReturnsDiskWhenComplete(t *testing.T) {
 	dir := t.TempDir()
-	disk := "session_commit_message: \"x\"\nmax_journal_lines: 2000\n"
-	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+	onDisk := "session_commit_message: \"x\"\nmax_journal_lines: 2000\n"
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileConfig), onDisk)
 
 	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != disk {
+	if got != onDisk {
 		t.Fatalf("无缺键时必须原样返回磁盘字节:\n%s", got)
 	}
 }
@@ -902,7 +903,7 @@ func TestSortMigrationsForExecution(t *testing.T) {
 
 func TestClassifyMigrationsNeverMovesProtected(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/x/prd.md"), "user")
+	writeFile(t, filepath.Join(dir, disk.DirWorkflow, "tasks/x/prd.md"), "user")
 	item := MigrationItem{Type: MigrationRename, From: ".specrune/tasks/x/prd.md", To: "elsewhere.md"}
 	got := ClassifyMigrations([]MigrationItem{item}, dir, TemplateHashes{}, map[string]string{})
 	if len(got.Skip) != 1 {
@@ -1442,7 +1443,7 @@ func TestVersionFileRoundTrip(t *testing.T) {
 		t.Fatalf("往返不一致: %q", got)
 	}
 	// 与 init 一致：不带结尾换行。
-	raw := readFile(t, filepath.Join(dir, DirWorkflow, FileVersion))
+	raw := readFile(t, filepath.Join(dir, disk.DirWorkflow, disk.FileVersion))
 	if raw != "0.3.0" {
 		t.Fatalf("版本戳不应有结尾换行: %q", raw)
 	}
@@ -1509,7 +1510,7 @@ func TestAblationRoundTrip(t *testing.T) {
 	t.Setenv(AblationStateRootEnv, stateRoot)
 
 	secret := "# my private spec\n"
-	writeFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md"), secret)
+	writeFile(t, filepath.Join(project, disk.DirWorkflow, "spec/backend/index.md"), secret)
 	writeFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md"), "agent")
 
 	hashes := TemplateHashes{
@@ -1544,7 +1545,7 @@ func TestAblationRoundTrip(t *testing.T) {
 		t.Fatal("事务目录绝不能落在项目内")
 	}
 
-	if err := os.RemoveAll(filepath.Join(project, DirWorkflow)); err != nil {
+	if err := os.RemoveAll(filepath.Join(project, disk.DirWorkflow)); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range plan.Deletions {
@@ -1559,7 +1560,7 @@ func TestAblationRoundTrip(t *testing.T) {
 	if err := TransitionAblationState(tx, AblationApplied); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(project, DirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(project, disk.DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 应已被移除")
 	}
 
@@ -1570,7 +1571,7 @@ func TestAblationRoundTrip(t *testing.T) {
 	if err := RestoreAblationTransaction(reloaded, RestoreAblationOptions{DeleteAfterRestore: true}); err != nil {
 		t.Fatalf("还原失败: %v", err)
 	}
-	if got := readFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md")); got != secret {
+	if got := readFile(t, filepath.Join(project, disk.DirWorkflow, "spec/backend/index.md")); got != secret {
 		t.Fatalf("用户数据未精确还原: %q", got)
 	}
 	if got := readFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md")); got != "agent" {
@@ -1707,14 +1708,14 @@ func buildEntriesForTest(projectRoot string, plan *ManagedRemovalPlan) ([]Ablati
 		}
 		add(d.PosixPath, pre, PathFingerprint{Kind: PathAbsent})
 	}
-	pre, err := FingerprintPath(filepath.Join(projectRoot, DirWorkflow))
+	pre, err := FingerprintPath(filepath.Join(projectRoot, disk.DirWorkflow))
 	if err != nil {
 		return nil, err
 	}
-	add(DirWorkflow, pre, PathFingerprint{Kind: PathAbsent})
+	add(disk.DirWorkflow, pre, PathFingerprint{Kind: PathAbsent})
 	return entries, nil
 }
 
 func isWorkflowPath(p string) bool {
-	return p == DirWorkflow || strings.HasPrefix(p, DirWorkflow+"/")
+	return p == disk.DirWorkflow || strings.HasPrefix(p, disk.DirWorkflow+"/")
 }

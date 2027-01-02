@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -159,7 +160,7 @@ func dropSummary(dropped []specrune.DispatchDrop) string {
 	if len(dropped) == 0 {
 		return "无裁剪"
 	}
-	const prefix = specrune.DirWorkflow + "/" + specrune.DirSpec + "/"
+	const prefix = disk.DirWorkflow + "/" + disk.DirSpec + "/"
 	var other int
 	counts := map[string]int{}
 	var order []string

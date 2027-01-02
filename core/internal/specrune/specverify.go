@@ -3,6 +3,8 @@ package specrune
 import (
 	"regexp"
 	"strings"
+
+	"specrune/internal/config"
 )
 
 // SpecBlockVerification is one anchored living-spec block and how it is guarded.
@@ -33,7 +35,7 @@ var verificationPointerRe = regexp.MustCompile(`(?i)(验证(方式)?|verified\s+
 // assert fence nor an explicit verification pointer. Missing verification is a
 // review prompt, not proof the block is wrong.
 func AnalyzeSpecVerification(repoRoot string) (SpecVerificationReport, error) {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return SpecVerificationReport{}, err
 	}

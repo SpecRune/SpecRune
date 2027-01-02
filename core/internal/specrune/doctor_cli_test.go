@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	jsonv2 "encoding/json/v2"
+
+	"specrune/internal/disk"
 )
 
 func writePluginRecord(t *testing.T, repoRoot, adapter, body string) {
 	t.Helper()
 	// 故意写死真实布局：用 SpecruneDir 拼会让测试跟着实现的拼接错误一起错。
-	dir := filepath.Join(repoRoot, ".specrune", DirState, "plugins")
+	dir := filepath.Join(repoRoot, ".specrune", disk.DirState, "plugins")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}

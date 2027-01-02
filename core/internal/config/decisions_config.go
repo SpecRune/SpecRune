@@ -1,4 +1,4 @@
-package specrune
+package config
 
 import (
 	"encoding/json"
@@ -13,8 +13,8 @@ import (
 	"strings"
 )
 
-// decisionsConfigKey 是用户级配置里语义判断块所在的键。
-const decisionsConfigKey = "decisions"
+// DecisionsConfigKey 是用户级配置里语义判断块所在的键。
+const DecisionsConfigKey = "decisions"
 
 // Decisions 配置默认值与边界（用户级 decisions 块）。
 const (
@@ -56,10 +56,10 @@ type DecisionsConfigError struct {
 }
 
 func (e *DecisionsConfigError) Error() string {
-	if e.Field == decisionsConfigKey {
+	if e.Field == DecisionsConfigKey {
 		return e.Field + " 无效：" + e.Problem
 	}
-	return decisionsConfigKey + "." + e.Field + " 无效：" + e.Problem
+	return DecisionsConfigKey + "." + e.Field + " 无效：" + e.Problem
 }
 
 // DecisionsConfigDiagnosis 把读取用户配置或解析 decisions 块的错误压成一行诊断：
@@ -129,13 +129,13 @@ func (c *UserConfig) DecisionsSettings() (DecisionsSettings, error) {
 	if c == nil {
 		return out, nil
 	}
-	v, ok := c.Raw[decisionsConfigKey]
+	v, ok := c.Raw[DecisionsConfigKey]
 	if !ok || v == nil {
 		return out, nil
 	}
 	block, ok := v.(map[string]any)
 	if !ok {
-		return out, &DecisionsConfigError{Field: decisionsConfigKey, Problem: "必须是映射"}
+		return out, &DecisionsConfigError{Field: DecisionsConfigKey, Problem: "必须是映射"}
 	}
 	if raw, exists := block["enabled"]; exists {
 		b, ok := raw.(bool)

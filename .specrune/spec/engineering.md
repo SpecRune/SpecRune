@@ -23,7 +23,7 @@
 - Go 模块在 `core/` 下（`core/go.mod`），`go` 与 `toolchain` 连补丁版一起钉死（`go fix` 门禁要求，见 req:guides/quality-guidelines#go-fix）；依赖版本由 `go.sum` 锁定，日常构建 `-mod=readonly`。
 - 交叉编译 `CGO_ENABLED=0`，发布矩阵为 `{windows,linux,darwin}/{amd64,arm64}` 六个目标；语言与 stdlib 走 Go 1 兼容性承诺。
 
-验证：go test ./internal/specrune（`TestOnlyOneGoModule`）。
+验证：go test ./internal/archtest（`TestOnlyOneGoModule`）。
 
 ### 依赖选型 {#dependency-selection}
 

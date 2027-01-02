@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/fslock"
 )
 
@@ -302,7 +303,7 @@ func TestAblationLockConcurrentAcquireOnlyOneWins(t *testing.T) {
 			t.Fatal(err)
 		}
 		start := make(chan struct{})
-		locks := make(chan *kernelLock, racers)
+		locks := make(chan *disk.KernelLock, racers)
 		var wg sync.WaitGroup
 		for range racers {
 			wg.Go(func() {
@@ -316,12 +317,12 @@ func TestAblationLockConcurrentAcquireOnlyOneWins(t *testing.T) {
 		close(start)
 		wg.Wait()
 		close(locks)
-		var winners []*kernelLock
+		var winners []*disk.KernelLock
 		for lock := range locks {
 			winners = append(winners, lock)
 		}
 		for _, lock := range winners {
-			lock.release()
+			lock.Release()
 		}
 		if len(winners) != 1 {
 			t.Fatalf("同一把锁应恰好一个持有者，实际 %d 个", len(winners))
@@ -338,8 +339,8 @@ func TestAblationLockBusyThenReleaseAndKeepFile(t *testing.T) {
 	}
 	second, err := acquireAblationLock(paths)
 	if err == nil {
-		second.release()
-		lock.release()
+		second.Release()
+		lock.Release()
 		t.Fatal("锁被持有时第二个调用必须被拒绝")
 	}
 	if !strings.Contains(err.Error(), "已有另一个消融操作在进行中") {
@@ -349,12 +350,12 @@ func TestAblationLockBusyThenReleaseAndKeepFile(t *testing.T) {
 		t.Fatalf("被拒时不得改写锁文件，实际 %q", got)
 	}
 
-	lock.release()
+	lock.Release()
 	again, err := acquireAblationLock(paths)
 	if err != nil {
 		t.Fatalf("释放后必须能立刻再拿: %v", err)
 	}
-	again.release()
+	again.Release()
 	if _, err := os.Stat(paths.LockFile); err != nil {
 		t.Fatalf("释放不得删除锁文件: %v", err)
 	}
@@ -382,7 +383,7 @@ func TestAblationLockIgnoresLegacyFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("旧内容 / 任意 mtime 的锁文件不得阻碍获取: %v", err)
 			}
-			lock.release()
+			lock.Release()
 		})
 	}
 }
@@ -390,9 +391,9 @@ func TestAblationLockIgnoresLegacyFile(t *testing.T) {
 // TestAblationLockRejectsUnsupportedLockError 钉住「凡是不确定，一律选挡住」：
 // 文件系统不支持文件锁时拒绝开始消融，不放行、不退回 O_EXCL。
 func TestAblationLockRejectsUnsupportedLockError(t *testing.T) {
-	oldLock := tryLockFile
-	t.Cleanup(func() { tryLockFile = oldLock })
-	tryLockFile = func(*os.File) error { return errors.New("operation not supported") }
+	oldLock := disk.TryLockFile
+	t.Cleanup(func() { disk.TryLockFile = oldLock })
+	disk.TryLockFile = func(*os.File) error { return errors.New("operation not supported") }
 
 	paths := ablationTestPaths(t, t.TempDir())
 	if _, err := acquireAblationLock(paths); err == nil {
@@ -433,7 +434,7 @@ func TestHelperProcessAblationLockHolder(t *testing.T) {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer lock.release()
+	defer lock.Release()
 	_, _ = fmt.Println("locked")
 	select {}
 }
@@ -471,7 +472,7 @@ func TestAblationLockReleasedWhenHolderKilled(t *testing.T) {
 	}
 
 	if lock, err := acquireAblationLock(paths); err == nil {
-		lock.release()
+		lock.Release()
 		t.Fatal("持锁进程活着时第二个调用必须被拒绝")
 	}
 
@@ -484,7 +485,7 @@ func TestAblationLockReleasedWhenHolderKilled(t *testing.T) {
 	for {
 		lock, err := acquireAblationLock(paths)
 		if err == nil {
-			lock.release()
+			lock.Release()
 			break
 		}
 		if !errors.Is(err, fslock.ErrBusy) || time.Now().After(deadline) {
@@ -510,7 +511,7 @@ func TestWithAblationProjectLockReleasesOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("操作失败后锁必须已释放: %v", err)
 	}
-	lock.release()
+	lock.Release()
 
 	got, err := WithAblationProjectLock(paths, func() (string, error) {
 		return "value", nil
@@ -522,7 +523,7 @@ func TestWithAblationProjectLockReleasesOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("操作成功后锁必须已释放: %v", err)
 	}
-	again.release()
+	again.Release()
 }
 
 // TestRollbackRestoresMidAblationState 覆盖 R4 的回滚后状态。
@@ -624,7 +625,7 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("回滚后项目锁必须已释放，否则该项目再也回滚不了: %v", err)
 	}
-	lock.release()
+	lock.Release()
 }
 
 // TestRollbackRejectsForeignTransaction 钉住「事务必须属于这个项目」。

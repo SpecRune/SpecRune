@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // task_test.go 守 ReadContextFile 的「坏行不消失」契约（req:core/disk-format#artifacts-and-manifest）。
@@ -23,7 +25,7 @@ const badRowManifestFixture = `{"file": ".specrune/spec/a.md", "reason": "合法
 
 func writeBadRowManifest(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), FileImplementJL)
+	path := filepath.Join(t.TempDir(), disk.FileImplementJL)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

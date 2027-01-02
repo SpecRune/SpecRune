@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
 )
 
 func myTasksDirs(t *testing.T, root, contextKey string) []string {
@@ -88,7 +90,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
-	body := RenderSessionVolatile(ctx, &Config{})
+	body := RenderSessionVolatile(ctx, &config.Config{})
 	if !strings.Contains(body, "## TASKS") {
 		t.Fatalf("渲染面缺 TASKS 段:\n%s", body)
 	}

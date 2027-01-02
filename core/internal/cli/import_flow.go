@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -66,7 +67,7 @@ func (l *importLog) attach(f *os.File) {
 // （import-<ts>.log / restore-<ts>.log，ts 与备份目录同格式，便于排序互查）。
 func openImportLogFile(root, prefix string) (*os.File, error) {
 	ts := time.Now().UTC().Format("2006-01-02T15-04-05")
-	dir := filepath.Join(root, specrune.DirWorkflow, specrune.DirState)
+	dir := filepath.Join(root, disk.DirWorkflow, disk.DirState)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -112,9 +113,9 @@ func (a *App) cmdImport(args []string) error {
 	if specrune.HasLegacyWorkflow(root) {
 		return a.cmdImportLegacy(root, flags, yes, dryRun)
 	}
-	if !specrune.HasWorkflow(root) {
+	if !disk.HasWorkflow(root) {
 		return fmt.Errorf("未发现 %s 或 %s：%.80s 不是上游项目。\n  新项目请用 specrune init 初始化。",
-			specrune.LegacyDirWorkflow+"/"+specrune.FileWorkflowMD, specrune.DirWorkflow+"/"+specrune.FileWorkflowMD, root)
+			disk.LegacyDirWorkflow+"/"+disk.FileWorkflowMD, disk.DirWorkflow+"/"+disk.FileWorkflowMD, root)
 	}
 	return a.cmdImportCurrent(root, flags, yes, dryRun)
 }
@@ -135,7 +136,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	if version == "" {
 		version = "未知（缺失 .version）"
 	}
-	tasksDir := filepath.Join(root, specrune.DirWorkflow, specrune.DirTasks)
+	tasksDir := filepath.Join(root, disk.DirWorkflow, disk.DirTasks)
 	active, aerr := specrune.IterActiveTasks(tasksDir)
 	archived, rerr := specrune.IterArchivedTasks(root)
 	if aerr != nil || rerr != nil {
@@ -165,7 +166,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 
 	// journal → 记录转换预览：与正式路径共用同一份枚举，dry-run 报数。
 	convCount, convBad := specrune.CountLegacyJournals(root,
-		filepath.Join(root, specrune.DirWorkflow, specrune.DirWorkspace))
+		filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace))
 	if convCount > 0 || len(convBad) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 		if len(convBad) > 0 {
@@ -268,7 +269,7 @@ func (a *App) importFill(lg *importLog, root string, flags *argSet) {
 	} else {
 		lg.log("跳过 → .gitattributes（无已废弃规则）")
 	}
-	if dev := specrune.ReadDeveloperFile(filepath.Join(root, specrune.DirWorkflow, specrune.FileDeveloper)); dev != "" {
+	if dev := disk.ReadDeveloperFile(filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)); dev != "" {
 		if argDev := flags.flag("developer", "dev"); argDev != "" && argDev != dev {
 			// 显式改名 → 覆盖（10-03 用户裁决 A：壳向导预填既有名、可改，
 			// 改了才传）。.developer 是工具写的身份配置非用户内容，覆盖
@@ -319,7 +320,7 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 		lg.log("失败/锁定 → %s", f)
 	}
 	if rootClean.WorkspaceRetained {
-		lg.log("因存在坏块，%s/ 已保留未删除（内容见上方「保留源 journal」）", specrune.DirWorkflow+"/"+specrune.DirWorkspace)
+		lg.log("因存在坏块，%s/ 已保留未删除（内容见上方「保留源 journal」）", disk.DirWorkflow+"/"+disk.DirWorkspace)
 	}
 
 	lg.log("—— 装配 SpecRune 指令面 ——")
@@ -338,14 +339,14 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 // 合并），因此搬迁前的流水先缓存在内存（importLog.pending），attach 时补写。
 func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) error {
 	lg := &importLog{out: a.Stdout, pending: []string{}}
-	legacyRoot := filepath.Join(root, specrune.LegacyDirWorkflow)
+	legacyRoot := filepath.Join(root, disk.LegacyDirWorkflow)
 	// 旧根版本必须此刻取：迁移会搬走/丢弃旧根 `.version`，收尾再读就只剩
 	// 既有的 `.specrune/.version`（合并场景）或空值。
 	legacyVer := importLegacyVersionBefore(root)
 
-	tasksDir := filepath.Join(legacyRoot, specrune.DirTasks)
+	tasksDir := filepath.Join(legacyRoot, disk.DirTasks)
 	active, aerr := specrune.IterActiveTasks(tasksDir)
-	archived, rerr := specrune.IterArchivedTasksAt(filepath.Join(tasksDir, specrune.DirArchive))
+	archived, rerr := specrune.IterArchivedTasksAt(filepath.Join(tasksDir, disk.DirArchive))
 	if aerr != nil || rerr != nil {
 		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续迁移。", aerr, rerr)
 	}
@@ -358,7 +359,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		}
 	}
 
-	fmt.Fprintf(a.Stdout, "\nSpecRune 迁移（%s → %s）\n", specrune.LegacyDirWorkflow, specrune.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "\nSpecRune 迁移（%s → %s）\n", disk.LegacyDirWorkflow, disk.DirWorkflow)
 	lg.log("项目根：%s", root)
 	lg.log("旧版本：%s", importLegacyVersionBefore(root))
 	if v := importDiskVersion(root); v != "" {
@@ -378,20 +379,20 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	fmt.Fprintln(a.Stdout, "\n将搬迁的树：")
 	if entries, err := os.ReadDir(legacyRoot); err == nil {
 		for _, e := range entries {
-			fmt.Fprintf(a.Stdout, "  %s/%s\n", specrune.LegacyDirWorkflow, e.Name())
+			fmt.Fprintf(a.Stdout, "  %s/%s\n", disk.LegacyDirWorkflow, e.Name())
 		}
 	}
 	fmt.Fprintf(a.Stdout, "  内部状态子目录 %s/%s → %s/%s\n",
-		specrune.LegacyDirWorkflow, specrune.LegacyDirInternal, specrune.DirWorkflow, specrune.DirState)
+		disk.LegacyDirWorkflow, disk.LegacyDirInternal, disk.DirWorkflow, disk.DirState)
 	fmt.Fprintln(a.Stdout, "将随迁改写：.gitignore/.gitattributes 规则、平台装配写死路径、运行时状态指针。")
 	// journal → 记录转换预览（Phase 3）：dry-run 与正式路径共用同一份枚举。
-	convCount, convBad := specrune.CountLegacyJournals(root, filepath.Join(legacyRoot, specrune.DirWorkspace))
+	convCount, convBad := specrune.CountLegacyJournals(root, filepath.Join(legacyRoot, disk.DirWorkspace))
 	fmt.Fprintf(a.Stdout, "将转换 %d 条 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 	if len(convBad) > 0 {
 		fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告），.specrune/workspace/ 随之整树保留。")
 	}
 	// 清理由迁移后的 .specrune 根扫描：这两处随旧根整树搬过来。
-	importPreviewLegacyRootDirs(a, root, specrune.LegacyDirWorkflow)
+	importPreviewLegacyRootDirs(a, root, disk.LegacyDirWorkflow)
 	importPreviewVersion(a, root, importLegacyVersionBefore(root))
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺 → 装配 → 报告。")
@@ -404,7 +405,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		if !a.stdinInteractive() {
 			return a.requireInteractive("import")
 		}
-		if !a.confirmPrompt("执行迁移（" + specrune.LegacyDirWorkflow + " → " + specrune.DirWorkflow + "）？") {
+		if !a.confirmPrompt("执行迁移（" + disk.LegacyDirWorkflow + " → " + disk.DirWorkflow + "）？") {
 			fmt.Fprintln(a.Stdout, "已取消。")
 			return nil
 		}
@@ -429,14 +430,14 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("冲突（保留既有 .specrune 版本，来源原件见备份）→ %s", c)
 		}
 	} else {
-		lg.log("整目录搬迁 → %s/", specrune.DirWorkflow)
+		lg.log("整目录搬迁 → %s/", disk.DirWorkflow)
 	}
 	if mig.InternalDir != "" {
-		lg.log("内部状态 → %s（%s/%s → %s）", mig.InternalDir, specrune.LegacyDirWorkflow, specrune.LegacyDirInternal, specrune.DirState)
+		lg.log("内部状态 → %s（%s/%s → %s）", mig.InternalDir, disk.LegacyDirWorkflow, disk.LegacyDirInternal, disk.DirState)
 	}
 	// 备份目录随搬迁进入新根；重算其位置供后续清理与报告使用。
 	if backupDir != "" {
-		backupDir = filepath.Join(root, specrune.DirWorkflow, filepath.Base(backupDir))
+		backupDir = filepath.Join(root, disk.DirWorkflow, filepath.Base(backupDir))
 		rel, _ := filepath.Rel(root, backupDir)
 		lg.log("备份 → %s", filepath.ToSlash(rel))
 	} else {
@@ -566,13 +567,13 @@ func importPreviewLegacyRootDirs(a *App, root, fromDir string) {
 	for _, rel := range specrune.LegacyRootDirs {
 		probe := rel
 		if fromDir != "" {
-			probe = fromDir + strings.TrimPrefix(rel, specrune.DirWorkflow)
+			probe = fromDir + strings.TrimPrefix(rel, disk.DirWorkflow)
 		}
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(probe)))
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if rel == specrune.DirWorkflow+"/"+specrune.DirWorkspace {
+		if rel == disk.DirWorkflow+"/"+disk.DirWorkspace {
 			lines = append(lines, rel+"/（journal 转换后删除；含坏块时整树保留）")
 		} else {
 			lines = append(lines, rel+"/（直接删除）")
@@ -668,7 +669,7 @@ func importLegacyVersionBefore(root string) string {
 
 // importLegacyDiskVersion 读旧根 `.version`（不是 `.specrune`）。
 func importLegacyDiskVersion(root string) string {
-	raw, err := os.ReadFile(filepath.Join(root, specrune.LegacyDirWorkflow, specrune.FileVersion))
+	raw, err := os.ReadFile(filepath.Join(root, disk.LegacyDirWorkflow, disk.FileVersion))
 	if err != nil {
 		return ""
 	}
@@ -678,7 +679,7 @@ func importLegacyDiskVersion(root string) string {
 // importDiskVersion 读 `<base>/.specrune/.version`，读不到返回空串（调用方
 // 负责换成日志措辞）。
 func importDiskVersion(base string) string {
-	raw, err := os.ReadFile(filepath.Join(base, specrune.DirWorkflow, specrune.FileVersion))
+	raw, err := os.ReadFile(filepath.Join(base, disk.DirWorkflow, disk.FileVersion))
 	if err != nil {
 		return ""
 	}
@@ -693,10 +694,10 @@ func importDiskVersion(base string) string {
 // （与 scaffold.go 同口径，req:sessions-memory#journal-to-session-conversion）。
 func importEnsureDirs(lg *importLog, root string) {
 	for _, rel := range []string{
-		specrune.DirWorkflow,
-		specrune.DirWorkflow + "/" + specrune.DirTasks,
-		specrune.DirWorkflow + "/" + specrune.DirTasks + "/" + specrune.DirArchive,
-		specrune.DirWorkflow + "/" + specrune.DirState + "/" + specrune.DirSnapshots,
+		disk.DirWorkflow,
+		disk.DirWorkflow + "/" + disk.DirTasks,
+		disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.DirArchive,
+		disk.DirWorkflow + "/" + disk.DirState + "/" + disk.DirSnapshots,
 	} {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if _, err := os.Stat(abs); err == nil {
@@ -713,7 +714,7 @@ func importEnsureDirs(lg *importLog, root string) {
 // importMergeGitignore 行级合并模板条目：只比对非注释行（trim 后相等视为已有），
 // 缺失行追加到文件尾并带来源注释头。注释行不比对——同义注释的重复无害。
 func importMergeGitignore(lg *importLog, root string) {
-	path := filepath.Join(root, specrune.DirWorkflow, ".gitignore")
+	path := filepath.Join(root, disk.DirWorkflow, ".gitignore")
 	raw, _ := os.ReadFile(path)
 	have := map[string]bool{}
 	for line := range strings.SplitSeq(string(raw), "\n") {
@@ -751,7 +752,7 @@ func importMergeGitignore(lg *importLog, root string) {
 // 成功与否由返回值给出——补缺/覆盖的日志语义由调用方区分。
 func importWriteDeveloper(lg *importLog, root, dev string) bool {
 	content := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
-	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileDeveloper)
+	path := filepath.Join(root, disk.DirWorkflow, disk.FileDeveloper)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		lg.log("失败/锁定 → .developer: %v", err)
 		return false
@@ -794,8 +795,8 @@ func (a *App) importHelp() {
 （版本以 -dev 结尾）时保留上游版本不动。
 非受管平台目录零触碰。恢复回拷备份（含旧根整树）、移除 .specrune 补缺与
 搬迁产物。
-`, specrune.LegacyDirWorkflow, specrune.DirWorkflow, specrune.LegacyDirWorkflow,
-		specrune.DirWorkflow, specrune.LegacyDirInternal)
+`, disk.LegacyDirWorkflow, disk.DirWorkflow, disk.LegacyDirWorkflow,
+		disk.DirWorkflow, disk.LegacyDirInternal)
 }
 
 // cmdImportRestore 从 .specrune/.backup-* 恢复。文件级回拷：把备份里的
@@ -807,7 +808,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	root := a.resolveImportRoot(flags)
 	list := specrune.ListBackups(root)
 	if len(list) == 0 {
-		return fmt.Errorf("%s 下没有 .backup-* 备份目录。", specrune.DirWorkflow)
+		return fmt.Errorf("%s 下没有 .backup-* 备份目录。", disk.DirWorkflow)
 	}
 
 	pick := 0

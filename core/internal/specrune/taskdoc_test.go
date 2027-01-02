@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/tracker"
 )
 
@@ -140,7 +142,7 @@ func TestCachedBodyToleratesMissingHeader(t *testing.T) {
 func writeOnlineTrackerConfig(t *testing.T, root, mode string) {
 	t.Helper()
 	cfg := tracker.Config{Mode: mode, Type: "github", Owner: "o", Project: "r", TokenEnv: "TRACKER_TEST_TOKEN"}
-	if err := SetExternalTracker(root, cfg); err != nil {
+	if err := config.SetExternalTracker(root, cfg); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -272,14 +274,14 @@ func TestTrackerModeDefaultsToLocal(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := TrackerMode(root); got != tracker.ModeLocal {
+	if got := config.TrackerMode(root); got != tracker.ModeLocal {
 		t.Errorf("没有 external_tracker 段时 = %q，应为 local", got)
 	}
-	if IsOnlineTracker(root) {
+	if config.IsOnlineTracker(root) {
 		t.Error("缺省不是在线模式")
 	}
 	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
-	if !IsOnlineTracker(root) {
+	if !config.IsOnlineTracker(root) {
 		t.Error("写了 mode: online 后应是在线模式")
 	}
 }
@@ -291,7 +293,7 @@ func TestTrackerModeCheckedRejectsBadValue(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	cfgPath := filepath.Join(root, disk.DirWorkflow, disk.FileConfig)
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -299,11 +301,11 @@ func TestTrackerModeCheckedRejectsBadValue(t *testing.T) {
 	if err := os.WriteFile(cfgPath, append(raw, []byte("\nexternal_tracker:\n  mode: onlin\n  type: github\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TrackerModeChecked(root); err == nil {
+	if _, err := config.TrackerModeChecked(root); err == nil {
 		t.Fatal("mode: onlin 应报错")
 	}
 	// 注入路径必须 fail-open：仍然按 local 跑，不能把编译整个打断。
-	if got := TrackerMode(root); got != tracker.ModeLocal {
+	if got := config.TrackerMode(root); got != tracker.ModeLocal {
 		t.Errorf("TrackerMode 应 fail-open 回 local，得到 %q", got)
 	}
 }
@@ -315,17 +317,17 @@ func TestSetTrackerModeOnlyRewritesModeLine(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetTrackerMode(root, tracker.ModeOnline); err == nil {
+	if err := config.SetTrackerMode(root, tracker.ModeOnline); err == nil {
 		t.Fatal("没有 external_tracker 段时应报错")
 	}
-	if err := SetExternalTracker(root, tracker.Config{Mode: tracker.ModeOnline, Type: "github",
+	if err := config.SetExternalTracker(root, tracker.Config{Mode: tracker.ModeOnline, Type: "github",
 		Owner: "o", Project: "r", TokenEnv: "GITHUB_TOKEN"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetTrackerMode(root, tracker.ModeLocal); err != nil {
+	if err := config.SetTrackerMode(root, tracker.ModeLocal); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +341,7 @@ func TestSetTrackerModeOnlyRewritesModeLine(t *testing.T) {
 	if ext.Type != "github" || ext.Owner != "o" || ext.Project != "r" {
 		t.Errorf("平台字段被动了: %+v", ext)
 	}
-	if err := SetTrackerMode(root, "cloud"); err == nil {
+	if err := config.SetTrackerMode(root, "cloud"); err == nil {
 		t.Error("非法 mode 应报错")
 	}
 }
@@ -484,7 +486,7 @@ func TestTaskDocCacheIsGitignored(t *testing.T) {
 	if !strings.HasPrefix(rel, ".specrune/.runtime/") {
 		t.Fatalf("缓存路径 = %q，应落在 .specrune/.runtime/ 下", rel)
 	}
-	if v := newGitIgnoreChecker(root).match(rel, false); !v.ignored {
+	if v := disk.NewGitIgnoreChecker(root).Match(rel, false); !v.Ignored {
 		t.Errorf("缓存路径 %q 应被 .specrune/.gitignore 忽略", rel)
 	}
 }
@@ -526,7 +528,7 @@ func onlineTaskFixture(t *testing.T, slug string) (root, taskDir string) {
 // 一边说「缓存缺失，跑 --refresh」）。
 func TestTaskHasPRDOnlyForTrackerTask(t *testing.T) {
 	root, taskDir := onlineTaskFixture(t, "has-prd")
-	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("## 验收标准\n\n- [ ] 一\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte("## 验收标准\n\n- [ ] 一\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	task, err := LoadTask(taskDir)
@@ -553,7 +555,7 @@ func TestTaskHasPRDOnlyForTrackerTask(t *testing.T) {
 // issue 的老任务仍以本地 md 为正文，不能一起封杀。
 func TestInjectionRejectsResidueMarkdownForTrackerTask(t *testing.T) {
 	root, taskDir := onlineTaskFixture(t, "residue-online")
-	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("# PRD\n残留\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte("# PRD\n残留\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -572,7 +574,7 @@ func TestInjectionRejectsResidueMarkdownForTrackerTask(t *testing.T) {
 // 任务听。未关联 issue 的在线任务照旧注入本地 md，再说「本次没有注入」就是谎话。
 func TestOnlineBodyNoticeOnlyForTrackerTask(t *testing.T) {
 	root, taskDir := onlineTaskFixture(t, "notice-gate")
-	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("# PRD\n本地正文\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte("# PRD\n本地正文\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -602,7 +604,7 @@ func TestOnlineBodyNoticeOnlyForTrackerTask(t *testing.T) {
 func TestTaskComplexityForIgnoresResidueMarkdown(t *testing.T) {
 	_, taskDir := onlineTaskFixture(t, "complex-residue")
 	prd := "## 验收标准\n\n- [ ] 一\n- [ ] 二\n- [ ] 三\n"
-	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte(prd), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FilePRD), []byte(prd), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	task, err := LoadTask(taskDir)
@@ -626,7 +628,7 @@ func TestTaskComplexityForIgnoresResidueMarkdown(t *testing.T) {
 // TestSetTrackerModeKeepsCRLF：config.yaml 是入库文件，只改一行不能把整份换成 LF。
 func TestSetTrackerModeKeepsCRLF(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(WorkflowDir(root), FileConfig)
+	path := filepath.Join(disk.WorkflowDir(root), disk.FileConfig)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +637,7 @@ func TestSetTrackerModeKeepsCRLF(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetTrackerMode(root, tracker.ModeOnline); err != nil {
+	if err := config.SetTrackerMode(root, tracker.ModeOnline); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -649,7 +651,7 @@ func TestSetTrackerModeKeepsCRLF(t *testing.T) {
 	if !strings.Contains(got, "  mode: online\r\n") {
 		t.Errorf("mode 行没写对:\n%q", got)
 	}
-	if got := TrackerMode(root); got != tracker.ModeOnline {
+	if got := config.TrackerMode(root); got != tracker.ModeOnline {
 		t.Errorf("TrackerMode = %q", got)
 	}
 }

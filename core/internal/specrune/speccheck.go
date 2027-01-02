@@ -8,6 +8,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // 规格引用校验（req:consistency#spec-ref-check）：规格文件里的路径引用、index 链接与锚点引用
@@ -238,7 +241,7 @@ var specBareExt = map[string]bool{
 // CheckSpecRefs 校验 .specrune/spec/ 下所有规格文件内的引用，返回悬空清单。
 // 顺序稳定（按规格路径、行号），保证两次运行输出可 diff。
 func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +249,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 
 	// gitignore 判定器只读忽略规则、不看被引用文件，整轮只建一次即可
 	// （req:consistency#example-classification-exit-code 判据⑤）。
-	ignore := newGitIgnoreChecker(repoRoot)
+	ignore := disk.NewGitIgnoreChecker(repoRoot)
 
 	// 非 nil 初始化：req:consistency#check-command-surface 契约要求无问题时输出空数组，而非 null。
 	problems := []RefProblem{}
@@ -437,7 +440,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 // （req:consistency#check-scope-classes 的裁决：打开即 150+ 条误报、真错误 0 条）。
 func isRootProse(relPath string) bool {
 	rel := filepath.ToSlash(relPath)
-	prefix := DirWorkflow + "/" + DirSpec + "/"
+	prefix := disk.DirWorkflow + "/" + disk.DirSpec + "/"
 	if !strings.HasPrefix(rel, prefix) {
 		return false
 	}
@@ -498,7 +501,7 @@ func anchorTargetExists(repoRoot, val string) bool {
 // 与 anchorTargetExists 共用同一张候选表：只指文件不指块的标记（`req:<file>`）若走另一套
 // 解析，同一个路径会出现「锚点能解析、文件说没有」的矛盾结论。
 func specRefCandidates(repoRoot, file string) []string {
-	root := filepath.Join(repoRoot, DirWorkflow, DirSpec)
+	root := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirSpec)
 	base := filepath.Base(file)
 	var cands []string
 	if _, _, ok := strings.Cut(file, "/"); ok {
@@ -611,7 +614,7 @@ func checkIndexOrphans(specs []SpecFile) []RefProblem {
 		}
 		indexDir := filepath.Dir(sf.Path)
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == FileRepoIndex {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == disk.FileRepoIndex {
 				continue
 			}
 			rel := norm(filepath.Join(indexDir, e.Name()))
@@ -961,7 +964,7 @@ func pathLikeToken(tok string) bool {
 // 宽规则（如「含 `<` 就放过」）会把真写错的 `archive/2099-99/` 一起放过，门禁就此失去价值。
 // 五条判据各自给出可证伪的反例（TestPathExampleRuleIsNarrow 与
 // TestRuntimeArtifactRuleIsNarrow 的反向验证）。
-func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
+func pathExampleReason(repoRoot, specDir, tok string, ignore *disk.GitIgnoreChecker) (string, bool) {
 	// ① 占位标记：`<YYYY-MM>`、`<taskDir>`、`<主题>`。占位符一旦被替换成真实名字
 	//    （`archive/2026-10/`），token 立刻不再命中本判据，重新回到真错误。
 	if strings.ContainsAny(tok, "<>") {
@@ -1011,7 +1014,7 @@ func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) 
 //
 // 必须按 resolveSpecRef 的基准链逐个试：规格作者写 `.state/` 时以 `.specrune/` 为基准，
 // 写 `.specrune/.state/` 时以仓库根为基准。只试仓库根会漏掉前一种写法。
-func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
+func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *disk.GitIgnoreChecker) (string, bool) {
 	if ignore == nil {
 		return "", false
 	}
@@ -1032,9 +1035,9 @@ func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *gitIgnoreCheck
 		if rel == "" {
 			continue
 		}
-		if v := ignore.match(rel, dirShaped); v.ignored && v.viaDir {
+		if v := ignore.Match(rel, dirShaped); v.Ignored && v.ViaDir {
 			return fmt.Sprintf("运行期产物：路径在 gitignore 内（%s:%d 规则 %s）且当前不存在",
-				v.source, v.line, v.rule), true
+				v.Source, v.Line, v.Rule), true
 		}
 	}
 	return "", false
@@ -1050,7 +1053,7 @@ func refBases(repoRoot, specDir string) []string {
 		repoRoot,
 		filepath.Join(repoRoot, "core"),
 		filepath.Join(repoRoot, "core", "internal"),
-		filepath.Join(repoRoot, DirWorkflow),
+		filepath.Join(repoRoot, disk.DirWorkflow),
 	}
 }
 
@@ -1069,10 +1072,10 @@ func resolveSpecRef(repoRoot, specDir, tok string) bool {
 	// tasks/archive/<YYYY-MM>/<任务>/；只 glob 活跃那一层的话，活跃任务数为 0 的时段里
 	// 全部任务工件引用都解析不了。
 	if taskArtifactNames[tok] {
-		tasksRoot := filepath.Join(repoRoot, DirWorkflow, DirTasks)
+		tasksRoot := filepath.Join(repoRoot, disk.DirWorkflow, disk.DirTasks)
 		patterns := []string{
 			filepath.Join(tasksRoot, "*", tok),
-			filepath.Join(tasksRoot, DirArchive, "*", "*", tok),
+			filepath.Join(tasksRoot, disk.DirArchive, "*", "*", tok),
 		}
 		for _, pattern := range patterns {
 			if hits, err := filepath.Glob(pattern); err == nil && len(hits) > 0 {

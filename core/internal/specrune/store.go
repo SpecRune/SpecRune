@@ -12,6 +12,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // BlankChars 是判定 title / description 是否为空时要剔除的字符集合。
@@ -125,7 +128,7 @@ func WriteTaskJSON(path string, data map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return WriteTextHostNewline(path, string(enc), 0o644)
+	return disk.WriteTextHostNewline(path, string(enc), 0o644)
 }
 
 // SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。不在此列的平台
@@ -212,14 +215,14 @@ func IsWithinTasksDir(taskDir, repoRoot string) bool {
 	if err != nil {
 		resolved = filepath.Clean(taskDir)
 	}
-	tasksResolved, err := filepath.EvalSymlinks(TasksDir(repoRoot))
+	tasksResolved, err := filepath.EvalSymlinks(disk.TasksDir(repoRoot))
 	if err != nil {
-		tasksResolved = filepath.Clean(TasksDir(repoRoot))
+		tasksResolved = filepath.Clean(disk.TasksDir(repoRoot))
 	}
-	if normForCompare(filepath.Dir(resolved)) != normForCompare(tasksResolved) {
+	if disk.NormForCompare(filepath.Dir(resolved)) != disk.NormForCompare(tasksResolved) {
 		return false
 	}
-	return filepath.Base(resolved) != DirArchive
+	return filepath.Base(resolved) != disk.DirArchive
 }
 
 // ResolveTaskDir 把任务引用解析为 tasks 目录内的绝对路径，是所有接受任务目录参数的
@@ -235,13 +238,13 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 		normalized = normalized[2:]
 	}
 
-	tasksDir := TasksDir(repoRoot)
+	tasksDir := disk.TasksDir(repoRoot)
 
 	var candidate string
 	switch {
 	case filepath.IsAbs(target):
 		candidate = target
-	case strings.Contains(normalized, "/") || strings.HasPrefix(normalized, DirWorkflow):
+	case strings.Contains(normalized, "/") || strings.HasPrefix(normalized, disk.DirWorkflow):
 		candidate = filepath.Join(repoRoot, filepath.FromSlash(normalized))
 	default:
 		found, err := FindTaskByName(target, tasksDir)
@@ -266,16 +269,16 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 			resolved = filepath.Join(rootResolved, rest)
 		}
 	}
-	tasksLexical := TasksDir(rootResolved)
+	tasksLexical := disk.TasksDir(rootResolved)
 	tasksResolved, err := filepath.EvalSymlinks(tasksLexical)
 	if err != nil {
 		tasksResolved = filepath.Clean(tasksLexical)
 	}
 
-	if normForCompare(resolved) == normForCompare(tasksResolved) {
+	if disk.NormForCompare(resolved) == disk.NormForCompare(tasksResolved) {
 		return "", fmt.Errorf("拒绝使用 %q：%s 是任务目录本身，不是一个任务", target, tasksResolved)
 	}
-	if !within(resolved, tasksResolved) {
+	if !disk.Within(resolved, tasksResolved) {
 		return "", fmt.Errorf("拒绝使用 %q：%s 不在 %s 之内", target, resolved, tasksResolved)
 	}
 
@@ -291,7 +294,7 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 // ArchiveDestinationFor 返回任务将被归档到的路径
 // `<tasks>/archive/<YYYY-MM>/<name>`。
 func ArchiveDestinationFor(taskDir string) string {
-	return filepath.Join(filepath.Dir(taskDir), DirArchive, ArchiveMonth(), filepath.Base(taskDir))
+	return filepath.Join(filepath.Dir(taskDir), disk.DirArchive, disk.ArchiveMonth(), filepath.Base(taskDir))
 }
 
 // CuratedEntryCount 统计 jsonl 清单里的真实条目数。第二个返回值表示文件是否存在：
@@ -363,7 +366,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 			"  传 --description \"<这个任务交付什么>\"。")
 	}
 
-	cfg, err := LoadConfig(repoRoot)
+	cfg, err := config.LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -401,13 +404,13 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 
 	assignee := strings.TrimSpace(p.Assignee)
 	if assignee == "" {
-		assignee = Developer(repoRoot)
+		assignee = disk.Developer(repoRoot)
 	}
 	if assignee == "" {
-		return nil, fmt.Errorf("没有设置开发者身份。\n" + DeveloperHint)
+		return nil, fmt.Errorf("没有设置开发者身份。\n" + disk.DeveloperHint)
 	}
 
-	creator := Developer(repoRoot)
+	creator := disk.Developer(repoRoot)
 	if creator == "" {
 		creator = assignee
 	}
@@ -421,7 +424,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		return nil, fmt.Errorf("--slug 必须是普通名字，不能含路径分隔符或 '..': %s", slug)
 	}
 
-	datePrefix := DatePrefix()
+	datePrefix := disk.DatePrefix()
 	// 防「把完整任务目录名粘进 --slug」，否则会得到 MM-DD-MM-DD-slug（上游 #377）
 	if m := taskDirNameRe.FindStringSubmatch(slug); m != nil {
 		mm, _ := parseIntSafe(m[1])
@@ -447,11 +450,11 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("父任务无法解析: %s\n  未创建任何任务。请传一个已存在的任务目录。", p.Parent)
 		}
-		parentJSON := filepath.Join(pd, FileTaskJSON)
+		parentJSON := filepath.Join(pd, disk.FileTaskJSON)
 		if !fileExists(parentJSON) {
 			return nil, fmt.Errorf("父任务的 task.json 不存在: %s\n  未创建任何任务。", p.Parent)
 		}
-		data, err := ReadJSONMap(parentJSON)
+		data, err := disk.ReadJSONMap(parentJSON)
 		if err != nil {
 			return nil, fmt.Errorf("父任务 task.json 读取失败: %w\n  未创建任何任务。请先修好它再重试。", err)
 		}
@@ -465,16 +468,16 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		return nil, err
 	}
 
-	if err := EnsureTasksDir(repoRoot); err != nil {
+	if err := disk.EnsureTasksDir(repoRoot); err != nil {
 		return nil, err
 	}
 
 	dirName := datePrefix + "-" + slug
-	taskDir := filepath.Join(TasksDir(repoRoot), dirName)
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskDir := filepath.Join(disk.TasksDir(repoRoot), dirName)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 
 	// 归档同名冲突检查：在任何变更之前
-	if archived := findArchivedByName(TasksDir(repoRoot), dirName); archived != "" {
+	if archived := findArchivedByName(disk.TasksDir(repoRoot), dirName); archived != "" {
 		return nil, fmt.Errorf("该任务已归档: %s\n  归档位置: %s\n  若要新建任务，请换一个 slug。",
 			dirName, repoRel(archived, repoRoot))
 	}
@@ -494,17 +497,17 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		}
 	}
 
-	today := Today()
+	today := disk.Today()
 
 	// 记录 PR 目标分支。优先用仓库真实默认分支（origin/HEAD），
 	// 这样从特性分支建的任务不会把自己的分支写成 PR 目标。
-	currentBranch := CurrentBranchName(repoRoot)
+	currentBranch := disk.CurrentBranchName(repoRoot)
 	if currentBranch == "" {
 		currentBranch = "main"
 	}
 	baseBranch := strings.TrimSpace(p.BaseBranch)
 	if baseBranch == "" {
-		if resolved := DefaultBranch(repoRoot); resolved != "" {
+		if resolved := disk.DefaultBranch(repoRoot); resolved != "" {
 			baseBranch = resolved
 		} else {
 			baseBranch = currentBranch
@@ -551,7 +554,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 	// 同目录重建必须与任务内容一起换代，不能依赖可选的回执写入。
 	if !createdDir {
-		taskData["instance_id"] = HashValue(rand.Text())
+		taskData["instance_id"] = disk.HashValue(rand.Text())
 	}
 
 	if err := WriteTaskJSON(taskJSON, taskData); err != nil {
@@ -561,19 +564,19 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		return nil, fmt.Errorf("写入 task.json 失败: %w\n  未创建任何任务: %s", err, dirName)
 	}
 
-	prdPath := filepath.Join(taskDir, FilePRD)
+	prdPath := filepath.Join(taskDir, disk.FilePRD)
 	if !online && !fileExists(prdPath) {
-		if err := WriteTextHostNewline(prdPath, DefaultPRDContent(p.Title, description), 0o644); err != nil {
+		if err := disk.WriteTextHostNewline(prdPath, disk.DefaultPRDContent(p.Title, description), 0o644); err != nil {
 			return nil, fmt.Errorf("写入 prd.md 失败: %w", err)
 		}
 	}
 
 	createdJL := false
 	if HasSubagentPlatform(repoRoot) {
-		for _, name := range []string{FileImplementJL, FileCheckJL} {
+		for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 			jl := filepath.Join(taskDir, name)
 			if !fileExists(jl) {
-				if err := WriteFileAtomic(jl, nil, 0o644); err != nil {
+				if err := disk.WriteFileAtomic(jl, nil, 0o644); err != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", name, err)
 				}
 			}
@@ -582,7 +585,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	if parentDir != "" && parentData != nil {
-		parentJSON := filepath.Join(parentDir, FileTaskJSON)
+		parentJSON := filepath.Join(parentDir, disk.FileTaskJSON)
 		children := ensureChildrenList(parentData)
 		found := false
 		for _, c := range children {
@@ -615,7 +618,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	res := &CreateResult{
 		DirName:    dirName,
 		TaskDir:    taskDir,
-		TaskRef:    DirWorkflow + "/" + DirTasks + "/" + dirName,
+		TaskRef:    disk.DirWorkflow + "/" + disk.DirTasks + "/" + dirName,
 		CreatedDir: createdDir,
 		CreatedJL:  createdJL,
 		Online:     online,
@@ -636,7 +639,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		}
 	}
 
-	if err := RunTaskHooks("after_create", taskJSON, repoRoot, cfg); err != nil {
+	if err := config.RunTaskHooks("after_create", taskJSON, repoRoot, cfg); err != nil {
 		res.Warnings = append(res.Warnings, err.Error())
 	}
 	return res, nil
@@ -671,7 +674,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return nil, fmt.Errorf("找不到任务: %s\n  提示：用任务名（如 'my-task'）或完整路径（如 '.specrune/tasks/01-31-my-task'）", ref)
 	}
 	taskDirRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 
 	res := &StartResult{TaskRef: taskDirRef, RelDir: taskDirRef}
 
@@ -679,7 +682,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	// 子代理都在零规范上下文下运行。清单不存在不拦——create 只在子代理平台上播种它们。
 	if !allowEmptyContext {
 		var empty []string
-		for _, name := range []string{FileImplementJL, FileCheckJL} {
+		for _, name := range []string{disk.FileImplementJL, disk.FileCheckJL} {
 			if n, exists := CuratedEntryCount(filepath.Join(taskDir, name)); exists && n == 0 {
 				empty = append(empty, name)
 			}
@@ -703,7 +706,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	// 缺备选段」不存在需要旁路的合法状态。
 	missing, err := designMissingAlternatives(taskDir, repoRoot)
 	if err != nil {
-		return nil, fmt.Errorf("读取 %s 失败: %w", filepath.Join(taskDir, FileDesign), err)
+		return nil, fmt.Errorf("读取 %s 失败: %w", filepath.Join(taskDir, disk.FileDesign), err)
 	}
 	if missing {
 		return nil, fmt.Errorf("%s%s", designAlternativesProblem(), designAlternativesGuidance(ref))
@@ -714,14 +717,14 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		res.Degraded = true
 		res.Warnings = append(res.Warnings,
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
-			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+EnvContextID+"。")
+			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+disk.EnvContextID+"。")
 		if fileExists(taskJSON) {
 			flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "（降级）")
 			res.StatusFlip, res.Revived = flip, revived
 			res.Branch, res.Worktree = branch, worktree
 			res.Warnings = append(res.Warnings, warns...)
-			cfg, _ := LoadConfig(repoRoot)
-			if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
+			cfg, _ := config.LoadConfig(repoRoot)
+			if err := config.RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 				res.Warnings = append(res.Warnings, err.Error())
 			}
 		}
@@ -741,8 +744,8 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		res.Warnings = warns
 	}
 	recordBinding()
-	cfg, _ := LoadConfig(repoRoot)
-	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
+	cfg, _ := config.LoadConfig(repoRoot)
+	if err := config.RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 		res.Warnings = append(res.Warnings, err.Error())
 	}
 	return res, nil
@@ -756,7 +759,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 // worktree 是本次写入的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record），
 // 主检出内不写、已有值不覆盖，故非空仅代表这次真的写了。
 func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("task.json 读取失败；task.json 未更新。%v", err))
 		return
@@ -790,7 +793,7 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	// （切完分支再重新 start 是常规操作）。
 	baseBranchConflict := ""
 	if str(data["branch"]) == "" {
-		if b := CurrentBranchName(repoRoot); b != "" {
+		if b := disk.CurrentBranchName(repoRoot); b != "" {
 			data["branch"] = b
 			branch = b
 			changed = true
@@ -807,7 +810,7 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	// （req:sessions-memory#task-worktree-path-record）。判据用 MainWorktreeRoot：只在 linked worktree
 	// 里返回非空，因此主检出天然不写。
 	if str(data["worktree_path"]) == "" {
-		if MainWorktreeRoot(repoRoot) != "" {
+		if disk.MainWorktreeRoot(repoRoot) != "" {
 			worktree = filepath.Clean(repoRoot)
 			data["worktree_path"] = worktree
 			changed = true
@@ -866,7 +869,7 @@ func PendingChildren(repoRoot string, children []string) []string {
 	}
 	var pending []string
 	for _, name := range children {
-		dir := filepath.Join(TasksDir(repoRoot), name)
+		dir := filepath.Join(disk.TasksDir(repoRoot), name)
 		t, err := LoadTask(dir)
 		if err != nil || t == nil {
 			continue
@@ -908,7 +911,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 			"  会话指针仍指向它，未做改动。要改绑别的任务：specrune task start <task>",
 			active.TaskRef, rerr)
 	}
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 	if !fileExists(taskJSON) {
 		// 指针指向的任务目录已经不在了。这是「指针陈旧」，不是一个可以顺手
 		// 悄悄修好的状态——清掉指针会让「谁删了这个任务」永远查不到
@@ -918,7 +921,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 			active.TaskRef)
 	}
 
-	data, err := ReadJSONMap(taskJSON)
+	data, err := disk.ReadJSONMap(taskJSON)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
 			taskJSON, err, active.TaskRef)
@@ -950,7 +953,7 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 
 	data["status"] = StatusCompleted
 	if completionDateMissing(data) {
-		data["completedAt"] = Today()
+		data["completedAt"] = disk.Today()
 	}
 	if err := WriteTaskJSON(taskJSON, data); err != nil {
 		return nil, fmt.Errorf("写入 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
@@ -961,8 +964,8 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 		recordWorkflowTask(repoRoot, contextKey, expected, "finish")
 	}
 
-	cfg, _ := LoadConfig(repoRoot)
-	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
+	cfg, _ := config.LoadConfig(repoRoot)
+	if err := config.RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
 		res.Warnings = append(res.Warnings, err.Error())
 	}
 	return res, nil
@@ -1007,7 +1010,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// tasks 树内，这里进一步收窄，免得已归档的任务被二次归档。
 	if !IsWithinTasksDir(taskDir, repoRoot) {
 		return nil, fmt.Errorf("拒绝归档 %q：%s 不是 %s 下的一个任务",
-			p.Ref, taskDir, TasksDir(repoRoot))
+			p.Ref, taskDir, disk.TasksDir(repoRoot))
 	}
 
 	dest := ArchiveDestinationFor(taskDir)
@@ -1016,9 +1019,9 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 			p.Ref, repoRel(dest, repoRoot), repoRel(taskDir, repoRoot))
 	}
 
-	cfg, _ := LoadConfig(repoRoot)
+	cfg, _ := config.LoadConfig(repoRoot)
 	dirName := filepath.Base(taskDir)
-	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	taskJSON := filepath.Join(taskDir, disk.FileTaskJSON)
 	res := &ArchiveResult{DirName: dirName}
 	var modifiedChildren []string
 	// childJSON -> 原始 parent 值。声明在 if 之外是为了让**移动阶段**的失败
@@ -1027,7 +1030,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	unlinked := map[string]any{}
 
 	if fileExists(taskJSON) {
-		data, err := ReadJSONMap(taskJSON)
+		data, err := disk.ReadJSONMap(taskJSON)
 		if err != nil {
 			// task.json 坏掉的任务仍然应该被归档——但要说出来，
 			// 否则缺失的 "completed" 状态看起来像归档只干了一半。
@@ -1053,7 +1056,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 			if str(data["status"]) != StatusCanceled {
 				data["status"] = StatusCompleted
 				if completionDateMissing(data) {
-					data["completedAt"] = Today()
+					data["completedAt"] = disk.Today()
 				}
 				if err := WriteTaskJSON(taskJSON, data); err != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
@@ -1065,15 +1068,15 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 			// 以便进度计数保持一致——不在活跃集合里的子任务按已完成计。
 			children := toStringSlice(data["children"])
 			for _, childName := range children {
-				childDir, ferr := FindTaskByName(childName, TasksDir(repoRoot))
+				childDir, ferr := FindTaskByName(childName, disk.TasksDir(repoRoot))
 				if ferr != nil || childDir == "" {
 					continue
 				}
-				childJSON := filepath.Join(childDir, FileTaskJSON)
+				childJSON := filepath.Join(childDir, disk.FileTaskJSON)
 				if !fileExists(childJSON) {
 					continue
 				}
-				childData, cErr := ReadJSONMap(childJSON)
+				childData, cErr := disk.ReadJSONMap(childJSON)
 				if cErr != nil {
 					res.Warnings = append(res.Warnings,
 						fmt.Sprintf("子任务 %s 的 task.json 读取失败；它保留父任务引用。%v", filepath.Base(childDir), cErr))
@@ -1163,7 +1166,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 		}
 	}
 
-	if hErr := RunTaskHooks("after_archive", filepath.Join(dest, FileTaskJSON), repoRoot, cfg); hErr != nil {
+	if hErr := config.RunTaskHooks("after_archive", filepath.Join(dest, disk.FileTaskJSON), repoRoot, cfg); hErr != nil {
 		res.Warnings = append(res.Warnings, hErr.Error())
 	}
 	return res, nil
@@ -1182,7 +1185,7 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 	branch := StripBlank(str(data["branch"]))
 	baseBranch := StripBlank(str(data["base_branch"]))
 
-	if branch != "" && !BranchExistsLocally(branch, repoRoot) {
+	if branch != "" && !disk.BranchExistsLocally(branch, repoRoot) {
 		warnings = append(warnings, fmt.Sprintf(
 			"branch %q 已记录但本地不存在（合并后通常会被删除）；归档继续。", branch))
 	}
@@ -1201,7 +1204,7 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 			taskName, branch, taskName, taskName)
 	}
 
-	if branch == "" && baseBranch != "" && HasGitRemote(repoRoot) {
+	if branch == "" && baseBranch != "" && disk.HasGitRemote(repoRoot) {
 		return warnings, fmt.Errorf("拒绝归档 %q：没有记录分支，但该任务在一个有远端的仓库里"+
 			"以 base_branch %q 为目标——它所在的分支从未被写下来。\n"+
 			"  两条出路：\n"+
@@ -1215,7 +1218,7 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 	// 仓库（branch == baseBranch）早已被上一条拦住。命中这条通常意味着「已经合并、
 	// 在 master 上补收尾」，而那两笔提交于是绕过了这条任务的 PR。
 	if branch != "" && baseBranch != "" && branch != baseBranch {
-		if cur := CurrentBranchName(repoRoot); cur != "" && cur == baseBranch {
+		if cur := disk.CurrentBranchName(repoRoot); cur != "" && cur == baseBranch {
 			return warnings, fmt.Errorf("拒绝归档 %q：当前在 base_branch %q 上，而任务的工作分支是 %q。\n"+
 				"收尾提交（会话记录 / 归档）属于任务的那条 PR，必须在合并前、在任务分支上完成；"+
 				"在合并后的 %q 上补提等于绕过 review。\n"+
@@ -1248,7 +1251,7 @@ func wrapupBranchConflict(repoRoot, taskName string) (baseBranch, workBranch str
 	if branch == "" || base == "" || branch == base {
 		return "", ""
 	}
-	if cur := CurrentBranchName(repoRoot); cur == "" || cur != base {
+	if cur := disk.CurrentBranchName(repoRoot); cur == "" || cur != base {
 		return "", ""
 	}
 	return base, branch
@@ -1306,7 +1309,7 @@ func resolveCreateDependsOn(refs []string, parentDir, repoRoot string) ([]string
 		if err != nil {
 			return nil, fmt.Errorf("依赖任务无法解析: %s（%v）\n  未创建任何任务。", ref, err)
 		}
-		if parentDir != "" && normForCompare(dir) == normForCompare(parentDir) {
+		if parentDir != "" && disk.NormForCompare(dir) == disk.NormForCompare(parentDir) {
 			return nil, fmt.Errorf("--depends-on %s 指向父任务自己\n"+
 				"  父任务是容器，不依赖自己的子任务。未创建任何任务。", ref)
 		}
@@ -1340,7 +1343,7 @@ func resolveCreateDependsOn(refs []string, parentDir, repoRoot string) ([]string
 // restoreChildLinks 把这次归档尝试已经移除的父链接放回去。
 func restoreChildLinks(unlinked map[string]any) {
 	for childJSON, original := range unlinked {
-		data, err := ReadJSONMap(childJSON)
+		data, err := disk.ReadJSONMap(childJSON)
 		if err != nil {
 			continue
 		}
@@ -1359,25 +1362,25 @@ func restoreChildLinks(unlinked map[string]any) {
 // 已有的警告路径），而 bool 必须**只**在 commit 真实成功时为 true——
 // 禁用、无需提交、提交被拒等一切「没提交」的路径都必须返回 false，
 // 否则上层会把它们误报成「✓ 已自动提交」（req:cli-contract#ipc-payload-contract 的诚实性契约）。
-func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *Config) (bool, error) {
+func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *config.Config) (bool, error) {
 	if cfg == nil {
-		cfg, _ = LoadConfig(repoRoot)
+		cfg, _ = config.LoadConfig(repoRoot)
 	}
 	if !cfg.SessionAutoCommit() {
 		return false, nil
 	}
 
-	sourceRel := DirWorkflow + "/" + DirTasks + "/" + taskName
-	code, trackedOut, _ := RunGit([]string{"ls-files", "--", sourceRel}, repoRoot)
+	sourceRel := disk.DirWorkflow + "/" + disk.DirTasks + "/" + taskName
+	code, trackedOut, _ := disk.RunGit([]string{"ls-files", "--", sourceRel}, repoRoot)
 	sourceWasTracked := code == 0 && strings.TrimSpace(trackedOut) != ""
 
-	archiveDestRel := DirWorkflow + "/" + DirTasks + "/" + DirArchive + "/" + ArchiveMonth() + "/" + taskName
+	archiveDestRel := disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.DirArchive + "/" + disk.ArchiveMonth() + "/" + taskName
 	paths := []string{
-		DirWorkflow + "/" + DirTasks + "/" + DirArchive,
-		DirWorkflow + "/" + DirTasks + "/" + FileRepoIndex,
+		disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.DirArchive,
+		disk.DirWorkflow + "/" + disk.DirTasks + "/" + disk.FileRepoIndex,
 	}
 	for _, child := range modifiedChildren {
-		paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+child)
+		paths = append(paths, disk.DirWorkflow+"/"+disk.DirTasks+"/"+child)
 	}
 	paths = append(paths, archiveDestRel)
 
@@ -1393,7 +1396,7 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 	}
 
 	addArgs := append([]string{"add", "--"}, addPaths...)
-	if code, _, err := RunGit(addArgs, repoRoot); err != nil {
+	if code, _, err := disk.RunGit(addArgs, repoRoot); err != nil {
 		return false, err
 	} else if code != 0 {
 		return false, fmt.Errorf("git add 失败")
@@ -1404,14 +1407,14 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 	// 否则它们会以「未提交的幽灵删除」形式一直挂在 HEAD 对比里。只在源
 	// 目录确实被跟踪过时才有意义。
 	if sourceWasTracked {
-		_, _, _ = RunGit([]string{"rm", "-r", "--cached", "--ignore-unmatch", "--", sourceRel}, repoRoot)
+		_, _, _ = disk.RunGit([]string{"rm", "-r", "--cached", "--ignore-unmatch", "--", sourceRel}, repoRoot)
 	}
 
 	diffArgs := append([]string{"diff", "--cached", "--quiet", "--"}, addPaths...)
 	if sourceWasTracked {
 		diffArgs = append(diffArgs, sourceRel)
 	}
-	code, _, _ = RunGit(diffArgs, repoRoot)
+	code, _, _ = disk.RunGit(diffArgs, repoRoot)
 	if code == 0 {
 		return false, nil
 	}
@@ -1425,7 +1428,7 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 		commitPaths = append(commitPaths, sourceRel)
 	}
 	commitArgs := append([]string{"commit", "-m", msg, "--"}, commitPaths...)
-	code, _, err := RunGit(commitArgs, repoRoot)
+	code, _, err := disk.RunGit(commitArgs, repoRoot)
 	if err != nil {
 		return false, err
 	}
@@ -1497,7 +1500,7 @@ func ensureChildrenList(data map[string]any) []any {
 }
 
 func findArchivedByName(tasksDir, dirName string) string {
-	archiveDir := filepath.Join(tasksDir, DirArchive)
+	archiveDir := filepath.Join(tasksDir, disk.DirArchive)
 	months, err := os.ReadDir(archiveDir)
 	if err != nil {
 		return ""
@@ -1525,7 +1528,7 @@ func findArchivedByName(tasksDir, dirName string) string {
 // 指针与 rename 的 jsonl 重写都踩过这个坑：一个 needle 匹配不上静默失效，
 // 一个 needle 永不命中重写不发生。非符号链接环境下逐字节等价于直接 Rel。
 func repoRel(path, repoRoot string) string {
-	rel, err := filepath.Rel(resolveForContainment(repoRoot), resolveForContainment(path))
+	rel, err := filepath.Rel(disk.ResolveForContainment(repoRoot), disk.ResolveForContainment(path))
 	if err != nil {
 		return path
 	}
@@ -1541,7 +1544,7 @@ func CanonicalTaskRefOrRaw(taskDir, repoRoot string) string {
 }
 
 func activeTasksHint(repoRoot string) string {
-	tasks, _ := IterActiveTasks(TasksDir(repoRoot))
+	tasks, _ := IterActiveTasks(disk.TasksDir(repoRoot))
 	if len(tasks) == 0 {
 		return "活跃任务： (无)"
 	}

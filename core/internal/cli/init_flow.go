@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // init 的交互助手
@@ -25,15 +25,15 @@ import (
 // 初始化时不建任务（见 EnsureInitTasks），任务目录为空无法区分中断与已归档。
 // 判据与任务读取侧一致：只数「任务目录」，.gitkeep 与 archive/ 不算。
 func (a *App) initializedWithTasks(root string) bool {
-	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.DirWorkflow, disk.FileWorkflowMD)); err != nil {
 		return false
 	}
-	entries, err := os.ReadDir(filepath.Join(root, specrune.DirWorkflow, specrune.DirTasks))
+	entries, err := os.ReadDir(filepath.Join(root, disk.DirWorkflow, disk.DirTasks))
 	if err != nil {
 		return false
 	}
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != specrune.DirArchive {
+		if e.IsDir() && e.Name() != disk.DirArchive {
 			return true
 		}
 	}
@@ -54,7 +54,7 @@ func (a *App) askDeveloperName() (string, error) {
 func (a *App) askDeveloperNameSuggested(suggestion string) (string, error) {
 	name, err := a.askValue("你的名字（写入 .developer 与 workspace 目录）", suggestion, true)
 	if err != nil {
-		return "", fmt.Errorf("名字必答（拿不到输入）。请传 --developer <名字> 或设置 %s。", specrune.EnvDeveloper)
+		return "", fmt.Errorf("名字必答（拿不到输入）。请传 --developer <名字> 或设置 %s。", disk.EnvDeveloper)
 	}
 	return name, nil
 }
@@ -92,7 +92,7 @@ func (a *App) askValue(prompt, suggestion string, required bool) (string, error)
 }
 
 func gitUserName(dir string) string {
-	_, out, err := specrune.RunGit([]string{"config", "user.name"}, dir)
+	_, out, err := disk.RunGit([]string{"config", "user.name"}, dir)
 	if err != nil {
 		return ""
 	}

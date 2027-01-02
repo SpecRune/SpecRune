@@ -1,6 +1,10 @@
 package specrune
 
-import "testing"
+import (
+	"testing"
+
+	"specrune/internal/disk"
+)
 
 // TestDetectPlatformFullCaseMapping 钉住 DetectPlatform 的平台键大小写折叠
 // 走**完整**映射（req:architecture#disk-key-case-mapping 的同一条纪律，io.go 的 Slugify 是另一半）。
@@ -26,8 +30,8 @@ func TestDetectPlatformFullCaseMapping(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv(EnvPlatform, c.env)
-			if got := DetectPlatform(); got != c.want {
+			t.Setenv(disk.EnvPlatform, c.env)
+			if got := disk.DetectPlatform(); got != c.want {
 				t.Errorf("SPECRUNE_PLATFORM=%q → %q，期望 %q", c.env, got, c.want)
 			}
 		})
@@ -36,10 +40,10 @@ func TestDetectPlatformFullCaseMapping(t *testing.T) {
 
 // TestDetectPlatformEnvPrecedence 环境变量优先于自动探测。
 func TestDetectPlatformEnvPrecedence(t *testing.T) {
-	t.Setenv(EnvPlatform, "Kimi")
+	t.Setenv(disk.EnvPlatform, "Kimi")
 	t.Setenv("PI_PROJECT_DIR", t.TempDir()) // 探测路径本会命中的信号
 
-	if got := DetectPlatform(); got != "kimi" {
+	if got := disk.DetectPlatform(); got != "kimi" {
 		t.Fatalf("SPECRUNE_PLATFORM 应优先于 *_PROJECT_DIR 探测，得到 %q", got)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // io_test.go 覆盖 WriteFileAtomic 的失败方向（req:core/storage-guidelines#atomic-write 的原子写纪律）：
@@ -28,7 +30,7 @@ func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := WriteFileAtomic(target, []byte("新内容"), 0o644)
+	err := disk.WriteFileAtomic(target, []byte("新内容"), 0o644)
 	if err == nil {
 		t.Fatal("替换到已存在的目录必须失败并返回错误")
 	}
@@ -59,7 +61,7 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 	if err := os.WriteFile(path, []byte("旧"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteFileAtomic(path, []byte("新"), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(path, []byte("新"), 0o644); err != nil {
 		t.Fatalf("覆盖既有文件应成功: %v", err)
 	}
 	got, err := os.ReadFile(path)
@@ -75,7 +77,7 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 func TestWriteFileAtomicCreatesNew(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sub", "new.txt")
-	if err := WriteFileAtomic(path, []byte("内容"), 0o644); err != nil {
+	if err := disk.WriteFileAtomic(path, []byte("内容"), 0o644); err != nil {
 		t.Fatalf("新建文件应成功: %v", err)
 	}
 	got, err := os.ReadFile(path)

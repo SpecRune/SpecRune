@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // 本测试接管 .specrune/spec/core/{disk-format,manifest-diff,injection-chain-impl}.md
@@ -47,7 +49,7 @@ func TestManifestSchemaIsVersionedAndPosix(t *testing.T) {
 
 func TestManifestUnversionedFlatFormatIsCorrupt(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 旧扁平格式：没有 __version，直接是一张表。
@@ -64,7 +66,7 @@ func TestManifestUnversionedFlatFormatIsCorrupt(t *testing.T) {
 
 func TestPruneKeepsOnlyTracedKeys(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 一个用户自己的文件：不在模板集合里，也不在任何未完成迁移的源根下。

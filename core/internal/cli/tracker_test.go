@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/config"
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -77,7 +79,7 @@ func newTrackerFixture(t *testing.T) *trackerFixture {
 // writeTrackerConfig 把 external_tracker 段写进 config.yaml（测试直写，不经 init）。
 func writeTrackerConfig(t *testing.T, root, baseURL string) {
 	t.Helper()
-	path := filepath.Join(specrune.WorkflowDir(root), "config.yaml")
+	path := filepath.Join(disk.WorkflowDir(root), "config.yaml")
 	body := "# SpecRune Configuration\n\n" +
 		"external_tracker:\n" +
 		"  type: github\n" +
@@ -150,7 +152,7 @@ func TestTaskTrackerInitNoProbeWritesWithoutToken(t *testing.T) {
 		"--base-url", "http://127.0.0.1:1", "--no-probe"}); err != nil {
 		t.Fatalf("tracker init --no-probe 失败: %v", err)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +219,7 @@ func TestTrackerInitWithFlagsWritesConfigSection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tracker init with flags failed: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"))
+	raw, err := os.ReadFile(filepath.Join(disk.WorkflowDir(root), "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +410,7 @@ func TestTrackerInitWorkItemTypeFlag(t *testing.T) {
 		"--work-item-type", "User Story", "--no-probe"}); err != nil {
 		t.Fatalf("init azure work item type failed: %v", err)
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +436,7 @@ func TestInitTrackerWorkItemTypeWritesAndFillsGap(t *testing.T) {
 		"--tracker-work-item-type", "User Story", "--json"}); code != 0 {
 		t.Fatalf("退出码 = %d：\n%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,16 +450,16 @@ func TestInitTrackerWorkItemTypeFillsGapAndRejectsMismatch(t *testing.T) {
 	app, root := newInitApp(t)
 	// 已有 Azure 段缺 work_item_type：旗标补上。
 	section := "external_tracker:\n  mode: online\n  type: azure-devops\n  owner: o\n  project: p\n  token_env: TRACKER_TEST_TOKEN\n"
-	if err := os.MkdirAll(specrune.WorkflowDir(root), 0o755); err != nil {
+	if err := os.MkdirAll(disk.WorkflowDir(root), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"), []byte("# SpecRune Configuration\n\n"+section), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(disk.WorkflowDir(root), "config.yaml"), []byte("# SpecRune Configuration\n\n"+section), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code := app.Run([]string{"init", "--tracker-work-item-type", "Bug", "--json"}); code != 0 {
 		t.Fatalf("补空位失败，退出码 = %d：\n%s", code, app.Stderr.(*strings.Builder).String())
 	}
-	cfg, err := specrune.LoadConfig(root)
+	cfg, err := config.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +497,7 @@ func TestTrackerInitRefusesToOverwriteExistingSection(t *testing.T) {
 	if !strings.Contains(err.Error(), "拒绝覆盖") {
 		t.Errorf("error should name the refusal: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"))
+	raw, err := os.ReadFile(filepath.Join(disk.WorkflowDir(root), "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

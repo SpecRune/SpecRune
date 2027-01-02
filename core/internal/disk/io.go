@@ -1,4 +1,4 @@
-package specrune
+package disk
 
 import (
 	"encoding/json"

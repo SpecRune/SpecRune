@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"specrune/internal/disk"
 )
 
 // managedremoval.go 是 uninstall / ablate 共用的「所有权感知删除规划器」。
@@ -234,7 +236,7 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 	}
 
 	if plan.RemoveWorkflow {
-		workflowDir := filepath.Join(cwd, DirWorkflow)
+		workflowDir := filepath.Join(cwd, disk.DirWorkflow)
 		if info, err := lstatIfPresent(workflowDir); err == nil && info != nil {
 			if err := os.RemoveAll(workflowDir); err == nil {
 				summary.DeletedDirs++
@@ -245,7 +247,7 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 	for _, managedDir := range SortManagedDirsByDepth(AllManagedDirs()) {
 		// `.specrune` 整树删除单独处理；`.agents` 是受管根，清了也不能删
 		//（它可能早于本工具存在，用户自己的技能也住在那儿）。
-		if managedDir == DirWorkflow || managedDir == agentsSharedDir {
+		if managedDir == disk.DirWorkflow || managedDir == agentsSharedDir {
 			continue
 		}
 		abs := filepath.Join(cwd, filepath.FromSlash(managedDir))

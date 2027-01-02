@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // req:task-lifecycle#terminal-state-done-merge 的端到端守护：终态语义改动必须让
@@ -236,7 +238,7 @@ func TestLegacyDoneStatusStillReadable(t *testing.T) {
 
 	data := readTaskJSONOrFail(t, taskDir)
 	data["status"] = StatusDone
-	if err := WriteTaskJSON(filepath.Join(taskDir, FileTaskJSON), data); err != nil {
+	if err := WriteTaskJSON(filepath.Join(taskDir, disk.FileTaskJSON), data); err != nil {
 		t.Fatalf("写 legacy done: %v", err)
 	}
 
@@ -259,7 +261,7 @@ func TestLegacyDoneStatusStillReadable(t *testing.T) {
 
 func readTaskJSONOrFail(t *testing.T, taskDir string) map[string]any {
 	t.Helper()
-	data, err := ReadJSONMap(filepath.Join(taskDir, FileTaskJSON))
+	data, err := disk.ReadJSONMap(filepath.Join(taskDir, disk.FileTaskJSON))
 	if err != nil {
 		t.Fatalf("读 task.json 失败: %v", err)
 	}

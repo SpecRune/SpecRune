@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -170,7 +170,7 @@ func TestInstallModesE2EDoctorReportsScopeAndDisabled(t *testing.T) {
 		t.Fatalf("doctor 应报告 global 与 project 两个 scope，实际 %v", payload.SkillsScopes)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, specrune.FileProjectDisabled), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, disk.FileProjectDisabled), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	raw = runE2E(t, app, "doctor", "--json")

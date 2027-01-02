@@ -1,4 +1,4 @@
-package specrune
+package config
 
 import (
 	"fmt"
@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"specrune/internal/disk"
 )
 
 // Hook 超时参数（与上游一致）。
@@ -92,46 +94,46 @@ func formatHookStreams(stdout, stderr string) string {
 	return b.String()
 }
 
-// syncBuffer 是并发安全的输出缓冲。
+// SyncBuffer 是并发安全的输出缓冲。
 //
 // os/exec 在 cmd.Stdout/Stderr 不是 *os.File 时会起复制协程；孙进程握着
 // 继承来的管道时，超时宽限到期后这些协程可能仍在写。裸 strings.Builder
 // 在「宽限后读取」与「复制协程写入」之间就是数据竞争（-race 可直接抓到）。
-type syncBuffer struct {
+type SyncBuffer struct {
 	mu sync.Mutex
 	b  strings.Builder
 }
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
+func (s *SyncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
 }
 
-func (s *syncBuffer) String() string {
+func (s *SyncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
 }
 
-// prepareHookCmd 构造钩子命令，并完成 Start 之前必须就位的全部设置。
+// PrepareHookCmd 构造钩子命令，并完成 Start 之前必须就位的全部设置。
 //
-// 隔离（detachHookProcess）必须在 Start **之前**调用：SysProcAttr 只在
+// 隔离（disk.DetachHookProcess）必须在 Start **之前**调用：SysProcAttr 只在
 // Start 时被读取，Start 之后再设等于从未生效（Windows 的创建标志与 Unix
 // 的 Setpgid 都曾是死设置）。把它收进这个单点，顺序就不再依赖调用方记性。
-func prepareHookCmd(command, dir string, env []string) *exec.Cmd {
+func PrepareHookCmd(command, dir string, env []string) *exec.Cmd {
 	cmd := hookCmd(command)
 	cmd.Dir = dir
 	cmd.Env = env
-	detachHookProcess(cmd)
+	disk.DetachHookProcess(cmd)
 	return cmd
 }
 
 // runHookCommand 执行一条钩子命令，带超时与全进程树终止。
 func runHookCommand(command, dir string, env []string) (stdout, stderr string, timedOut bool, err error) {
-	cmd := prepareHookCmd(command, dir, env)
+	cmd := PrepareHookCmd(command, dir, env)
 
-	var outBuf, errBuf syncBuffer
+	var outBuf, errBuf SyncBuffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
@@ -146,7 +148,7 @@ func runHookCommand(command, dir string, env []string) (stdout, stderr string, t
 	case werr := <-done:
 		return outBuf.String(), errBuf.String(), false, werr
 	case <-time.After(HookTimeoutSeconds * time.Second):
-		killHookTree(cmd)
+		disk.KillHookTree(cmd)
 		// 有界收集：逃过终止的孤儿仍握着管道，在这里无限等待就正是
 		// 超时想要避免的那种挂起。
 		select {

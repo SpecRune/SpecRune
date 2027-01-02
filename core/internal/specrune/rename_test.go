@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // TestRenameRewritesManifestRefsAcrossSymlinkedRoot 锁 jsonl 引用重写在
@@ -21,15 +23,15 @@ import (
 func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
 	root := t.TempDir() // macOS 上是 /var/...（逻辑形态，实为 /private/var/...）
 	oldName := "09-25-old"
-	taskDir := filepath.Join(TasksDir(root), oldName)
-	if err := os.MkdirAll(filepath.Join(taskDir, DirResearch), 0o755); err != nil {
+	taskDir := filepath.Join(disk.TasksDir(root), oldName)
+	if err := os.MkdirAll(filepath.Join(taskDir, disk.DirResearch), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON),
 		[]byte(`{"id":"old","name":"old","title":"T"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, FileImplementJL),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileImplementJL),
 		[]byte(`{"file":".specrune/tasks/09-25-old/research/x.md","reason":"r"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
 	}
 	// 断言内容正确：磁盘落盘格式由宿主换行语义决定（Windows 是 CRLF），
 	// 不假设行终止符。用 strings.TrimSpace 忽略尾随换行差异即可。
-	raw, err := os.ReadFile(filepath.Join(TasksDir(root), "09-25-new", FileImplementJL))
+	raw, err := os.ReadFile(filepath.Join(disk.TasksDir(root), "09-25-new", disk.FileImplementJL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,15 +72,15 @@ func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
 func TestRenameReportedRefsBoundary(t *testing.T) {
 	root := t.TempDir()
 	oldName := "09-25-old"
-	taskDir := filepath.Join(TasksDir(root), oldName)
+	taskDir := filepath.Join(disk.TasksDir(root), oldName)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+	if err := os.WriteFile(filepath.Join(taskDir, disk.FileTaskJSON),
 		[]byte(`{"id":"old","name":"old","title":"T"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	journal := filepath.Join(root, DirWorkflow, DirWorkspace, "dev", "journal-1.md")
+	journal := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace, "dev", "journal-1.md")
 	if err := os.MkdirAll(filepath.Dir(journal), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +118,7 @@ func TestRenameReportedRefsBoundary(t *testing.T) {
 	if _, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"}); err != nil {
 		t.Fatalf("rename 不应失败: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(TasksDir(root), "09-25-new")); err != nil {
+	if _, err := os.Stat(filepath.Join(disk.TasksDir(root), "09-25-new")); err != nil {
 		t.Fatalf("目录未移动: %v", err)
 	}
 	raw, err := os.ReadFile(journal)

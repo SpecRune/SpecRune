@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // DecisionInput 只记录原文的长度与摘要，绝不记录原文。
@@ -65,7 +65,7 @@ func NewDecisionID(now time.Time) (string, error) {
 
 // DecisionsDir 返回 .specrune/.state/decisions（.state 已属本地可删观测区）。
 func DecisionsDir(repoRoot string) string {
-	return filepath.Join(specrune.SpecruneDir(repoRoot), "decisions")
+	return filepath.Join(disk.SpecruneDir(repoRoot), "decisions")
 }
 
 // WriteDecisionRecord 以 0700 目录、0600 文件原子写入一条新记录；不覆写旧记录。
@@ -91,5 +91,5 @@ func WriteDecisionRecord(repoRoot string, rec DecisionRecord) error {
 		return err
 	}
 	data = append(data, '\n')
-	return specrune.WriteFileAtomic(path, data, 0o600)
+	return disk.WriteFileAtomic(path, data, 0o600)
 }

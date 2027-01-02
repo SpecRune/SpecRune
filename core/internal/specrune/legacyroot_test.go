@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // LegacyRootCleanup 的行为面（10-26-import-drop-legacy-scripts-workspace）：
@@ -92,7 +94,7 @@ func TestLegacyRootCleanupRetainsWorkspaceOnBadBlocks(t *testing.T) {
 // 只要转换报告说保留了源 journal，就不拿「workspace 看起来是空的」去推翻它。
 func TestLegacyRootCleanupRetainsWorkspaceEvenIfEmpty(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow, DirWorkspace), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	res := LegacyRootCleanup(root, []string{".specrune/workspace/alice/journal-1.md"})
@@ -106,7 +108,7 @@ func TestLegacyRootCleanupRetainsWorkspaceEvenIfEmpty(t *testing.T) {
 // 虚报一条 `清理 → .specrune/workspace`，而磁盘上它还活着。
 func TestLegacyRootCleanupReportsFailedDirTruthfully(t *testing.T) {
 	root := t.TempDir()
-	ws := filepath.Join(root, DirWorkflow, DirWorkspace)
+	ws := filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace)
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +121,7 @@ func TestLegacyRootCleanupReportsFailedDirTruthfully(t *testing.T) {
 	}
 	found := false
 	for _, f := range res.Failed {
-		if strings.HasPrefix(f, DirWorkflow+"/"+DirWorkspace+": ") {
+		if strings.HasPrefix(f, disk.DirWorkflow+"/"+disk.DirWorkspace+": ") {
 			found = true
 		}
 	}
@@ -134,10 +136,10 @@ func TestLegacyRootCleanupRefusesSymlinkOutOfRoot(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	writeFileT(t, outside, "precious.md", "别删我")
-	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, disk.DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, DirWorkflow, DirWorkspace)); err != nil {
+	if err := os.Symlink(outside, filepath.Join(root, disk.DirWorkflow, disk.DirWorkspace)); err != nil {
 		t.Skipf("当前环境不支持创建符号链接: %v", err)
 	}
 
@@ -155,7 +157,7 @@ func TestLegacyRootCleanupRefusesSymlinkOutOfRoot(t *testing.T) {
 // journal 转换后可被整树删除（记录已落 sessions/），坏块文件则拦住整树删除。
 func TestConvertThenCleanupDropsWorkspace(t *testing.T) {
 	root := t.TempDir()
-	writeFileT(t, root, DirWorkflow+"/"+DirWorkspace+"/alice/journal-1.md",
+	writeFileT(t, root, disk.DirWorkflow+"/"+disk.DirWorkspace+"/alice/journal-1.md",
 		timelineEntry(1, "好块", "2026-10-01", "t", "master", "Completed", nil, nil))
 
 	rep, err := ConvertLegacyJournals(root)
@@ -166,10 +168,10 @@ func TestConvertThenCleanupDropsWorkspace(t *testing.T) {
 		t.Fatalf("干净 journal 不应保留，got %v", rep.Retained)
 	}
 	res := LegacyRootCleanup(root, rep.Retained)
-	if res.WorkspaceRetained || len(res.Removed) != 1 || res.Removed[0] != DirWorkflow+"/"+DirWorkspace {
+	if res.WorkspaceRetained || len(res.Removed) != 1 || res.Removed[0] != disk.DirWorkflow+"/"+disk.DirWorkspace {
 		t.Fatalf("转换完成后 workspace 应整树删除，got %+v", res)
 	}
-	if recs, _ := filepath.Glob(filepath.Join(root, DirWorkflow, DirSessions, "*.md")); len(recs) != 1 {
+	if recs, _ := filepath.Glob(filepath.Join(root, disk.DirWorkflow, disk.DirSessions, "*.md")); len(recs) != 1 {
 		t.Fatalf("记录应在删除 workspace 之前落盘，实际 %v", recs)
 	}
 }

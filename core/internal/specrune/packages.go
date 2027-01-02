@@ -7,18 +7,21 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // ScanSpecLayers 扫描某个包下的规范层（子目录），排除 guides。
 func ScanSpecLayers(repoRoot, pkg string) []string {
-	target := SpecDir(repoRoot, pkg)
+	target := disk.SpecDir(repoRoot, pkg)
 	entries, err := os.ReadDir(target)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != DirGuides {
+		if e.IsDir() && e.Name() != disk.DirGuides {
 			out = append(out, e.Name())
 		}
 	}
@@ -39,7 +42,7 @@ type PackageInfo struct {
 }
 
 // PackagesInfo 收集包信息；单仓库模式返回 nil。
-func PackagesInfo(repoRoot string, cfg *Config, contextKey string) []PackageInfo {
+func PackagesInfo(repoRoot string, cfg *config.Config, contextKey string) []PackageInfo {
 	pkgs := cfg.Packages()
 	if pkgs == nil {
 		return nil
@@ -74,7 +77,7 @@ func PackagesInfo(repoRoot string, cfg *Config, contextKey string) []PackageInfo
 
 // PackageScopeUsesSession 表示包范围是否依赖当前任务。固定的有效包列表、
 // 全量范围与单仓库不需要会话身份；空/无效列表沿用活跃任务的回退语义。
-func PackageScopeUsesSession(cfg *Config) bool {
+func PackageScopeUsesSession(cfg *config.Config) bool {
 	pkgs := cfg.Packages()
 	if len(pkgs) == 0 {
 		return false
@@ -97,7 +100,7 @@ func PackageScopeUsesSession(cfg *Config) bool {
 //
 // 这是本项目对上游的一处增强：默认聚焦活跃任务所属包，
 // 把跨包全量扫描留给显式配置。
-func resolveScopeSet(cfg *Config, repoRoot string, pkgs map[string]PackageConfig, contextKey string) map[string]struct{} {
+func resolveScopeSet(cfg *config.Config, repoRoot string, pkgs map[string]config.PackageConfig, contextKey string) map[string]struct{} {
 	raw := cfg.SpecScope()
 	if raw == nil {
 		return nil
@@ -140,7 +143,7 @@ func resolveScopeSet(cfg *Config, repoRoot string, pkgs map[string]PackageConfig
 	return nil
 }
 
-func hasPkg(pkgs map[string]PackageConfig, name string) bool {
+func hasPkg(pkgs map[string]config.PackageConfig, name string) bool {
 	_, ok := pkgs[name]
 	return ok
 }
@@ -161,7 +164,7 @@ func ReadActiveTaskPackage(repoRoot, contextKey string) string {
 }
 
 // RenderPackagesSection 生成注入文本里的 `## PACKAGES` 段落。
-func RenderPackagesSection(repoRoot string, cfg *Config, contextKey string) string {
+func RenderPackagesSection(repoRoot string, cfg *config.Config, contextKey string) string {
 	info := PackagesInfo(repoRoot, cfg, contextKey)
 	lines := []string{"## PACKAGES"}
 
@@ -197,7 +200,7 @@ func RenderPackagesSection(repoRoot string, cfg *Config, contextKey string) stri
 }
 
 // GetPackagesText 生成 `--mode packages` 的完整输出。
-func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
+func GetPackagesText(repoRoot string, cfg *config.Config, contextKey string) string {
 	info := PackagesInfo(repoRoot, cfg, contextKey)
 	if len(info) == 0 {
 		lines := []string{"Single-repo project (no packages configured)", ""}
@@ -235,7 +238,7 @@ func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
 		lines = append(lines, "")
 	}
 
-	if info, err := os.Stat(SpecDir(repoRoot, DirGuides)); err == nil && info.IsDir() {
+	if info, err := os.Stat(disk.SpecDir(repoRoot, disk.DirGuides)); err == nil && info.IsDir() {
 		lines = append(lines, "### Shared Guides (always included)")
 		lines = append(lines, "Path: .specrune/spec/guides/index.md")
 		lines = append(lines, "")
@@ -244,11 +247,11 @@ func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
 }
 
 // ListSpecs 列出全部规范文件及其元数据（控制台的规范覆盖视图用）。
-func ListSpecs(repoRoot string, cfg *Config, pkg string) []SpecFile {
+func ListSpecs(repoRoot string, cfg *config.Config, pkg string) []SpecFile {
 	var out []SpecFile
-	targets := []string{SpecDir(repoRoot, "")}
+	targets := []string{disk.SpecDir(repoRoot, "")}
 	if pkg != "" {
-		targets = []string{SpecDir(repoRoot, pkg)}
+		targets = []string{disk.SpecDir(repoRoot, pkg)}
 	}
 	for _, base := range targets {
 		_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
@@ -338,7 +341,7 @@ func EnsureMonorepoConfig(repoRoot string, packages map[string]string) error {
 	if len(packages) == 0 {
 		return nil
 	}
-	cfgPath := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	cfgPath := filepath.Join(disk.WorkflowDir(repoRoot), disk.FileConfig)
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
 		// 配置还没落盘（init 的调用顺序变化）：这里什么都不做，
@@ -383,5 +386,5 @@ func EnsureMonorepoConfig(repoRoot string, packages map[string]string) error {
 	}
 
 	out := strings.TrimRight(content, " \t\r\n") + "\n" + strings.Join(lines, "\n") + "\n"
-	return WriteFileAtomic(cfgPath, []byte(out), 0o644)
+	return disk.WriteFileAtomic(cfgPath, []byte(out), 0o644)
 }

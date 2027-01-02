@@ -1,4 +1,4 @@
-package specrune
+package disk
 
 import (
 	"os"
@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// normForCompare 返回用于路径包含判断的规范化形式。
+// NormForCompare 返回用于路径包含判断的规范化形式。
 //
 // Windows 路径大小写不敏感，若不折叠，「同一仓库两条记录」与
 // 「路径白名单被绕」两类问题都会出现。
-func normForCompare(p string) string {
+func NormForCompare(p string) string {
 	p = filepath.Clean(p)
 	if runtime.GOOS == "windows" {
 		p = strings.ToLower(p)

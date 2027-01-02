@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"specrune/internal/disk"
 )
 
 // mustSymlink 造一个符号链接；造不出来就跳过并写明原因。
@@ -17,7 +19,7 @@ func TestResolveTaskRefSymlinkedRootPrefixMissingTarget(t *testing.T) {
 	linkRoot := filepath.Join(t.TempDir(), "linked")
 	mustSymlink(t, physical, linkRoot)
 
-	got, err := ResolveTaskRef("10-06-newtask", linkRoot)
+	got, err := disk.ResolveTaskRef("10-06-newtask", linkRoot)
 	if err != nil {
 		t.Fatalf("ResolveTaskRef(\"10-06-newtask\", %q) err = %v（仓库内引用不得误判成逃逸）", linkRoot, err)
 	}
@@ -45,7 +47,7 @@ func TestResolveTaskRefAbsoluteDirtyRefWithoutRootPrefixIsCleaned(t *testing.T) 
 	}
 	dirty := filepath.Join(realPhysical, ".specrune", "tasks", "10-06-x", "..", "10-06-newtask") +
 		string(filepath.Separator)
-	got, err := ResolveTaskRef(dirty, physical)
+	got, err := disk.ResolveTaskRef(dirty, physical)
 	if err != nil {
 		t.Fatalf("ResolveTaskRef(物理形式的绝对引用, %q) err = %v（仓库内引用不得误判成逃逸）", physical, err)
 	}

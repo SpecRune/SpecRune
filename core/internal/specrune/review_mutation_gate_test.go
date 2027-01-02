@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune/assets"
 )
 
@@ -116,7 +117,7 @@ func TestReviewVerifiedNeedsProofEverywhere(t *testing.T) {
 	}
 
 	// 本仓库的 workflow 安装副本是「模板 + 本仓定制」，没有逐字节测试，单独锁那两处。
-	installed := read(DirWorkflow + "/workflow.md")
+	installed := read(disk.DirWorkflow + "/workflow.md")
 	has(".specrune/workflow.md", installed, "only when its proof: line is there", "a mutation")
 	forbid(".specrune/workflow.md", installed, "(prose)")
 }

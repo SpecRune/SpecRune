@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/specrune"
+	"specrune/internal/disk"
 )
 
 // npm.go 收拢 npm 渠道 upgrade 用到的两次 npm 调用（查版本、装全局 CLI）。
@@ -173,7 +173,7 @@ func (a *App) runNpmUpgrade(checkOnly bool, deps upgradeDeps) error {
 // npm i -g。一个失败不拦其余的，末尾汇总。不在项目内时按项目升级无从谈起，只给指引。
 func (a *App) upgradeNpmPlugins(deps upgradeDeps, target string, checkOnly bool) error {
 	root := a.repoRootFrom("")
-	if info, err := os.Stat(specrune.SpecruneDir(root)); err != nil || !info.IsDir() {
+	if info, err := os.Stat(disk.SpecruneDir(root)); err != nil || !info.IsDir() {
 		if !checkOnly {
 			a.ui().Printf("不在项目内：在项目根目录重跑 specrune upgrade，或对单个宿主运行 npx --yes <安装器包名>@%s install（包名：%s）",
 				target, strings.Join(pluginInstallerPackageNames(), " / "))

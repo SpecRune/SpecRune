@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -430,7 +431,7 @@ func makeLegacyProject(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	legacy := specrune.LegacyDirWorkflow
+	legacy := disk.LegacyDirWorkflow
 	write(legacy+"/workflow.md", "# Workflow\n")
 	write(legacy+"/.version", "0.7.0-beta.3")
 	write(legacy+"/config.yaml", "session_commit_message: \"x\"\n")
@@ -478,13 +479,13 @@ func TestImportLegacyMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := importOut(t, a)
-	for _, want := range []string{"迁移（" + specrune.LegacyDirWorkflow + " → " + specrune.DirWorkflow + "）", "结构化搬迁", "随迁改写", "迁移完成"} {
+	for _, want := range []string{"迁移（" + disk.LegacyDirWorkflow + " → " + disk.DirWorkflow + "）", "结构化搬迁", "随迁改写", "迁移完成"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("输出应含 %q:\n%s", want, out)
 		}
 	}
 
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal("旧根应已被搬迁")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune/workflow.md")); err != nil {
@@ -494,7 +495,7 @@ func TestImportLegacyMigration(t *testing.T) {
 		t.Fatal("旧内部子目录 .specrune 应改名 .state")
 	}
 	backupName := findBackupName(t, root)
-	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, specrune.LegacyDirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, disk.LegacyDirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("备份应含旧根整树")
 	}
 	// 根 .gitattributes 的已废弃 journal 归并规则被撤除；文件仅含该规则 → 整体删除。
@@ -509,7 +510,7 @@ func TestImportLegacyMigration(t *testing.T) {
 	if !strings.Contains(string(mj), `"file": ".specrune/spec/backend/disk-format.md"`) {
 		t.Fatalf("清单 file 应改写为新根前缀:\n%s", mj)
 	}
-	if strings.Contains(string(mj), specrune.LegacyDirWorkflow+"/") {
+	if strings.Contains(string(mj), disk.LegacyDirWorkflow+"/") {
 		t.Fatalf("清单不应残留旧根前缀:\n%s", mj)
 	}
 	// 行为锁：token 替换不分字段——reason 内的旧根叙述随之换为现根
@@ -518,7 +519,7 @@ func TestImportLegacyMigration(t *testing.T) {
 		t.Fatalf("reason 内 token 应一并替换:\n%s", mj)
 	}
 	gi, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
-	if !strings.Contains(string(gi), ".specrune/tmp/") || strings.Contains(string(gi), specrune.LegacyDirWorkflow+"/tmp") {
+	if !strings.Contains(string(gi), ".specrune/tmp/") || strings.Contains(string(gi), disk.LegacyDirWorkflow+"/tmp") {
 		t.Fatalf(".gitignore 的旧根引用应改写:\n%s", gi)
 	}
 	igi, _ := os.ReadFile(filepath.Join(root, ".specrune/.gitignore"))
@@ -526,7 +527,7 @@ func TestImportLegacyMigration(t *testing.T) {
 		t.Fatalf("内部 .gitignore 应把 .specrune/ 改为 .state/:\n%s", igi)
 	}
 	rt, _ := os.ReadFile(filepath.Join(root, ".specrune/.runtime/sessions/sess-1.json"))
-	if !strings.Contains(string(rt), ".specrune/tasks/01-01-demo") || strings.Contains(string(rt), specrune.LegacyDirWorkflow) {
+	if !strings.Contains(string(rt), ".specrune/tasks/01-01-demo") || strings.Contains(string(rt), disk.LegacyDirWorkflow) {
 		t.Fatalf("运行时指针应改写为 .specrune:\n%s", rt)
 	}
 	cursor, _ := os.ReadFile(filepath.Join(root, ".cursor/rules/x.mdc"))
@@ -548,14 +549,14 @@ func TestImportLegacyDryRun(t *testing.T) {
 	if !strings.Contains(out, "将转换 1 条 journal 记录；将跳过 0 个坏块") {
 		t.Fatalf("输出应报告 journal 转换预览:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("--dry-run 不得搬迁旧根")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
 		t.Fatal("--dry-run 不得创建 .specrune")
 	}
 	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
-	if !strings.Contains(string(ga), specrune.LegacyDirWorkflow+"/workspace") {
+	if !strings.Contains(string(ga), disk.LegacyDirWorkflow+"/workspace") {
 		t.Fatalf("--dry-run 不得改写 .gitattributes:\n%s", ga)
 	}
 }
@@ -591,7 +592,7 @@ func TestImportLegacyConvertsJournal(t *testing.T) {
 	// 源 journal 原件必须在全量备份里（AC5「仅存于 .backup-*」）——移除源文件
 	// 的安全前提，否则「迁移」变成不可回滚的数据丢失。
 	backupName := findBackupName(t, root)
-	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, specrune.LegacyDirWorkflow, "workspace/inside/journal-1.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, disk.LegacyDirWorkflow, "workspace/inside/journal-1.md")); err != nil {
 		t.Fatalf("源 journal 原件应在全量备份中: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune/workspace/inside/journal-1.md")); !os.IsNotExist(err) {
@@ -624,10 +625,10 @@ func TestImportLegacyRestore(t *testing.T) {
 	if err := runImport(t, fix, "--restore", "--yes", "--backup", backupName, root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow, "workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("旧根应恢复")
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow, ".specrune/snapshots/keep.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow, ".specrune/snapshots/keep.json")); err != nil {
 		t.Fatal("旧内部状态应恢复")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".specrune/workflow.md")); !os.IsNotExist(err) {
@@ -640,10 +641,10 @@ func TestImportLegacyRestore(t *testing.T) {
 		t.Fatal("备份目录应保留")
 	}
 	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
-	if !strings.Contains(string(ga), specrune.LegacyDirWorkflow+"/workspace") {
+	if !strings.Contains(string(ga), disk.LegacyDirWorkflow+"/workspace") {
 		t.Fatalf(".gitattributes 应回滚:\n%s", ga)
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow, ".gitignore")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow, ".gitignore")); err != nil {
 		t.Fatal("旧根 .gitignore 应恢复")
 	}
 }
@@ -778,7 +779,7 @@ func TestImportLegacyMergeExistingSpecrune(t *testing.T) {
 	if !strings.Contains(out, "合并既有 .specrune") {
 		t.Fatalf("合并场景应如实报告:\n%s", out)
 	}
-	if !strings.Contains(out, "冲突（保留既有 .specrune 版本，来源原件见备份）→ "+specrune.LegacyDirWorkflow+"/workflow.md") {
+	if !strings.Contains(out, "冲突（保留既有 .specrune 版本，来源原件见备份）→ "+disk.LegacyDirWorkflow+"/workflow.md") {
 		t.Fatalf("冲突条目应逐条报告（req:engineering#import-existing-merge）:\n%s", out)
 	}
 	wf, _ := os.ReadFile(filepath.Join(root, ".specrune/workflow.md"))
@@ -791,7 +792,7 @@ func TestImportLegacyMergeExistingSpecrune(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".specrune/tasks/01-01-demo/task.json")); err != nil {
 		t.Fatal("非冲突条目应搬入 .specrune")
 	}
-	if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, disk.LegacyDirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal("合并后旧根应清空删除")
 	}
 }
@@ -885,7 +886,7 @@ func TestImportWritesOwnVersion(t *testing.T) {
 // 改写成 CLI 构建版本，且日志保留「旧版本：<上游>」。
 func TestImportLegacyWritesOwnVersion(t *testing.T) {
 	root := makeLegacyProject(t)
-	writeVersionFile(t, root, specrune.LegacyDirWorkflow, "v0.5.3")
+	writeVersionFile(t, root, disk.LegacyDirWorkflow, "v0.5.3")
 
 	a := importVersionApp(t, "v0.7.1")
 	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
@@ -1051,7 +1052,7 @@ func TestImportHelpMentionsVersionRewrite(t *testing.T) {
 // 不同版本，确认导入前的「旧版本」行与改写行都说的是旧根值。
 func TestImportLegacyVersionBeforeTracksLegacyRoot(t *testing.T) {
 	root := makeLegacyProject(t)
-	writeVersionFile(t, root, specrune.LegacyDirWorkflow, "v0.5.3")
+	writeVersionFile(t, root, disk.LegacyDirWorkflow, "v0.5.3")
 	// 合并场景：既有 .specrune 有自己的版本，与旧根不同。
 	writeVersionFile(t, root, ".specrune", "v0.4.0")
 

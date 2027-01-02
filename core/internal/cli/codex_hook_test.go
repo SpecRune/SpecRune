@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"specrune/internal/disk"
 	"specrune/internal/specrune"
 )
 
@@ -33,7 +34,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 		t.Fatal("不存在的任务不应绑定")
 	}
 	// Explicit fixture identity must win over any inherited environment identity.
-	t.Setenv(specrune.EnvContextID, "unrelated-session")
+	t.Setenv(disk.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
 	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", key}); err != nil {
@@ -79,7 +80,7 @@ func TestCodexHookRejectsMissingIdentityAndOtherAgents(t *testing.T) {
 
 func TestCodexHookWorkflowActivity(t *testing.T) {
 	root, app := initProject(t)
-	t.Setenv(specrune.EnvContextID, "codex_other")
+	t.Setenv(disk.EnvContextID, "codex_other")
 	invoke := func(event, session string) string {
 		t.Helper()
 		var out strings.Builder
@@ -107,7 +108,7 @@ func TestCodexHookWorkflowActivity(t *testing.T) {
 		t.Fatalf("仅项目内的用户提交应产生一次活动: %+v %v", window, err)
 	}
 	event := window.Events[0]
-	if event.Kind != "active" || event.Session != specrune.HashValue("codex_main") || event.Host != "codex" {
+	if event.Kind != "active" || event.Session != disk.HashValue("codex_main") || event.Host != "codex" {
 		t.Fatalf("活动归属错误: %+v", event)
 	}
 	mustWrite(t, root, ".specrune/.runtime/workflow-v1.json", "broken")
@@ -142,7 +143,7 @@ func TestCodexHookProjectDisabled(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	marker := filepath.Join(root, disk.FileProjectDisabled)
 	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestCodexHookReportsCompileFailureWithoutBlocking(t *testing.T) {
 			root, app := initProject(t)
 			if role == "research" {
 				// Research permits no active task; force an actual configuration read failure.
-				config := filepath.Join(root, specrune.DirWorkflow, "config.yaml")
+				config := filepath.Join(root, disk.DirWorkflow, "config.yaml")
 				if err := os.Remove(config); err != nil {
 					t.Fatal(err)
 				}
@@ -355,7 +356,7 @@ func TestCodexHookStaleTaskLabel(t *testing.T) {
 	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
 		t.Fatal(err)
 	}
-	task := filepath.Join(root, specrune.DirWorkflow, "tasks", taskName)
+	task := filepath.Join(root, disk.DirWorkflow, "tasks", taskName)
 	if err := os.Rename(task, filepath.Join(root, "task-away")); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +386,7 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskName := createTestTask(t, root)
-	t.Setenv(specrune.EnvContextID, "unrelated-session")
+	t.Setenv(disk.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
 	if err := app.cmdTask([]string{"start", taskName, "--allow-empty-context", "--context-key", "codex_parent-session"}); err != nil {

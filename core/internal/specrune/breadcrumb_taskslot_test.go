@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/config"
+	"specrune/internal/disk"
 )
 
 // taskSlotBlock 是「块名 → 该块里必须逐字保留的槽位行」的一张表。
@@ -38,12 +41,12 @@ type taskSlotBlock struct {
 	// status 是传给 BuildBreadcrumb 的基础状态（路由前的 task status）。
 	status string
 	// config 是选中该块所需的 dispatch 配置；nil 表示默认 auto。
-	config *Config
+	config *config.Config
 	want   []string
 }
 
-func dispatchBlock(kv map[string]any) *Config {
-	return &Config{Raw: map[string]any{"dispatch": kv}}
+func dispatchBlock(kv map[string]any) *config.Config {
+	return &config.Config{Raw: map[string]any{"dispatch": kv}}
 }
 
 // nativeSlotBlocks 是 native 模板（DefaultWorkflowMD）含槽位的 8 个块。
@@ -271,7 +274,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 	// SPECRUNE_REPO 会盖过 repoRoot（定位顺序 `--repo` → 环境变量 → CWD 向上找），
 	// 开发机上恰好设了它就会让用例读到真实仓库。
 	t.Setenv("SPECRUNE_REPO", "")
-	t.Setenv(EnvDeveloper, "")
+	t.Setenv(disk.EnvDeveloper, "")
 
 	const key = "ws-slot-e2e"
 	const slug = "slote2e"
