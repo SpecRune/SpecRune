@@ -40,6 +40,7 @@ const PLUGINS = [
       "src/plugin.ts",
       "src/install.mjs",
       "agents/specrune-implement.md",
+      "skills/specrune-goal/SKILL.md",
       "README.md",
     ],
   },

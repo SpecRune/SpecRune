@@ -10,7 +10,9 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -25,6 +27,7 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // 占位符处理（不比较），新语义就测不出来了。
 const PKG_VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
 const BIN = join(PKG_ROOT, "bin", "specrune-opencode.mjs");
+const GOAL = "skills/specrune-goal/SKILL.md";
 
 const createdTempDirs = [];
 after(() => {
@@ -32,7 +35,8 @@ after(() => {
 });
 
 function tempDir(prefix) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  // Git 和子进程的 cwd 会解析 macOS 上 /var 等临时目录链接。
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
   createdTempDirs.push(dir);
   return dir;
 }
@@ -213,7 +217,7 @@ function expectedRels() {
   const agents = readdirSync(join(PKG_ROOT, "agents"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `agents/${n}`);
-  return [PLUGIN_REL, ...agents].sort();
+  return [PLUGIN_REL, ...agents, GOAL].sort();
 }
 
 function assertInstalled(root) {
@@ -274,11 +278,12 @@ test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
   assert.equal(contentHash("a\nb\n"), contentHash("a\r\nb\r\n"));
 });
 
-test("全新 global 安装：落插件、代理与状态文件", () => {
+test("全新 global 安装：落插件、代理、专用技能与状态文件", () => {
   const cfg = tempDir("specrune-oc-global-");
   const result = installGlobal(["--dir", cfg]);
   assert.equal(result.status, 0, result.stderr);
   assertInstalled(cfg);
+  assert.deepEqual(readFileSync(join(cfg, GOAL)), readFileSync(join(PKG_ROOT, GOAL)));
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.equal(plugin, pluginTemplate("global", DEFAULT_CLI));
   // 结果先回答「装好了没有」，排障字段留给 status。
@@ -428,6 +433,8 @@ test("project 安装与 uninstall 清空", () => {
   }
   const statePath = join(project, ".specrune", ".state", "plugins", "opencode.json");
   assert.ok(existsSync(statePath), "缺项目状态文件");
+  assert.deepEqual(readFileSync(join(project, ".opencode", GOAL)), readFileSync(join(PKG_ROOT, GOAL)));
+  assert.ok(!existsSync(join(project, ".agents", GOAL)));
 
   const uninstall = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(uninstall.status, 0, uninstall.stderr);
@@ -461,6 +468,8 @@ test("--dry-run 只打印计划，不写盘", () => {
   const res = installGlobal(["--dry-run", "--dir", cfg]);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
+  assert.ok(res.stdout.includes(join(cfg, GOAL)));
+  assert.ok(!existsSync(join(cfg, "skills")));
   assert.ok(!existsSync(join(cfg, "plugins")), "dry-run 不应创建 plugins/");
   assert.ok(!existsSync(join(cfg, "specrune-install.json")), "dry-run 不应写状态文件");
 });
@@ -727,6 +736,69 @@ test("重复安装是幂等的：不重写、不漂移状态", () => {
   assert.deepEqual(readJson(join(cfg, "specrune-install.json")), before);
 });
 
+test("旧版重装补齐专用技能，预览和卸载保留同目录的用户文件", () => {
+  const cfg = tempDir("specrune-oc-upgrade-");
+  const args = ["--scope", "global", "--dir", cfg];
+  const goal = join(cfg, GOAL);
+  const state = join(cfg, "specrune-install.json");
+  const note = join(dirname(goal), "notes.md");
+  assert.equal(run(["install", ...args]).status, 0);
+  const previous = readJson(state);
+  previous.files = previous.files.filter((f) => f.path !== GOAL);
+  writeFileSync(state, JSON.stringify(previous));
+  unlinkSync(goal);
+  writeFileSync(note, "mine");
+  const result = run(["install", ...args]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /新增 1\b/);
+  assertInstalled(cfg);
+  const preview = run(["uninstall", ...args, "--dry-run"]);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(GOAL));
+  assert.ok(existsSync(goal) && existsSync(state));
+  assert.equal(run(["uninstall", ...args]).status, 0);
+  assert.ok(!existsSync(goal));
+  assert.equal(readFileSync(note, "utf8"), "mine");
+});
+
+test("同名用户技能默认不接管，强制更新先备份，卸载保留后续修改", () => {
+  const cfg = tempDir("specrune-oc-goal-");
+  const goal = join(cfg, GOAL);
+  mkdirSync(dirname(goal), { recursive: true });
+  writeFileSync(goal, "mine");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  assert.equal(readFileSync(goal, "utf8"), "mine");
+  assert.ok(!readJson(join(cfg, "specrune-install.json")).files.some((f) => f.path === GOAL));
+  assert.equal(installGlobal(["--dir", cfg, "--force"]).status, 0);
+  assert.equal(readFileSync(`${goal}.bak`, "utf8"), "mine");
+  assert.deepEqual(readFileSync(goal), readFileSync(join(PKG_ROOT, GOAL)));
+  writeFileSync(goal, "edited");
+  const result = run(["uninstall", "--dir", cfg]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes(GOAL));
+  assert.equal(readFileSync(goal, "utf8"), "edited");
+});
+
+test("安装和卸载即使强制也不沿技能目录链接写入或删除", () => {
+  for (const rel of [".", "skills", dirname(GOAL)]) {
+    const cfg = join(tempDir("specrune-oc-links-"), "config");
+    const outside = tempDir("specrune-oc-other-");
+    const link = join(cfg, rel);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(outside, link, "junction");
+    const goal = join(cfg, GOAL);
+    mkdirSync(dirname(goal), { recursive: true });
+    writeFileSync(goal, "mine");
+    for (const command of ["install", "uninstall"]) {
+      const result = run([command, "-g", "--dir", cfg, "--force"]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stderr.includes(link));
+      assert.equal(readFileSync(goal, "utf8"), "mine");
+      assert.ok(!existsSync(join(cfg, "plugins")));
+    }
+  }
+});
+
 test("uninstall 保留用户改过的文件并告警；--force 才删", () => {
   const cfg = tempDir("specrune-oc-keep-");
   assert.equal(installGlobal(["--dir", cfg]).status, 0);
@@ -851,6 +923,165 @@ test("project 安装检测到全局安装时默认拒绝，--force 才继续", (
   assert.equal(forced.status, 0, forced.stderr);
   assert.match(forced.stderr, /重复加载/);
 });
+
+test("另一范围仅有专用技能也在自动 init 前阻止安装", () => {
+  const project = tempDir("specrune-oc-goal-project-");
+  const home = tempDir("specrune-oc-goal-home-");
+  const goal = join(home, ".config", "opencode", GOAL);
+  mkdirSync(dirname(goal), { recursive: true });
+  writeFileSync(goal, "mine");
+  const result = run(["install", "--scope", "project"], { cwd: project, home });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /--scope global/);
+  assert.ok(!existsSync(join(project, ".specrune")));
+  assert.equal(readFileSync(goal, "utf8"), "mine");
+});
+
+function seedGlobalWithoutGoal(opts) {
+  const cfg = join(opts.home, ".config", "opencode");
+  const manifest = join(cfg, "specrune-install.json");
+  assert.equal(installGlobal([], opts).status, 0);
+  const old = readJson(manifest);
+  old.files = old.files.filter((file) => file.path !== GOAL);
+  writeFileSync(manifest, JSON.stringify(old));
+  unlinkSync(join(cfg, GOAL));
+  return { cfg, manifest, old };
+}
+
+test("从未初始化项目的 Git 子目录运行 global 安装时保护根目录的同名技能", (t) => {
+  const home = tempDir("specrune-oc-goal-home-");
+  const project = tempDir("specrune-oc-goal-git-");
+  const cwd = join(project, "sub");
+  mkdirSync(cwd);
+  const env = { GIT_DIR: undefined, GIT_WORK_TREE: undefined, SPECRUNE_BIN: DEFAULT_CLI };
+  const git = spawnSync("git", ["init", "-q", project], {
+    encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, ...env },
+  });
+  if (git.error?.code === "ENOENT") return t.skip("未安装 Git，无法建立工作树");
+  assert.equal(git.status, 0, git.stderr);
+
+  const opts = { cwd, home, env };
+  const { cfg, manifest, old } = seedGlobalWithoutGoal(opts);
+  const root = join(project, ".opencode");
+  const goal = join(root, GOAL);
+  mkdirSync(dirname(goal), { recursive: true });
+  writeFileSync(goal, "mine");
+
+  for (const flags of [[], ["-g"], ["-g", "--dir", cfg], ["--dir", cfg]]) {
+    const status = run(["status", "--json", ...flags], opts);
+    assert.equal(status.status, 0, status.stderr);
+    const { scope, otherScope } = JSON.parse(status.stdout);
+    assert.equal(scope, "global");
+    const preview = run(["install", ...flags, "--dry-run"], opts);
+    const result = run(["install", ...flags], opts);
+    assert.deepEqual(
+      { found: otherScope.found, preview: preview.status, install: result.status },
+      { found: [GOAL], preview: 1, install: 1 },
+      flags.join(" ") || "沿用 global",
+    );
+    assert.equal(otherScope.root, root);
+    for (const blocked of [preview, result]) assert.ok(blocked.stderr.includes(root), blocked.stderr);
+    assert.ok(!existsSync(join(project, ".specrune")));
+    assert.deepEqual(readdirSync(cwd), []);
+    assert.ok(!existsSync(join(cfg, GOAL)));
+    assert.equal(readFileSync(manifest, "utf8"), JSON.stringify(old));
+    assert.equal(readFileSync(goal, "utf8"), "mine");
+  }
+
+  // 根目录的技能不能遮住调用目录中更近的插件。
+  const local = join(cwd, ".opencode");
+  mkdirSync(join(local, "plugins"), { recursive: true });
+  writeFileSync(join(local, PLUGIN_REL), pluginTemplate("project"));
+  const status = run(["status", "-g", "--json"], opts);
+  assert.equal(status.status, 0, status.stderr);
+  assert.deepEqual(JSON.parse(status.stdout).otherScope, {
+    scope: "project", root: local, found: [PLUGIN_REL], installed: true,
+  });
+  const blocked = run(["install", "-g"], opts);
+  assert.equal(blocked.status, 1, blocked.stdout);
+  assert.ok(blocked.stderr.includes(`进入 ${cwd} 后运行`), blocked.stderr);
+  assert.match(blocked.stderr, /uninstall --scope project --dir \./);
+  assert.ok(!existsSync(join(cfg, GOAL)));
+});
+
+test("global 只查调用目录及祖先，越过已初始化项目，不误报兄弟目录或全局安装自身", () => {
+  const parent = tempDir("specrune-oc-parent-");
+  const project = join(parent, "project");
+  const cwd = join(project, "sub");
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(join(project, ".specrune"));
+  writeFileSync(join(project, ".specrune", "workflow.md"), "# workflow\n");
+  const opts = { cwd, home: tempDir("specrune-oc-goal-home-") };
+  const { cfg } = seedGlobalWithoutGoal(opts);
+  const sibling = join(parent, "sibling", ".opencode");
+  mkdirSync(dirname(join(sibling, GOAL)), { recursive: true });
+  writeFileSync(join(sibling, GOAL), "mine");
+  symlinkSync(cfg, join(cwd, ".opencode"), "junction");
+  const other = () => {
+    const status = run(["status", "--json", "--dir", cfg], opts);
+    assert.equal(status.status, 0, status.stderr);
+    return JSON.parse(status.stdout).otherScope;
+  };
+  assert.deepEqual(other(), {
+    scope: "project", root: join(project, ".opencode"), found: [], installed: false,
+  });
+  const root = join(parent, ".opencode");
+  symlinkSync(sibling, root, "junction");
+  assert.deepEqual(other(), { scope: "project", root, found: [GOAL], installed: true });
+  const blocked = run(["install", "--dir", project, "--dry-run"], opts);
+  assert.equal(blocked.status, 1, blocked.stdout);
+  assert.match(blocked.stderr, /核实文件归属.*受管安装/);
+  assert.doesNotMatch(blocked.stderr, /在目标项目目录中卸载/);
+  assert.ok(blocked.stderr.includes(`进入 ${parent} 后运行`), blocked.stderr);
+  assert.match(blocked.stderr, /uninstall --scope project --dir \./);
+});
+
+for (const inProject of [true, false]) {
+  test(`沿用 global 安装，只有${inProject ? "指定项目" : "运行目录"}有同名技能`, () => {
+    const home = tempDir("specrune-oc-goal-home-");
+    const cwd = projectDir("specrune-oc-goal-cwd-");
+    const project = join(projectDir("specrune-oc-parent-"), "target");
+    mkdirSync(project);
+    const opts = { cwd, home };
+    const { cfg, manifest, old } = seedGlobalWithoutGoal(opts);
+
+    const goal = join(inProject ? project : cwd, ".opencode", GOAL);
+    mkdirSync(dirname(goal), { recursive: true });
+    writeFileSync(goal, "mine");
+    const args = ["install", "--dir", project];
+    const preview = run([...args, "--dry-run"], opts);
+    assert.equal(preview.status, inProject ? 1 : 0, preview.stderr || preview.stdout);
+    assert.ok(!existsSync(join(cfg, GOAL)));
+    const status = run(["status", "--json", "--dir", project], opts);
+    assert.equal(status.status, 0, status.stderr);
+    const other = JSON.parse(status.stdout).otherScope;
+    assert.equal(other.root, join(project, ".opencode"));
+    assert.deepEqual(other.found, inProject ? [GOAL] : []);
+
+    const result = run(args, opts);
+    if (inProject) {
+      assert.equal(result.status, 1, result.stdout);
+      assert.ok(result.stderr.includes(other.root));
+      assert.ok(result.stderr.includes(`进入 ${project} 后运行`), result.stderr);
+      assert.match(result.stderr, /uninstall --scope project --dir \./);
+      assert.ok(!existsSync(join(project, ".specrune")));
+      assert.ok(!existsSync(join(cfg, GOAL)));
+      assert.deepEqual(readJson(manifest), old);
+    } else {
+      assert.ok(preview.stdout.includes(join(cfg, GOAL)));
+      assert.equal(result.status, 0, result.stderr);
+      assertInstalled(cfg);
+      for (const flags of [["-g"], []]) {
+        const blocked = run(["install", ...flags, "--dir", cfg, "--dry-run"], opts);
+        assert.equal(blocked.status, 1, blocked.stdout);
+        assert.ok(blocked.stderr.includes(join(cwd, ".opencode")));
+        assert.ok(blocked.stderr.includes(`进入 ${cwd} 后运行`), blocked.stderr);
+        assert.match(blocked.stderr, /uninstall --scope project --dir \./);
+      }
+    }
+    assert.equal(readFileSync(goal, "utf8"), "mine");
+  });
+}
 
 test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {
   const project = tempDir("specrune-oc-default-project-");

@@ -16,7 +16,7 @@ Pi 安装器只落自动发现目录的 extensions/ 与 agents/，不安装 prom
 
 ### OpenCode 与 DSH：不安装或注册工作流命令 {#no-workflow-commands}
 
-OpenCode 安装器只落插件与 agents/，不安装工作流命令；旧状态登记且未改动的命令由共享安装核心按哈希退休，无状态或用户同目录文件不动。DSH 插件保留宿主桥、技能注册与自带 `specrune-goal`，不注册 `specrune-start` / `specrune-next` / `specrune-finish-work` 命令。共享技能是唯一工作流入口，由宿主原生技能能力或自然语言触发。
+OpenCode 安装器管理插件、代理和专用目标技能。全局安装和状态查询从指定项目向上查找 OpenCode 会加载的 `.opencode/` 资产，报告最近的冲突目录。未指定项目或只指定全局配置根时，从调用目录开始。Git 根和工作流文件不截断查找。安装器不安装工作流命令。旧状态登记且未改动的命令由共享安装核心按哈希退休，无状态或用户同目录文件不动。DSH 插件保留宿主桥、技能注册与自带 `specrune-goal`，不注册 `specrune-start` / `specrune-next` / `specrune-finish-work` 命令。共享技能是唯一工作流入口，由宿主原生技能能力或自然语言触发。
 
 验证：node --test plugins/opencode/test/install.test.mjs plugins/dsh/test/package.test.mjs 与 `go test ./internal/cli`（宿主工作流命令防回归）。
 

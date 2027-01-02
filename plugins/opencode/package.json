@@ -1,7 +1,7 @@
 {
   "name": "specrune-opencode",
   "version": "0.0.0",
-  "description": "SpecRune 的 OpenCode 宿主插件与安装器：全局装配插件、代理，并清理项目级旧文件",
+  "description": "为项目或用户安装 SpecRune 的 OpenCode 插件、代理和原生目标技能",
   "type": "module",
   "bin": {
     "specrune-opencode": "bin/specrune-opencode.mjs"
@@ -11,6 +11,7 @@
     "src",
     "lib",
     "agents",
+    "skills",
     "README.md"
   ],
   "engines": {

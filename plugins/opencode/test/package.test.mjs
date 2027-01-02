@@ -17,11 +17,64 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
   assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
   // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
-  for (const entry of ["bin", "src", "lib", "agents"]) {
+  for (const entry of ["bin", "src", "lib", "agents", "skills"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
   assert.equal(pkg.files.includes("commands"), false, "files 不应再登记 commands");
   assert.equal(existsSync(join(PKG_ROOT, "commands")), false, "包内不应再有 commands 资产");
+});
+
+test("专用技能和使用说明区分 OpenCode 的查询、控制与替换命令", () => {
+  const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8");
+  assert.match(skill, /^---\r?\nname: specrune-goal\r?\ndescription: .*OpenCode.*\/goal.*\r?\n---/);
+  for (const text of [skill, readFileSync(join(PKG_ROOT, "README.md"), "utf8")]) {
+    for (const command of ["/goal", "/goal pause", "/goal resume", "/goal clear"]) {
+      assert.ok(text.includes(`\`${command}\``), `缺 ${command}`);
+    }
+    assert.match(text, /`\/goal status`.*(?:replacement|替换)/);
+  }
+  for (const token of [
+    "specrune task current --json", "contextKey", "taskRef", "instance_id", ".specrune-disabled",
+    ".specrune/workflow.md", "workflow_binding_id", "in_progress", "implement.jsonl",
+    "check.jsonl", "review.md", "specrune-review", "specrune-finish-work",
+  ]) {
+    assert.ok(skill.includes(token), `缺 ${token}`);
+  }
+  assert.doesNotMatch(skill, /\b(?:phase|step)\s+\d|--step\s+\d/i);
+});
+
+test("一行目标草稿保留原实例，写入前核对绑定和实例", () => {
+  const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8");
+  const draft = skill.match(/^[ \t]*\/goal .+$/m)?.[0] ?? "";
+  assert.match(draft, /specrune-goal.*<taskRef>.*instance_id=<value>/);
+  assert.match(draft, /Before .*writ.*original binding.*compare.*top-level instance_id.*this goal/i);
+  assert.match(draft, /Stop writes.*absent becomes present.*changes or disappears.*uncertain/);
+  assert.match(skill.replace(/\s+/g, " "), /full top-level `instance_id`.*initially verified `task\.json`.*`absent` only if the key was missing/);
+  const readme = readFileSync(join(PKG_ROOT, "README.md"), "utf8");
+  assert.match(readme, /助手.*完整.*`instance_id`.*`absent`/);
+  assert.doesNotMatch(readme, /^[ \t]*\/goal .*<任务目录>/m);
+});
+
+test("只有本会话已核实的授权归档可在解绑后继续剩余交付", () => {
+  const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8")
+    .replace(/\s+/g, " ");
+  assert.match(skill, /`task finish` leaves the `completed` task bound/);
+  assert.match(skill, /Only if device IDs differ and all checks pass.*copy's new directory identity/);
+  assert.match(skill, /On the same device, require the original directory identity.*even with identical contents/);
+  assert.match(skill, /source and destination device and directory IDs side by side/);
+  assert.match(skill, /only binding exception is this session's own verified, authorized `specrune task archive <taskRef> --json`.*successful JSON result/);
+  assert.match(skill, /source is gone.*`archivedRef` resolves to `\.specrune\/tasks\/archive\/<YYYY-MM>\/<original-name>`.*`month` and `dirName`/);
+  assert.match(skill, /`specrune task current --json` must exit 1 with the original `contextKey`, `source: none` and no `taskRef`/);
+  assert.match(skill, /On every device.*expected `task\.json` in memory from the pre-archive snapshot.*Never edit/);
+  assert.match(skill, /`status` must change from `done` to `completed` or stay `completed`/);
+  assert.match(skill, /both cases.*`completedAt` was missing, `null` or blank.*local date.*YYYY-MM-DD.*Otherwise require its original value/);
+  assert.match(skill, /Deep-compare the parsed `task\.json`.*ignoring only JSON formatting and key order/);
+  assert.match(skill, /expected and actual `completedAt`.*every differing field path.*nested fields.*Require an empty diff/);
+  assert.match(skill, /other fields.*`instance_id` or its absence.*other files must match exactly/);
+  assert.match(skill, /history against the snapshot.*`committed`/);
+  assert.match(skill, /local history.*destination branch.*only pending, authorized delivery/);
+  assert.match(skill, /any other missing binding, external archive.*stop writes/i);
+  assert.match(skill, /Skip completed actions.*Keep local-only work local/);
 });
 
 test("插件源与宿主资产都在包里", () => {
