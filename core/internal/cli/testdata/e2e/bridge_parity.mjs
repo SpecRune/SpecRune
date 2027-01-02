@@ -14,6 +14,7 @@
 // 熔断」或「成功清零」，本文件对应断言立刻红，且红在该侧的断言上。
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -102,6 +103,15 @@ process.stdin.on("data", (c) => {
   setTimeout(() => process.exit(0), 5);
 });
 `;
+// Windows 上桥回包后子进程可能还持有工作目录。只对收尾目录容忍短暂占用。
+async function cleanupProject(dir) {
+  try {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  } catch (err) {
+    if (!["EPERM", "EBUSY", "ENOTEMPTY"].includes(err.code)) throw err;
+    console.warn(`临时目录仍被占用 (${err.code})，跳过清理 ${dir}`);
+  }
+}
 function newProject(plan) {
   const root = mkdtempSync(join(tmpdir(), "parity-"));
   mkdirSync(join(root, ".specrune"), { recursive: true });
@@ -361,7 +371,19 @@ if (SCENARIO === "receipts") {
     Object.keys(e).every(k => ["repoRoot", "contextKey", "kind", "operation", "action", "outcome"].includes(k))) &&
     !JSON.stringify(events).includes("SECRET"));
   await turn();
-  if (!pi) {
+  if (pi) {
+    for (const name of ["acp_delegate", "subagent", "Agent"]) {
+      const before = records().length;
+      await tool(name, false, {}, name);
+      await tool(name, true, success, name);
+      const pair = records().slice(before);
+      check(name + " 派发成功不能证明受派任务完成", pair.map(e => e.kind).join() === "begin,end" &&
+        pair[0].operation === pair[1].operation && pair[1].outcome === "unknown");
+    }
+    await tool("dispatch-error", false, {}, "subagent");
+    await tool("dispatch-error", true, failure, "subagent");
+    check("派发明确失败仍为失败", records().at(-1)?.outcome === "failed");
+  } else {
     await tool(6, false, {}, "shell");
     await tool(6, true, { status: "completed", result: { metadata: { exit: 13 }, output: { exitCode: 13 } } }, "shell");
     check("非零退出不算成功", records().at(-1)?.outcome === "failed");
@@ -437,7 +459,7 @@ if (SCENARIO === "receipts") {
       check("切换项目后不带旧提示或活动 " + (directory === other ? "A→B" : "B→A"),
         state?.params.prompt === "" && !requests.some(req => req.method === "workflow.record"));
     }
-    rmSync(other, { recursive: true, force: true });
+    await cleanupProject(other);
   }
   if (pi) ctx.sessionManager.getHeader = () => ({});
   if (pi) ctx.sessionManager.getSessionId = () => undefined;
@@ -507,8 +529,58 @@ if (SCENARIO === "receipts") {
   await tool(10, true, success);
   check("歧义不影响后续可配对请求", records().at(-1)?.outcome === "succeeded");
   await stop();
+  if (!pi) {
+    const kinds = from => records().slice(from).map(e => e.kind).join();
+    const interrupted = { status: "error", error: { metadata: { interrupted: true } } };
+    await turn();
+    await tool("old", false);
+    await stop();
+    const start = records().length;
+    await turn();
+    await tool("old", true, interrupted);
+    await tool("mismatch", false);
+    await tool("mismatch", true, { ...interrupted, messageID: "other" });
+    await tool("parallel", false);
+    check("旧运行和错配的中断不能终止当前活动", kinds(start) === "active,begin,begin");
+    // 假桥记下 begin 后不回包，宿主随即中断且没有 idle。
+    process.env.PARITY_RECEIPTS = JSON.stringify({ hang: true });
+    await tool("unconfirmed", false);
+    process.env.PARITY_RECEIPTS = JSON.stringify(frame);
+    await tool("unconfirmed", true, interrupted);
+    await tool("parallel", true, success);
+    check("未确认的开始不补结束，中断仍停止且忽略并行迟到结果",
+      kinds(start) === "active,begin,begin,begin,stop", kinds(start));
+
+    const get = ctx.session.get;
+    const context = () => handlers.session.context({ sessionID: "s1", system: [], messages: [] });
+    for (const [name, session, capability, resume] of [
+      ["查询失败", undefined, frame, true],
+      ["缺目录", { id: info.id }, frame, true],
+      ["缺会话号", { location: info.location }, frame, true],
+      ["桥暂时失联", info, { error: "unavailable" }, true],
+      ["会话改变", { ...info, id: "other" }, frame, false],
+      ["目录改变", { ...info, location: { directory: join(project, "other") } }, frame, false],
+      ["变为子会话", { ...info, parentID: "parent" }, frame, false],
+      ["旧桥", info, { protocol: 1 }, false],
+    ]) {
+      const before = records().length;
+      await turn();
+      ctx.session.get = async () => session;
+      process.env.PARITY_RECEIPTS = JSON.stringify(capability);
+      await context();
+      await tool(name + "-paused", false);
+      ctx.session.get = get;
+      process.env.PARITY_RECEIPTS = JSON.stringify(frame);
+      await context();
+      await tool(name, false);
+      await tool(name, true, success);
+      await stop();
+      check(name + (resume ? "后恢复原活动" : "后不恢复旧活动"),
+        kinds(before) === (resume ? "active,begin,end,stop" : "active"), kinds(before));
+    }
+  }
   process.chdir(original);
-  rmSync(project, { recursive: true, force: true });
+  await cleanupProject(project);
 } else if (SCENARIO === "cooldown") {
   // 全超时。预算超时是**唯一**计入熔断的失败源（本场景全排它），所以冷却能触发
   // 就等于证明了「超时算失败」——这一条正是 Pi 侧此前缺失的行为。
@@ -629,7 +701,7 @@ if (SCENARIO === "receipts") {
   const count = SIDE === "pi" ? await activity(miss, hit) : await activity(hit);
   delete process.env.SPECRUNE_REPO;
   check("切换项目不能借用原有身份或覆盖目录", count === 1);
-  for (const dir of [hit, miss]) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [hit, miss]) await cleanupProject(dir);
 } else if (SCENARIO === "autoupdate") {
   // F2：真正执行两边插件里的 autoUpdateNotice / 易变段投递，而不是读源码文本。
   delete process.env["SPECRUNE_AUTO_UPDATE"];
