@@ -33,8 +33,15 @@ project 仍要求目标目录已初始化。
 - global 安装不再跨宿主共享：DSH/Pi/OpenCode 只写自己的原生用户目录；Codex 的
   `~/.agents/skills` 用于用户级共享技能。project 仍统一 `.agents/skills`。
   Codex 专用技能由宿主安装器管理（req:codex-host#codex-scope-assets）。
+  OpenCode 安装器在选定的配置根下单独管理 `skills/specrune-goal/SKILL.md`，
+  即使与共享技能同目录也只把该文件列入插件清单。另一范围的 `skill/` 和 `skills/` 下，
+  顶层 `specrune-goal.md` 与可发现的 `specrune-goal/SKILL.md` 都算冲突，探测不取得文件所有权。
+  自动初始化项目前和写入宿主文件前分别检查目标路径。安装和卸载不得沿技能路径上的链接写入或删除。
+  OpenCode 原生目标由用户控制。新目标草稿保留首次核实的任务路径和完整 `instance_id`（键缺失时写 `absent`）。
+  续轮须复核原任务身份、项目验收与授权，实例变化或无法确认时停写。
 
-验证：go test ./internal/cli（两种模式落点与 project 前置断言）。
+验证：go test ./internal/cli（两种模式落点与 project 前置断言）和
+node --test plugins/opencode/test/*.test.mjs（专用技能与安装边界）。
 
 ### 命令契约 {#skills-command-contract}
 

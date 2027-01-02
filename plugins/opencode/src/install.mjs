@@ -1,8 +1,8 @@
 // 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 OpenCode 的落点、模板与互斥探针。
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
@@ -34,7 +34,7 @@ const {
   DEFAULT_COMMAND_NOTE,
   createInstaller,
   contentHash,
-  findProjectRoot,
+  detectProjectRoot,
   resolveWithin,
 } = core;
 
@@ -70,6 +70,7 @@ export function injectBundledBinary(source, binPath) {
 
 export const PLUGIN_REL = "plugins/specrune.ts";
 const AGENTS_REL = "agents";
+const GOAL_SKILL_REL = "skills/specrune-goal/SKILL.md";
 const GLOBAL_STATE_FILE = "specrune-install.json";
 const PROJECT_STATE_REL = ".specrune/.state/plugins/opencode.json";
 
@@ -137,7 +138,19 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   return [
     { rel: PLUGIN_REL, content },
     ...listMarkdown(AGENTS_REL, "agents"),
+    { rel: GOAL_SKILL_REL, content: readFileSync(join(PKG_ROOT, GOAL_SKILL_REL), "utf8") },
   ];
+}
+
+// resolveWithin 只校验路径字符串。不能经由技能目录链接改写或清理另一范围的文件。
+function checkGoalSkillPath({ root }) {
+  const goal = join(root, GOAL_SKILL_REL);
+  for (const path of [root, join(root, "skills"), dirname(goal), goal]) {
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (entry && !(path === goal ? entry.isFile() : entry.isDirectory())) {
+      throw new Error(`OpenCode 技能路径含链接或文件类型不符，请先检查 ${path}`);
+    }
+  }
 }
 
 function defaultGlobalRoot() {
@@ -159,46 +172,114 @@ export function resolveTargets(opts) {
   return {
     scope: "global",
     projectRoot: null,
+    // 沿用全局安装时，核心只在 --dir 指向项目时传入 projectDir。
+    projectDir: opts.projectDir,
     root,
     statePath: join(root, GLOBAL_STATE_FILE),
   };
 }
 
-// installedAt 是互斥检测的探针：插件入口与 agents 算安装痕迹。
-function installedAt(root) {
+function skillEntryType(dir, entry) {
+  if (!entry.isSymbolicLink()) return entry;
+  try {
+    return statSync(join(dir, entry.name));
+  } catch {
+    return null; // 坏链接不影响同级其他技能。
+  }
+}
+
+// 按层展开分组，保证遇到链接环或多个别名时先走最短路径。
+function goalSkillPaths(root) {
   const found = [];
-  for (const file of templateFiles("")) {
+  const ignored = new Set(["node_modules", "venv", "__pycache__"]);
+  const visited = new Set();
+  // 两个根指向同一目录时，去重后保留安装清单使用的 skills 路径。
+  const queue = ["skills", "skill"].map((rel) => ({ rel, depth: 0 }));
+  for (const { rel, depth } of queue) {
+    const dir = join(root, rel);
+    let physical, entries;
+    try {
+      physical = realpathSync(dir);
+      if (visited.has(physical)) continue;
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      if (["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(err.code)) continue;
+      throw err;
+    }
+    // 宿主认实际文件名。即使是技能根，有 SKILL.md 也不再展开。
+    const skill = entries.find((e) => e.name === "SKILL.md");
+    if (skill && skillEntryType(dir, skill)?.isFile()) {
+      if (basename(dir) === "specrune-goal") found.push(`${rel}/SKILL.md`);
+      continue;
+    }
+    // OpenCode 2.6.7 最多识别五层分组及其下的技能目录。
+    if (depth === 6) continue;
+    visited.add(physical);
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || ignored.has(entry.name)) continue;
+      const type = skillEntryType(dir, entry);
+      if (depth === 0 && entry.name === "specrune-goal.md" && type?.isFile()) {
+        found.push(`${rel}/${entry.name}`);
+      }
+      if (type?.isDirectory()) queue.push({ rel: `${rel}/${entry.name}`, depth: depth + 1 });
+    }
+  }
+  return found.sort();
+}
+
+function installedAt(scope, root, files) {
+  const found = [];
+  for (const file of files) {
+    if (file.rel === GOAL_SKILL_REL) continue;
     try {
       if (existsSync(resolveWithin(root, file.rel))) found.push(file.rel);
     } catch {
       /* 越界或坏根目录，跳过 */
     }
   }
-  return found;
+  found.push(...goalSkillPaths(root));
+  return { scope, root, found, installed: found.length > 0 };
 }
 
-function otherScopeTarget(targets) {
+function detectOtherScope(targets, ctx = {}) {
+  const files = templateFiles("");
   if (targets.scope === "project") {
-    return { scope: "global", root: defaultGlobalRoot() };
+    return installedAt("global", defaultGlobalRoot(), files);
   }
-  const projectRoot = findProjectRoot(process.cwd());
-  return { scope: "project", root: join(projectRoot, ".opencode") };
-}
 
-function detectOtherScope(targets) {
-  const other = otherScopeTarget(targets);
-  const found = installedAt(other.root);
-  return { ...other, found, installed: found.length > 0 };
+  // OpenCode 从近到远加载 .opencode，Git 根和工作流目录都不是边界。
+  const start = targets.projectDir || ctx.cwd || process.cwd();
+  const globalRoot = existsSync(targets.root) ? realpathSync(targets.root) : targets.root;
+  for (let dir = existsSync(start) ? realpathSync(start) : resolve(start); ; dir = dirname(dir)) {
+    const root = join(dir, ".opencode");
+    if (existsSync(root) && realpathSync(root) !== globalRoot) {
+      const other = installedAt("project", root, files);
+      if (other.installed) return other;
+    }
+    if (dirname(dir) === dir) break;
+  }
+  // 未命中时，status 仍报告共享核心会选的项目落点。
+  const projectRoot = targets.projectDir || detectProjectRoot(ctx.cwd, {}, ctx);
+  return { scope: "project", root: join(projectRoot, ".opencode"), installed: false, found: [] };
 }
 
 // 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 // 经 npx 运行时用户没有 specrune-opencode 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
 function otherScopeError(other, _opts, ctx) {
+  const alternatePaths = other.found.filter((rel) => /^skills?\//.test(rel) && rel !== GOAL_SKILL_REL);
+  if (alternatePaths.length) {
+    return `specrune-opencode: 在 ${other.scope} scope 的 ${other.root} 发现同名技能（${alternatePaths.join("、")}）。` +
+      "请核实文件归属和路径指向的实际文件，再处理冲突。确认要并存时加 --force。\n";
+  }
+  const uninstall = `${ctx.selfCommand()} uninstall --scope ${other.scope}`;
+  // 命中目录可能和项目根不同，--dir . 防止卸载时再次向上查找。
+  const hint = other.scope === "project"
+    ? `请核实文件归属。若为受管安装，请先卸载（进入 ${dirname(other.root)} 后运行 ${uninstall} --dir .）`
+    : `请核实文件归属。若为受管安装，请先卸载（${uninstall}）`;
   return (
     `specrune-opencode: 检测到 ${other.scope} scope 已有 OpenCode 安装` +
-    `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
-    `请先卸载: ${ctx.selfCommand()} uninstall --scope ${other.scope}；` +
-    `确认要并存时加 --force。\n`
+    `（${other.found.length} 个文件，位于 ${other.root}），继续安装可能重复加载 hook 或造成同名技能冲突。` +
+    `${hint}；确认要并存时加 --force。\n`
   );
 }
 
@@ -244,6 +325,9 @@ const adapter = {
   defaultScope: "project",
   resolveTargets,
   templateFiles,
+  validateInstallTarget: checkGoalSkillPath,
+  beforeInstall: checkGoalSkillPath,
+  beforeUninstall: checkGoalSkillPath,
   // project 插件不写绝对路径；运行时从状态文件读 cliPath。global 也一并记录，
   // 便于排障，且状态本来就是机器本地文件。
   stateFields(result) {
